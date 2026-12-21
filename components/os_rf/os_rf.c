@@ -4,8 +4,10 @@
  * A session is a task, a ring and the board's receiver. The task starts the
  * receiver, polls it every millisecond (the CC1101's 64-byte FIFO holds ~5 ms
  * at 100 kbps) and turns each packet into a record in the ring; the app's
- * os_rf_read() takes them out. One session at a time: the board drives one
- * receiver.
+ * os_rf_read() takes them out. One session per radio; two run at once on a
+ * board with the keyboard's CC1101 beside its LoRa chip. On a radio without
+ * a wM-Bus modem, FRAME wM-Bus is a PACKET receiver whose packets the task
+ * decodes (os_rf_wmbus.h) before they reach the ring.
  *
  * THE RING'S LOCK IS A SPINLOCK on the device, not a mutex: os_appload deletes
  * an app's tasks before it closes the app's session, and a task deleted while
@@ -30,6 +32,7 @@
 #endif
 #include "os_rf_check.h"
 #include "os_rf_ring.h"
+#include "os_rf_wmbus.h"
 
 static const char *TAG = "os_rf";
 
@@ -39,6 +42,8 @@ static const char *TAG = "os_rf";
 struct os_rf_session {
     board_radio_chip_t chip;
     board_radio_rx_cfg_t cfg;
+    uint32_t decode;      /* wM-Bus modes decoded from packets; 0 = none */
+    uint8_t proto_mode;   /* the cfg's, for the modem's frames */
     os_rf_ring_t ring;
     uint8_t *ring_buf;
     SemaphoreHandle_t avail; /* given when a record goes in */
@@ -60,7 +65,7 @@ struct os_rf_session {
 };
 
 #ifdef ESP_PLATFORM
-static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED; /* every session's ring */
 #define RING_LOCK(s) taskENTER_CRITICAL(&s_mux)
 #define RING_UNLOCK(s) taskEXIT_CRITICAL(&s_mux)
 #else
@@ -68,7 +73,21 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 #define RING_UNLOCK(s) xSemaphoreGive((s)->mutex)
 #endif
 
-static os_rf_session_t *s_open;
+/* The open sessions, by board_radio_chip_t. Opened and closed from one task
+ * at a time: the app's, or the loader's as it closes the app. */
+#define CHIPS 4
+static os_rf_session_t *s_open[CHIPS];
+
+/* By address only: a closed session's memory is freed, never read. */
+static bool is_open(const os_rf_session_t *s)
+{
+    for (int i = 0; s && i < CHIPS; i++) {
+        if (s_open[i] == s) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /* ---- the radios ---- */
 
@@ -133,7 +152,22 @@ static void on_packet(const board_radio_packet_t *p, void *ctx)
     rec.rssi_x2 = p->rssi_x2;
     rec.lqi = p->lqi;
     rec.crc_bad = p->crc_bad;
-    put(s, &rec, p->data, p->len);
+    if (rec.type == OS_RF_REC_FRAME) {
+        rec.proto_mode = s->proto_mode;
+    }
+    if (!s->decode) {
+        put(s, &rec, p->data, p->len);
+        return;
+    }
+    uint8_t frame[256];
+    os_rf_wmbus_frame_t f;
+    if (!os_rf_wmbus_decode(p->data, p->len, s->decode, frame, sizeof frame, &f)) {
+        return;
+    }
+    rec.type = OS_RF_REC_FRAME;
+    rec.crc_bad = f.crc_bad;
+    rec.proto_mode = f.mode;
+    put(s, &rec, frame, f.len);
 }
 
 static void started(os_rf_session_t *s)
@@ -237,13 +271,13 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
     if (!cfg || cfg->size < 2 * sizeof(uint32_t)) {
         return OS_RF_E_ARG;
     }
-    if (s_open) {
-        return OS_RF_E_BUSY;
-    }
     const board_radio_chip_t chip = chip_at(index);
     board_radio_caps_t caps;
-    if (chip == BOARD_RADIO_NONE || !board_radio_caps(chip, &caps)) {
+    if (chip == BOARD_RADIO_NONE || (unsigned)chip >= CHIPS || !board_radio_caps(chip, &caps)) {
         return OS_RF_E_NO_RADIO;
+    }
+    if (s_open[chip]) {
+        return OS_RF_E_BUSY;
     }
     /* An app built against an older os_rf_cfg_t has fields missing at the
      * end: they read as zero. */
@@ -251,7 +285,8 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
     memcpy(&full, cfg, cfg->size < sizeof full ? cfg->size : sizeof full);
     board_radio_rx_cfg_t bcfg;
     uint32_t ring = 0;
-    const os_rf_err_t e = os_rf_check(&caps, &full, &bcfg, &ring);
+    uint32_t decode = 0;
+    const os_rf_err_t e = os_rf_check(&caps, &full, &bcfg, &ring, &decode);
     if (e != OS_RF_OK) {
         return e;
     }
@@ -262,6 +297,8 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
     }
     s->chip = chip;
     s->cfg = bcfg;
+    s->decode = decode;
+    s->proto_mode = full.mode == OS_RF_FRAME ? full.proto_mode : 0;
     s->freq_hz = bcfg.freq_hz;
     s->stats.size = sizeof s->stats;
     s->ring_buf = (uint8_t *)heap_caps_malloc(ring, MALLOC_CAP_SPIRAM);
@@ -288,7 +325,7 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
         session_free(s);
         return OS_RF_E_NO_MEMORY;
     }
-    s_open = s;
+    s_open[chip] = s;
     *out = s;
     return OS_RF_OK;
 }
@@ -296,7 +333,7 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
 os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t freq_hz)
 {
     board_radio_caps_t caps;
-    if (!s || s != s_open || !board_radio_caps(s->chip, &caps)) {
+    if (!is_open(s) || !board_radio_caps(s->chip, &caps)) {
         return OS_RF_E_ARG;
     }
     bool ok = false;
@@ -313,12 +350,12 @@ os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t freq_hz)
 
 void os_rf_close(os_rf_session_t *s)
 {
-    if (!s || s != s_open) {
+    if (!is_open(s)) {
         return;
     }
     s->stop = true;
     xSemaphoreTake(s->done, portMAX_DELAY);
-    s_open = NULL;
+    s_open[s->chip] = NULL;
     session_free(s);
 }
 
@@ -326,7 +363,7 @@ void os_rf_close(os_rf_session_t *s)
 
 bool os_rf_read(os_rf_session_t *s, os_rf_rec_t *rec, void *buf, size_t cap, uint32_t timeout_ms)
 {
-    if (!s || s != s_open || !rec || rec->size < sizeof(uint32_t) || (cap && !buf)) {
+    if (!is_open(s) || !rec || rec->size < sizeof(uint32_t) || (cap && !buf)) {
         return false;
     }
     const uint32_t size = rec->size;
@@ -366,7 +403,7 @@ bool os_rf_read(os_rf_session_t *s, os_rf_rec_t *rec, void *buf, size_t cap, uin
 
 void os_rf_stats(os_rf_session_t *s, os_rf_stats_t *st)
 {
-    if (!s || s != s_open || !st || st->size < sizeof(uint32_t)) {
+    if (!is_open(s) || !st || st->size < sizeof(uint32_t)) {
         return;
     }
     const uint32_t size = st->size;

@@ -1,6 +1,6 @@
 # Receiving with the board's radios, for apps (os_rf.h, API 1.2).
 idf_component_register(
-    SRCS "os_rf.c" "os_rf_check.c" "os_rf_ring.c"
+    SRCS "os_rf.c" "os_rf_check.c" "os_rf_ring.c" "os_rf_wmbus.c"
     INCLUDE_DIRS "include"
     REQUIRES board
     PRIV_REQUIRES os_svc

@@ -264,8 +264,8 @@ hardware nobody checked. `gps` and `internet` also set the tile's `needs_gps`
 and `needs_internet`, so it dims instead of vanishing while they are off.
 
 The shell reads them too (`os_appload_requires()`): Settings › Antennas lists,
-beside the built-in apps, every installed app that requires `lr2021`, `walkie`,
-`fft` or `wmbus`, or `lora` or `radio` on a board whose LoRa chip is the
+beside the built-in apps, every installed app that requires `lr2021`, `walkie`
+or `fft`, or `lora`, `radio` or `wmbus` on a board whose LoRa chip is the
 LR2021, because those use the antenna it switches.
 
 | Capability | Present when |
@@ -283,7 +283,7 @@ LR2021, because those use the antenna it switches.
 | `radio` | `os_rf.h` has a radio to open (the LoRa chip, or the keyboard's CC1101) |
 | `subghz` | always: every board has a sub-GHz radio (the CC1101, the LR2021 or V1's SX1262) |
 | `walkie` | the walkie engine can run on this board |
-| `wmbus` | a radio decodes wireless M-Bus itself (`os_rf.h` FRAME: the LR2021) |
+| `wmbus` | a radio gives wireless M-Bus frames (`os_rf.h` FRAME: the LR2021's modem, the firmware's decoder on the SX1262 and CC1101) |
 
 ## 7. Loading, and what an app leaves behind
 
