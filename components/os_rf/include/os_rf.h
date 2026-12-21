@@ -1,10 +1,12 @@
 /*
  * os_rf -- receiving with the board's radios, for apps (API 1.2).
  *
- * An app opens one session on one radio. It describes the signal, not the
- * chip: a frequency, a modulation, a bitrate, a sync word and how many bytes
- * follow it (PACKET); or a protocol whose frames the radio checks itself
- * (FRAME, wM-Bus on the LR2021). os_rf_info() says what each radio takes,
+ * An app opens a session on a radio, one per radio and as many radios as
+ * the board has at once. It describes the signal, not the chip: a
+ * frequency, a modulation, a bitrate, a sync word and how many bytes follow
+ * it (PACKET); or a protocol whose frames come checked (FRAME, wM-Bus: the
+ * LR2021's modem, the firmware's decoder on the SX1262 and the CC1101).
+ * os_rf_info() says what each radio takes,
  * and os_rf_open() checks a request against it at once and names the first
  * thing wrong. What each radio was measured to do is in docs/RADIO.md.
  *
@@ -39,7 +41,8 @@ typedef enum {
     /* `length` bytes after a sync word, as they were on air: the chip checks
      * no CRC and undoes no whitening, Manchester or 3-of-6. */
     OS_RF_PACKET = 1u << 0,
-    /* Whole frames of a protocol, checked by the radio (os_rf_proto_t). */
+    /* Whole frames of a protocol, checked by the radio or the firmware
+     * (os_rf_proto_t). */
     OS_RF_FRAME = 1u << 1,
 } os_rf_mode_t;
 
@@ -57,7 +60,11 @@ typedef enum {
 /* wM-Bus modes: bits (1 << value) in os_rf_info_t.wmbus_modes. */
 typedef enum {
     OS_RF_WMBUS_T1 = 1, /* 868.95 MHz, 100 kchip/s, 3-of-6 */
-    OS_RF_WMBUS_C1 = 5, /* 868.95 MHz, 100 kbps, frame format A */
+    OS_RF_WMBUS_C1 = 5, /* 868.95 MHz, 100 kbps; format A (B too where decoded by the firmware) */
+    /* Both at once, on a radio whose frames the firmware decodes: T1 and C1
+     * share the frequency, the rate and the sync word. Each frame's record
+     * says which it was. */
+    OS_RF_WMBUS_T1C1 = 13,
 } os_rf_wmbus_mode_t;
 
 typedef struct {
@@ -126,7 +133,7 @@ typedef struct {
 typedef enum {
     OS_RF_OK = 0,
     OS_RF_E_NO_RADIO,    /* index past the count, or the accessory went */
-    OS_RF_E_BUSY,        /* a session is open, or another job holds the chip */
+    OS_RF_E_BUSY,        /* this radio has a session, or another job holds the chip */
     OS_RF_E_MODE,        /* a mode or modulation this radio does not take */
     OS_RF_E_FREQ,        /* outside every band of the radio */
     OS_RF_E_BITRATE,
@@ -159,7 +166,9 @@ typedef enum {
     OS_RF_REC_PACKET = 1,   /* `length` bytes, MSB first as on air */
     /* wM-Bus: the frame from its C field on, without L and the CRCs. crc_bad
      * has a bit set per block whose CRC failed (bit 0 = the first block);
-     * those bytes are kept as received. All bits set: the length was bad. */
+     * those bytes are kept as received, or 0 where the packet ended first.
+     * All bits set: the LR2021's modem found the length bad. The firmware's
+     * decoder drops a frame whose first block fails: noise. */
     OS_RF_REC_FRAME = 2,
     OS_RF_REC_STARTED = 16, /* no payload: the radio is receiving at freq_hz */
     OS_RF_REC_STOPPED = 17, /* no payload: it stopped; status is an os_rf_err_t */
@@ -176,6 +185,7 @@ typedef struct {
     uint8_t lqi;            /* the LR2021's margin over its detection level, 0.25 dB */
     uint32_t lost;          /* records dropped just before this one: the ring was full */
     uint32_t crc_bad;       /* FRAME */
+    uint8_t proto_mode;     /* FRAME wM-Bus: OS_RF_WMBUS_T1 or _C1, the mode it came in */
 } os_rf_rec_t;
 
 /* The next record: its header in *rec and up to cap bytes of its payload in

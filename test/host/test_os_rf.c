@@ -1,7 +1,10 @@
 /*
- * os_rf's ring and its request checks. The ring against a model queue,
- * entry by entry, across many wraps; the checks against hand-written
- * expectations for each chip's caps (board_radio_calc.c).
+ * os_rf's ring, its request checks and its wM-Bus decoder. The ring against
+ * a model queue, entry by entry, across many wraps; the checks against
+ * hand-written expectations for each chip's caps (board_radio_calc.c); the
+ * decoder against frames put on the wire by other code: the CRC is checked
+ * first against its catalogue value, the 3-of-6 coder is rtl-wmbus's
+ * (mode_t_util.h) and the block layouts are its cook_pkt()s'.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +13,7 @@
 #include "board_radio_calc.h"
 #include "os_rf_check.h"
 #include "os_rf_ring.h"
+#include "os_rf_wmbus.h"
 #include "os_svc.h"
 
 static int s_fail;
@@ -118,7 +122,8 @@ static os_rf_err_t check(board_radio_chip_t chip, const os_rf_cfg_t *c)
     board_radio_caps_of(chip, &caps);
     board_radio_rx_cfg_t out;
     uint32_t ring = 0;
-    return os_rf_check(&caps, c, &out, &ring);
+    uint32_t decode = 0;
+    return os_rf_check(&caps, c, &out, &ring, &decode);
 }
 
 static void check_tests(void)
@@ -186,10 +191,24 @@ static void check_tests(void)
     board_radio_caps_of(BOARD_RADIO_LR2021, &caps);
     board_radio_rx_cfg_t out;
     uint32_t ring = 0;
-    CHECK("c1 lr2021", os_rf_check(&caps, &f, &out, &ring) == OS_RF_OK);
+    uint32_t decode = 0;
+    CHECK("c1 lr2021", os_rf_check(&caps, &f, &out, &ring, &decode) == OS_RF_OK);
     CHECK("c1 freq", out.freq_hz == 868950000u && out.kind == BOARD_RADIO_RX_WMBUS && out.wmbus_mode == 5);
-    CHECK("c1 ring", ring == 64u * 1024u);
-    CHECK("c1 sx1262", check(BOARD_RADIO_SX1262, &f) == OS_RF_E_PROTO);
+    CHECK("c1 ring", ring == 64u * 1024u && decode == 0);
+    f.proto_mode = OS_RF_WMBUS_T1C1;
+    CHECK("t1c1 not on the modem", check(BOARD_RADIO_LR2021, &f) == OS_RF_E_PROTO);
+    /* The others: a 255-byte packet after 0x543D at 100 kbps, decoded. */
+    board_radio_caps_of(BOARD_RADIO_CC1101, &caps);
+    CHECK("t1c1 cc1101", os_rf_check(&caps, &f, &out, &ring, &decode) == OS_RF_OK);
+    CHECK("t1c1 packet", out.kind == BOARD_RADIO_RX_PACKET && out.bitrate == 100000u &&
+                             out.deviation_hz == 50000u && out.sync_bits == 16 && out.sync[0] == 0x54 &&
+                             out.sync[1] == 0x3D && out.length == 255 && out.freq_hz == 868950000u);
+    CHECK("t1c1 decode", decode == ((1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1)));
+    f.proto_mode = OS_RF_WMBUS_C1;
+    board_radio_caps_of(BOARD_RADIO_SX1262, &caps);
+    CHECK("c1 sx1262", os_rf_check(&caps, &f, &out, &ring, &decode) == OS_RF_OK &&
+                           decode == (1u << OS_RF_WMBUS_C1));
+    board_radio_caps_of(BOARD_RADIO_LR2021, &caps);
     f.proto_mode = 0; /* S1: not offered */
     CHECK("s1", check(BOARD_RADIO_LR2021, &f) == OS_RF_E_PROTO);
     f.proto_mode = OS_RF_WMBUS_T1;
@@ -206,15 +225,245 @@ static void check_tests(void)
     CHECK("info wmbus", info.wmbus_modes == ((1u << 1) | (1u << 5)) && info.protocols == 2u);
     board_radio_caps_of(BOARD_RADIO_CC1101, &caps);
     os_rf_info_from_caps(BOARD_RADIO_CC1101, &caps, &info);
-    CHECK("cc1101 info", info.modes == OS_RF_PACKET && info.band_count == 3 && info.on_accessory &&
+    CHECK("cc1101 wmbus", info.wmbus_modes == ((1u << 1) | (1u << 5) | (1u << 13)) && info.protocols == 2u);
+    CHECK("cc1101 info", info.modes == (OS_RF_PACKET | OS_RF_FRAME) && info.band_count == 3 && info.on_accessory &&
                              !info.pauses_mesh && info.bands[1].lo_hz == 387000000u &&
                              info.os_chip == OS_CHIP_CC1101);
+}
+
+/* --- the wM-Bus decoder ------------------------------------------------------ */
+
+/* rtl-wmbus's encode_channel_3outof6(), small-table form, for the wire side. */
+static size_t rtl_encode_3of6(uint8_t *enc, const uint8_t *p, size_t n)
+{
+    static const uint8_t tab[16] = {
+        0x16, 0x0D, 0x0E, 0x0B, 0x1C, 0x19, 0x1A, 0x13, 0x2C, 0x25, 0x26, 0x23, 0x34, 0x31, 0x32, 0x29,
+    };
+    const uint8_t *const begin = enc;
+    const size_t n2 = n & ~(size_t)1;
+    size_t i;
+    for (i = 0; i < n2; i += 2) {
+        const unsigned t = ((unsigned)tab[p[i] >> 4] << 18) | ((unsigned)tab[p[i] & 0xF] << 12) |
+                           ((unsigned)tab[p[i + 1] >> 4] << 6) | (unsigned)tab[p[i + 1] & 0xF];
+        *enc++ = (uint8_t)(t >> 16);
+        *enc++ = (uint8_t)(t >> 8);
+        *enc++ = (uint8_t)t;
+    }
+    if (n & 1) {
+        unsigned t = ((unsigned)tab[p[i] >> 4] << 18) | ((unsigned)tab[p[i] & 0xF] << 12);
+        t |= (p[i] & 1) ? 0x14u << 6 : 0x28u << 6;
+        *enc++ = (uint8_t)(t >> 16);
+        *enc++ = (uint8_t)(t >> 8);
+    } else {
+        *enc++ = (p[i - 1] & 1) ? 0x55 : 0xAA;
+    }
+    return (size_t)(enc - begin);
+}
+
+/* A frame (C field on, `n` bytes) put on the wire in format A, the layout
+ * rtl-wmbus's cook_pkt() takes apart: L, 9 bytes, CRC, then 16 and a CRC. */
+static size_t wire_a(const uint8_t *frame, size_t n, uint8_t *w)
+{
+    uint8_t all[256];
+    all[0] = (uint8_t)n;
+    memcpy(all + 1, frame, n);
+    size_t at = 0;
+    size_t o = 0;
+    size_t left = n + 1;
+    for (int i = 0; left; i++) {
+        const size_t take = i == 0 ? 10 : (left < 16 ? left : 16);
+        memcpy(w + o, all + at, take);
+        const uint16_t crc = os_rf_wmbus_crc(all + at, take);
+        w[o + take] = (uint8_t)(crc >> 8);
+        w[o + take + 1] = (uint8_t)crc;
+        o += take + 2;
+        at += take;
+        left -= take;
+    }
+    return o;
+}
+
+/* Format B, as rtl-wmbus's cook_pkt_b_frame_type(): L counts the CRCs; one
+ * CRC after the first 126 bytes (L included), one after the rest. */
+static size_t wire_b(const uint8_t *frame, size_t n, uint8_t *w)
+{
+    const size_t crcs = n + 1 + 2 > 128 ? 2 : 1;
+    w[0] = (uint8_t)(n + 2 * crcs);
+    const size_t first = crcs == 2 ? 125 : n;
+    memcpy(w + 1, frame, first);
+    uint16_t crc = os_rf_wmbus_crc(w, first + 1);
+    w[first + 1] = (uint8_t)(crc >> 8);
+    w[first + 2] = (uint8_t)crc;
+    size_t o = first + 3;
+    if (crcs == 2) {
+        memcpy(w + o, frame + first, n - first);
+        crc = os_rf_wmbus_crc(w + o, n - first);
+        o += n - first;
+        w[o++] = (uint8_t)(crc >> 8);
+        w[o++] = (uint8_t)crc;
+    }
+    return o;
+}
+
+/* What the CC1101 took after 0x543D, 255 bytes at 100 kbps, from two meters
+ * near the bench: a Techem heat meter in T1 and a Techem radio converter in
+ * C1. The frames are what a Python decoder written apart from this one makes
+ * of them (3-of-6 by table, format A by EN 13757-4); every CRC passes. */
+static const uint8_t k_t1_raw[255] = {
+    0x2D, 0xA7, 0x1C, 0x6A, 0xC6, 0x56, 0x70, 0xB5, 0x96, 0xB0, 0xB6, 0x4D, 0x38, 0xE7, 0x0B, 0x9A,
+    0x3D, 0x26, 0x98, 0xD5, 0x96, 0x8E, 0x92, 0xDC, 0x95, 0xCC, 0x56, 0x59, 0x66, 0x96, 0x95, 0xA5,
+    0x8E, 0x59, 0x65, 0x96, 0x4E, 0x5B, 0x0D, 0x66, 0x94, 0xF2, 0x34, 0xEC, 0x4B, 0x5B, 0x1A, 0x4E,
+    0xD1, 0xA5, 0x8B, 0x59, 0x65, 0x96, 0x59, 0x65, 0x96, 0x59, 0x65, 0x96, 0x59, 0x65, 0x96, 0x59,
+    0x65, 0x96, 0x59, 0x65, 0x96, 0x9A, 0x53, 0x8E, 0x59, 0x65, 0x96, 0x59, 0x65, 0x96, 0x95, 0x6C,
+    0x4B, 0xD3, 0x43, 0x8D, 0x2E, 0x54, 0xCD, 0x35, 0x33, 0x6C, 0x64, 0xB6, 0x72, 0x34, 0xE8, 0xA9,
+    0xA4, 0x81, 0xB4, 0x40, 0x40, 0x19, 0x7C, 0x8D, 0x1C, 0x7C, 0x06, 0x4E, 0x45, 0x30, 0x34, 0x04,
+    0x00, 0x40, 0x64, 0xB2, 0x4D, 0x42, 0x14, 0x10, 0xA4, 0xF0, 0xA9, 0x50, 0x09, 0xF8, 0x00, 0x68,
+    0xE0, 0x10, 0x72, 0x97, 0x82, 0x88, 0x00, 0x84, 0x52, 0xB5, 0x52, 0x47, 0xB3, 0x80, 0x8A, 0x4D,
+    0x0C, 0x58, 0x39, 0x59, 0x27, 0x95, 0x80, 0x94, 0x64, 0x39, 0x20, 0xB6, 0x76, 0x03, 0x02, 0xBE,
+    0x83, 0x65, 0x05, 0x60, 0xC9, 0x92, 0xA9, 0x22, 0x41, 0x71, 0xD0, 0xB0, 0x41, 0x0C, 0xC2, 0xE2,
+    0x3C, 0x8A, 0x82, 0x52, 0x10, 0x11, 0x43, 0xD2, 0xB5, 0x84, 0x4F, 0x48, 0x28, 0x43, 0x38, 0x00,
+    0x0E, 0x59, 0x31, 0x13, 0x95, 0x84, 0xEC, 0xAD, 0xB5, 0x40, 0x78, 0x11, 0x01, 0x80, 0x52, 0x3E,
+    0xAD, 0x84, 0xD1, 0xC9, 0xD0, 0x54, 0x50, 0x45, 0x08, 0x05, 0x49, 0x38, 0x07, 0xBE, 0x65, 0x18,
+    0x80, 0xA1, 0xD9, 0x23, 0xC7, 0x07, 0x82, 0x53, 0xB2, 0x2B, 0x84, 0x16, 0x02, 0xB4, 0x57, 0x13,
+    0x36, 0x88, 0x1D, 0x48, 0x37, 0xA2, 0xD6, 0x08, 0xA0, 0xBA, 0x14, 0x21, 0x1D, 0x03, 0x6C,
+};
+
+static const uint8_t k_t1_frame[54] = {
+    0x44, 0x68, 0x50, 0x43, 0x00, 0x83, 0x51, 0x22, 0x43, 0xA1, 0x00, 0xBF, 0x34, 0x94, 0xD0, 0x00,
+    0x60, 0x96, 0x02, 0x00, 0x00, 0x79, 0x81, 0x5F, 0x7E, 0x0D, 0xF2, 0xC6, 0x03, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x90, 0xD3, 0xCC,
+    0x21, 0x39, 0x71, 0x17, 0x18, 0x53,
+};
+
+static const uint8_t k_c1_raw[255] = {
+    0x54, 0xCD, 0x6E, 0x44, 0x68, 0x50, 0x83, 0x96, 0x72, 0x00, 0x52, 0x37, 0xFD, 0xED, 0x8C, 0x00,
+    0xE1, 0x90, 0x0F, 0x00, 0x2C, 0x25, 0x87, 0x33, 0x03, 0x00, 0xE0, 0xB2, 0x47, 0xE9, 0x7F, 0x30,
+    0xF3, 0xD7, 0x4A, 0xD0, 0x72, 0x83, 0x38, 0x86, 0x79, 0x24, 0x23, 0xFE, 0x06, 0xFE, 0x00, 0x40,
+    0xB1, 0x63, 0x07, 0x10, 0x34, 0x9C, 0x41, 0x26, 0xEC, 0x71, 0x9F, 0x6E, 0x03, 0x10, 0x6E, 0x16,
+    0x35, 0x04, 0x8A, 0x80, 0x76, 0x26, 0xC9, 0x0B, 0xAD, 0x2C, 0xAB, 0xDD, 0x94, 0xED, 0x28, 0x90,
+    0xFE, 0x65, 0x49, 0x58, 0x7B, 0x0F, 0x22, 0x51, 0xA4, 0xAC, 0x2A, 0xBE, 0xBC, 0xA0, 0x04, 0x1B,
+    0x24, 0x7B, 0x48, 0x89, 0x12, 0x11, 0xAF, 0xB2, 0xED, 0x68, 0x1A, 0xFF, 0x67, 0xCB, 0x63, 0x52,
+    0xBA, 0x36, 0x68, 0xA3, 0x07, 0x4F, 0xCD, 0xCD, 0x06, 0xB6, 0x25, 0x9C, 0x0F, 0xAD, 0xF2, 0x22,
+    0x4F, 0x2A, 0x32, 0xB0, 0x8D, 0x9A, 0x02, 0xA1, 0x4C, 0xF0, 0x27, 0xB0, 0x12, 0xA0, 0x4F, 0x80,
+    0x50, 0xA6, 0x20, 0x2B, 0x96, 0x01, 0xC1, 0xC4, 0x0F, 0x62, 0x03, 0x88, 0x85, 0x29, 0x07, 0x62,
+    0xA1, 0x3E, 0x00, 0xA0, 0xB9, 0x44, 0x3F, 0x08, 0x21, 0x00, 0x44, 0x12, 0x98, 0x80, 0x10, 0xC0,
+    0x20, 0x29, 0xDE, 0x25, 0x00, 0x14, 0x82, 0x15, 0x3E, 0x4C, 0x94, 0x04, 0x0B, 0x3D, 0x75, 0xDB,
+    0xE1, 0x00, 0x68, 0x4C, 0xBA, 0xE4, 0x1C, 0x51, 0x01, 0x26, 0x25, 0xA7, 0x08, 0x27, 0x20, 0x00,
+    0x1E, 0x2E, 0x86, 0x80, 0x81, 0x79, 0x32, 0x04, 0x20, 0x41, 0xF2, 0x04, 0xB8, 0x44, 0x76, 0x1D,
+    0x83, 0x0F, 0x03, 0x3A, 0x33, 0x60, 0x2C, 0x10, 0x19, 0xC5, 0x8C, 0x13, 0xA0, 0x03, 0xC3, 0xDD,
+    0x08, 0xF1, 0x2B, 0x21, 0x00, 0x12, 0x11, 0xBE, 0x2C, 0x02, 0x16, 0xC4, 0x05, 0x54, 0x1B,
+};
+
+static const uint8_t k_c1_frame[110] = {
+    0x44, 0x68, 0x50, 0x83, 0x96, 0x72, 0x00, 0x52, 0x37, 0x8C, 0x00, 0xE1, 0x90, 0x0F, 0x00, 0x2C,
+    0x25, 0x87, 0x33, 0x03, 0x00, 0xE0, 0xB2, 0x47, 0xE9, 0xF3, 0xD7, 0x4A, 0xD0, 0x72, 0x83, 0x38,
+    0x86, 0x79, 0x24, 0x23, 0xFE, 0x06, 0xFE, 0x00, 0x40, 0x07, 0x10, 0x34, 0x9C, 0x41, 0x26, 0xEC,
+    0x71, 0x9F, 0x6E, 0x03, 0x10, 0x6E, 0x16, 0x35, 0x04, 0x76, 0x26, 0xC9, 0x0B, 0xAD, 0x2C, 0xAB,
+    0xDD, 0x94, 0xED, 0x28, 0x90, 0xFE, 0x65, 0x49, 0x58, 0x22, 0x51, 0xA4, 0xAC, 0x2A, 0xBE, 0xBC,
+    0xA0, 0x04, 0x1B, 0x24, 0x7B, 0x48, 0x89, 0x12, 0x11, 0xED, 0x68, 0x1A, 0xFF, 0x67, 0xCB, 0x63,
+    0x52, 0xBA, 0x36, 0x68, 0xA3, 0x07, 0x4F, 0xCD, 0xCD, 0x25, 0x9C, 0x0F, 0xAD, 0xF2,
+};
+
+
+static void wmbus_tests(void)
+{
+    /* CRC-16/EN-13757 in the CRC catalogue: check value 0xC2B7. */
+    CHECK("crc catalogue", os_rf_wmbus_crc((const uint8_t *)"123456789", 9) == 0xC2B7);
+
+    /* The start of a C1 frame the LR2021's modem took from a Techem meter
+     * here (docs/RADIO.md), 40 bytes. */
+    static const uint8_t techem[] = {
+        0x44, 0x68, 0x50, 0x64, 0x03, 0x63, 0x10, 0x52, 0x37, 0x8C, 0x00, 0x2C, 0x90, 0x0F,
+        0x00, 0x2C, 0x25, 0xFD, 0x33, 0x03, 0x00, 0xAD, 0x50, 0x44, 0x18, 0x77, 0x0D, 0x79,
+        0x11, 0x72, 0x23, 0x58, 0x69, 0x85, 0x24, 0x23, 0xFE, 0x07, 0xB7, 0x00,
+    };
+    const size_t n = sizeof techem;
+    const uint32_t both = (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1);
+    uint8_t raw[300];
+    uint8_t out[256];
+    os_rf_wmbus_frame_t f;
+
+    /* C1, format A, after its 0x54 0xCD; the receiver's 255 bytes run on. */
+    memset(raw, 0x5A, sizeof raw);
+    raw[0] = 0x54;
+    raw[1] = 0xCD;
+    wire_a(techem, n, raw + 2);
+    CHECK("c1 a", os_rf_wmbus_decode(raw, 255, both, out, sizeof out, &f));
+    CHECK("c1 a frame", f.mode == OS_RF_WMBUS_C1 && !f.format_b && f.len == n && f.crc_bad == 0 &&
+                            memcmp(out, techem, n) == 0);
+    CHECK("c1 not taken in t1", !os_rf_wmbus_decode(raw, 255, 1u << OS_RF_WMBUS_T1, out, sizeof out, &f));
+    /* A bad byte in the third block marks that block, and the frame comes. */
+    raw[2 + 12 + 18 + 3] ^= 0x10;
+    CHECK("c1 block 2 bad", os_rf_wmbus_decode(raw, 255, both, out, sizeof out, &f) && f.crc_bad == 4u);
+    raw[2 + 12 + 18 + 3] ^= 0x10;
+    /* The header bad: dropped. */
+    raw[2 + 4] ^= 0x01;
+    CHECK("c1 header bad", !os_rf_wmbus_decode(raw, 255, both, out, sizeof out, &f));
+    raw[2 + 4] ^= 0x01;
+    /* Cut short: the blocks not received are marked and zero. */
+    CHECK("c1 cut", os_rf_wmbus_decode(raw, 2 + 12 + 18 + 5, both, out, sizeof out, &f) &&
+                        f.len == n && f.crc_bad == 4u && out[n - 1] == 0);
+
+    /* C1, format B: one CRC under 126 bytes. */
+    memset(raw, 0x5A, sizeof raw);
+    raw[0] = 0x54;
+    raw[1] = 0x3D;
+    wire_b(techem, n, raw + 2);
+    CHECK("c1 b", os_rf_wmbus_decode(raw, 255, both, out, sizeof out, &f) && f.format_b &&
+                      f.mode == OS_RF_WMBUS_C1 && f.len == n && f.crc_bad == 0 && memcmp(out, techem, n) == 0);
+    /* And two, past 126: a 150-byte frame. */
+    uint8_t big[150];
+    for (size_t i = 0; i < sizeof big; i++) {
+        big[i] = (uint8_t)(i * 37u + 11u);
+    }
+    wire_b(big, sizeof big, raw + 2);
+    CHECK("c1 b long", os_rf_wmbus_decode(raw, 255, both, out, sizeof out, &f) && f.len == sizeof big &&
+                           f.crc_bad == 0 && memcmp(out, big, sizeof big) == 0);
+    raw[2 + 140] ^= 0x80;
+    CHECK("c1 b block 1 bad", os_rf_wmbus_decode(raw, 255, both, out, sizeof out, &f) && f.crc_bad == 2u);
+
+    /* T1: the wire through rtl-wmbus's 3-of-6 coder, high nibble first. */
+    uint8_t wire[300];
+    const size_t wn = wire_a(techem, n, wire);
+    memset(raw, 0xAA, sizeof raw);
+    const size_t rn = rtl_encode_3of6(raw, wire, wn);
+    CHECK("t1 length", rn == (wn * 3 + 1) / 2);
+    CHECK("t1", os_rf_wmbus_decode(raw, 255, both, out, sizeof out, &f));
+    CHECK("t1 frame", f.mode == OS_RF_WMBUS_T1 && f.len == n && f.crc_bad == 0 && memcmp(out, techem, n) == 0);
+    CHECK("t1 not taken in c1", !os_rf_wmbus_decode(raw, 255, 1u << OS_RF_WMBUS_C1, out, sizeof out, &f));
+    /* 0x000000 is no 3-of-6 code: the bytes it covers fail their block. */
+    raw[30] = 0;
+    CHECK("t1 symbol bad", os_rf_wmbus_decode(raw, 255, both, out, sizeof out, &f) && f.crc_bad == 2u);
+
+    /* Off the air. */
+    CHECK("air t1", os_rf_wmbus_decode(k_t1_raw, sizeof k_t1_raw, both, out, sizeof out, &f) &&
+                        f.mode == OS_RF_WMBUS_T1 && f.crc_bad == 0 && f.len == sizeof k_t1_frame &&
+                        memcmp(out, k_t1_frame, sizeof k_t1_frame) == 0);
+    CHECK("air c1", os_rf_wmbus_decode(k_c1_raw, sizeof k_c1_raw, both, out, sizeof out, &f) &&
+                        f.mode == OS_RF_WMBUS_C1 && !f.format_b && f.crc_bad == 0 &&
+                        f.len == sizeof k_c1_frame && memcmp(out, k_c1_frame, sizeof k_c1_frame) == 0);
+
+    /* Noise: random packets never pass as frames (a header CRC in 65 536). */
+    srand(7);
+    int passed = 0;
+    for (int i = 0; i < 20000; i++) {
+        for (size_t k = 0; k < 255; k++) {
+            raw[k] = (uint8_t)rand();
+        }
+        if (i % 3 == 0) {
+            raw[0] = 0x54;
+            raw[1] = 0xCD;
+        }
+        passed += os_rf_wmbus_decode(raw, 255, both, out, sizeof out, &f);
+    }
+    CHECK("noise", passed <= 2);
 }
 
 int main(void)
 {
     ring_tests();
     check_tests();
+    wmbus_tests();
     if (s_fail) {
         printf("os_rf: %d failed\n", s_fail);
         return 1;

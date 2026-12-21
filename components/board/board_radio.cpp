@@ -9,8 +9,10 @@
  * millisecond drains a 512-byte capture with the FIFO never past 19 bytes.
  * The SX1262 keeps a whole packet (255 at most) and is read at RX_DONE.
  *
- * One receiver at a time, so the state below is file-wide; os_rf holds at
- * most one session.
+ * One receiver per chip, and the LR2021 and the SX1262 never share a board,
+ * so there are two: the LoRa chip's, with the state below, and the CC1101's,
+ * in board_subghz.cpp. They run at once from two tasks; every SPI access
+ * takes the shared bus's lock.
  */
 #include "board_radio.h"
 
@@ -43,12 +45,22 @@
 
 static const char *TAG = "board_radio";
 
-/* The packet being put together, and whether its RX_DONE came yet. */
+/* The LoRa chip's packet being put together. */
 EXT_RAM_BSS_ATTR static uint8_t s_pk[512];
 static board_radio_rx_kind_t s_kind;
-static uint16_t s_len, s_got;
+static uint16_t s_len;
+static uint16_t s_got;
 static int64_t s_first_us;
-static board_radio_chip_t s_running;
+static board_radio_chip_t s_lora; /* the LoRa chip receiving, or NONE */
+
+/* The CC1101's, filled by board_subghz.cpp. */
+EXT_RAM_BSS_ATTR static uint8_t s_cc_pk[256];
+static bool s_cc;
+
+static bool running(board_radio_chip_t chip)
+{
+    return chip == BOARD_RADIO_CC1101 ? s_cc : (chip != BOARD_RADIO_NONE && chip == s_lora);
+}
 
 size_t board_radio_list(board_radio_chip_t *out, size_t max)
 {
@@ -419,15 +431,17 @@ static void sx_stop(void)
 board_radio_err_t board_radio_rx_start(board_radio_chip_t chip, const board_radio_rx_cfg_t *cfg,
     volatile bool *cancel)
 {
-    if (s_running != BOARD_RADIO_NONE) {
+    if (chip == BOARD_RADIO_CC1101 ? s_cc : s_lora != BOARD_RADIO_NONE) {
         return BOARD_RADIO_E_BUSY;
     }
     if (!board_radio_present(chip)) {
         return BOARD_RADIO_E_GONE;
     }
-    s_kind = cfg->kind;
-    s_len = cfg->length;
-    s_got = 0;
+    if (chip != BOARD_RADIO_CC1101) {
+        s_kind = cfg->kind;
+        s_len = cfg->length;
+        s_got = 0;
+    }
     board_radio_err_t e = BOARD_RADIO_E_GONE;
     switch (chip) {
     case BOARD_RADIO_LR2021:
@@ -439,13 +453,17 @@ board_radio_err_t board_radio_rx_start(board_radio_chip_t chip, const board_radi
         break;
 #endif
     case BOARD_RADIO_CC1101:
-        e = board_radio_cc1101_start(cfg, s_pk);
+        e = board_radio_cc1101_start(cfg, s_cc_pk);
         break;
     default:
         break;
     }
     if (e == BOARD_RADIO_OK) {
-        s_running = chip;
+        if (chip == BOARD_RADIO_CC1101) {
+            s_cc = true;
+        } else {
+            s_lora = chip;
+        }
         ESP_LOGI(TAG, "%s receiving at %lu Hz", chip == BOARD_RADIO_LR2021 ? "LR2021"
                                                : chip == BOARD_RADIO_SX1262 ? "SX1262" : "CC1101",
             (unsigned long)cfg->freq_hz);
@@ -455,7 +473,7 @@ board_radio_err_t board_radio_rx_start(board_radio_chip_t chip, const board_radi
 
 board_radio_err_t board_radio_rx_poll(board_radio_chip_t chip, board_radio_sink sink, void *ctx)
 {
-    if (chip != s_running) {
+    if (!running(chip)) {
         return BOARD_RADIO_E_GONE;
     }
     switch (chip) {
@@ -474,7 +492,7 @@ board_radio_err_t board_radio_rx_poll(board_radio_chip_t chip, board_radio_sink 
 
 void board_radio_rx_stop(board_radio_chip_t chip)
 {
-    if (chip != s_running) {
+    if (!running(chip)) {
         return;
     }
     switch (chip) {
@@ -492,5 +510,9 @@ void board_radio_rx_stop(board_radio_chip_t chip)
     default:
         break;
     }
-    s_running = BOARD_RADIO_NONE;
+    if (chip == BOARD_RADIO_CC1101) {
+        s_cc = false;
+    } else {
+        s_lora = BOARD_RADIO_NONE;
+    }
 }

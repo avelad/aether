@@ -1,7 +1,8 @@
 /* os_rf.h as an app calls it, against the simulator's radios (radio_sim.c):
  * the board's LoRa chip as AETHER_SIM_LORA picks it, and the keyboard's
  * CC1101. A session starts, hears its synthetic air, reports a full ring as
- * lost records, refuses what its radio cannot do and closes. */
+ * lost records, refuses what its radio cannot do and closes; two radios
+ * receive at once, and wM-Bus is decoded where the chip has no modem. */
 #include "os_rf.h"
 
 static bool rf_test_find(os_rf_chip_t chip, int *index, os_rf_info_t *info)
@@ -107,17 +108,58 @@ static int run_rf_test(void)
     os_rf_close(s);
     unsetenv("AETHER_SIM_RF_MS");
 
-    /* V1's SX1262: no wM-Bus modem, 255 bytes at most. */
+    /* V1's SX1262 with the keyboard's CC1101: two radios, a session on each
+     * at once, wM-Bus decoded by the firmware on both. */
     setenv("AETHER_SIM_LORA", "sx1262", 1);
+    setenv("AETHER_KEYBOARD", "1", 1);
+    int cc = -1;
+    os_rf_info_t cc_info;
     step("the SX1262 is listed", rf_test_find(OS_RF_CHIP_SX1262, &idx, &info));
-    step("it does PACKET only, 255 bytes", info.modes == OS_RF_PACKET && info.packet_max == 255);
-    step("wM-Bus FRAME is refused on it", os_rf_open(idx, &cfg, &s) == OS_RF_E_PROTO);
+    step("and the CC1101", rf_test_find(OS_RF_CHIP_CC1101, &cc, &cc_info));
+    step("both take T1 and C1 at once",
+        (info.modes & OS_RF_FRAME) && (info.wmbus_modes & (1u << OS_RF_WMBUS_T1C1)) &&
+            (cc_info.wmbus_modes & (1u << OS_RF_WMBUS_T1C1)) && info.packet_max == 255);
+    os_rf_cfg_t c1 = cfg;
+    c1.proto_mode = OS_RF_WMBUS_C1;
+    os_rf_cfg_t t1c1 = cfg;
+    t1c1.proto_mode = OS_RF_WMBUS_T1C1;
+    os_rf_session_t *sx = NULL;
+    os_rf_session_t *kb = NULL;
+    step("C1 opens on the SX1262", os_rf_open(idx, &c1, &sx) == OS_RF_OK);
+    step("T1+C1 opens on the CC1101 beside it", os_rf_open(cc, &t1c1, &kb) == OS_RF_OK);
+    int sx_c1 = 0;
+    int sx_t1 = 0;
+    int kb_c1 = 0;
+    int kb_t1 = 0;
+    bool kam = true;
+    bool bad_marked = false;
+    for (int n = 0; n < 12; n++) {
+        if (rf_test_next(sx, &rec, buf, sizeof buf, 0) && rec.type == OS_RF_REC_FRAME) {
+            sx_c1 += rec.proto_mode == OS_RF_WMBUS_C1;
+            sx_t1 += rec.proto_mode == OS_RF_WMBUS_T1;
+            kam = kam && rec.bytes == 16 && buf[0] == 0x44 && buf[1] == 0x2D && buf[2] == 0x2C;
+            bad_marked = bad_marked || rec.crc_bad == 0x2u;
+        }
+        if (rf_test_next(kb, &rec, buf, sizeof buf, 1000) && rec.type == OS_RF_REC_FRAME) {
+            kb_c1 += rec.proto_mode == OS_RF_WMBUS_C1;
+            kb_t1 += rec.proto_mode == OS_RF_WMBUS_T1;
+            kam = kam && rec.bytes == 16 && buf[0] == 0x44 && buf[1] == 0x2D && buf[2] == 0x2C;
+            bad_marked = bad_marked || rec.crc_bad == 0x2u;
+        }
+    }
+    step("the SX1262 decodes C1 and leaves T1", sx_c1 >= 2 && sx_t1 == 0);
+    step("the CC1101 decodes both", kb_c1 >= 2 && kb_t1 >= 2);
+    step("the frames are the meter's, from the C field", kam);
+    step("a bad block is marked, the frame kept", bad_marked);
+    os_rf_close(sx);
+    os_rf_close(kb);
     p.length = 255;
     p.ring_bytes = 0;
-    step("a 255-byte PACKET session opens", os_rf_open(idx, &p, &s) == OS_RF_OK);
+    step("a 255-byte PACKET session opens on the SX1262", os_rf_open(idx, &p, &s) == OS_RF_OK);
     step("a packet comes within 4 s",
         rf_test_next(s, &rec, buf, sizeof buf, 4000) && rec.type == OS_RF_REC_PACKET && rec.bytes == 255);
     os_rf_close(s);
+    unsetenv("AETHER_KEYBOARD");
 
     printf("rf: %s\n", s_story_fail == before ? "all checks passed" : "FAILED");
     return s_story_fail == before ? 0 : 1;

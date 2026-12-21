@@ -338,6 +338,9 @@ target_include_directories(aether_sim PRIVATE ${ROOT}/components/codes)
 # LR2021's filter codes from Semtech's driver header.
 target_include_directories(aether_sim PRIVATE ${ROOT}/components/board
     ${ROOT}/libraries/usp_cpp_bus_driver/third_party/usp/smtc_rac_lib/radio_drivers/lr20xx_driver/inc)
+# os_rf's wM-Bus decoder (os_rf_wmbus.h), which radio_sim.c puts frames on the
+# wire for.
+target_include_directories(aether_sim PRIVATE ${ROOT}/components/os_rf)
 # The LR2021's FM receiver (fm_rx.h), which walkie_sim.c runs as the chip does.
 target_include_directories(aether_sim PRIVATE ${ROOT}/components/board/pram)
 

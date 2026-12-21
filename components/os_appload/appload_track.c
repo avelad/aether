@@ -76,7 +76,9 @@ static nvs_handle_t s_nvs[NVS];
 static lv_obj_t *s_layer_objs[LAYERS];
 static async_rec_t *s_async;
 static int s_wake;
-static os_rf_session_t *s_radio; /* os_rf has one session at a time */
+/* os_rf has a session per radio, and a board has at most three. */
+#define TRACK_RADIOS 4
+static os_rf_session_t *s_radio[TRACK_RADIOS];
 
 static void lock(void)
 {
@@ -442,7 +444,12 @@ os_rf_err_t appapi_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **
     const os_rf_err_t e = os_rf_open(index, cfg, out);
     if (e == OS_RF_OK) {
         lock();
-        s_radio = *out;
+        for (int i = 0; i < TRACK_RADIOS; i++) {
+            if (!s_radio[i]) {
+                s_radio[i] = *out;
+                break;
+            }
+        }
         unlock();
     }
     return e;
@@ -451,8 +458,10 @@ os_rf_err_t appapi_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **
 void appapi_rf_close(os_rf_session_t *s)
 {
     lock();
-    if (s && s == s_radio) {
-        s_radio = NULL;
+    for (int i = 0; s && i < TRACK_RADIOS; i++) {
+        if (s_radio[i] == s) {
+            s_radio[i] = NULL;
+        }
     }
     unlock();
     os_rf_close(s);
@@ -552,10 +561,12 @@ void appload_track_end(appload_leftovers_t *out)
         left.wake_locks++;
     }
     /* After the tasks: none of them is in os_rf_read() any more. */
-    if (s_radio) {
-        os_rf_close(s_radio);
-        s_radio = NULL;
-        left.radios++;
+    for (int i = 0; i < TRACK_RADIOS; i++) {
+        if (s_radio[i]) {
+            os_rf_close(s_radio[i]);
+            s_radio[i] = NULL;
+            left.radios++;
+        }
     }
     lock();
     left.block_bytes = s_block_bytes;

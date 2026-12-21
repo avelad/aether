@@ -44,7 +44,7 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
 /tmp/aether_board_radio_calc_test
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_rf -I components/os_rf/include \
    -I components/board -I components/board/include -I components/os_svc/include -I "$LR20XX_INC" test/host/test_os_rf.c \
-   components/os_rf/os_rf_ring.c components/os_rf/os_rf_check.c components/board/board_radio_calc.c \
+   components/os_rf/os_rf_ring.c components/os_rf/os_rf_check.c components/os_rf/os_rf_wmbus.c components/board/board_radio_calc.c \
    -o /tmp/aether_os_rf_test
 /tmp/aether_os_rf_test
 # The .aeapp package: Ed25519 against RFC 8032 (and OpenSSL), both ends.

@@ -11,10 +11,13 @@ void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *cap
     out->size = sizeof *out;
     out->chip = (os_rf_chip_t)chip;
     out->name = caps->name;
-    out->modes = OS_RF_PACKET | (caps->wmbus ? OS_RF_FRAME : 0u);
+    /* Every radio here takes wM-Bus: the LR2021 one mode at a time on its
+     * modem, the others both at once through the firmware's decoder. */
+    out->modes = OS_RF_PACKET | OS_RF_FRAME;
     out->mods = caps->mods;
-    out->protocols = caps->wmbus ? 1u << OS_RF_PROTO_WMBUS : 0u;
-    out->wmbus_modes = caps->wmbus ? (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) : 0u;
+    out->protocols = 1u << OS_RF_PROTO_WMBUS;
+    out->wmbus_modes = (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) |
+                       (caps->wmbus ? 0u : 1u << OS_RF_WMBUS_T1C1);
     out->band_count = caps->band_count;
     for (uint8_t i = 0; i < caps->band_count && i < OS_RF_BANDS_MAX; i++) {
         out->bands[i].lo_hz = caps->band_lo[i];
@@ -44,25 +47,40 @@ static bool in_band(const board_radio_caps_t *caps, uint32_t hz)
 }
 
 os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out,
-    uint32_t *ring_bytes)
+    uint32_t *ring_bytes, uint32_t *decode)
 {
     memset(out, 0, sizeof *out);
+    *decode = 0;
     const uint32_t ring = cfg->ring_bytes ? cfg->ring_bytes : OS_RF_RING_DEFAULT;
     if (ring < OS_RF_RING_MIN || ring > OS_RF_RING_MAX) {
         return OS_RF_E_ARG;
     }
     if (cfg->mode == OS_RF_FRAME) {
-        if (cfg->proto != OS_RF_PROTO_WMBUS || !caps->wmbus ||
-            (cfg->proto_mode != OS_RF_WMBUS_T1 && cfg->proto_mode != OS_RF_WMBUS_C1)) {
+        const bool one = cfg->proto_mode == OS_RF_WMBUS_T1 || cfg->proto_mode == OS_RF_WMBUS_C1;
+        const bool both = cfg->proto_mode == OS_RF_WMBUS_T1C1 && !caps->wmbus;
+        if (cfg->proto != OS_RF_PROTO_WMBUS || !(one || both)) {
             return OS_RF_E_PROTO;
         }
         out->freq_hz = cfg->freq_hz ? cfg->freq_hz : OS_RF_WMBUS_HZ;
         if (!in_band(caps, out->freq_hz)) {
             return OS_RF_E_FREQ;
         }
-        out->kind = BOARD_RADIO_RX_WMBUS;
-        out->wmbus_mode = (board_radio_wmbus_mode_t)cfg->proto_mode;
         *ring_bytes = ring;
+        if (caps->wmbus) {
+            out->kind = BOARD_RADIO_RX_WMBUS;
+            out->wmbus_mode = (board_radio_wmbus_mode_t)cfg->proto_mode;
+            return OS_RF_OK;
+        }
+        /* T1 is 100 kchip/s at +-50 kHz, C1 100 kbps at +-45 kHz: one setting. */
+        out->kind = BOARD_RADIO_RX_PACKET;
+        out->mod = BOARD_RADIO_MOD_FSK;
+        out->bitrate = 100000u;
+        out->deviation_hz = 50000u;
+        out->sync[0] = (uint8_t)(OS_RF_WMBUS_SYNC >> 8);
+        out->sync[1] = (uint8_t)OS_RF_WMBUS_SYNC;
+        out->sync_bits = 16;
+        out->length = caps->packet_max;
+        *decode = both ? (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) : 1u << cfg->proto_mode;
         return OS_RF_OK;
     }
     if (cfg->mode != OS_RF_PACKET) {

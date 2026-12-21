@@ -16,7 +16,13 @@
 
 /* The whole os_rf_info_t for a chip. */
 void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *caps, os_rf_info_t *out);
+/* The sync word a radio without a wM-Bus modem waits for, for FRAME wM-Bus:
+ * T1 and C1 both send it. */
+#define OS_RF_WMBUS_SYNC 0x543Du
+
 /* Checks a whole cfg (an app's, zero-extended to this API's size) against the
- * chip; on OK fills the board's cfg and the ring size. */
+ * chip; on OK fills the board's cfg and the ring size, and *decode: 0, or the
+ * wM-Bus modes (1 << os_rf_wmbus_mode_t) the firmware's decoder takes from
+ * the board's packets. */
 os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out,
-    uint32_t *ring_bytes);
+    uint32_t *ring_bytes, uint32_t *decode);
