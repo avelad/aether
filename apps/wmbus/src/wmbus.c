@@ -96,6 +96,7 @@ enum { LR_C1, LR_T1, LR_ALT };
 
 static meter_t *s_meters; /* METERS_MAX, from the heap */
 static int s_meter_count;
+static wm_frame_t *s_now; /* the frame being taken apart, from the heap */
 static heard_t *s_heard;  /* FRAMES_MAX, a ring, newest at s_heard_head - 1 */
 static int s_heard_head, s_heard_count;
 static wm_key_t s_keys[KEYS_MAX];
@@ -500,9 +501,13 @@ static void heard(const os_rf_rec_t *rec, const uint8_t *raw, size_t len)
         mt->good = true;
     }
     if (!rec->crc_bad || !mt->good) {
-        mt->len = (uint16_t)len;
-        memcpy(mt->raw, raw, len);
-        take_apart(mt->raw, mt->len, &mt->f);
+        take_apart(raw, len, s_now);
+        /* So does a compact one whose format has not come yet. */
+        if (!s_now->compact_unread || !(mt->f.records || mt->f.status[0])) {
+            mt->len = (uint16_t)len;
+            memcpy(mt->raw, raw, len);
+            mt->f = *s_now;
+        }
     }
     if (!mt->good) {
         memset(&mt->f, 0, sizeof mt->f);
@@ -1296,6 +1301,9 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
     } else if (st == ST_BAD_KEY) {
         text(c, T(T_BAD_KEY), &aether_font_26, C_BAD);
         wrap_text(c, T(T_BAD_KEY_SUB), &aether_font_20, C_DIM);
+    } else if (f->compact_unread) {
+        text(c, T(T_COMPACT), &aether_font_26, C_TEXT);
+        wrap_text(c, T(T_COMPACT_SUB), &aether_font_20, C_DIM);
     } else {
         /* Plain or opened, and in a layout of the manufacturer's own. */
         text(c, T(T_UNKNOWN), &aether_font_26, C_TEXT);
@@ -1514,9 +1522,10 @@ static void on_create(lv_obj_t *root)
     s_heard_head = s_heard_count = 0;
     s_meters = calloc(METERS_MAX, sizeof *s_meters);
     s_heard = calloc(FRAMES_MAX, sizeof *s_heard);
+    s_now = calloc(1, sizeof *s_now);
     settings_load();
     keys_load();
-    if (s_meters && s_heard) {
+    if (s_meters && s_heard && s_now) {
         radios_plan();
     }
     render();
@@ -1537,8 +1546,10 @@ static void on_destroy(void)
     radios_stop();
     free(s_meters);
     free(s_heard);
+    free(s_now);
     s_meters = NULL;
     s_heard = NULL;
+    s_now = NULL;
     s_root = NULL;
 }
 

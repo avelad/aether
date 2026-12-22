@@ -9,6 +9,8 @@
   "T_BAD_KEY_SUB": "A chave do keys.txt para este contador dá bytes de verificação errados. Verifique o número e os 32 dígitos.",
   "T_CC_LISTENS": "Ouve o CC1101: T1 e C1 ao mesmo tempo",
   "T_CC_LISTENS_SUB": "Pelo teclado. O Meshtastic continua.",
+  "T_COMPACT": "À espera de uma trama completa",
+  "T_COMPACT_SUB": "Este contador envia os valores sem dizer o que são, exceto de vez em quando numa trama completa. As leituras aparecem quando se ouve uma.",
   "T_CRC_BAD_BLOCKS": "blocos com CRC errado",
   "T_CRC_OK": "CRC correto",
   "T_DAMAGED": "Até agora só tramas com erros",

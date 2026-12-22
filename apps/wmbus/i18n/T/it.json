@@ -9,6 +9,8 @@
   "T_BAD_KEY_SUB": "La chiave di keys.txt per questo contatore dà byte di controllo errati. Controlla il numero e le 32 cifre.",
   "T_CC_LISTENS": "Ascolta il CC1101: T1 e C1 insieme",
   "T_CC_LISTENS_SUB": "Dalla tastiera. Meshtastic continua.",
+  "T_COMPACT": "In attesa di un frame completo",
+  "T_COMPACT_SUB": "Questo contatore invia i valori senza dire cosa sono, tranne ogni tanto in un frame completo. Le letture appaiono quando ne arriva uno.",
   "T_CRC_BAD_BLOCKS": "blocchi con CRC errato",
   "T_CRC_OK": "CRC corretto",
   "T_DAMAGED": "Finora solo telegrammi con errori",

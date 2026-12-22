@@ -101,7 +101,9 @@ board_radio_err_t board_radio_rx_start(board_radio_chip_t chip, const board_radi
  * data IV with a compact profile of months (fhkvdataiv.xmq, its data sent
  * decrypted here), a Carlo Gavazzi EM24 with reactive energy and error
  * flags (em24.xmq) and an electricity meter with two tariffs behind a XEEny
- * converter (xeeny.xmq). */
+ * converter (xeeny.xmq); and a Kamstrup heat meter's compact frame, then
+ * the full one that says what its values are (kamheat.xmq), and another
+ * whose full one never comes (made up from it). */
 static const char *const SIM_TELEGRAMS[] = {
     "3d446850221471414543a100ff32406002c8cd0000019f81071f68e001072c0c9106642075B5a6ac6ad229e993376aa7d10e1e5c60"
     "c1050000000056fed3",
@@ -127,6 +129,9 @@ static const char *const SIM_TELEGRAMS[] = {
     "6B44A5603412000002378C204C900F002C251F0000006F8C1E004B23AED47234127060791611024CA04007102F2F070378AA0A0000"
     "00000087100378AA0A000000000087200300000000000000000274830301671603FD0F0006010D7F07004106218001122F2F2F2F2F"
     "2F2F",
+    "25442D2C46464646300C8D20D3E2EB60212B6D79E26DCD65C51000921000152B05BE2B0C0000",
+    "2E442D2C46464646300C8D207A70EA6021B1C178030FC51000430F9210000314072B05426CBE2B022D0C0001FF2100",
+    "1C442D2C47474747300A790000CD65C51000921000152B05BE2B0C0000",
 };
 #define SIM_METERS (1u + sizeof SIM_TELEGRAMS / sizeof SIM_TELEGRAMS[0])
 

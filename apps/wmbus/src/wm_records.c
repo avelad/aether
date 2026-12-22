@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "wm_compact.h"
 #include "wm_status.h"
 
 #define MFCT(a, b, c) ((uint16_t)((((a) - 64) << 10) | (((b) - 64) << 5) | ((c) - 64)))
@@ -746,6 +747,8 @@ static bool walk_records(wm_frame_t *f, walk_t *w)
     size_t p = f->data_at;
     const size_t end = f->data_at + f->data_len;
     bool whole = true;
+    uint8_t format[WM_FORMAT_MAX + 1] = {0}; /* every header, for the compact frames */
+    size_t format_len = 0;
     while (p < end && f->records < WM_RECORDS_MAX) {
         if (b[p] == 0x2F) {
             p++; /* filler */
@@ -768,6 +771,12 @@ static bool walk_records(wm_frame_t *f, walk_t *w)
         }
         h.key = b + at;
         h.key_len = p - at;
+        if (format_len + h.key_len < sizeof format) {
+            memcpy(format + format_len, h.key, h.key_len);
+            format_len += h.key_len;
+        } else {
+            format_len = sizeof format; /* too long to remember */
+        }
         int n = data_len(h.dif);
         const bool variable = n == -1;
         if (variable) {
@@ -834,6 +843,9 @@ static bool walk_records(wm_frame_t *f, walk_t *w)
             r->value *= scale;
             f->records++;
         }
+    }
+    if (whole && p >= end) {
+        wm_compact_learn(format, format_len);
     }
     for (int i = 0; i < profs; i++) {
         profile(f, &prof[i].h, &prof[i].as, prof[i].scale, b + prof[i].at, prof[i].n);

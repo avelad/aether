@@ -394,6 +394,15 @@ static void appload_wmbus(void)
     appload_shot("wmbus-em24");
     os_view_pop();
     settle(30);
+    step("wmbus: a compact frame reads once its full one came", wmbus_shows("Heat · Kamstrup", 30000) &&
+        sg_click("Heat · Kamstrup") && wmbus_shows("3387.09 m³", 30000));
+    appload_shot("wmbus-compact");
+    os_view_pop();
+    settle(30);
+    step("wmbus: and without it says what it waits for", wmbus_shows("Cooling · Kamstrup", 30000) &&
+        sg_click("Cooling · Kamstrup") &&
+        wmbus_shows("Waiting for a full frame", 30000));
+    appload_shot("wmbus-compact-waits");
     os_app_home();
     settle(60);
     step("wmbus: the chip is let go", !os_chip_foreground(OS_CHIP_LORA) ||

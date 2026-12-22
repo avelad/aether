@@ -985,8 +985,6 @@ The water, heat, gas and electricity meters around you on 868.95 MHz
 **What it does not do**
 - Type a key on the device or log readings: the app API has no keyboard and
   no wall clock.
-- Read compact frames (CI 73, 79, 7B; Kamstrup's and others'): those meters are listed with
-  their frames.
 - Send anything.
 
 **Needs** the card and a radio with wM-Bus: the LoRa chip on every board, or

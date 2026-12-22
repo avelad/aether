@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "wm_aes.h"
+#include "wm_compact.h"
 #include "wm_frame.h"
 
 static int s_fail;
@@ -490,6 +491,7 @@ typedef struct {
 
 static const struct {
     const char *name, *key, *status, *telegram;
+    const char *before; /* the full frame that came before a compact one, or NULL */
     int wants;
     oms_want_t want[96];
 } OMS[] = {
@@ -528,14 +530,13 @@ static bool oms_has(const wm_frame_t *f, const oms_want_t *w)
 
 static void test_oms(void)
 {
-    int compact = 0;
     for (size_t i = 0; i < sizeof OMS / sizeof *OMS; i++) {
         static wm_frame_t f;
-        CHECK(OMS[i].name, parse(OMS[i].telegram, OMS[i].key, &f));
-        if (f.tpl_ci == 0x73 || f.tpl_ci == 0x79 || f.tpl_ci == 0x7B) {
-            compact++; /* a compact frame: its records' headers are elsewhere */
-            continue;
+        wm_compact_forget(); /* each stands on the drivers' own formats */
+        if (OMS[i].before) {
+            CHECK(OMS[i].name, parse(OMS[i].before, OMS[i].key, &f));
         }
+        CHECK(OMS[i].name, parse(OMS[i].telegram, OMS[i].key, &f) && !f.compact_unread);
         if (OMS[i].status && strcmp(f.status, OMS[i].status) != 0) {
             printf("FAIL %s: status \"%s\", not \"%s\" (security %d)\n", OMS[i].name, f.status, OMS[i].status, f.sec);
             s_fail++;
@@ -548,11 +549,41 @@ static void test_oms(void)
             }
         }
     }
-    printf("wmbus: %d compact frames passed over\n", compact);
+}
+
+static const char *oms_telegram(const char *name, bool before)
+{
+    for (size_t i = 0; i < sizeof OMS / sizeof *OMS; i++) {
+        if (strcmp(OMS[i].name, name) == 0) {
+            return before ? OMS[i].before : OMS[i].telegram;
+        }
+    }
+    printf("FAIL no telegram %s\n", name);
+    exit(1);
+}
+
+/* A compact frame whose headers no driver of wmbusmeters gives (kamheat 4)
+ * waits for the meter's full frame; one that was altered stays unread. */
+static void test_compact(void)
+{
+    static wm_frame_t f;
+    const char *compact = oms_telegram("kamheat 4", false);
+    wm_compact_forget();
+    CHECK("compact before its full frame", parse(compact, NULL, &f) && f.compact_unread && !f.records);
+    CHECK("compact: the full frame", parse(oms_telegram("kamheat 4", true), NULL, &f) && !f.compact_unread && f.records);
+    CHECK("compact after its full frame", parse(compact, NULL, &f) && !f.compact_unread && f.records);
+
+    /* No link layer CRC over it: the full frame's is what tells. */
+    uint8_t b[300];
+    const size_t n = hex(oms_telegram("sensostar 7", false), b);
+    CHECK("compact, as sent", wm_frame_parse(b + 1, n - 1, NULL, &f) && !f.compact_unread && f.records);
+    b[30] ^= 1;
+    CHECK("compact, altered", wm_frame_parse(b + 1, n - 1, NULL, &f) && f.compact_unread && !f.records);
 }
 
 int main(void)
 {
+    test_compact();
     test_oms();
     test_layouts();
     aes_tests();
