@@ -8,7 +8,9 @@
  *     when they connected, each with Forget, and Forget all under them.
  *
  * Every state comes from svc_periph; the screen redraws when its counter
- * moves, and the countdown once a second.
+ * moves, and the countdown once a second. Both follow the Bluetooth switch,
+ * which can move while the screen is open (the control centre): off ends the
+ * session, on makes the device visible.
  */
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +26,10 @@
 
 #define TICK_MS 250
 
+/* Bluetooth just switched on refuses to advertise until the co-processor's
+ * stack is up; for this long a refusal is asked again, not shown. */
+#define SETTLE_MS 6000
+
 #define C_TEXT  0xe6edf3
 #define C_MUTED 0x7d8590
 #define C_LINK  0x4c8dff
@@ -34,6 +40,19 @@
 static lv_timer_t *s_tick;
 static lv_obj_t *s_icon, *s_title, *s_big, *s_body, *s_foot, *s_bar, *s_again;
 static uint32_t s_seen_gen = UINT32_MAX;
+static bool s_bt_on;       /* the switch, as of the last tick */
+static uint32_t s_open_at; /* when this screen last asked to be visible */
+
+static bool settling(void)
+{
+    return lv_tick_elaps(s_open_at) < SETTLE_MS;
+}
+
+static void open_now(void)
+{
+    s_open_at = lv_tick_get();
+    svc_periph_open();
+}
 
 static void set(lv_obj_t *l, const char *text)
 {
@@ -60,7 +79,7 @@ static void draw(void)
     bool again = false;
     int pct = -1;
 
-    if (!os_radio_on(OS_RADIO_BT)) {
+    if (!s_bt_on) {
         snprintf(title, sizeof title, "%s", settings_d(D_BLE_OFF));
         body = settings_d(D_BLE_OFF_BODY);
         icon_colour = C_MUTED;
@@ -112,7 +131,7 @@ static void draw(void)
                 body = settings_d(D_BLE_FAILED_BODY);
                 icon_colour = C_RED;
                 again = true;
-            } else if (p->why == RID_LINK_PERIPH_WHY_RADIO) {
+            } else if (p->why == RID_LINK_PERIPH_WHY_RADIO && !settling()) {
                 snprintf(title, sizeof title, "%s", settings_d(D_BLE_BUSY));
                 body = settings_d(D_BLE_BUSY_BODY);
                 icon_colour = C_MUTED;
@@ -140,10 +159,23 @@ static void tick_cb(lv_timer_t *t)
     (void)t;
     svc_periph_state_t st;
     const uint32_t gen = svc_periph_get(&st);
-    /* The peer left while the screen is open: visible again, so the page can
-     * reconnect (a reload, a second device) without the person doing a thing. */
-    if (gen != s_seen_gen && st.p.state == RID_LINK_PERIPH_OFF && st.p.why == RID_LINK_PERIPH_WHY_GONE) {
-        svc_periph_open();
+    const bool bt_on = os_radio_on(OS_RADIO_BT);
+    if (bt_on != s_bt_on) {
+        s_bt_on = bt_on;
+        if (bt_on) {
+            open_now();
+        } else {
+            svc_periph_close();
+        }
+    } else if (bt_on && gen != s_seen_gen && st.p.state == RID_LINK_PERIPH_OFF) {
+        if (st.p.why == RID_LINK_PERIPH_WHY_GONE) {
+            /* The peer left while the screen is open: visible again, so the
+             * page can reconnect (a reload, a second device) without the
+             * person doing a thing. */
+            open_now();
+        } else if (st.p.why == RID_LINK_PERIPH_WHY_RADIO && settling()) {
+            svc_periph_open(); /* not open_now(): the time to settle is not renewed */
+        }
     }
     s_seen_gen = gen;
     draw();
@@ -152,7 +184,7 @@ static void tick_cb(lv_timer_t *t)
 static void again_cb(lv_event_t *e)
 {
     (void)e;
-    svc_periph_open();
+    open_now();
 }
 
 static lv_obj_t *centred(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
@@ -193,7 +225,8 @@ static void connect_create(lv_obj_t *root)
      * that times out locks, and a lock ends the session's access (and hides
      * the code and the countdown the person is reading). */
     os_power_wake_lock();
-    svc_periph_open();
+    s_bt_on = os_radio_on(OS_RADIO_BT);
+    open_now();
     s_seen_gen = UINT32_MAX;
     draw();
     s_tick = lv_timer_create(tick_cb, TICK_MS, NULL);

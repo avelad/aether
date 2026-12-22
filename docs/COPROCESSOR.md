@@ -250,8 +250,12 @@ relayed to the P4 over `rid_link`.
 - **Visible only on request.** It advertises only after `RID_LINK_REQ_PERIPH_START`,
   which the P4 sends when Settings › Bluetooth › Connect a computer or phone
   opens, for 5 minutes, and stops (`PERIPH_STOP`, connection dropped) when that
-  screen closes. It needs the BLE ear up, so Bluetooth must be on, and it is
-  refused while a GATT walk holds the one connection.
+  screen closes. The P4 asks only while the Bluetooth switch is on, and stops
+  it when the switch goes off with the screen open: this chip cannot tell,
+  because its BLE stack also runs for Remote ID, which only listens. It is
+  refused until the BLE stack is up and while a GATT walk holds the one
+  connection; the screen asks again for 6 s before it shows a refusal. Cutting
+  this chip's power ends the session on the P4's side too (`coproc_stop()`).
 - **Advertising.** Legacy PDUs through the extended-advertising API (instance
   1, 100 ms): flags and the 128-bit service UUID, the name (`Aether` and the
   last two bytes of the P4's MAC) in the scan response.

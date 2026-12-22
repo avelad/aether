@@ -363,6 +363,8 @@ bool coproc_start(void)
     return true;
 }
 
+static coproc_periph_cb s_on_periph;
+
 void coproc_stop(void)
 {
     if (s_essl) {
@@ -397,7 +399,15 @@ void coproc_stop(void)
     s_card.host.dma_aligned_buffer = NULL;
 
     board_coproc_power(false);
+    const bool was_up = s_up;
     s_up = false;
+
+    /* Whatever the peripheral was doing ended with the power, and the chip
+     * cannot say so itself. */
+    if (was_up && s_on_periph) {
+        const rid_link_periph_t off = {.state = RID_LINK_PERIPH_OFF, .why = RID_LINK_PERIPH_WHY_NONE};
+        s_on_periph(&off);
+    }
 }
 
 bool coproc_is_up(void)
@@ -436,7 +446,6 @@ typedef enum {
 static coproc_obs_cb s_on_obs;
 static coproc_eth_cb s_on_eth;
 static coproc_sta_cb s_on_sta;
-static coproc_periph_cb s_on_periph;
 static coproc_periph_data_cb s_on_periph_data;
 static rid_link_status_t s_status;
 static bool s_have_status;

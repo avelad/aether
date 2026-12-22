@@ -7,6 +7,7 @@
 #ifdef ESP_PLATFORM
 #include "coproc.h"
 #include "nvs.h"
+#include "os_svc.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
@@ -223,6 +224,11 @@ static void sim_state(void)
 void svc_periph_open(void)
 {
 #ifdef ESP_PLATFORM
+    /* The co-processor cannot tell: its BLE stack also runs for Remote ID,
+     * which only listens, with Bluetooth switched off. */
+    if (!os_radio_on(OS_RADIO_BT)) {
+        return;
+    }
     LOCK();
     s_want_start = true;
     s_want_stop = false;
