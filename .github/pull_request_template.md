@@ -17,7 +17,6 @@ measured and on which board. "It compiles" is not evidence. -->
 - [ ] UI changes checked in the simulator (`./sim/build/aether_sim --smoke`, `--audit-fonts`)
 - [ ] Docs describe the new state (and `docs/ROADMAP.md` if the status moved)
 - [ ] A `rid_link`/`odid` change also changes something under `coproc/firmware/`
-- [ ] AI-assisted commits carry a `Co-Authored-By` trailer
 
 <!-- A new or changed app under apps/ (docs/APPS-SDK.md §7); delete otherwise. -->
 - [ ] The app's `docs/apps/<ID>.md` says what it does, needs and does not do, and what was checked on which board
