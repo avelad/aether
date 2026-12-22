@@ -22,6 +22,7 @@
 #include "lvgl.h"
 #include "os_appdata.h"
 #include "os_i18n.h"
+#include "os_input.h"
 #include "os_metrics.h"
 #include "os_rf.h"
 #include "os_svc.h"
@@ -79,6 +80,7 @@ typedef struct {
     bool has_id;
     uint8_t channel;
     bool pinned;
+    char name[64];       /* the person's, up to SENSOR_NAME_MAX characters; "" for none */
     bool heard;          /* a pinned sensor may not have been, this time */
     sn_reading_t last;
     uint32_t freq_hz;
@@ -157,6 +159,7 @@ static sess_t *s_feeding;   /* whose burst the decoder callback is in */
 static lv_obj_t *s_root;
 static lv_timer_t *s_tick;
 static bool s_pending;
+static bool s_editing; /* the name field has the keyboard */
 static bool s_wide;
 static int s_tab = TAB_SENSORS;
 static int s_detail = -1;
@@ -172,6 +175,7 @@ static lv_obj_t *s_row_sub[SENSORS_MAX];
 #define SETTINGS_FILE    "settings"
 #define SETTINGS_VERSION 1
 #define PINNED_FILE      "pinned.txt"
+#define SENSOR_NAME_MAX         24
 
 static pref_t *pref_for(os_rf_chip_t chip)
 {
@@ -229,7 +233,8 @@ static sensor_t *sensor_add(sn_kind_t kind, const char *model, uint32_t id, bool
     return x;
 }
 
-/* One line a sensor: "W|T model|id|has_id|channel". */
+/* One line a sensor: "W|T model|id|has_id|channel|name", the name maybe empty
+ * (and absent in a file from before names). */
 static void pinned_load(void)
 {
     char path[160];
@@ -240,11 +245,17 @@ static void pinned_load(void)
     if (!fp) {
         return;
     }
-    char line[96];
+    char line[192];
     while (fgets(line, sizeof line, fp)) {
-        char *f[5] = {line};
+        for (char *p = line; *p; p++) {
+            if (*p == '\r' || *p == '\n') {
+                *p = '\0';
+                break;
+            }
+        }
+        char *f[6] = {line};
         int n = 1;
-        for (char *p = line; *p && n < 5; p++) {
+        for (char *p = line; *p && n < 6; p++) {
             if (*p == '|') {
                 *p = '\0';
                 f[n++] = p + 1;
@@ -257,6 +268,9 @@ static void pinned_load(void)
                                  f[3][0] == '1', (uint8_t)strtoul(f[4], NULL, 10));
         if (x) {
             x->pinned = true;
+            if (n == 6) {
+                snprintf(x->name, sizeof x->name, "%s", f[5]);
+            }
         }
     }
     fclose(fp);
@@ -275,8 +289,8 @@ static void pinned_save(void)
     for (int i = 0; i < s_sensor_count; i++) {
         const sensor_t *x = &s_sensors[i];
         if (x->pinned) {
-            fprintf(fp, "%c|%s|%lu|%d|%u\n", x->kind == SN_TYRE ? 'T' : 'W', x->model, (unsigned long)x->id,
-                    x->has_id ? 1 : 0, x->channel);
+            fprintf(fp, "%c|%s|%lu|%d|%u|%s\n", x->kind == SN_TYRE ? 'T' : 'W', x->model, (unsigned long)x->id,
+                    x->has_id ? 1 : 0, x->channel, x->name);
         }
     }
     fclose(fp);
@@ -929,6 +943,16 @@ static void sensor_title(const sensor_t *x, char *out, size_t cap)
     }
 }
 
+/* What the person called it, or what it is. */
+static void display_title(const sensor_t *x, char *out, size_t cap)
+{
+    if (x->name[0]) {
+        snprintf(out, cap, "%s", x->name);
+    } else {
+        sensor_title(x, out, cap);
+    }
+}
+
 static void row_sub_text(const sensor_t *x, char *out, size_t cap)
 {
     char id[24];
@@ -1082,7 +1106,7 @@ static void build_sensors(lv_obj_t *page)
             lv_obj_set_width(mid, LV_SIZE_CONTENT);
             lv_obj_set_flex_grow(mid, 1);
             char s[96];
-            sensor_title(x, s, sizeof s);
+            display_title(x, s, sizeof s);
             lv_obj_t *t = text(mid, s, &aether_font_26, C_TEXT);
             lv_obj_set_width(t, lv_pct(100));
             lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
@@ -1263,12 +1287,91 @@ static void big_value(lv_obj_t *parent, const char *label, const char *value, co
     lv_obj_set_style_pad_bottom(u, 12, LV_PART_MAIN);
 }
 
+/* The name, typed: OK keeps it, and a named sensor is pinned so the name is
+ * there the next time. The '|' that separates pinned.txt's fields becomes
+ * '/'. While the field is pressed or has the keyboard no rebuild replaces it. */
+static void request_render(void);
+
+static void name_store(lv_obj_t *ta)
+{
+    s_editing = false;
+    if (s_detail < 0 || s_detail >= s_sensor_count) {
+        return;
+    }
+    sensor_t *x = &s_sensors[s_detail];
+    char name[sizeof x->name];
+    snprintf(name, sizeof name, "%s", lv_textarea_get_text(ta));
+    for (char *p = name; *p; p++) {
+        if (*p == '|' || *p == '\n' || *p == '\r') {
+            *p = '/';
+        }
+    }
+    if (!strcmp(name, x->name)) {
+        return;
+    }
+    snprintf(x->name, sizeof x->name, "%s", name);
+    if (name[0] && !x->pinned && pinned_count() < PINNED_MAX) {
+        x->pinned = true;
+    }
+    if (x->pinned) {
+        pinned_save();
+    }
+    s_dirty = true;
+}
+
+static void name_cb(lv_event_t *e)
+{
+    lv_obj_t *ta = lv_event_get_target_obj(e);
+    switch (lv_event_get_code(e)) {
+    case LV_EVENT_PRESSED: /* from the press: a rebuild before the release loses the tap */
+    case LV_EVENT_FOCUSED:
+        s_editing = true;
+        break;
+    case LV_EVENT_PRESS_LOST:
+        if (!lv_obj_has_state(ta, LV_STATE_FOCUSED)) {
+            s_editing = false;
+        }
+        break;
+    case LV_EVENT_READY:
+        name_store(ta);
+        request_render();
+        break;
+    case LV_EVENT_DEFOCUSED:
+        name_store(ta);
+        break;
+    default:
+        break;
+    }
+}
+
+static void name_field(lv_obj_t *parent, sensor_t *x)
+{
+    text(parent, T(T_NAME), &aether_font_20, C_DIM);
+    lv_obj_t *ta = lv_textarea_create(parent);
+    lv_obj_set_width(ta, lv_pct(100));
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_max_length(ta, SENSOR_NAME_MAX);
+    lv_textarea_set_placeholder_text(ta, T(T_NAME_HINT));
+    lv_textarea_set_text(ta, x->name);
+    lv_obj_set_style_text_font(ta, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_height(ta, OS_ROW_MIN); /* the whole field is the target */
+    /* One line of aether_font_26 (32 px high), centred inside the border. */
+    lv_obj_set_style_pad_ver(ta, (OS_ROW_MIN - 32) / 2 - 6, LV_PART_MAIN);
+    os_input_bind(ta);
+    os_input_set_autocap(ta, true); /* after the bind: a name is prose */
+    lv_obj_add_event_cb(ta, name_cb, LV_EVENT_ALL, NULL);
+}
+
 static void build_detail(lv_obj_t *page, sensor_t *x)
 {
     lv_obj_t *list = scroller(page);
     char s[160];
-    sensor_title(x, s, sizeof s);
+    display_title(x, s, sizeof s);
     wrap_text(list, s, &aether_font_32, C_TEXT);
+    if (x->name[0]) {
+        sensor_title(x, s, sizeof s);
+        wrap_text(list, s, &aether_font_20, C_DIM);
+    }
     char id[24];
     fmt_id(x, id, sizeof id);
     if (x->heard) {
@@ -1338,10 +1441,11 @@ static void build_detail(lv_obj_t *page, sensor_t *x)
         fmt_ago(x->last_us, v, sizeof v);
         pair(right, T(T_LAST), v, C_TEXT);
     }
+    name_field(right, x);
     lv_obj_t *r = chips(right);
     chip(r, T(x->pinned ? T_UNPIN : T_PIN), A_PIN, (int)(x - s_sensors), x->pinned);
     if (!x->pinned) {
-        wrap_text(right, T(T_PIN_HELP), &aether_font_20, C_DIM);
+        wrap_text(right, T(x->name[0] ? T_PIN_HELP : T_NAME_HELP), &aether_font_20, C_DIM);
     }
 }
 
@@ -1435,6 +1539,9 @@ static void tick_cb(lv_timer_t *t)
     if (now - s_last_render_us < 1000000) {
         return;
     }
+    if (s_editing) {
+        return; /* a rebuild would take the field from under the keyboard */
+    }
     if (s_dirty) {
         request_render();
     } else {
@@ -1494,13 +1601,17 @@ static void act_cb(lv_event_t *e)
 static void on_resize(lv_event_t *e)
 {
     (void)e;
-    request_render();
+    /* The keyboard opening shrinks the view: the field it types into stays. */
+    if (!s_editing) {
+        request_render();
+    }
 }
 
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
     s_pending = false;
+    s_editing = false;
     s_tab = TAB_SENSORS;
     s_detail = -1;
     s_sensor_count = 0;
@@ -1552,6 +1663,7 @@ static bool on_back(void)
         return false;
     }
     s_detail = -1;
+    s_editing = false;
     request_render();
     return true;
 }

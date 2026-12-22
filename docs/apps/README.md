@@ -1006,7 +1006,7 @@ and 915 MHz, as an external app, the way rtl_433 hears them. It only listens.
   temperature, humidity or pressure, and a low battery.
 - Shows a sensor's values, their lowest and highest since the app opened with
   a line of every transmission, battery, signal and when it was last heard;
-  pins it so it is listed the next time.
+  names it, and pins it so it is listed the next time.
 - Decodes with Flipper's Weather Station protocols (26, OOK) and the TPMS
   Reader's (38, FSK and OOK), and lists every burst, decoded or not; saves an
   undecoded one as a Flipper RAW `.sub`.
@@ -1015,8 +1015,7 @@ and 915 MHz, as an external app, the way rtl_433 hears them. It only listens.
   alternating 433.92 and 868.3 MHz.
 
 **What it does not do**
-- Rename a sensor or log readings: the app API has no text input and no wall
-  clock.
+- Log readings over time: the app API has no wall clock.
 - Hear FSK tyre sensors without the keyboard's CC1101.
 - Send anything.
 

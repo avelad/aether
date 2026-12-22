@@ -3,7 +3,8 @@
 Weather stations and tyre pressure sensors around the device, as they send on
 315, 433.92, 868.3 and 915 MHz. An external app: it lives on the microSD, is
 released apart from Aether (`app-sensors-v<version>`) and listens through the
-app radio API, `os_rf.h` PULSES ([RADIO.md](../RADIO.md) §6). Its sources are
+app radio API, `os_rf.h` PULSES ([RADIO.md](../RADIO.md) §6); it needs app API
+1.4, for the name field. Its sources are
 `apps/sensors/`. It only listens: nothing is ever sent.
 
 ## 1. Screens
@@ -18,8 +19,11 @@ temperature and humidity (a station) or pressure and temperature (a tyre), or
 **A sensor.** Its main value in large type (a station's temperature; a tyre's
 pressure and temperature), the lowest and highest since the app opened with a
 line of every transmission, then humidity, battery, a pressed button, the
-signal in dBm and when it was last heard, and Pin. A pinned sensor is listed
-the next time the app opens, before it is heard. Back returns to the list.
+signal in dBm and when it was last heard; its name, typed on the touch
+keyboard or the keyboard accessory; and Pin. A named sensor is listed by its
+name, with what it is beneath, and is pinned so the name is there next time.
+A pinned sensor is listed the next time the app opens, before it is heard.
+Back returns to the list.
 
 **Signals.** Every burst the radios caught, newest first, decoded or not: a
 decoded one names its protocol, its bit count and the bits in hexadecimal; one
@@ -127,7 +131,6 @@ weather stations decode at either.
 
 ## 6. What it does not do
 
-- Rename a sensor: the app API has no text input yet.
 - Log readings over time or across sessions: there is no wall clock in the API.
 - Receive FSK on the LR2021 or the SX1262: PULSES gives them OOK only.
 - Send anything.
@@ -136,4 +139,4 @@ weather stations decode at either.
 
 In `/sdcard/appdata/sensors/`: `settings` (each radio's band and modulation),
 `pinned.txt` (one pinned sensor a line: kind, protocol, number, whether it has
-one, channel) and `burst_*.sub` (the saved bursts).
+one, channel, name) and `burst_*.sub` (the saved bursts).
