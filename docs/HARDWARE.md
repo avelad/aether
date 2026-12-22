@@ -857,6 +857,14 @@ Local changes to a submodule are kept as patches in
   Unstretched, neither panicked in 38 restarts each, so that run gives no
   natural rate. V1 also enters deep sleep and wakes on the timer with the
   channel held (2 of 2); V2 and the AIR are unmeasured.
+- **`esp_restart()` waits for the cache sync in flight.** ESP-IDF 5.5.5 resets
+  the other core wherever it is and then writes the L1 cache back. If the reset
+  caught that core inside `esp_cache_msync()`, the first write to the cache's
+  sync registers (`CACHE_SYNC_MAP`, `0x3ff1009c`) is a store access fault and
+  the restart ends as a panic. `board_restart()` registers a shutdown handler,
+  run after ESP-IDF's own, that takes the spinlock every sync runs under and
+  keeps it. Measured on V1 with the other core syncing without pause: **34 of
+  59** restarts panic without it, **0 of 58** with it.
 
 **API notes worth knowing.**
 

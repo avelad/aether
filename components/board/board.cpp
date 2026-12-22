@@ -38,7 +38,9 @@ extern "C" {
 #include "esp_timer.h"
 #include "esp_sleep.h"
 #include "esp_ota_ops.h"
+#include "esp_newlib.h"
 #include "esp_private/dw_gdma.h"
+#include "esp_private/esp_cache_private.h"
 #include "driver/jpeg_decode.h"
 #include "driver/jpeg_encode.h"
 #include "esp_heap_caps.h"
@@ -6667,6 +6669,39 @@ extern "C" bool board_prepare_power_off(void)
     return ok;
 }
 
+/* LET THE CACHE FINISH BEFORE THE OTHER CORE IS RESET.
+ *
+ * esp_restart() resets the other core wherever it is and then writes the L1
+ * cache back. A core reset inside esp_cache_msync() leaves the cache's sync
+ * registers refusing the next write, so Cache_WriteBack_All()'s first one
+ * (CACHE_SYNC_MAP, 0x3ff1009c) is a store access fault and the restart ends as
+ * a panic. It is the reset that does it: the same write next to a running or a
+ * stalled sync is fine (V1). Every esp_cache_msync() runs under one IDF
+ * spinlock, so taking it waits for the sync in flight and keeps the next from
+ * starting. It is never released: what follows is a reset.
+ *
+ * It has to be the LAST shutdown handler, because it leaves interrupts off and
+ * ESP-IDF's own handler, esp_sync_timekeeping_timers(), takes a mutex, which
+ * aborts there if the other core holds it. Handlers run from the last slot to
+ * the first and a registration takes the first free one, so IDF's gives up its
+ * slot to ours and is registered again behind it. */
+static void hold_cache_sync(void)
+{
+    esp_cache_sync_ops_enter_critical_section();
+}
+
+static void restart_after_cache_sync(void)
+{
+    const bool moved = esp_unregister_shutdown_handler(esp_sync_timekeeping_timers) == ESP_OK;
+    if (esp_register_shutdown_handler(hold_cache_sync) != ESP_OK) {
+        ESP_LOGW(TAG, "restart: cache sync not held");
+    }
+    if (moved && esp_register_shutdown_handler(esp_sync_timekeeping_timers) != ESP_OK) {
+        ESP_LOGW(TAG, "restart: clock not carried over");
+    }
+    esp_restart();
+}
+
 /* A RESTART THAT TAKES THE POWER AWAY, where the board can. See board.h.
  *
  * 5 s is LILYGO's number and it is a discharge time, not a guess at boot
@@ -6716,7 +6751,7 @@ extern "C" void board_restart(void)
         ESP_LOGE(TAG, "restart: driver shutdown incomplete -- restarting anyway");
     }
 #endif
-    esp_restart();
+    restart_after_cache_sync();
 }
 
 /* The scanner's yield hook. A code scan is a long compute run -- twenty
