@@ -9,7 +9,7 @@ listens: nothing is ever sent.
 
 ## 1. Screens
 
-**Meters.** One row per meter, in the order they were first heard: a bar in
+**Meters.** One row per meter, up to 200: a bar in
 the colour of what it measures, what it is and who made it, its number, the
 mode of its last frame, how long ago, the signal in dBm and its state:
 
@@ -22,7 +22,22 @@ mode of its last frame, how long ago, the signal in dBm and its state:
 | Unknown | Plain, in a layout this app does not read, or a compact frame waiting for its full one |
 | Damaged | Every frame so far had a block whose CRC failed: who sent it is known, its readings are not |
 
-Above the list, the radios listening, their modes and the count of meters.
+Above the list, the radios listening, their modes and the count of meters
+("6 of 59 meters" with a filter on), and two chips, on the tabs' row sideways:
+
+- **Filter** opens a sheet with the kinds of meter heard so far, each with how
+  many, and the state: all, with readings (Readable or Key OK) or encrypted
+  (Encrypted or Wrong key). The two add up. The chip says what is shown
+  ("Heat", or "Heat +1" with a state too). It is off each time the app opens:
+  it is about the meters around now. With no meter passing, the list says so
+  and offers *Show all*.
+- **Sort**: as first heard, strongest signal, last heard, kind and maker, or
+  number. It is kept in the settings. As first heard, a new meter only adds a
+  row at the end; any other order is worked out again every 5 s and not with
+  every frame, so that rows do not move under the finger. The rows are filled
+  again in place, which keeps the list where it was scrolled to, and a press
+  opens the meter that was in the row when the finger came down. Coming back
+  from a meter returns to its row.
 
 **A meter.** Its readings (a Techem layout's this period in large type with
 what else it sends, §4, or every value with its unit and what it is: the last
@@ -66,12 +81,20 @@ and again when the keyboard comes back.
 
 ## 3. Measured
 
-On V1, with the meters of a block of flats 20 to 30 m away through walls:
+On V1, with the meters of a block of flats 20 to 30 m away through walls, ten
+minutes on both boards at once:
 
 | Board | Radios | What it heard |
 |---|---|---|
-| SX1262 + keyboard | CC1101 and SX1262 at once, T1 and C1 | 45 to 52 meters within a few minutes. Techem Compact V heat meters (T1) Readable, with this and last period; Hydrometer water and hot-water meters behind Techem radio converters (C1, mode 7, ELL + AFL with its MAC + TPL) Encrypted |
-| LR2021, TFT panel | The LR2021's modem, C1 and T1 in turns | 21 meters in 200 s: the same Compact V meters Readable, the converters Encrypted. Several T1 meters at -93 to -105 dBm arrived only with a bad block, and show as Damaged until a clean frame comes |
+| SX1262 + keyboard | CC1101 and SX1262 at once, T1 and C1 | 77 meters. Techem Compact V heat meters and Sappel Izar water meters (T1) Readable; Hydrometer water and hot-water meters behind Techem radio converters (C1, mode 7, ELL + AFL with its MAC + TPL) Encrypted |
+| LR2021, TFT panel | The LR2021's modem, C1 and T1 in turns | 76 meters: the same Compact V and Izar meters Readable. Frames at -93 to -105 dBm often have a bad block, and a meter shows as Damaged until a clean one comes |
+
+All 1028 clean frames of the two readable kinds, from 16 Compact V and 63
+Izar meters, give the values of a decoder written apart from this one after
+wmbusmeters' `compact5` and `izar`. For the Compact V those are the values
+the board worked out; the Izar frames the board received were taken apart
+again by the same code on a computer. The values have not been compared with
+a meter's own display.
 
 ## 4. What it reads
 
@@ -207,6 +230,6 @@ reloads the file and opens every meter's last frame with it.
 
 ## 7. Settings and data
 
-`/sdcard/appdata/wmbus/settings`: a version byte, the LR2021's mode and the
-*Also listen with* switch. `keys.txt` beside it. Nothing else is written; the
-meters and frames are kept only while the app is open.
+`/sdcard/appdata/wmbus/settings`: a version byte, the LR2021's mode, the
+*Also listen with* switch and the list's order. `keys.txt` beside it. Nothing
+else is written; the meters and frames are kept only while the app is open.

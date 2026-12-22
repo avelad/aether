@@ -25,6 +25,7 @@
 #include "os_appdata.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_modal.h"
 #include "os_rf.h"
 #include "os_svc.h"
 #include "wm_frame.h"
@@ -48,12 +49,13 @@ static const char *T(int id)
 #define C_BAD    0xff7c8a
 
 #define OWNER        "wmbus"
-#define METERS_MAX   64
+#define METERS_MAX   200
 #define FRAMES_MAX   40
 #define KEYS_MAX     32
 #define SESSIONS_MAX 2
 #define ALT_US       (30 * 1000000LL) /* the LR2021 switches modes this often */
 #define TICK_MS      200
+#define REORDER_US   (5 * 1000000LL)  /* the list moves no more often than this */
 
 /* ------------------------------------------------------------------ state */
 
@@ -93,6 +95,19 @@ typedef struct {
 
 enum { TAB_METERS, TAB_FRAMES, TAB_KEYS };
 enum { LR_C1, LR_T1, LR_ALT };
+typedef enum { SORT_FIRST, SORT_SIGNAL, SORT_RECENT, SORT_KIND, SORT_NUMBER, SORT_COUNT } sort_t;
+typedef enum { SHOW_ALL, SHOW_READ, SHOW_LOCKED, SHOW_COUNT } show_t;
+
+/* A row of the list. Rows stay where they are and are filled with whichever
+ * meter comes there, so the list grows and is put in order without moving
+ * under the finger: the app API can neither move a widget nor read how far
+ * a list has scrolled. */
+typedef struct {
+    lv_obj_t *row, *bar, *title, *sub, *rssi, *state;
+    int meter;
+    int drawn;      /* the state its last label shows, or -1 */
+    uint32_t named; /* a hash of the title it shows */
+} row_t;
 
 static meter_t *s_meters; /* METERS_MAX, from the heap */
 static int s_meter_count;
@@ -110,6 +125,15 @@ static int64_t s_replan_us;
 static int s_lr_mode = LR_ALT;
 static bool s_also_lora;
 
+/* How the list is looked at. The order is a preference and is kept; a filter
+ * is about the meters around now and starts off each time. */
+static sort_t s_sort = SORT_FIRST;
+static show_t s_show = SHOW_ALL;
+static int s_medium = -1;           /* a wm_medium_t, or -1 for every one */
+static uint8_t s_order[METERS_MAX]; /* the meters shown, first to last */
+static int s_shown;
+static int64_t s_ordered_us;
+
 static lv_obj_t *s_root;
 static lv_timer_t *s_tick;
 static bool s_pending;
@@ -121,8 +145,14 @@ static int64_t s_last_render_us;
 
 /* Labels updated in place each second. */
 static lv_obj_t *s_status;
-static lv_obj_t *s_row_sub[METERS_MAX];
-static lv_obj_t *s_row_rssi[METERS_MAX];
+static lv_obj_t *s_list; /* the meters' list, or NULL when it is not on screen */
+static row_t *s_rows;    /* METERS_MAX, from the heap */
+static int s_row_count;
+static int s_pressed = -1; /* the meter under the finger when it came down */
+static int s_return_to = -1; /* the meter to come back to from its detail */
+static lv_obj_t *s_sheet; /* the filter or the order, while open */
+static lv_obj_t *s_medium_chip[WM_MEDIUM_COUNT + 1];
+static lv_obj_t *s_show_chip[SHOW_COUNT];
 
 /* -------------------------------------------------------------- settings */
 
@@ -132,18 +162,20 @@ static lv_obj_t *s_row_rssi[METERS_MAX];
 
 static void settings_load(void)
 {
-    uint8_t b[3];
-    if (os_appdata_read(SETTINGS_FILE, b, sizeof b) == (int)sizeof b && b[0] == SETTINGS_VERSION) {
+    uint8_t b[4];
+    const int n = os_appdata_read(SETTINGS_FILE, b, sizeof b);
+    if (n >= 3 && b[0] == SETTINGS_VERSION) {
         if (b[1] <= LR_ALT) {
             s_lr_mode = b[1];
         }
         s_also_lora = b[2] != 0;
+        s_sort = n > 3 && b[3] < SORT_COUNT ? (sort_t)b[3] : SORT_FIRST;
     }
 }
 
 static void settings_save(void)
 {
-    const uint8_t b[3] = {SETTINGS_VERSION, (uint8_t)s_lr_mode, (uint8_t)s_also_lora};
+    const uint8_t b[4] = {SETTINGS_VERSION, (uint8_t)s_lr_mode, (uint8_t)s_also_lora, (uint8_t)s_sort};
     os_appdata_write(SETTINGS_FILE, b, sizeof b);
 }
 
@@ -515,7 +547,7 @@ static void heard(const os_rf_rec_t *rec, const uint8_t *raw, size_t len)
         mt->f.m = mt->m;
         memcpy(mt->f.a, mt->a, sizeof mt->a);
     }
-    s_dirty = s_dirty || created || s_tab == TAB_FRAMES || s_detail == (int)(mt - s_meters);
+    s_dirty = s_dirty || (created && s_meter_count == 1) || s_tab == TAB_FRAMES || s_detail == (int)(mt - s_meters);
 }
 
 static void radio_tick(void)
@@ -626,7 +658,9 @@ static void group(lv_obj_t *parent, const char *s)
     lv_obj_set_style_pad_top(l, 16, LV_PART_MAIN);
 }
 
-typedef enum { A_TAB, A_METER, A_LRMODE, A_ALSO, A_RELOAD } action_t;
+typedef enum {
+    A_TAB, A_METER, A_LRMODE, A_ALSO, A_RELOAD, A_FILTER, A_ORDER, A_MEDIUM, A_SHOW, A_SORT, A_CLEAR
+} action_t;
 
 #define ACT(a, v) ((void *)(uintptr_t)(((uintptr_t)(a) << 16) | (uintptr_t)(v)))
 
@@ -644,6 +678,12 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bo
     lv_obj_add_event_cb(c, act_cb, LV_EVENT_CLICKED, ACT(a, v));
     lv_obj_center(text(c, label, &aether_font_26, active ? C_DARK : C_TEXT));
     return c;
+}
+
+static void chip_paint(lv_obj_t *c, bool active)
+{
+    lv_obj_set_style_bg_color(c, lv_color_hex(active ? C_ACCENT : C_BTN), LV_PART_MAIN);
+    lv_obj_set_style_text_color(lv_obj_get_child(c, 0), lv_color_hex(active ? C_DARK : C_TEXT), LV_PART_MAIN);
 }
 
 static lv_obj_t *chips(lv_obj_t *parent)
@@ -686,6 +726,88 @@ static lv_obj_t *scroller(lv_obj_t *parent)
     lv_obj_set_flex_grow(o, 1);
     lv_obj_set_height(o, lv_pct(100));
     return o;
+}
+
+/* -------------------------------------------------------- filter and order */
+
+static bool filtering(void)
+{
+    return s_medium >= 0 || s_show != SHOW_ALL;
+}
+
+static bool passes_show(const meter_t *mt, show_t show)
+{
+    const state_t st = meter_state(mt);
+    switch (show) {
+    case SHOW_READ: return st == ST_READABLE || st == ST_KEY_OK;
+    case SHOW_LOCKED: return st == ST_ENCRYPTED || st == ST_BAD_KEY;
+    default: return true;
+    }
+}
+
+static bool passes(const meter_t *mt)
+{
+    return (s_medium < 0 || (int)meter_medium(mt) == s_medium) && passes_show(mt, s_show);
+}
+
+/* The number as it is printed: its bytes come last first. */
+static int cmp_number(const uint8_t *a, const uint8_t *b)
+{
+    for (int i = 3; i >= 0; i--) {
+        if (a[i] != b[i]) {
+            return a[i] < b[i] ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+static int cmp_meters(const void *pa, const void *pb)
+{
+    const int ia = *(const uint8_t *)pa;
+    const int ib = *(const uint8_t *)pb;
+    const meter_t *x = &s_meters[ia];
+    const meter_t *y = &s_meters[ib];
+    int c = 0;
+    if (s_sort == SORT_SIGNAL) {
+        c = y->rssi_x2 - x->rssi_x2;
+    } else if (s_sort == SORT_RECENT) {
+        c = (y->last_us > x->last_us) - (y->last_us < x->last_us);
+    } else if (s_sort == SORT_KIND || s_sort == SORT_NUMBER) {
+        uint16_t mx;
+        uint16_t my;
+        const uint8_t *ax;
+        const uint8_t *ay;
+        wm_meter_address(&x->f, &mx, &ax);
+        wm_meter_address(&y->f, &my, &ay);
+        if (s_sort == SORT_KIND) {
+            c = (int)meter_medium(x) - (int)meter_medium(y);
+            c = c ? c : (int)mx - (int)my;
+            c = c ? c : memcmp(ax + 4, ay + 4, 2); /* version and type: the model */
+        }
+        c = c ? c : cmp_number(ax, ay);
+    }
+    return c ? c : ia - ib; /* then as they were first heard */
+}
+
+/* Which meters are shown and where. In the order they were first heard a new
+ * one only adds a row; any other order would move under the finger with every
+ * frame, so it is worked out again every few seconds, or at once when asked. */
+static void order_meters(bool now)
+{
+    const int64_t t = esp_timer_get_time();
+    if (!now && s_sort != SORT_FIRST && t - s_ordered_us < REORDER_US) {
+        return;
+    }
+    s_ordered_us = t;
+    s_shown = 0;
+    for (int i = 0; i < s_meter_count; i++) {
+        if (passes(&s_meters[i])) {
+            s_order[s_shown++] = (uint8_t)i;
+        }
+    }
+    if (s_sort != SORT_FIRST) {
+        qsort(s_order, (size_t)s_shown, sizeof s_order[0], cmp_meters);
+    }
 }
 
 /* --------------------------------------------------------------- the texts */
@@ -745,7 +867,9 @@ static void status_text(char *out, size_t cap)
         snprintf(out, cap, "%s", T(T_NO_RADIO));
         return;
     }
-    if (s_meter_count == 1) {
+    if (filtering()) {
+        snprintf(out, cap, T(T_STATUS_SHOWN), radios, s_shown, s_meter_count);
+    } else if (s_meter_count == 1) {
         snprintf(out, cap, T(T_STATUS_ONE), radios);
     } else {
         snprintf(out, cap, T(T_STATUS), radios, s_meter_count);
@@ -763,61 +887,216 @@ static void row_sub_text(const meter_t *mt, char *out, size_t cap)
 
 /* ----------------------------------------------------------------- screens */
 
+static void set_text(lv_obj_t *l, const char *s)
+{
+    if (strcmp(lv_label_get_text(l), s) != 0) {
+        lv_label_set_text(l, s);
+    }
+}
+
+static void row_create(row_t *r, int slot)
+{
+    lv_obj_t *row = lv_button_create(s_list);
+    lv_obj_set_style_bg_color(row, lv_color_hex(C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
+    lv_obj_set_style_pad_left(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(row, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(row, act_cb, LV_EVENT_PRESSED, ACT(A_METER, slot));
+    lv_obj_add_event_cb(row, act_cb, LV_EVENT_CLICKED, ACT(A_METER, slot));
+
+    r->bar = box(row, 0, 4);
+    lv_obj_set_clickable(r->bar, false);
+    lv_obj_set_size(r->bar, 8, 64);
+
+    lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+    lv_obj_set_width(mid, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(mid, 1);
+    r->title = text(mid, "", &aether_font_26, C_TEXT);
+    lv_obj_set_width(r->title, lv_pct(100));
+    lv_label_set_long_mode(r->title, LV_LABEL_LONG_DOT);
+    r->sub = text(mid, "", &aether_font_20, C_DIM);
+    lv_obj_set_width(r->sub, lv_pct(100));
+    lv_label_set_long_mode(r->sub, LV_LABEL_LONG_WRAP);
+
+    lv_obj_t *right = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+    lv_obj_set_width(right, LV_SIZE_CONTENT);
+    lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    r->rssi = text(right, "", &aether_font_26, C_TEXT);
+    r->state = text(right, "", &aether_font_20, C_DIM);
+    r->row = row;
+    r->meter = -1;
+    r->drawn = -1;
+    r->named = 0;
+}
+
+static void row_fill(row_t *r, int meter)
+{
+    const meter_t *mt = &s_meters[meter];
+    char s[96];
+    r->meter = meter;
+    /* By its hash: a label cut with dots does not give its text back. */
+    meter_title(mt, s, sizeof s);
+    uint32_t h = 2166136261u; /* FNV-1a */
+    for (const char *p = s; *p; p++) {
+        h = (h ^ (uint8_t)*p) * 16777619u;
+    }
+    if (h != r->named) {
+        r->named = h;
+        lv_label_set_text(r->title, s);
+        lv_obj_set_style_bg_color(r->bar, lv_color_hex(MEDIUM_C[meter_medium(mt)]), LV_PART_MAIN);
+    }
+    row_sub_text(mt, s, sizeof s);
+    set_text(r->sub, s);
+    fmt_num(mt->rssi_x2 / 2.0, 0, s, sizeof s);
+    snprintf(s + strlen(s), sizeof s - strlen(s), " dBm");
+    set_text(r->rssi, s);
+    const state_t st = meter_state(mt);
+    if ((int)st != r->drawn) {
+        r->drawn = (int)st;
+        lv_label_set_text(r->state, T(STATE_T[st]));
+        lv_obj_set_style_text_color(r->state, lv_color_hex(STATE_C[st]), LV_PART_MAIN);
+    }
+}
+
+/* The rows brought up to date, one for each meter shown. */
+static void list_fill(void)
+{
+    while (s_row_count > s_shown) {
+        lv_obj_delete(s_rows[--s_row_count].row);
+    }
+    for (int i = 0; i < s_shown; i++) {
+        if (i == s_row_count) {
+            row_create(&s_rows[s_row_count++], i);
+        }
+        row_fill(&s_rows[i], s_order[i]);
+    }
+}
+
+static int kind_name(void)
+{
+    static const int SHOW_T[SHOW_COUNT] = {T_FILTER, T_F_READ, T_F_LOCKED};
+    return s_medium >= 0 ? MEDIUM_T[s_medium] : SHOW_T[s_show];
+}
+
+/* The filter and the order in force, each on the chip that changes it. */
+static void list_chips(lv_obj_t *r)
+{
+    static const int SHORT_T[SORT_COUNT] = {T_SORT, T_S_SIGNAL, T_S_RECENT, T_S_KIND, T_S_NUMBER};
+    char s[96];
+    if (s_medium >= 0 && s_show != SHOW_ALL) {
+        snprintf(s, sizeof s, "%s +1", T(kind_name()));
+    } else {
+        snprintf(s, sizeof s, "%s", T(kind_name()));
+    }
+    lv_obj_set_style_pad_hor(chip(r, s, A_FILTER, 0, filtering()), 16, LV_PART_MAIN);
+    if (s_sort == SORT_FIRST) {
+        snprintf(s, sizeof s, "%s", T(T_SORT));
+    } else {
+        snprintf(s, sizeof s, T(T_SORTED), T(SHORT_T[s_sort]));
+    }
+    lv_obj_set_style_pad_hor(chip(r, s, A_ORDER, 0, s_sort != SORT_FIRST), 16, LV_PART_MAIN);
+}
+
 static void build_meters(lv_obj_t *page)
 {
     lv_obj_t *list = scroller(page);
-    memset(s_row_sub, 0, sizeof s_row_sub);
-    memset(s_row_rssi, 0, sizeof s_row_rssi);
     if (s_meter_count == 0) {
         lv_obj_t *c = card(list);
         text(c, T(T_LISTENING), &aether_font_26, C_TEXT);
         wrap_text(c, T(T_LISTENING_SUB), &aether_font_20, C_DIM);
         return;
     }
-    /* In the order they were first heard: a signal changes with every
-     * frame, and a list sorted by it would move under the finger. */
-    for (int idx = 0; idx < s_meter_count; idx++) {
-        const meter_t *mt = &s_meters[idx];
-        lv_obj_t *row = lv_button_create(list);
-        lv_obj_set_style_bg_color(row, lv_color_hex(C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-        lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
-        lv_obj_set_width(row, lv_pct(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
-        lv_obj_set_style_pad_left(row, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_right(row, 24, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
-        lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_add_event_cb(row, act_cb, LV_EVENT_CLICKED, ACT(A_METER, idx));
+    if (s_shown == 0) {
+        lv_obj_t *c = card(list);
+        wrap_text(c, T(T_F_NONE), &aether_font_26, C_TEXT);
+        chip(chips(c), T(T_F_CLEAR), A_CLEAR, 0, false);
+        return;
+    }
+    s_list = list;
+    list_fill();
+    for (int i = 0; i < s_shown && s_return_to >= 0; i++) {
+        if (s_order[i] == s_return_to) {
+            lv_obj_update_layout(list);
+            lv_obj_scroll_to_view(s_rows[i].row, LV_ANIM_OFF);
+        }
+    }
+    s_return_to = -1;
+}
 
-        lv_obj_t *bar = box(row, MEDIUM_C[meter_medium(mt)], 4);
-        lv_obj_set_clickable(bar, false);
-        lv_obj_set_size(bar, 8, 64);
+static void sheet_gone(lv_event_t *e)
+{
+    (void)e;
+    s_sheet = NULL;
+}
 
-        lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
-        lv_obj_set_width(mid, LV_SIZE_CONTENT);
-        lv_obj_set_flex_grow(mid, 1);
-        char s[96];
-        meter_title(mt, s, sizeof s);
-        lv_obj_t *t = text(mid, s, &aether_font_26, C_TEXT);
-        lv_obj_set_width(t, lv_pct(100));
-        lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-        row_sub_text(mt, s, sizeof s);
-        s_row_sub[idx] = text(mid, s, &aether_font_20, C_DIM);
-        lv_obj_set_width(s_row_sub[idx], lv_pct(100));
-        lv_label_set_long_mode(s_row_sub[idx], LV_LABEL_LONG_WRAP);
+static lv_obj_t *sheet_open(int heading)
+{
+    lv_obj_t *c = os_modal_open(OS_MODAL_SHEET);
+    s_sheet = c; /* after the open: it closes the one before */
+    lv_obj_add_event_cb(c, sheet_gone, LV_EVENT_DELETE, NULL);
+    text(c, T(heading), &aether_font_26, C_TEXT);
+    return c;
+}
 
-        lv_obj_t *right = flex(row, LV_FLEX_FLOW_COLUMN, 4);
-        lv_obj_set_width(right, LV_SIZE_CONTENT);
-        lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-        char r[24];
-        fmt_num(mt->rssi_x2 / 2.0, 0, r, sizeof r);
-        s_row_rssi[idx] = text(right, r, &aether_font_26, C_TEXT);
-        const state_t st = meter_state(mt);
-        text(right, T(STATE_T[st]), &aether_font_20, STATE_C[st]);
+static void filter_paint(void)
+{
+    for (int i = 0; i <= WM_MEDIUM_COUNT; i++) {
+        if (s_medium_chip[i]) {
+            chip_paint(s_medium_chip[i], s_medium == i - 1);
+        }
+    }
+    for (int i = 0; i < SHOW_COUNT; i++) {
+        chip_paint(s_show_chip[i], (int)s_show == i);
+    }
+}
+
+/* What there is to choose from: the kinds heard so far, each with how many. */
+static void filter_open(void)
+{
+    int count[WM_MEDIUM_COUNT] = {0};
+    int by_show[SHOW_COUNT] = {0};
+    for (int i = 0; i < s_meter_count; i++) {
+        count[meter_medium(&s_meters[i])]++;
+        for (int k = 0; k < SHOW_COUNT; k++) {
+            by_show[k] += passes_show(&s_meters[i], (show_t)k);
+        }
+    }
+    lv_obj_t *c = sheet_open(T_FILTER);
+    char s[96];
+    group(c, T(T_F_KIND));
+    lv_obj_t *r = chips(c);
+    snprintf(s, sizeof s, "%s · %d", T(T_F_ALL), s_meter_count);
+    s_medium_chip[0] = chip(r, s, A_MEDIUM, 0, s_medium < 0);
+    for (int i = 0; i < WM_MEDIUM_COUNT; i++) {
+        s_medium_chip[i + 1] = NULL;
+        if (count[i] || s_medium == i) {
+            snprintf(s, sizeof s, "%s · %d", T(MEDIUM_T[i]), count[i]);
+            s_medium_chip[i + 1] = chip(r, s, A_MEDIUM, i + 1, s_medium == i);
+        }
+    }
+    group(c, T(T_F_STATE));
+    r = chips(c);
+    static const int SHOW_T[SHOW_COUNT] = {T_F_ALL, T_F_READ, T_F_LOCKED};
+    for (int i = 0; i < SHOW_COUNT; i++) {
+        snprintf(s, sizeof s, "%s · %d", T(SHOW_T[i]), by_show[i]);
+        s_show_chip[i] = chip(r, s, A_SHOW, i, (int)s_show == i);
+    }
+}
+
+static void sort_open(void)
+{
+    static const int SORT_T[SORT_COUNT] = {T_BY_FIRST, T_BY_SIGNAL, T_BY_RECENT, T_BY_KIND, T_BY_NUMBER};
+    lv_obj_t *r = chips(sheet_open(T_SORT));
+    for (int i = 0; i < SORT_COUNT; i++) {
+        chip(r, T(SORT_T[i]), A_SORT, i, (int)s_sort == i);
     }
 }
 
@@ -1375,8 +1654,8 @@ static void render(void)
     }
     lv_obj_clean(s_root);
     s_status = NULL;
-    memset(s_row_sub, 0, sizeof s_row_sub);
-    memset(s_row_rssi, 0, sizeof s_row_rssi);
+    s_list = NULL;
+    s_row_count = 0;
     lv_obj_set_scrollable(s_root, false);
     lv_obj_update_layout(s_root);
     const int w = lv_obj_get_width(s_root);
@@ -1397,6 +1676,7 @@ static void render(void)
         return;
     }
     s_detail = -1;
+    order_meters(true);
     lv_obj_t *tabs = chips(page);
     lv_obj_set_style_pad_top(tabs, 0, LV_PART_MAIN);
     /* Tighter than an option chip, so the three fit one row on the TFT's
@@ -1407,9 +1687,20 @@ static void render(void)
         lv_obj_t *t = chip(tabs, T(tab_t[i]), A_TAB, tab_v[i], s_tab == tab_v[i]);
         lv_obj_set_style_pad_hor(t, 16, LV_PART_MAIN);
     }
+    const bool looking = s_tab == TAB_METERS && s_meter_count > 0;
+    if (looking && s_wide) {
+        /* Sideways the height is short: on the tabs' row, at its far end. */
+        lv_obj_t *gap = flex(tabs, LV_FLEX_FLOW_ROW, 0);
+        lv_obj_set_width(gap, 1);
+        lv_obj_set_flex_grow(gap, 1);
+        list_chips(tabs);
+    }
     char st[160];
     status_text(st, sizeof st);
     s_status = wrap_text(page, st, &aether_font_20, C_DIM);
+    if (looking && !s_wide) {
+        list_chips(chips(page));
+    }
     switch (s_tab) {
     case TAB_FRAMES: build_frames(page); break;
     case TAB_KEYS: build_keys(page); break;
@@ -1431,24 +1722,24 @@ static void request_render(void)
     }
 }
 
-/* Each second: the ages and signals in place; a rebuild when the list grew
- * or the frames tab has new ones (not more than once a second). */
+/* Each second: the count, the ages, the signals and the meters that came,
+ * in place. */
 static void refresh_in_place(void)
 {
-    char s[160];
-    if (s_status) {
-        status_text(s, sizeof s);
-        lv_label_set_text(s_status, s);
+    if (s_tab == TAB_METERS && s_detail < 0) {
+        order_meters(false);
+        if (s_meter_count > 0 && (s_shown == 0) != (s_list == NULL)) {
+            request_render(); /* the first to pass the filter, or the last to */
+            return;
+        }
     }
-    for (int i = 0; i < s_meter_count; i++) {
-        if (s_row_sub[i]) {
-            row_sub_text(&s_meters[i], s, sizeof s);
-            lv_label_set_text(s_row_sub[i], s);
-        }
-        if (s_row_rssi[i]) {
-            fmt_num(s_meters[i].rssi_x2 / 2.0, 0, s, sizeof s);
-            lv_label_set_text(s_row_rssi[i], s);
-        }
+    if (s_status) {
+        char s[160];
+        status_text(s, sizeof s);
+        set_text(s_status, s);
+    }
+    if (s_list) {
+        list_fill();
     }
 }
 
@@ -1480,7 +1771,36 @@ static void act_cb(lv_event_t *e)
         s_tab = v;
         break;
     case A_METER:
-        s_detail = v;
+        /* The row can be another meter's by the time the finger lifts. */
+        if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
+            s_pressed = s_rows[v].meter;
+            return;
+        }
+        s_detail = s_pressed >= 0 ? s_pressed : s_rows[v].meter;
+        s_pressed = -1;
+        break;
+    case A_FILTER:
+        filter_open();
+        return;
+    case A_ORDER:
+        sort_open();
+        return;
+    case A_MEDIUM:
+        s_medium = v - 1;
+        filter_paint();
+        break;
+    case A_SHOW:
+        s_show = (show_t)v;
+        filter_paint();
+        break;
+    case A_CLEAR:
+        s_medium = -1;
+        s_show = SHOW_ALL;
+        break;
+    case A_SORT:
+        s_sort = (sort_t)v;
+        settings_save();
+        os_modal_close();
         break;
     case A_LRMODE:
         s_lr_mode = v;
@@ -1520,12 +1840,18 @@ static void on_create(lv_obj_t *root)
     s_detail = -1;
     s_meter_count = 0;
     s_heard_head = s_heard_count = 0;
+    s_medium = -1;
+    s_show = SHOW_ALL;
+    s_sort = SORT_FIRST;
+    s_shown = 0;
+    s_pressed = s_return_to = -1;
     s_meters = calloc(METERS_MAX, sizeof *s_meters);
+    s_rows = calloc(METERS_MAX, sizeof *s_rows);
     s_heard = calloc(FRAMES_MAX, sizeof *s_heard);
     s_now = calloc(1, sizeof *s_now);
     settings_load();
     keys_load();
-    if (s_meters && s_heard && s_now) {
+    if (s_meters && s_rows && s_heard && s_now) {
         radios_plan();
     }
     render();
@@ -1543,11 +1869,17 @@ static void on_destroy(void)
         lv_async_call_cancel(render_async, NULL);
         s_pending = false;
     }
+    if (s_sheet) {
+        os_modal_close();
+    }
     radios_stop();
     free(s_meters);
+    free(s_rows);
     free(s_heard);
     free(s_now);
     s_meters = NULL;
+    s_rows = NULL;
+    s_list = NULL;
     s_heard = NULL;
     s_now = NULL;
     s_root = NULL;
@@ -1558,6 +1890,7 @@ static bool on_back(void)
     if (s_detail < 0) {
         return false;
     }
+    s_return_to = s_detail;
     s_detail = -1;
     request_render();
     return true;

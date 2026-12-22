@@ -751,7 +751,7 @@ from the firmware.
 
 | Item | State | Notes |
 |---|---|---|
-| Loader (`os_appload`) | ✅ | ELF from the card, code through an executable alias of PSRAM pages with the PMP left on, imports resolved only against API 1.3 (291 names, `sdk/api_symbols.csv`); 4–12 ms for the probe on V1 |
+| Loader (`os_appload`) | ✅ | ELF from the card, code through an executable alias of PSRAM pages with the PMP left on, imports resolved only against API 1.4 (300 names, `sdk/api_symbols.csv`; 1.4 adds text entry, `os_input.h`); 4–12 ms for the probe on V1 |
 | Home tiles from manifests | ✅ | Name in six languages, colour, image icon (Home, shade, status chip), `requires` capabilities; no limit on how many |
 | Resource tracking | ✅ | Leaked task, timer, top-layer object, file and heap block released on close (V1) |
 | Refusals | ✅ | Missing symbol named on screen; newer API stated (V1) |

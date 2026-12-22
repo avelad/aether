@@ -19,6 +19,7 @@ os_audio.h
 os_core.h
 os_haptic.h
 os_i18n.h
+os_input.h
 os_modal.h
 os_notify.h
 os_power.h

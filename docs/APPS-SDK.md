@@ -65,8 +65,9 @@ AETHER_APP(APP)
 An app may call only the names in `sdk/api_symbols.csv`: LVGL, the C library
 subset an app needs, FreeRTOS tasks, queues and delays, its data files, NVS
 under its own id, notifications, the wake lock, the board queries behind
-the capabilities, and receiving with the sub-GHz radios and the
-co-processor's raw bursts (`os_rf.h`). The build fails on any other name, and says which.
+the capabilities, text entry (`os_input.h`), and receiving with the sub-GHz
+radios and the co-processor's raw bursts (`os_rf.h`). The build fails on any
+other name, and says which.
 
 Two apps in `apps/` show the whole of it: `2048` is the small one — a game
 played by swiping, with its rules in their own file and host tests, and its
@@ -90,6 +91,29 @@ whole file atomically, even on FAT; streams and large files take a path from
 so a later release can read an older file or ignore it
 ([EXTERNAL-APPS §11](apps/EXTERNAL-APPS.md)). NVS opens only the namespace
 named as the app's id.
+
+**Text is typed into an `lv_textarea` bound with `os_input.h`** (API 1.4).
+Binding registers the field; a tap or `os_input_focus()` opens the shared
+keyboard on it, and the keyboard accessory types into the same field:
+
+```c
+#include "os_input.h"
+
+lv_obj_t *name = lv_textarea_create(root);
+lv_textarea_set_one_line(name, true);
+lv_textarea_set_max_length(name, 24);
+os_input_bind(name);                 /* os_input_bind_multiline(), _number() */
+os_input_set_autocap(name, true);    /* after the last bind: a label is prose */
+lv_obj_add_event_cb(name, saved, LV_EVENT_READY, NULL);   /* OK or Enter */
+...
+const char *text = lv_textarea_get_text(name);
+```
+
+Turn capitalization on for names, labels and messages and leave it off for
+passwords, addresses, keys and search queries; a multiline field has it on
+and no OK key, so its app calls `os_input_hide()` when the person is done
+([APP-PATTERN §Text input and focus](APP-PATTERN.md)). A field needs no
+unbinding: deleting it, or closing the app, releases it.
 
 It is written the way a built-in app is, so the firmware's rules apply:
 
@@ -158,7 +182,7 @@ The API has a version, `major.minor`, in `sdk/include/aether/app.h`, and
 `sdk/api_symbols.csv` says in which version each name came (`since`).
 
 - **A minor adds names.** The table only grows, and a new name's `since` is
-  the new version. A firmware of API 1.3 opens every app built for 1.0 to 1.3.
+  the new version. A firmware of API 1.4 opens every app built for 1.0 to 1.4.
 - **A major removes or changes names.** Removing a name, or changing a
   function's signature or a structure an app sees, starts a new major at
   minor 0. A firmware opens only apps of its own major: an app built for 1.x
