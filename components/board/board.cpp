@@ -48,6 +48,8 @@ extern "C" {
 #include "esp_cache.h"
 #include "esp_memory_utils.h"
 #include "esp_vfs_fat.h"
+#include "sd_protocol_defs.h"
+#include "diskio_impl.h"
 #include "diskio_sdmmc.h"
 #include "ff.h"
 #include "driver/gpio.h"
@@ -607,6 +609,27 @@ extern "C" bool board_sd_mounted(void)
 }
 
 static volatile bool s_card_closing;   /* see __wrap_esp_vfs_fat_sdcard_unmount() */
+static sdmmc_card_t *s_card;           /* mounted; set and cleared by the wraps */
+
+/* Whether the card answers and can take a transfer. An answer alone is not
+ * enough: a card that lost its supply for a moment can keep replying while stuck
+ * in the middle of a transfer, and then every read fails until it is powered
+ * again. The host runs one transaction at a time, so none is open here. */
+static bool card_alive(void)
+{
+    sdmmc_command_t cmd = {};
+    cmd.opcode = MMC_SEND_STATUS;
+    cmd.arg = MMC_ARG_RCA(s_card->rca);
+    cmd.flags = SCF_CMD_AC | SCF_RSP_R1;
+    cmd.timeout_ms = 1000;
+    if (s_card->host.do_transaction(s_card->host.slot, &cmd) != ESP_OK || cmd.error != ESP_OK) {
+        return false;
+    }
+    constexpr uint32_t kSendingData = 5;
+    constexpr uint32_t kReceivingData = 6;
+    const uint32_t state = MMC_R1_CURRENT_STATE(cmd.response);
+    return state != kSendingData && state != kReceivingData;
+}
 
 extern "C" bool board_sd_poll(void)
 {
@@ -618,27 +641,21 @@ extern "C" bool board_sd_poll(void)
         return false;      /* shutting down: it must not come back */
     }
     if (s_info.sd_mounted) {
-        /* No card-detect line: the only cheap symptom of removal is the mount
-         * point going away. */
-        struct stat st;
-        if (stat("/sdcard", &st) != 0) {
-            ESP_LOGW(TAG, "microSD went away — unmounting");
-            /* THROUGH THE DRIVER, NOT esp_vfs_fat_sdmmc_unmount().
-             *
-             * The global unmount frees the sdmmc_card_t the driver is still
-             * holding in sd_card_, and the driver never hears of it:
-             *
-             *   The card's power enable would stay on. DeinitSdmmc() is what
-             *   raises kSdPowerEn.
-             *
-             *   Re-inserting the card would fail for good. InitSdmmc() begins
-             *   with `if (sd_card_ != nullptr && !DeinitSdmmc()) return false;`
-             *   so every retry would unmount a pointer already freed — a
-             *   use-after-free on the happy path of taking a card out and
-             *   putting it back. */
-            drv.DeinitSdmmc();
-            s_info.sd_mounted = false;
-            next_try_us = esp_timer_get_time() + 1000000;
+        /* No card-detect line, so ask the card itself. stat("/sdcard") would
+         * not do: ESP-IDF answers for the root of a volume without touching
+         * the card. Two misses in a row, so one bad reply is not a removal. */
+        static int misses = 0;
+        misses = card_alive() ? 0 : misses + 1;
+        if (misses >= 2) {
+            ESP_LOGW(TAG, "microSD went away");
+            /* Through the driver: it owns the sdmmc_card_t and cuts the card's
+             * power. False while a file operation holds the volume; the next
+             * poll tries again. */
+            if (drv.DeinitSdmmc()) {
+                misses = 0;
+                s_info.sd_mounted = false;
+                next_try_us = esp_timer_get_time() + 1000000;
+            }
         }
         return s_info.sd_mounted;
     }
@@ -656,35 +673,125 @@ extern "C" bool board_sd_poll(void)
     return s_info.sd_mounted;
 }
 
-/* THE CARD IS CLOSED FOR GOOD AT SHUTDOWN, NOT UNMOUNTED.
+/* THE VOLUME IS NEVER UNMOUNTED: it is parked, and a returning card is brought
+ * up under it.
  *
- * Any task may be inside a file operation when the shutdown reaches the card,
- * and esp_vfs_fat_sdcard_unmount() frees the volume's mutexes and its context
- * under it: an assert in spinlock_acquire() or _lock_close() that cuts the
- * shutdown short. Unmounting would save nothing either -- f_mount(NULL) writes
- * nothing to the card.
+ * Any task may be inside a file operation when the card is pulled or the system
+ * shuts down, and esp_vfs_fat_sdcard_unmount() frees the volume's mutexes and
+ * its context under it: an assert in spinlock_acquire() or _lock_close().
+ * Unmounting would save nothing either -- f_mount(NULL) writes nothing.
  *
  * FatFs runs every operation under one mutex per volume, so taking it waits for
- * the operation in flight, and keeping it holds the others where they are until
- * the reset. Only then does the host go; nothing is freed. The driver calls the
- * unmount itself (SdCard::Deinit()), hence the --wrap in CMakeLists.txt. A card
- * pulled while running still takes ESP-IDF's path. */
-extern "C" esp_err_t __real_esp_vfs_fat_sdcard_unmount(const char *base_path, sdmmc_card_t *card);
+ * the operation in flight. From there:
+ *
+ *   Card pulled: the disk behind the volume is swapped for one that is never
+ *   ready. Open files and new calls get an error, nothing is freed, and
+ *   __wrap_esp_vfs_fat_sdmmc_mount() swaps the real disk back in.
+ *
+ *   Shutdown: the mutex is kept, which holds everyone where they are until the
+ *   reset.
+ *
+ * The driver calls ESP-IDF itself (SdCard), hence the --wrap in CMakeLists.txt. */
+static sdmmc_card_t *s_parked_card;   /* its volume is registered, with no disk */
+
+static DSTATUS no_disk_status(BYTE) { return STA_NOINIT | STA_NODISK; }
+static DRESULT no_disk_read(BYTE, BYTE *, uint32_t, UINT) { return RES_NOTRDY; }
+static DRESULT no_disk_write(BYTE, const BYTE *, uint32_t, UINT) { return RES_NOTRDY; }
+static DRESULT no_disk_ioctl(BYTE, BYTE, void *) { return RES_NOTRDY; }
+static const ff_diskio_impl_t kNoDisk = {
+    .init = no_disk_status,
+    .status = no_disk_status,
+    .read = no_disk_read,
+    .write = no_disk_write,
+    .ioctl = no_disk_ioctl,
+};
+
+static void card_host_deinit(const sdmmc_host_t &host)
+{
+    if (host.flags & SDMMC_HOST_FLAG_DEINIT_ARG) {
+        host.deinit_p(host.slot);
+    } else {
+        host.deinit();
+    }
+}
+
+/* Has FatFs look at the volume, reading its boot sector if it is not mounted. */
+static FRESULT volume_probe(BYTE volume)
+{
+    const char root[] = {(char)('0' + volume), ':', '/', 0};
+    FF_DIR dir;
+    const FRESULT res = f_opendir(&dir, root);
+    if (res == FR_OK) {
+        f_closedir(&dir);
+    }
+    return res;
+}
+
 extern "C" esp_err_t __wrap_esp_vfs_fat_sdcard_unmount(const char *base_path, sdmmc_card_t *card)
 {
-    if (!s_card_closing) {
-        return __real_esp_vfs_fat_sdcard_unmount(base_path, card);
-    }
     const BYTE volume = ff_diskio_get_pdrv_card(card);
     if (volume == 0xff || !ff_mutex_take(volume)) {
-        ESP_LOGW(TAG, "microSD still busy at shutdown");
-        return ESP_OK;   /* the rail goes anyway; the host stays for its user */
+        ESP_LOGW(TAG, "microSD still busy");
+        /* At shutdown the rail goes anyway; the host stays for its user. */
+        return s_card_closing ? ESP_OK : ESP_ERR_TIMEOUT;
     }
-    if (card->host.flags & SDMMC_HOST_FLAG_DEINIT_ARG) {
-        card->host.deinit_p(card->host.slot);
-    } else {
-        card->host.deinit();
+    card_host_deinit(card->host);
+    if (!s_card_closing) {
+        ff_diskio_register(volume, &kNoDisk);
+        s_parked_card = card;
+        ff_mutex_give(volume);
     }
+    return ESP_OK;
+}
+
+extern "C" esp_err_t __real_esp_vfs_fat_sdmmc_mount(
+    const char *base_path, const sdmmc_host_t *host, const void *slot,
+    const esp_vfs_fat_mount_config_t *config, sdmmc_card_t **out_card);
+extern "C" esp_err_t __wrap_esp_vfs_fat_sdmmc_mount(
+    const char *base_path, const sdmmc_host_t *host, const void *slot,
+    const esp_vfs_fat_mount_config_t *config, sdmmc_card_t **out_card)
+{
+    if (!s_parked_card) {
+        const esp_err_t first =
+            __real_esp_vfs_fat_sdmmc_mount(base_path, host, slot, config, out_card);
+        s_card = first == ESP_OK ? *out_card : nullptr;
+        return first;
+    }
+    sdmmc_card_t *card = s_parked_card;
+    const BYTE volume = ff_diskio_get_pdrv_card(card);
+
+    /* FatFs must forget the card that left before it can see this one, or it
+     * would write the old allocation table over the new card. Finding no disk
+     * is what makes it forget. */
+    if (volume_probe(volume) != FR_NOT_READY) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = host->init();
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = sdmmc_host_init_slot(host->slot, static_cast<const sdmmc_slot_config_t *>(slot));
+    if (err == ESP_OK) {
+        err = sdmmc_card_init(host, card);   /* nobody reaches it while parked */
+    }
+    if (err == ESP_OK && !ff_mutex_take(volume)) {
+        err = ESP_ERR_TIMEOUT;
+    }
+    if (err != ESP_OK) {
+        card_host_deinit(*host);
+        return err;
+    }
+    ff_diskio_register_sdmmc(volume, card);
+    ff_sdmmc_set_disk_status_check(volume, config->disk_status_check_enable);
+    s_parked_card = nullptr;
+    ff_mutex_give(volume);
+
+    if (volume_probe(volume) != FR_OK) {     /* no file system we can read */
+        __wrap_esp_vfs_fat_sdcard_unmount(base_path, card);
+        return ESP_FAIL;
+    }
+    s_card = card;
+    *out_card = card;
     return ESP_OK;
 }
 
