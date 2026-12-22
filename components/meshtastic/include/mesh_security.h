@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mesh_config.h" /* mesh_node_id() */
 #include "mesh_msg.h"
 
 #ifdef __cplusplus
@@ -18,9 +19,6 @@ typedef enum {
     MESH_ACK_INVALID,
     MESH_ACK_NO_KEY,
 } mesh_ack_proof_t;
-
-/* CRC-32/ISO-HDLC of the 32-byte X25519 public key (Meshtastic 2.8 identity). */
-uint32_t mesh_node_id(const uint8_t public_key[32]);
 
 /* Exact v2.8.2 signing envelope. Randomness is supplied by the caller; the
  * private key is an X25519 scalar, not an Ed25519 seed. No shared mutable state. */

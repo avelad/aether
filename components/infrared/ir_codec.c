@@ -158,19 +158,19 @@ bool ir_encode_signal(const ir_signal_t *s, uint32_t **out, size_t *count)
     *count = n;
     return true;
 }
-size_t ir_rmt_word_count(const uint32_t *p, size_t count)
+size_t ir_rmt_word_count(const uint32_t *timings, size_t count)
 {
-    if (!p || !count || count > IR_TIMINGS_MAX) {
+    if (!timings || !count || count > IR_TIMINGS_MAX) {
         return 0;
     }
     size_t halves = 0;
     uint64_t total = 0;
     for (size_t i = 0; i < count; i++) {
-        if (!p[i] || p[i] > 1000000) {
+        if (!timings[i] || timings[i] > 1000000) {
             return 0;
         }
-        halves += (p[i] + 32766) / 32767;
-        total += p[i];
+        halves += (timings[i] + 32766) / 32767;
+        total += timings[i];
     }
     return total <= 10000000 ? (halves + 1) / 2 : 0;
 }

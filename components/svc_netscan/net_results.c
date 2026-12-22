@@ -15,10 +15,10 @@ void netscan_set_name(netscan_host_t *h, const char *name, netscan_name_source_t
     }
 }
 
-void netscan_merge_service(netscan_snapshot_t *d, const netscan_service_t *s)
+void netscan_merge_service(netscan_snapshot_t *snapshot, const netscan_service_t *s)
 {
-    for (unsigned i = 0; i < d->service_count; ++i) {
-        netscan_service_t *old = &d->services[i];
+    for (unsigned i = 0; i < snapshot->service_count; ++i) {
+        netscan_service_t *old = &snapshot->services[i];
         bool equal = old->source == s->source &&
                      (s->source == NETSCAN_SERVICE_SSDP
                              ? !strcmp(old->identity, s->identity)
@@ -28,9 +28,9 @@ void netscan_merge_service(netscan_snapshot_t *d, const netscan_service_t *s)
             return;
         }
     }
-    if (d->service_count == NETSCAN_SERVICE_MAX) {
-        d->services_truncated = true;
+    if (snapshot->service_count == NETSCAN_SERVICE_MAX) {
+        snapshot->services_truncated = true;
         return;
     }
-    d->services[d->service_count++] = *s;
+    snapshot->services[snapshot->service_count++] = *s;
 }

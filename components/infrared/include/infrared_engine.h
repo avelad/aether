@@ -35,7 +35,7 @@ bool ir_rmt_pack(const uint32_t *timings, size_t count, uint32_t *words, size_t 
 typedef struct ir_reader ir_reader_t;
 ir_reader_t *ir_reader_open(const char *path);
 /* 1: complete valid record, 0: EOF, -1: malformed record. Never crosses name blocks. */
-int ir_reader_next(ir_reader_t *reader, ir_signal_t *signal);
+int ir_reader_next(ir_reader_t *reader, ir_signal_t *out);
 void ir_reader_close(ir_reader_t *reader);
 bool ir_file_save(const char *path, const ir_signal_t *signal, const char *name);
 

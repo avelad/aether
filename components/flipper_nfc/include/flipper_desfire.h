@@ -21,7 +21,7 @@ void flipper_desfire_clear(flipper_desfire_t *s);
 bool flipper_desfire_authenticate(flipper_desfire_t *s, const nfc_desfire_key_t *key);
 /* Communication is 0=plain, 1=MAC, 3=encrypted.
  * Integrity failures return -2 and publish no plaintext. */
-int flipper_desfire_read_command(flipper_desfire_t *s, const uint8_t *tx, size_t size, uint8_t communication,
+int flipper_desfire_read_command(flipper_desfire_t *s, const uint8_t *tx, size_t size, uint8_t mode,
     uint8_t *out, size_t capacity, size_t *got);
 int flipper_desfire_ev2_write(
     flipper_desfire_t *s, uint8_t file, uint32_t offset, uint8_t mode, const uint8_t *data, size_t length);

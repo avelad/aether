@@ -1534,14 +1534,14 @@ static void classic_parse(nfc_transit_t *out, const board_nfc_tag_t *tag, const 
     }
 }
 
-void nfc_transit_parse(const board_nfc_tag_t *tag, const uint8_t *dump, size_t size, nfc_transit_t *out)
+void nfc_transit_parse(const board_nfc_tag_t *tag, const uint8_t *dump, size_t size, nfc_transit_t *summary)
 {
-    memset(out, 0, sizeof *out);
+    memset(summary, 0, sizeof *summary);
     if (!tag) {
         return;
     }
     if (tag->kind == BOARD_NFC_A && tag->type == BOARD_NFC_T_TYPE4) {
-        if (type4a_history(out, tag, dump, size)) {
+        if (type4a_history(summary, tag, dump, size)) {
             return;
         }
     }
@@ -1550,30 +1550,30 @@ void nfc_transit_parse(const board_nfc_tag_t *tag, const uint8_t *dump, size_t s
     }
     if (tag->type == BOARD_NFC_T_TYPE4 && (tag->kind == BOARD_NFC_A || tag->kind == BOARD_NFC_B)) {
         if (tag->files_read) {
-            calypso_t card = {.out = out};
-            if (flipper_nfc_file_content_each(dump, size, parse_calypso, &card) && out->profile) {
+            calypso_t card = {.out = summary};
+            if (flipper_nfc_file_content_each(dump, size, parse_calypso, &card) && summary->profile) {
                 calypso_summary(&card);
             }
         }
         return;
     }
     if (tag->kind == BOARD_NFC_ST25TB) {
-        parse_intertic(out, tag, dump, size);
+        parse_intertic(summary, tag, dump, size);
         return;
     }
     if (tag->kind == BOARD_NFC_F) {
-        parse_felica(out, tag, dump, size);
+        parse_felica(summary, tag, dump, size);
         return;
     }
     if (tag->kind != BOARD_NFC_A) {
         return;
     }
     if (tag->type == BOARD_NFC_T_DESFIRE) {
-        desfire_profile(out, dump, size);
+        desfire_profile(summary, dump, size);
     } else if (tag->type == BOARD_NFC_T_CLASSIC && (tag->blocks == 64 || tag->blocks == 256) &&
                size == (size_t)tag->blocks * 16) {
-        classic_parse(out, tag, dump);
+        classic_parse(summary, tag, dump);
     } else if (tag->type == BOARD_NFC_T_ULTRALIGHT) {
-        parse_tianjin(out, tag, dump, size);
+        parse_tianjin(summary, tag, dump, size);
     }
 }

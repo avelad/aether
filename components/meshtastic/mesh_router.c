@@ -320,13 +320,13 @@ void mesh_router_clear_routes(mesh_router_t *r)
 }
 
 /* RoutingModule::getHopLimitForResponse, firmware v2.8.2.d5f1619. */
-uint8_t mesh_router_reply_hops(const mesh_header_t *h, bool has_bitfield, uint8_t configured)
+uint8_t mesh_router_reply_hops(const mesh_header_t *request, bool has_bitfield, uint8_t configured)
 {
-    if (!h) {
+    if (!request) {
         return configured;
     }
-    int used = mesh_header_hops_away(h);
-    if (!h->hop_start && !h->hop_limit && has_bitfield) {
+    int used = mesh_header_hops_away(request);
+    if (!request->hop_start && !request->hop_limit && has_bitfield) {
         used = 0;
     }
     if (used < 0) {
@@ -335,7 +335,7 @@ uint8_t mesh_router_reply_hops(const mesh_header_t *h, bool has_bitfield, uint8_
     if (used > configured) {
         return (uint8_t)used;
     }
-    if (!h->hop_start) {
+    if (!request->hop_start) {
         return 0;
     }
     if (used + 2 < configured) {

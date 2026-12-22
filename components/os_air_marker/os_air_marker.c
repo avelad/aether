@@ -18,15 +18,15 @@ uint32_t air_mark_868_colour(uint8_t proto)
 }
 
 /* ADS-B colours follow three altitude bands. */
-uint32_t air_mark_adsb_colour(const adsb_aircraft_t *ac)
+uint32_t air_mark_adsb_colour(const adsb_aircraft_t *aircraft)
 {
-    if (!ac->has_alt) {
+    if (!aircraft->has_alt) {
         return 0x98a5b4;
     }
-    if (ac->alt_ft < 10000) {
+    if (aircraft->alt_ft < 10000) {
         return 0xf0a030;
     }
-    if (ac->alt_ft <= 30000) {
+    if (aircraft->alt_ft <= 30000) {
         return 0x3fc1b0;
     }
     return 0x8f8cff;
@@ -54,7 +54,7 @@ air_mark_t air_mark_adsb(uint8_t category)
     }
 }
 
-air_mark_t air_mark_868(const svc_air_aircraft_t *ac)
+air_mark_t air_mark_868(const svc_air_aircraft_t *aircraft)
 {
     /* FANET Tracking Type 1 and ADS-L 4 SRD860 Issue 2 G.1.3. */
     static const air_mark_t fanet[] = {
@@ -84,22 +84,22 @@ air_mark_t air_mark_868(const svc_air_aircraft_t *ac)
         [16] = AIR_MARK_HANG_GLIDER,
         [17] = AIR_MARK_PARAGLIDER,
     };
-    const uint8_t category = ac->aircraft_category;
-    if (ac->proto == SVC_AIR_FANET && category < sizeof fanet / sizeof *fanet) {
+    const uint8_t category = aircraft->aircraft_category;
+    if (aircraft->proto == SVC_AIR_FANET && category < sizeof fanet / sizeof *fanet) {
         return fanet[category];
     }
-    if (ac->proto == SVC_AIR_ADSL && category < sizeof adsl / sizeof *adsl) {
+    if (aircraft->proto == SVC_AIR_ADSL && category < sizeof adsl / sizeof *adsl) {
         return adsl[category];
     }
     return AIR_MARK_UNKNOWN;
 }
 
-air_mark_t air_mark_rid(const rid_aircraft_t *ac)
+air_mark_t air_mark_rid(const rid_aircraft_t *aircraft)
 {
-    if (!ac->odid.BasicIDValid[0]) {
+    if (!aircraft->odid.BasicIDValid[0]) {
         return AIR_MARK_UNKNOWN;
     }
-    switch (ac->odid.BasicID[0].UAType) {
+    switch (aircraft->odid.BasicID[0].UAType) {
     case ODID_UATYPE_AEROPLANE:
         return AIR_MARK_PLANE;
     /* The shared Remote ID category describes an unmanned rotorcraft. */

@@ -74,10 +74,10 @@ static void new_group(settings_page_t *p)
     lv_obj_set_style_pad_row(p->group, 16, 0);
     p->heading = p->card = NULL;
 }
-lv_obj_t *settings_page_parent(lv_obj_t *parent)
+lv_obj_t *settings_page_parent(lv_obj_t *root)
 {
-    settings_page_t *p = page_root(parent);
-    return p ? p->group : parent;
+    settings_page_t *p = page_root(root);
+    return p ? p->group : root;
 }
 lv_obj_t *settings_note_create(lv_obj_t *parent)
 {
@@ -108,16 +108,16 @@ lv_obj_t *settings_group_head(lv_obj_t *root, const char *text)
     }
     return h;
 }
-lv_obj_t *settings_card(lv_obj_t *parent)
+lv_obj_t *settings_card(lv_obj_t *root)
 {
-    settings_page_t *p = page_root(parent);
+    settings_page_t *p = page_root(root);
     if (p) {
         if (p->card) {
             new_group(p);
         }
-        parent = p->group;
+        root = p->group;
     }
-    lv_obj_t *c = plain(parent);
+    lv_obj_t *c = plain(root);
     bool detail = page_for(c) != NULL;
     lv_obj_set_style_text_font(c, &aether_font_20, 0);
     uint32_t color;
@@ -334,17 +334,17 @@ lv_obj_t *settings_stacked(lv_obj_t *parent, const char *text)
     label(r, text, &aether_font_26);
     return r;
 }
-lv_obj_t *settings_value_row(lv_obj_t *parent, const char *key, const char *value)
+lv_obj_t *settings_value_row(lv_obj_t *card, const char *key, const char *value)
 {
-    lv_obj_t *r = settings_row(parent, key);
+    lv_obj_t *r = settings_row(card, key);
     lv_obj_t *v = label(r, value, &aether_font_20);
     lv_obj_set_style_text_color(v, lv_color_hex(0x9aa4b2), 0);
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
     return v;
 }
-void settings_info_row(lv_obj_t *p, const char *k, const char *v)
+void settings_info_row(lv_obj_t *card, const char *k, const char *v)
 {
-    (void)settings_value_row(p, k, v);
+    (void)settings_value_row(card, k, v);
 }
 void settings_style_button(lv_obj_t *b)
 {

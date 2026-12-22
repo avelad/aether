@@ -44,10 +44,14 @@ static void gf_position_row(lv_obj_t *parent, int index, void *user)
     char info[200];
     char age[48];
     const bool stale = p->age_ms > (p->self ? MESH_GF_SELF_AGE_MS : MESH_GF_REMOTE_AGE_MS);
-    const int key = stale                         ? G_STALE
-                    : p->state == MESH_GF_INSIDE  ? G_INSIDE
-                    : p->state == MESH_GF_OUTSIDE ? G_OUTSIDE
-                                                  : G_UNCERTAIN;
+    int key = G_UNCERTAIN;
+    if (stale) {
+        key = G_STALE;
+    } else if (p->state == MESH_GF_INSIDE) {
+        key = G_INSIDE;
+    } else if (p->state == MESH_GF_OUTSIDE) {
+        key = G_OUTSIDE;
+    }
     node_label(p->node, who, sizeof who);
     snprintf(info, sizeof info, "%s · %s", p->self ? G(G_SELF) : who, G(key));
     gf_wrap(row, info, C_T1);
@@ -56,10 +60,11 @@ static void gf_position_row(lv_obj_t *parent, int index, void *user)
     } else {
         svc_mesh_fmt_age(age, sizeof age, p->age_ms / 1000);
     }
-    snprintf(info, sizeof info, "%.5f, %.5f · %s\n%s", p->lat / 1e7, p->lon / 1e7, age,
-        p->self              ? "GPS"
-        : !p->precision_bits ? G(G_UNKNOWN_PRECISION)
-                             : G(G_REPORTED_POSITION));
+    const char *source = "GPS";
+    if (!p->self) {
+        source = G(p->precision_bits ? G_REPORTED_POSITION : G_UNKNOWN_PRECISION);
+    }
+    snprintf(info, sizeof info, "%.5f, %.5f · %s\n%s", p->lat / 1e7, p->lon / 1e7, age, source);
     lv_obj_t *sub = gf_wrap(row, info, C_T2);
     lv_obj_set_style_text_font(sub, &aether_font_20, 0);
 }
@@ -262,13 +267,9 @@ static uint32_t s_gf_save_token;
 static uint8_t s_gf_flags;
 static const uint8_t GF_FLAGS[] = {MESH_GF_ENABLED, MESH_GF_ENTER, MESH_GF_EXIT, MESH_GF_FAVOURITES};
 
-static void gf_status_update(lv_timer_t *timer)
+/* The answer to a save, once there is one: the controls come back. */
+static void gf_save_result_update(void)
 {
-    (void)timer;
-    if (!s_gf_status) {
-        return;
-    }
-    gf_history_refresh();
     svc_mesh_tx_t result;
     if (s_gf_save_token && svc_mesh_geofence_save_result(s_gf_save_token, &result, NULL)) {
         s_gf_save_token = 0;
@@ -281,6 +282,55 @@ static void gf_status_update(lv_timer_t *timer)
         lv_obj_remove_state(s_gf_target, LV_STATE_DISABLED);
         lv_obj_remove_state(s_gf_save_button, LV_STATE_DISABLED);
     }
+}
+
+/* What an enabled fence is watching, and where everyone is. message comes empty. */
+static void gf_status_text(const mesh_wp_t *w, mesh_gf_target_t target, char *message, size_t size)
+{
+    if (target != MESH_GF_OTHERS) {
+        int key = G_GPS_WAIT;
+        if (!svc_gnss_enabled()) {
+            key = G_GPS_OFF;
+        } else if (svc_gnss_recent_fix(MESH_GF_SELF_AGE_MS)) {
+            key = G_GPS_OK;
+        }
+        snprintf(message, size, "%s", G(key));
+    }
+    if (target != MESH_GF_SELF) {
+        int key = G_REMOTE_OK;
+        if (!svc_mesh_running()) {
+            key = G_REMOTE_OFF;
+        } else if (!w->profile) {
+            key = G_UNKNOWN_PROFILE;
+        } else if (w->profile != svc_mesh_profile()) {
+            key = G_PROFILE;
+        }
+        if (message[0]) {
+            strncat(message, "\n", size - strlen(message) - 1);
+        }
+        strncat(message, G(key), size - strlen(message) - 1);
+    }
+    char counts[150];
+    mesh_gf_summary_t summary;
+    svc_mesh_geofence_summary(w->id, &summary);
+    snprintf(counts, sizeof counts, G(G_COUNTS), summary.inside, summary.outside, summary.uncertain,
+        summary.stale);
+    strncat(message, "\n", size - strlen(message) - 1);
+    strncat(message, counts, size - strlen(message) - 1);
+    if (summary.capacity) {
+        strncat(message, "\n", size - strlen(message) - 1);
+        strncat(message, G(G_PARTIAL), size - strlen(message) - 1);
+    }
+}
+
+static void gf_status_update(lv_timer_t *timer)
+{
+    (void)timer;
+    if (!s_gf_status) {
+        return;
+    }
+    gf_history_refresh();
+    gf_save_result_update();
     const mesh_wp_t *w = mesh_wps_find(s_wp);
     if (!w || !mesh_wp_active(w, now_s()) || !mesh_wp_geometry_valid(w)) {
         lv_label_set_text(
@@ -290,36 +340,10 @@ static void gf_status_update(lv_timer_t *timer)
     }
     const mesh_gf_target_t target = (mesh_gf_target_t)lv_dropdown_get_selected(s_gf_target);
     char message[600] = "";
-    char counts[150];
     if (!(s_gf_flags & MESH_GF_ENABLED)) {
         snprintf(message, sizeof message, "%s", G(G_DISABLED));
     } else {
-        if (target != MESH_GF_OTHERS) {
-            snprintf(message, sizeof message, "%s",
-                G(!svc_gnss_enabled()                          ? G_GPS_OFF
-                    : svc_gnss_recent_fix(MESH_GF_SELF_AGE_MS) ? G_GPS_OK
-                                                               : G_GPS_WAIT));
-        }
-        if (target != MESH_GF_SELF) {
-            const int key = !svc_mesh_running()                ? G_REMOTE_OFF
-                            : !w->profile                      ? G_UNKNOWN_PROFILE
-                            : w->profile != svc_mesh_profile() ? G_PROFILE
-                                                               : G_REMOTE_OK;
-            if (message[0]) {
-                strncat(message, "\n", sizeof message - strlen(message) - 1);
-            }
-            strncat(message, G(key), sizeof message - strlen(message) - 1);
-        }
-        mesh_gf_summary_t summary;
-        svc_mesh_geofence_summary(w->id, &summary);
-        snprintf(counts, sizeof counts, G(G_COUNTS), summary.inside, summary.outside, summary.uncertain,
-            summary.stale);
-        strncat(message, "\n", sizeof message - strlen(message) - 1);
-        strncat(message, counts, sizeof message - strlen(message) - 1);
-        if (summary.capacity) {
-            strncat(message, "\n", sizeof message - strlen(message) - 1);
-            strncat(message, G(G_PARTIAL), sizeof message - strlen(message) - 1);
-        }
+        gf_status_text(w, target, message, sizeof message);
     }
     lv_label_set_text(s_gf_status, message);
     lv_obj_set_hidden(

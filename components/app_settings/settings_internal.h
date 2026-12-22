@@ -449,12 +449,12 @@ lv_obj_t *settings_card(lv_obj_t *root);
 lv_obj_t *settings_detail_root(lv_obj_t *root, const char *title);
 /* A control too wide to share a line with its label: label above, control
  * full-width below, and room for a hint under that. */
-lv_obj_t *settings_stacked(lv_obj_t *card, const char *label);
+lv_obj_t *settings_stacked(lv_obj_t *parent, const char *text);
 /* The sentence under a control, saying what it is for. */
 void settings_hint(lv_obj_t *parent, const char *text);
 
 /* A row with a label on the left; the caller adds the control on the right. */
-lv_obj_t *settings_row(lv_obj_t *card, const char *label);
+lv_obj_t *settings_row(lv_obj_t *parent, const char *text);
 /* A row whose right-hand side is just text. */
 void settings_info_row(lv_obj_t *card, const char *k, const char *v);
 /* The same, handing back the value label so a screen can keep rewriting it.

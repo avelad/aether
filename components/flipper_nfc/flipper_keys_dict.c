@@ -288,28 +288,28 @@ KeysDict *keys_dict_alloc(const char *path, KeysDictMode mode, size_t key_size)
     keys_dict_rewind(d);
     return d;
 }
-void keys_dict_free(KeysDict *d)
+void keys_dict_free(KeysDict *instance)
 {
-    if (d) {
-        if (d->file) {
-            fclose(d->file);
+    if (instance) {
+        if (instance->file) {
+            fclose(instance->file);
         }
-        free(d);
+        free(instance);
     }
 }
-void keys_dict_rewind(KeysDict *d)
+void keys_dict_rewind(KeysDict *instance)
 {
-    if (!d) {
+    if (!instance) {
         return;
     }
-    if (d->file) {
+    if (instance->file) {
         /* rewind(), with its failure seen: a dictionary that cannot seek is unread. */
-        clearerr(d->file);
-        if (fseek(d->file, 0L, SEEK_SET) != 0) {
-            d->error = true;
+        clearerr(instance->file);
+        if (fseek(instance->file, 0L, SEEK_SET) != 0) {
+            instance->error = true;
         }
     } else {
-        d->cursor = d->start;
+        instance->cursor = instance->start;
     }
 }
 bool keys_dict_get_next_key(KeysDict *d, uint8_t *key, size_t size)
@@ -325,9 +325,9 @@ bool keys_dict_get_next_key(KeysDict *d, uint8_t *key, size_t size)
     }
     return false;
 }
-size_t keys_dict_get_total_keys(KeysDict *d)
+size_t keys_dict_get_total_keys(KeysDict *instance)
 {
-    return d ? d->total : 0;
+    return instance ? instance->total : 0;
 }
 bool keys_dict_error(const KeysDict *d)
 {

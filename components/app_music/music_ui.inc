@@ -353,7 +353,13 @@ static void shuffle_cb(lv_event_t *e)
 static void repeat_cb(lv_event_t *e)
 {
     (void)e;
-    s_repeat = s_repeat == REP_OFF ? REP_ALL : s_repeat == REP_ALL ? REP_ONE : REP_OFF;
+    if (s_repeat == REP_OFF) {
+        s_repeat = REP_ALL;
+    } else if (s_repeat == REP_ALL) {
+        s_repeat = REP_ONE;
+    } else {
+        s_repeat = REP_OFF;
+    }
     publish_np();
 }
 static void set_enabled(lv_obj_t *b, bool on)

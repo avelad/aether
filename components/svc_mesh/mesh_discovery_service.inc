@@ -159,9 +159,12 @@ void svc_mesh_discovery_snapshot(svc_mesh_discovery_t *out)
     const bool lent = board_lora_lent() && !board_lora_lent_to_background();
     lock();
     *out = s_discovery_state;
-    out->start_error = !s_configured || !radio_on                              ? SVC_MESH_TX_NO_RADIO
-                       : lent || s_want_reconfigure || discovery_busy_locked() ? SVC_MESH_TX_BUSY
-                                                                               : SVC_MESH_TX_OK;
+    out->start_error = SVC_MESH_TX_OK;
+    if (!s_configured || !radio_on) {
+        out->start_error = SVC_MESH_TX_NO_RADIO;
+    } else if (lent || s_want_reconfigure || discovery_busy_locked()) {
+        out->start_error = SVC_MESH_TX_BUSY;
+    }
     out->remaining_s =
         out->state == SVC_MESH_DISCOVERY_LISTENING && s_discovery_deadline_us > esp_timer_get_time()
             ? (uint32_t)((s_discovery_deadline_us - esp_timer_get_time() + 999999) / 1000000)
@@ -312,9 +315,12 @@ static void discovery_tick(bool want)
             s_discovery_state.state = SVC_MESH_DISCOVERY_RESTORING;
         }
     } else if (ok) {
-        s_discovery_state.state = s_discovery_error    ? SVC_MESH_DISCOVERY_FAILED
-                                  : s_discovery_cancel ? SVC_MESH_DISCOVERY_STOPPED
-                                                       : SVC_MESH_DISCOVERY_DONE;
+        if (s_discovery_error) {
+            s_discovery_state.state = SVC_MESH_DISCOVERY_FAILED;
+        } else {
+            s_discovery_state.state =
+                s_discovery_cancel ? SVC_MESH_DISCOVERY_STOPPED : SVC_MESH_DISCOVERY_DONE;
+        }
         s_discovery_state.active = false;
         s_discovery_state.restored = true;
         ESP_LOGI(TAG, "discovery: home radio restored");

@@ -260,6 +260,94 @@ static void query_answer(const mesh_header_t *h, const mesh_msg_t *msg, int kind
     unlock();
 }
 
+/* False: no position to share on that channel, or no fresh fix. */
+static bool query_answer_position(txq_item_t *reply, int channel)
+{
+    const uint8_t bits = position_precision_for_channel(channel);
+    if (!bits || !svc_gnss_recent_fix(5000)) {
+        return false;
+    }
+    gnss_state_t fix;
+    svc_gnss_state(&fix);
+    if (!fix.valid || fix.fix == GNSS_FIX_NONE || !isfinite(fix.lat) || !isfinite(fix.lon) ||
+        fabs(fix.lat) > 90 || fabs(fix.lon) > 180) {
+        return false;
+    }
+    reply->precision_bits = bits;
+    mesh_pb_writer_t w;
+    mesh_pb_writer_init(&w, reply->trace_payload, sizeof reply->trace_payload);
+    mesh_pb_put_fixed32(&w, 1, (uint32_t)mesh_position_truncate((int32_t)llround(fix.lat * 1e7), bits));
+    mesh_pb_put_fixed32(&w, 2, (uint32_t)mesh_position_truncate((int32_t)llround(fix.lon * 1e7), bits));
+    mesh_pb_put_varint(&w, 23, bits);
+    if (!mesh_pb_writer_ok(&w)) {
+        return false;
+    }
+    reply->trace_payload_len = w.len;
+    return true;
+}
+
+/* The metrics the owner shares, out of fields. bat is NULL when it cannot be read. */
+static void query_device_metrics(
+    mesh_device_metrics_t *m, uint8_t fields, const board_battery_t *bat, int64_t now)
+{
+    if ((fields & MESH_TELEM_BATTERY) && bat) {
+        if (!bat->present && bat->external) {
+            m->has_battery = true;
+            m->battery_level = 101;
+        } else if (bat->present && bat->percent >= 0 && bat->percent <= 100) {
+            m->has_battery = true;
+            m->battery_level = (uint32_t)bat->percent;
+        }
+    }
+    if ((fields & MESH_TELEM_VOLTAGE) && bat && bat->present && bat->voltage_mv > 0) {
+        m->has_voltage = true;
+        m->voltage = bat->voltage_mv / 1000.0f;
+    }
+    if (fields & MESH_TELEM_CHANNEL) {
+        m->has_channel_utilization = true;
+        m->channel_utilization = mesh_phy()->channel_utilization_pct();
+    }
+    if (fields & MESH_TELEM_AIRTIME) {
+        m->has_air_util_tx = true;
+        m->air_util_tx = mesh_phy()->air_util_tx_pct();
+    }
+    if (fields & MESH_TELEM_UPTIME) {
+        m->has_uptime = true;
+        m->uptime_seconds = (uint32_t)(now / 1000000LL);
+    }
+}
+
+/* Device or power metrics. False: telemetry is off, or there is nothing to say. */
+static bool query_answer_telemetry(txq_item_t *reply, int kind, int64_t now)
+{
+    lock();
+    const bool enabled = s_telemetry.enabled;
+    const uint8_t fields = s_telemetry.fields;
+    reply->telemetry_revision = s_telemetry.revision;
+    unlock();
+    if (!enabled) {
+        return false;
+    }
+    board_battery_t bat;
+    const bool have_bat = board_battery_read(&bat);
+    const uint32_t wall = (uint32_t)time(NULL);
+    const uint32_t valid_time = wall > 1700000000u ? wall : 0;
+    if (kind == SVC_MESH_QUERY_POWER) {
+        if (!(fields & MESH_TELEM_CURRENT) || !have_bat || !bat.present || bat.current_ma < 0) {
+            return false;
+        }
+        const mesh_power_metrics_t power = {.has_current = true, .current_ma = (float)bat.current_ma};
+        reply->trace_payload_len =
+            mesh_power_metrics_encode(&power, valid_time, reply->trace_payload, sizeof reply->trace_payload);
+    } else {
+        mesh_device_metrics_t m = {0};
+        query_device_metrics(&m, fields, have_bat ? &bat : NULL, now);
+        reply->trace_payload_len =
+            mesh_device_metrics_encode(&m, valid_time, reply->trace_payload, sizeof reply->trace_payload);
+    }
+    return reply->trace_payload_len != 0;
+}
+
 static void query_answer_build(const mesh_header_t *h, int channel, int kind, uint8_t hops)
 {
     if ((unsigned)kind >= SVC_MESH_QUERY_COUNT || h->from == s_node_num || !h->from ||
@@ -289,80 +377,10 @@ static void query_answer_build(const mesh_header_t *h, int channel, int kind, ui
         reply.conv.channel = (uint8_t)channel;
     }
     reply.position_channel = channel >= 0 ? (uint8_t)channel : 0;
-    if (kind == SVC_MESH_QUERY_POSITION) {
-        const uint8_t bits = position_precision_for_channel(channel);
-        if (!bits || !svc_gnss_recent_fix(5000)) {
-            return;
-        }
-        gnss_state_t fix;
-        svc_gnss_state(&fix);
-        if (!fix.valid || fix.fix == GNSS_FIX_NONE || !isfinite(fix.lat) || !isfinite(fix.lon) ||
-            fabs(fix.lat) > 90 || fabs(fix.lon) > 180) {
-            return;
-        }
-        reply.precision_bits = bits;
-        mesh_pb_writer_t w;
-        mesh_pb_writer_init(&w, reply.trace_payload, sizeof reply.trace_payload);
-        mesh_pb_put_fixed32(&w, 1, (uint32_t)mesh_position_truncate((int32_t)llround(fix.lat * 1e7), bits));
-        mesh_pb_put_fixed32(&w, 2, (uint32_t)mesh_position_truncate((int32_t)llround(fix.lon * 1e7), bits));
-        mesh_pb_put_varint(&w, 23, bits);
-        if (!mesh_pb_writer_ok(&w)) {
-            return;
-        }
-        reply.trace_payload_len = w.len;
-    } else {
-        lock();
-        const bool enabled = s_telemetry.enabled;
-        const uint8_t fields = s_telemetry.fields;
-        reply.telemetry_revision = s_telemetry.revision;
-        unlock();
-        if (!enabled) {
-            return;
-        }
-        board_battery_t bat;
-        const bool have_bat = board_battery_read(&bat);
-        const uint32_t wall = (uint32_t)time(NULL);
-        const uint32_t valid_time = wall > 1700000000u ? wall : 0;
-        if (kind == SVC_MESH_QUERY_POWER) {
-            if (!(fields & MESH_TELEM_CURRENT) || !have_bat || !bat.present || bat.current_ma < 0) {
-                return;
-            }
-            const mesh_power_metrics_t power = {.has_current = true, .current_ma = (float)bat.current_ma};
-            reply.trace_payload_len = mesh_power_metrics_encode(
-                &power, valid_time, reply.trace_payload, sizeof reply.trace_payload);
-        } else {
-            mesh_device_metrics_t m = {0};
-            if ((fields & MESH_TELEM_BATTERY) && have_bat) {
-                if (!bat.present && bat.external) {
-                    m.has_battery = true;
-                    m.battery_level = 101;
-                } else if (bat.present && bat.percent >= 0 && bat.percent <= 100) {
-                    m.has_battery = true;
-                    m.battery_level = (uint32_t)bat.percent;
-                }
-            }
-            if ((fields & MESH_TELEM_VOLTAGE) && have_bat && bat.present && bat.voltage_mv > 0) {
-                m.has_voltage = true;
-                m.voltage = bat.voltage_mv / 1000.0f;
-            }
-            if (fields & MESH_TELEM_CHANNEL) {
-                m.has_channel_utilization = true;
-                m.channel_utilization = mesh_phy()->channel_utilization_pct();
-            }
-            if (fields & MESH_TELEM_AIRTIME) {
-                m.has_air_util_tx = true;
-                m.air_util_tx = mesh_phy()->air_util_tx_pct();
-            }
-            if (fields & MESH_TELEM_UPTIME) {
-                m.has_uptime = true;
-                m.uptime_seconds = (uint32_t)(now / 1000000LL);
-            }
-            reply.trace_payload_len =
-                mesh_device_metrics_encode(&m, valid_time, reply.trace_payload, sizeof reply.trace_payload);
-        }
-        if (!reply.trace_payload_len) {
-            return;
-        }
+    const bool ready = kind == SVC_MESH_QUERY_POSITION ? query_answer_position(&reply, channel)
+                                                       : query_answer_telemetry(&reply, kind, now);
+    if (!ready) {
+        return;
     }
     txq_push(&reply);
 }
