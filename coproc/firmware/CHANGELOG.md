@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/avelad/aether/compare/coproc-v1.2.0...coproc-v1.3.0) (2026-12-22)
+
+
+### Features
+
+* **os_rf:** raw I/Q bursts from the co-processor for apps (API 1.3) ([#46](https://github.com/avelad/aether/issues/46)) ([d6ea627](https://github.com/avelad/aether/commit/d6ea62706fd7c31d6d3e94047eb77f8b31f1e70c))
+
 ## [1.2.0](https://github.com/avelad/aether/compare/coproc-v1.1.0...coproc-v1.2.0) (2026-12-16)
 
 
