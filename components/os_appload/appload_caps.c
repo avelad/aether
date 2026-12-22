@@ -27,8 +27,9 @@ static bool mic(void)
     return bi && bi->has_mic;
 }
 
-/* os_rf.h: a radio that receives packets, one that gives wM-Bus frames, and
- * one that gives raw bursts (the co-processor). The CC1101 counts while the
+/* os_rf.h: a radio that receives packets, one that gives wM-Bus frames, one
+ * that gives level runs, and one that gives raw bursts (the co-processor). The
+ * CC1101 counts while the
  * keyboard is attached. */
 static bool radio_has(uint32_t modes, uint32_t protocols)
 {
@@ -50,6 +51,11 @@ static bool radio_any(void)
 static bool radio_wmbus(void)
 {
     return radio_has(OS_RF_FRAME, 1u << OS_RF_PROTO_WMBUS);
+}
+
+static bool radio_pulses(void)
+{
+    return radio_has(OS_RF_PULSES, 0);
 }
 
 static bool radio_iq(void)
@@ -81,6 +87,7 @@ static const cap_t CAPS[] = {
     {"lr2021", lora_lr2021},
     {"mic", mic},
     {"nrf24", board_nrf_available},
+    {"pulses", radio_pulses},
     {"radio", radio_any},
     {"subghz", always}, /* the CC1101, the LR2021 or V1's SX1262 */
     {"walkie", board_walkie_available},

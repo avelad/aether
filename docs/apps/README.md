@@ -61,9 +61,10 @@ of board, radio and accessory carries is the table in the
 | 26 | [Cheat sheets](#cheat-sheets) | microSD (an external app) |
 | 27 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
 | 28 | [wM-Bus](#wm-bus) | microSD (an external app); a radio with wM-Bus |
-| 29 | [Updates](#updates) | — |
-| 30 | [Settings](#settings) | — |
-| 31 | [Power](#power) | — |
+| 29 | [Sensors](#sensors) | microSD (an external app); a radio with level runs |
+| 30 | [Updates](#updates) | — |
+| 31 | [Settings](#settings) | — |
+| 32 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -994,6 +995,38 @@ listens.
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**
 [WMBUS.md](WMBUS.md).
+
+## Sensors
+
+Weather stations and tyre pressure sensors around you on 315, 433.92, 868.3
+and 915 MHz, as an external app, the way rtl_433 hears them. It only listens.
+
+**What it does**
+- Lists every sensor heard: station or tyre, protocol, number, channel, band,
+  temperature, humidity or pressure, and a low battery.
+- Shows a sensor's values, their lowest and highest since the app opened with
+  a line of every transmission, battery, signal and when it was last heard;
+  pins it so it is listed the next time.
+- Decodes with Flipper's Weather Station protocols (26, OOK) and the TPMS
+  Reader's (38, FSK and OOK), and lists every burst, decoded or not; saves an
+  undecoded one as a Flipper RAW `.sub`.
+- Listens with every radio of the board at once, each on its own band:
+  the keyboard's CC1101 (OOK and FSK), the LR2021 and V1's SX1262 (OOK), or
+  alternating 433.92 and 868.3 MHz.
+
+**What it does not do**
+- Rename a sensor or log readings: the app API has no text input and no wall
+  clock.
+- Hear FSK tyre sensors without the keyboard's CC1101.
+- Send anything.
+
+**Needs** the card and a radio with level runs (`pulses`): the LoRa chip on
+every board, or the keyboard accessory's CC1101. The LoRa chip pauses Meshtastic while
+it listens.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[SENSORS.md](SENSORS.md).
 
 ## Store
 

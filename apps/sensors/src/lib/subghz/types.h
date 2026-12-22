@@ -1,0 +1,105 @@
+/*
+ * The types of Flipper's lib/subghz/types.h that a decoder uses, copied from
+ * libraries/flipper-subghz without the environment, keystore and M*LIB it
+ * includes: nothing here loads keys or registers protocols.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <furi.h>
+#include <furi_hal.h>
+#include <lib/flipper_format/flipper_format.h>
+#include <lib/toolbox/level_duration.h>
+
+typedef struct SubGhzEnvironment SubGhzEnvironment;
+
+typedef struct {
+    FuriString *name;
+    uint32_t frequency;
+    uint8_t *data;
+    size_t data_size;
+} SubGhzRadioPreset;
+
+typedef enum {
+    SubGhzProtocolStatusOk = 0,
+    SubGhzProtocolStatusError = (-1),
+    SubGhzProtocolStatusErrorParserHeader = (-2),
+    SubGhzProtocolStatusErrorParserFrequency = (-3),
+    SubGhzProtocolStatusErrorParserPreset = (-4),
+    SubGhzProtocolStatusErrorParserCustomPreset = (-5),
+    SubGhzProtocolStatusErrorParserProtocolName = (-6),
+    SubGhzProtocolStatusErrorParserBitCount = (-7),
+    SubGhzProtocolStatusErrorParserKey = (-8),
+    SubGhzProtocolStatusErrorParserTe = (-9),
+    SubGhzProtocolStatusErrorParserOthers = (-10),
+    SubGhzProtocolStatusErrorValueBitCount = (-11),
+    SubGhzProtocolStatusErrorEncoderGetUpload = (-12),
+    SubGhzProtocolStatusErrorProtocolNotFound = (-13),
+    SubGhzProtocolStatusReserved = 0x7FFFFFFF,
+} SubGhzProtocolStatus;
+
+typedef void *(*SubGhzAlloc)(SubGhzEnvironment *environment);
+typedef void (*SubGhzFree)(void *context);
+typedef SubGhzProtocolStatus (*SubGhzSerialize)(void *context, FlipperFormat *flipper_format,
+                                                SubGhzRadioPreset *preset);
+typedef SubGhzProtocolStatus (*SubGhzDeserialize)(void *context, FlipperFormat *flipper_format);
+typedef void (*SubGhzDecoderFeed)(void *decoder, bool level, uint32_t duration);
+typedef void (*SubGhzDecoderReset)(void *decoder);
+typedef uint8_t (*SubGhzGetHashData)(void *decoder);
+typedef void (*SubGhzGetString)(void *decoder, FuriString *output);
+typedef void (*SubGhzEncoderStop)(void *encoder);
+typedef LevelDuration (*SubGhzEncoderYield)(void *context);
+
+typedef struct {
+    SubGhzAlloc alloc;
+    SubGhzFree free;
+    SubGhzDecoderFeed feed;
+    SubGhzDecoderReset reset;
+    SubGhzGetHashData get_hash_data;
+    SubGhzGetString get_string;
+    SubGhzSerialize serialize;
+    SubGhzDeserialize deserialize;
+} SubGhzProtocolDecoder;
+
+typedef struct {
+    SubGhzAlloc alloc;
+    SubGhzFree free;
+    SubGhzDeserialize deserialize;
+    SubGhzEncoderStop stop;
+    SubGhzEncoderYield yield;
+} SubGhzProtocolEncoder;
+
+typedef enum {
+    SubGhzProtocolTypeUnknown = 0,
+    SubGhzProtocolTypeStatic,
+    SubGhzProtocolTypeDynamic,
+    SubGhzProtocolTypeRAW,
+    SubGhzProtocolWeatherStation,
+    SubGhzProtocolCustom,
+    SubGhzProtocolTypeBinRAW,
+} SubGhzProtocolType;
+
+typedef enum {
+    SubGhzProtocolFlag_RAW = (1 << 0),
+    SubGhzProtocolFlag_Decodable = (1 << 1),
+    SubGhzProtocolFlag_315 = (1 << 2),
+    SubGhzProtocolFlag_433 = (1 << 3),
+    SubGhzProtocolFlag_868 = (1 << 4),
+    SubGhzProtocolFlag_AM = (1 << 5),
+    SubGhzProtocolFlag_FM = (1 << 6),
+    SubGhzProtocolFlag_Save = (1 << 7),
+    SubGhzProtocolFlag_Load = (1 << 8),
+    SubGhzProtocolFlag_Send = (1 << 9),
+    SubGhzProtocolFlag_BinRAW = (1 << 10),
+} SubGhzProtocolFlag;
+
+typedef struct {
+    const char *name;
+    SubGhzProtocolType type;
+    SubGhzProtocolFlag flag;
+    const SubGhzProtocolEncoder *encoder;
+    const SubGhzProtocolDecoder *decoder;
+} SubGhzProtocol;
