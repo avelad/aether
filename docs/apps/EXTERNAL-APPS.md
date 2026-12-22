@@ -270,7 +270,7 @@ and `needs_internet`, so it dims instead of vanishing while they are off.
 
 The shell reads them too (`os_appload_requires()`): Settings › Antennas lists,
 beside the built-in apps, every installed app that requires `lr2021`, `walkie`
-or `fft`, or `lora`, `radio` or `wmbus` on a board whose LoRa chip is the
+or `fft`, or `lora`, `radio`, `wmbus` or `pulses` on a board whose LoRa chip is the
 LR2021, because those use the antenna it switches.
 
 | Capability | Present when |
@@ -286,6 +286,7 @@ LR2021, because those use the antenna it switches.
 | `lr2021` | the LoRa radio is an LR2021 |
 | `mic` | the board has a microphone |
 | `nrf24` | the accessory's nRF24 is available |
+| `pulses` | a radio gives level runs (`os_rf.h` PULSES: the LR2021, V1's SX1262, the keyboard's CC1101) |
 | `radio` | `os_rf.h` has a packet radio to open (the LoRa chip, or the keyboard's CC1101) |
 | `subghz` | always: every board has a sub-GHz radio (the CC1101, the LR2021 or V1's SX1262) |
 | `walkie` | the walkie engine can run on this board |

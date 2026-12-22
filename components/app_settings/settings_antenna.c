@@ -100,15 +100,15 @@ static bool builtin_on_antenna(const char *id)
 
 /* An app from the card is on this antenna when its manifest asks for the
  * LR2021 or something only the LR2021 gives: the walkie engine, the on-chip
- * FFT; or LoRa, a packet radio or wM-Bus on a board whose LoRa chip is the
- * LR2021. Installed or not is the card's business, so nothing here
+ * FFT; or LoRa, a packet radio, wM-Bus or level runs on a board whose LoRa
+ * chip is the LR2021. Installed or not is the card's business, so nothing here
  * names one. */
 static bool card_app_on_antenna(const os_app_t *app)
 {
     return os_appload_requires(app, "lr2021") || os_appload_requires(app, "walkie") ||
            os_appload_requires(app, "fft") ||
            ((os_appload_requires(app, "lora") || os_appload_requires(app, "radio") ||
-                os_appload_requires(app, "wmbus")) &&
+                os_appload_requires(app, "wmbus") || os_appload_requires(app, "pulses")) &&
                board_lora_kind() == BOARD_LORA_LR2021);
 }
 

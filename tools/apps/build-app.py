@@ -109,8 +109,10 @@ def main():
     objs = []
     for src in srcs:
         obj = out.parent / (src.stem + '.o')
-        cmd = [gcc, *flags, *[f'-I{d}' for d in includes], '-fPIC', '-fvisibility=hidden', '-ffunction-sections',
-               '-fdata-sections', '-I', str(src.parent), *defines, '-c', str(src), '-o', str(obj)]
+        # The app's own directory first: its headers win over the firmware's
+        # of the same name (an app may carry its own furi.h, say).
+        cmd = [gcc, *flags, '-I', str(src.parent), *[f'-I{d}' for d in includes], '-fPIC', '-fvisibility=hidden',
+               '-ffunction-sections', '-fdata-sections', *defines, '-c', str(src), '-o', str(obj)]
         r = subprocess.run(cmd, cwd=cwd)
         if r.returncode:
             sys.exit(r.returncode)
@@ -190,8 +192,9 @@ def host(build, out, srcs, defines, ref, argv, target):
         flags.append(a)
     out.parent.mkdir(parents=True, exist_ok=True)
     darwin = sys.platform == 'darwin'
-    cmd = [argv[0], *flags, '-fPIC', '-shared', '-fvisibility=hidden', '-include', str(redirect),
-           '-I', str(ROOT / 'sdk/include'), *[f'-I{s.parent}' for s in srcs], *defines, *map(str, srcs),
+    own = list(dict.fromkeys(f'-I{s.parent}' for s in srcs))  # before the firmware's, as on the device
+    cmd = [argv[0], *own, *flags, '-fPIC', '-shared', '-fvisibility=hidden', '-include', str(redirect),
+           '-I', str(ROOT / 'sdk/include'), *defines, *map(str, srcs),
            *(['-undefined', 'dynamic_lookup'] if darwin else []), '-o', str(out)]
     subprocess.run(cmd, cwd=ref['directory'], check=True)
     nm = subprocess.run(['nm', '-u', str(out)] if darwin else ['nm', '-u', '-D', str(out)],

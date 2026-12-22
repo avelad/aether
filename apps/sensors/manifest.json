@@ -1,0 +1,26 @@
+{
+  "id": "sensors",
+  "version": "0.1.0",
+  "api": "1.4",
+  "name": {
+    "en": "Sensors",
+    "es": "Sensores",
+    "fr": "Capteurs",
+    "de": "Sensoren",
+    "it": "Sensori",
+    "pt": "Sensores"
+  },
+  "description": {
+    "en": "Weather stations and tyre pressure sensors around you on 315, 433, 868 and 915 MHz.",
+    "es": "Estaciones meteorológicas y sensores de presión de neumáticos a tu alrededor en 315, 433, 868 y 915 MHz.",
+    "fr": "Stations météo et capteurs de pression des pneus autour de vous en 315, 433, 868 et 915 MHz.",
+    "de": "Wetterstationen und Reifendrucksensoren in Ihrer Nähe auf 315, 433, 868 und 915 MHz.",
+    "it": "Stazioni meteo e sensori di pressione degli pneumatici intorno a te su 315, 433, 868 e 915 MHz.",
+    "pt": "Estações meteorológicas e sensores de pressão dos pneus à sua volta em 315, 433, 868 e 915 MHz."
+  },
+  "color": "#ffb020",
+  "category": "radio",
+  "requires": [
+    "pulses"
+  ]
+}

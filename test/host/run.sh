@@ -251,6 +251,19 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/wmbus
    apps/wmbus/src/wm_records.c apps/wmbus/src/wm_status.c apps/wmbus/src/wm_compact.c -o /tmp/aether_wmbus_test -lm
 /tmp/aether_wmbus_test
 
+# The Sensors app's decoders: rtl_433_tests recordings of 33 weather station
+# and tyre sensor models, with the values rtl_433 reads from them. The
+# sn_vendor_* units are Flipper's code verbatim (libraries/): its warnings
+# are not ours, so they build apart, without -Werror.
+SN=apps/sensors/src
+for f in sn_vendor_fz sn_vendor_ws sn_vendor_ws_oregon3 sn_vendor_tpms; do
+   cc -std=gnu11 -w -O1 -fsanitize=address,undefined -I $SN -c $SN/$f.c -o /tmp/aether_$f.o
+done
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I $SN \
+   test/host/test_sensors.c $SN/sn_decode.c $SN/sn_furi.c /tmp/aether_sn_vendor_*.o \
+   -o /tmp/aether_sensors_test -lm
+/tmp/aether_sensors_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \

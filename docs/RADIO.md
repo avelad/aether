@@ -87,7 +87,7 @@ while (os_rf_read(s, &rec, buf, sizeof buf, 1000)) { ... }
 
 An app that needs a radio says so in its manifest: `radio` (a radio with
 PACKET: any sub-GHz one), `wmbus` (a radio with the wM-Bus FRAME mode, which
-all of those have) or `iq` (the co-processor's bursts) (EXTERNAL-APPS §6).
+all of those have), `pulses` (a radio with PULSES) or `iq` (the co-processor's bursts) (EXTERNAL-APPS §6).
 
 ## 2. The radios
 
