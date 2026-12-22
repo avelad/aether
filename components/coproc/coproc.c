@@ -117,6 +117,7 @@ static const char *TAG = "coproc";
 static sdmmc_card_t s_card;
 static essl_handle_t s_essl;
 static bool s_up;
+static bool s_slot_up;   /* slot 1 is ours to deinitialise: see coproc_stop() */
 static uint8_t s_seq;
 
 /* The receiver is per-link, not per-boot. A link torn down mid-frame leaves a
@@ -141,6 +142,37 @@ static uint32_t s_rx_taken;
  * first word taken out of it. */
 #define LINK_REG_READ 64
 static uint8_t *s_reg;
+
+/* THE LINK'S OWN BUFFERS, TAKEN AT BOOT AND KEPT (coproc_init()). Asked for at
+ * the first use instead, they are asked for whenever a radio first wakes the
+ * co-processor, and with every radio off that is an app opening an I/Q
+ * session: measured on V1, the largest DMA block left by then is 6 KB, the
+ * receive buffer does not fit, and every request fails on a link that is up. */
+static uint8_t *s_pkt;        /* pump(): READ_MAX */
+static uint8_t *s_req_frame;  /* request(): one frame */
+static uint8_t *s_mode_frame; /* coproc_set_mode(): one frame */
+#define FRAME_BUF ALIGN_UP(RID_LINK_FRAME_MAX + 4)
+
+/* The buffer, allocated if coproc_init() could not. */
+static bool dma_buf(uint8_t **buf, size_t size)
+{
+    if (!*buf) {
+        *buf = heap_caps_aligned_alloc(DMA_ALIGN, size, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!*buf) {
+            ESP_LOGE(TAG, "no DMA memory for a %u-byte link buffer (largest block %u)", (unsigned)size,
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+        }
+    }
+    return *buf != NULL;
+}
+
+void coproc_init(void)
+{
+    dma_buf(&s_pkt, ALIGN_UP(READ_MAX));
+    dma_buf(&s_req_frame, FRAME_BUF);
+    dma_buf(&s_mode_frame, FRAME_BUF);
+    dma_buf(&s_reg, LINK_REG_READ);
+}
 
 /* What coproc_link_test() counts. Kept here rather than passed down because
  * the counting happens in two different places -- the wire figures in
@@ -216,16 +248,14 @@ static bool bus_up(void)
     if (sdmmc_host_init_slot(SDMMC_HOST_SLOT_1, &slot) != ESP_OK) {
         return false;
     }
+    s_slot_up = true;
     if (sdmmc_card_init(&host, &s_card) != ESP_OK) {
         ESP_LOGE(TAG, "the co-processor did not enumerate");
         return false;
     }
 
-    if (!s_reg) {
-        s_reg = heap_caps_aligned_alloc(DMA_ALIGN, LINK_REG_READ, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!s_reg) {
-            return false;
-        }
+    if (!dma_buf(&s_reg, LINK_REG_READ)) {
+        return false;
     }
     /* Recursive: request() takes it to send and then calls pump(), which takes
      * it again to read the answer. */
@@ -388,8 +418,16 @@ void coproc_stop(void)
      * image on /sdcard. The controller is shared, so it is never ours to
      * deinitialise. sdmmc_host_init() is idempotent -- it says so and returns
      * ESP_OK when the card already brought it up -- so bringing the link up
-     * again simply re-uses it. */
-    sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_1);
+     * again simply re-uses it.
+     *
+     * AND ONLY ONCE PER INIT. sdmmc_host_deinit_slot() counts slots, not which
+     * one: a second call takes the card's own count and shuts the controller
+     * down under it, and the next file operation asserts on a freed mutex.
+     * Two owners putting the link away one after the other is normal. */
+    if (s_slot_up) {
+        s_slot_up = false;
+        sdmmc_host_deinit_slot(SDMMC_HOST_SLOT_1);
+    }
 
     /* sdmmc_card_init() allocates this when ALLOC_ALIGNED_BUF is set and
      * nothing in IDF ever frees it -- its own SDIO test frees it by hand.
@@ -609,13 +647,10 @@ static pump_t pump(
     uint32_t budget_ms, uint32_t wait_ms, uint8_t op, uint8_t *status, uint8_t *out, size_t *outlen)
 {
     const int64_t deadline = esp_timer_get_time() + (int64_t)budget_ms * 1000;
-    static uint8_t *pkt;
-    if (!pkt) {
-        pkt = heap_caps_aligned_alloc(DMA_ALIGN, ALIGN_UP(READ_MAX), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!pkt) {
-            return PUMP_FAILED;
-        }
+    if (!dma_buf(&s_pkt, ALIGN_UP(READ_MAX))) {
+        return PUMP_FAILED;
     }
+    uint8_t *const pkt = s_pkt;
     /* Static for the same reason as the scratch above: one reader. */
     static uint8_t rxbody[RID_LINK_PAYLOAD_MAX];
     rid_link_hdr_t hdr;
@@ -753,15 +788,10 @@ static bool request(uint8_t op, const void *arg, size_t arglen, uint8_t *status,
 
     /* essl rounds the length up to four and reads that much, so this is a real
      * buffer of a known size rather than whatever the stack happens to hold. */
-    static uint8_t *frame;
-    if (!frame) {
-        frame = heap_caps_aligned_alloc(
-            DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!frame) {
-            ESP_LOGE(TAG, "op %u: no DMA memory for a frame", op);
-            return false;
-        }
+    if (!dma_buf(&s_req_frame, FRAME_BUF)) {
+        return false;
     }
+    uint8_t *const frame = s_req_frame;
     /* Static: one task owns this link at a time -- svc_scan's, or whoever has
      * borrowed it -- which is the same invariant svc_scan_link_borrow() exists
      * to keep. */
@@ -1429,14 +1459,10 @@ bool coproc_set_mode(uint8_t mode, uint8_t radios)
      * is not a hint -- it is the difference between the Wi-Fi survey getting
      * the whole radio and getting four seconds in ten of it. */
     body[1] = radios;
-    static uint8_t *frame;
-    if (!frame) {
-        frame = heap_caps_aligned_alloc(
-            DMA_ALIGN, ALIGN_UP(RID_LINK_FRAME_MAX + 4), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!frame) {
-            return false;
-        }
+    if (!dma_buf(&s_mode_frame, FRAME_BUF)) {
+        return false;
     }
+    uint8_t *const frame = s_mode_frame;
     static uint8_t scratch[RID_LINK_PAYLOAD_MAX];
     const size_t n = rid_link_frame(
         RID_LINK_MSG_MODE_SET, s_seq++, body, 2, frame, RID_LINK_FRAME_MAX, scratch, sizeof scratch);

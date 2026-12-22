@@ -274,7 +274,7 @@ cc -std=gnu11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined -fno-saniti
    test/host/test_cells.c test/host/cells_air.c $CL/cl_sync.c $CL/cl_lte.c $CL/cl_nr.c \
    $CL/cl_code.c $CL/cl_dsp.c $CL/cl_tables.c $CL/cl_rrc.c -o /tmp/aether_cells_test -lm -lpthread
 cells_pids=
-for t in garbage empty weak deaf clock lte25 lte50 lte100 nr scan; do
+for t in garbage empty weak deaf clock lte25 lte50 lte100 nr scan slow fast moved; do
    /tmp/aether_cells_test $t & cells_pids="$cells_pids $!"
 done
 for p in $cells_pids; do wait "$p"; done

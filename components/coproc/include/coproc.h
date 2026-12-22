@@ -23,6 +23,10 @@
 extern "C" {
 #endif
 
+/* Boot, before the shell: takes the link's DMA buffers while there is a block
+ * for them. Powers nothing. */
+void coproc_init(void);
+
 /* Power-cycles the co-processor, brings the SDIO link up and waits for it to
  * answer. False leaves nothing running.
  *

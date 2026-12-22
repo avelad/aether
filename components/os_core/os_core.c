@@ -762,6 +762,7 @@ static void gates_tick(void)
     int gps_now = svc_gnss_enabled() ? 1 : 0;
     net_gate(on_home);
     unusable_gate(on_home);
+    os_update_poll();
     int32_t radio_now = radios_on();
 
     if (sd_was != -1 && sd_now != sd_was) {

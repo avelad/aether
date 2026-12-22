@@ -58,6 +58,15 @@ void os_update_boot(void);
  * deferred because none was (airplane mode, or every radio off), it runs now. */
 void os_update_radio_on(void);
 
+/* (any task but LVGL's) The co-processor is about to be powered with no radio
+ * switched on: an I/Q session or a sweep. Runs the sync if the boot left it
+ * deferred and returns when it is over, or as soon as *stop. Takes no lock:
+ * the LVGL task may be waiting for the caller to end. */
+void os_update_before_coproc(const volatile bool *stop);
+
+/* (LVGL) Starts what os_update_before_coproc() asked for. */
+void os_update_poll(void);
+
 /* --- what is running ----------------------------------------------------- */
 
 typedef struct {

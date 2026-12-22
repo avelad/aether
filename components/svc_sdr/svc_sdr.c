@@ -10,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "os_update.h"
 #include "rid_link.h"
 #include "sdr_dsp.h"
 #include "spec_acc.h"
@@ -233,13 +234,15 @@ static bool enter(void)
 
 static void leave(void)
 {
+    /* Never lent: whoever holds the link may be writing an update over it. */
+    if (!s_borrowed) {
+        return;
+    }
     if (coproc_is_up()) {
         coproc_set_mode(RID_LINK_MODE_QUIET, 0);
     }
-    if (s_borrowed) {
-        s_borrowed = false;
-        svc_scan_link_return();
-    }
+    s_borrowed = false;
+    svc_scan_link_return();
     if (!svc_scan_running()) {
         coproc_stop();
     }
@@ -275,6 +278,13 @@ static void task_end(void)
 static void sweep_task(void *arg)
 {
     (void)arg;
+    os_update_before_coproc(&s_stop);
+    if (s_stop) {
+        s_state = SVC_SDR_OFF;
+        s_task = false;
+        task_end();
+        return;
+    }
     if (!enter()) {
         leave();
         s_task = false;
