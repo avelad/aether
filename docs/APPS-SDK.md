@@ -149,7 +149,7 @@ builds and packs every app under `apps/` as CI does.
 - **Hardware is a capability.** An app that `requires` something is not on Home
   where that is absent (EXTERNAL-APPS §6). Radios on shared buses follow the
   firmware's locking rules ([AGENTS.md](../AGENTS.md), the landmines); to
-  receive packets, wM-Bus frames or the co-processor's I/Q bursts, use
+  receive packets, wM-Bus frames, OOK/FSK level runs or the co-processor's I/Q bursts, use
   `os_rf.h` ([RADIO.md](RADIO.md)), which follows them for the app.
 
 ## 6. API versions
@@ -158,7 +158,7 @@ The API has a version, `major.minor`, in `sdk/include/aether/app.h`, and
 `sdk/api_symbols.csv` says in which version each name came (`since`).
 
 - **A minor adds names.** The table only grows, and a new name's `since` is
-  the new version. A firmware of API 1.3 opens every app built for 1.0 to 1.3.
+  the new version. A firmware of API 1.4 opens every app built for 1.0 to 1.4.
 - **A major removes or changes names.** Removing a name, or changing a
   function's signature or a structure an app sees, starts a new major at
   minor 0. A firmware opens only apps of its own major: an app built for 1.x

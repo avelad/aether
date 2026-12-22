@@ -1,5 +1,5 @@
 /*
- * os_rf -- receiving with the board's radios, for apps (API 1.3).
+ * os_rf -- receiving with the board's radios, for apps (API 1.4).
  *
  * An app opens a session on a radio, one per radio and as many radios as
  * the board has at once. It describes the signal, not the chip: a
@@ -20,6 +20,12 @@
  * an app to do its own signal processing. While an IQ session is open the
  * co-processor does nothing else -- no Remote ID, no Bluetooth scan -- and it
  * does not open while the Wi-Fi station is on.
+ *
+ * PULSES (API 1.4) is the demodulated signal as the time it spends at each
+ * level: OOK carrier on and off, or the FSK tone, as runs of microseconds,
+ * the way rtl_433 and Flipper's .sub files take them. The firmware cuts them
+ * into bursts behind a squelch and decodes nothing: the app does, for
+ * weather stations, tyre sensors or anything else that keys a carrier.
  *
  * Receive only. Every struct starts with `size`, which the caller sets to
  * sizeof the struct it was built with: a later API can add fields at the end.
@@ -53,7 +59,15 @@ typedef enum {
     OS_RF_FRAME = 1u << 1,
     /* Bursts of complex baseband samples (API 1.3): OS_RF_REC_IQ. */
     OS_RF_IQ = 1u << 2,
+    /* Bursts of level runs (API 1.4): OS_RF_REC_PULSES. */
+    OS_RF_PULSES = 1u << 3,
 } os_rf_mode_t;
+
+/* PULSES: what the levels are. Bits (1 << value) in os_rf_info_t.pulse_mods. */
+typedef enum {
+    OS_RF_PULSE_OOK = 0, /* carrier on (positive runs) and off (negative) */
+    OS_RF_PULSE_FSK = 1, /* the upper tone (positive) and the lower (negative) */
+} os_rf_pulse_mod_t;
 
 typedef enum {
     OS_RF_MOD_FSK = 0,       /* 2-FSK, no shaping */
@@ -124,6 +138,12 @@ typedef struct {
     uint32_t iq_samples_quick;
     uint8_t iq_gain_max;       /* a fixed gain index 1..this, or OS_RF_IQ_GAIN_AGC */
     uint32_t iq_clock_hz;      /* the clock of os_rf_rec_t.iq_t and iq_period_ticks */
+
+    /* PULSES (API 1.4) */
+    uint32_t pulse_mods;       /* 1 << os_rf_pulse_mod_t it takes */
+    /* The shortest run it tells apart, us: shorter ones are not seen, and
+     * every run is a multiple of about this. */
+    uint16_t pulse_res_us;
 } os_rf_info_t;
 
 /* The radios here now, in a stable order; the CC1101 only while the keyboard
@@ -164,6 +184,23 @@ typedef struct {
      * gone by is not taken late but counted in os_rf_rec_t.lost. */
     uint32_t iq_period_ticks;
     uint8_t iq_gain;        /* OS_RF_IQ_GAIN_AGC, or a fixed index 1..info.iq_gain_max */
+
+    /* PULSES (API 1.4). freq_hz is where the carrier is. bw_hz and
+     * deviation_hz (FSK) say what the signal needs; a radio takes the nearest
+     * setting it has (docs/RADIO.md), and 0 takes its widest. */
+    os_rf_pulse_mod_t pulse_mod;
+    /* Quiet for this long ends a burst; 0 = 10 ms. 1000..1000000. */
+    uint32_t pulse_gap_us;
+    /* A burst opens when the signal is this far above the noise floor the
+     * session learns, and closes once it has fallen back and stayed quiet
+     * for pulse_gap_us; 0 = 8 dB. 1..60. */
+    uint8_t pulse_squelch_db;
+    /* Runs shorter than this are joined into the one before, as Flipper's
+     * receiver does; 0 keeps every run. At most 10000. */
+    uint16_t pulse_min_us;
+    /* Runs in one record, 16..16384; 0 = 4096. A longer burst goes on in the
+     * next record (os_rf_rec_t.pulse_more). */
+    uint16_t pulse_max;
 } os_rf_cfg_t;
 
 typedef enum {
@@ -184,6 +221,7 @@ typedef enum {
     OS_RF_E_RATE,        /* IQ: not one of info.iq_rate_hz */
     OS_RF_E_SAMPLES,     /* IQ: 0, past info.iq_samples_max, or more than the ring holds */
     OS_RF_E_GAIN,        /* IQ: past info.iq_gain_max */
+    OS_RF_E_PULSE,       /* PULSES: a gap, squelch, minimum or count out of range */
 } os_rf_err_t;
 
 typedef struct os_rf_session os_rf_session_t;
@@ -223,6 +261,12 @@ typedef enum {
      * centre turns positive). Not corrected: the converter's DC offset (tens
      * of counts on V1) and the LO's leak are in it. */
     OS_RF_REC_IQ = 3,
+    /* PULSES: one burst, int32 runs in microseconds, positive for carrier on
+     * (OOK) or the upper tone (FSK), negative for the other, alternating. It
+     * starts with the runs just before the squelch opened (up to 128: the
+     * signal's first edges arrive before its strength is read) and ends with
+     * the quiet that closed it, at most pulse_gap_us. */
+    OS_RF_REC_PULSES = 4,
     OS_RF_REC_STARTED = 16, /* no payload: the radio is receiving at freq_hz */
     OS_RF_REC_STOPPED = 17, /* no payload: it stopped; status is an os_rf_err_t */
 } os_rf_rec_type_t;
@@ -247,6 +291,13 @@ typedef struct {
     uint8_t iq_gain_min;    /* the gain index over the burst: two that differ */
     uint8_t iq_gain_max;    /* mean the AGC moved during it */
     uint16_t iq_clipped;    /* samples at the converter's limit */
+
+    /* PULSES (API 1.4). rssi_x2 is the strongest reading in the burst; t_us
+     * is when its first run ended. `lost` counts bursts the ring had no room
+     * for, and runs the radio dropped show as pulse_dropped. */
+    int16_t noise_x2;       /* the learned floor when it opened, half-dBm */
+    uint8_t pulse_more;     /* 1: the burst goes on in the next record */
+    uint32_t pulse_dropped; /* runs the radio could not hand over in time, this session */
 } os_rf_rec_t;
 
 /* The next record: its header in *rec and up to cap bytes of its payload in

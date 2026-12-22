@@ -164,6 +164,63 @@ static int run_rf_test(void)
     os_rf_close(s);
     unsetenv("AETHER_KEYBOARD");
 
+    /* PULSES: radio_sim.c sends a Nexus-TH frame (rtl_433's nexus.c) at
+     * -60 dBm every 4 s amid slicer noise; the burst must carry it whole. */
+    setenv("AETHER_SIM_LORA", "lr2021", 1);
+    step("the LR2021 does PULSES, OOK only",
+        rf_test_find(OS_RF_CHIP_LR2021, &idx, &info) && (info.modes & OS_RF_PULSES) &&
+            info.pulse_mods == (1u << OS_RF_PULSE_OOK) && info.pulse_res_us == 8);
+    os_rf_cfg_t pc = {.size = sizeof pc, .mode = OS_RF_PULSES, .freq_hz = 433920000u,
+                      .pulse_mod = OS_RF_PULSE_FSK};
+    step("FSK is not its", os_rf_open(idx, &pc, &s) == OS_RF_E_MODE && s == NULL);
+    pc.pulse_mod = OS_RF_PULSE_OOK;
+    pc.pulse_gap_us = 500;
+    step("a gap under 1 ms", os_rf_open(idx, &pc, &s) == OS_RF_E_PULSE);
+    pc.pulse_gap_us = 0;
+    step("a PULSES session opens at 433.92 MHz", os_rf_open(idx, &pc, &s) == OS_RF_OK && s);
+    static int32_t runs[4096];
+    bool got = false;
+    uint32_t id = 0;
+    int16_t peak = 0;
+    int16_t floor_x2 = 0;
+    for (int n = 0; n < 8 && !got; n++) {
+        if (!rf_test_next(s, &rec, (uint8_t *)runs, sizeof runs, 6000) || rec.type != OS_RF_REC_PULSES) {
+            break;
+        }
+        const uint32_t count = rec.bytes / 4u;
+        for (uint32_t i = 0; i + 73 < count && !got; i++) {
+            if (runs[i] != -4000) {
+                continue;
+            }
+            uint64_t bits = 0;
+            bool ok = true;
+            for (uint32_t b = 0; b < 36 && ok; b++) {
+                const int32_t hi = runs[i + 1 + 2 * b];
+                const int32_t lo = runs[i + 2 + 2 * b];
+                ok = hi == 500 && (lo == -1000 || lo == -2000);
+                bits = (bits << 1) | (lo == -2000);
+            }
+            if (ok) {
+                got = true;
+                id = (uint32_t)(bits >> 28);
+                peak = rec.rssi_x2;
+                floor_x2 = rec.noise_x2;
+            }
+        }
+    }
+    step("a burst carries the Nexus frame, id A3", got && id == 0xA3);
+    step("its peak is the frame's, its floor the noise's", peak == -120 && floor_x2 <= -224 && floor_x2 >= -230);
+    os_rf_close(s);
+    setenv("AETHER_KEYBOARD", "1", 1);
+    step("the CC1101 does PULSES, OOK and FSK",
+        rf_test_find(OS_RF_CHIP_CC1101, &idx, &info) &&
+            info.pulse_mods == ((1u << OS_RF_PULSE_OOK) | (1u << OS_RF_PULSE_FSK)) && info.pulse_res_us == 1);
+    pc.pulse_mod = OS_RF_PULSE_FSK;
+    pc.deviation_hz = 47600u;
+    step("an FSK PULSES session opens on it", os_rf_open(idx, &pc, &s) == OS_RF_OK && s);
+    os_rf_close(s);
+    unsetenv("AETHER_KEYBOARD");
+
     /* IQ: the co-processor's bursts (svc_sdr's simulated air: the B1
      * downlink as a steady block at 2131-2149 MHz). */
     step("the co-processor is listed for IQ", rf_test_find(OS_RF_CHIP_C6, &idx, &info));

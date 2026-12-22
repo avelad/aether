@@ -40,6 +40,7 @@
 #endif
 #include "os_rf_check.h"
 #include "os_rf_iq.h"
+#include "os_rf_pulses.h"
 #include "os_rf_ring.h"
 #include "os_rf_wmbus.h"
 #include "svc_sdr.h"
@@ -82,6 +83,12 @@ struct os_rf_session {
     uint32_t slots_used;     /* queued, not yet read */
     volatile bool at_set;
     volatile uint32_t at;
+
+    /* PULSES */
+    bool pulses;
+    os_rf_pulses_t pz;
+    int32_t *pz_buf;
+    uint32_t pz_dropped;
 };
 
 #ifdef ESP_PLATFORM
@@ -190,9 +197,35 @@ static void put(os_rf_session_t *s, os_rf_rec_t *rec, const void *payload, uint3
     }
 }
 
+/* A burst from the assembler (os_rf_pulses.h), on the session's task. */
+static void on_burst(const int32_t *runs, uint32_t n, bool more, float rssi_peak, float noise, int64_t t_us,
+    void *ctx)
+{
+    os_rf_session_t *s = (os_rf_session_t *)ctx;
+    os_rf_rec_t rec = {0};
+    rec.type = OS_RF_REC_PULSES;
+    rec.t_us = t_us;
+    rec.freq_hz = s->freq_hz;
+    rec.rssi_x2 = rssi_peak > OS_RF_PULSES_NO_RSSI ? (int16_t)(rssi_peak * 2.0f) : INT16_MIN;
+    rec.noise_x2 = noise > OS_RF_PULSES_NO_RSSI ? (int16_t)(noise * 2.0f) : INT16_MIN;
+    rec.pulse_more = more ? 1u : 0u;
+    rec.pulse_dropped = s->pz_dropped;
+    put(s, &rec, runs, n * (uint32_t)sizeof(int32_t));
+}
+
 static void on_packet(const board_radio_packet_t *p, void *ctx)
 {
     os_rf_session_t *s = (os_rf_session_t *)ctx;
+    if (s->pulses) {
+        const float rssi = p->rssi_x2 == INT16_MIN ? OS_RF_PULSES_NO_RSSI : (float)p->rssi_x2 / 2.0f;
+        s->pz_dropped = p->dropped;
+        for (uint32_t i = 0; i < p->len / sizeof(int32_t); i++) {
+            int32_t run;
+            memcpy(&run, p->data + i * sizeof(int32_t), sizeof run);
+            os_rf_pulses_feed(&s->pz, run, rssi, p->t_us);
+        }
+        return;
+    }
     os_rf_rec_t rec = {0};
     rec.type = s->cfg.kind == BOARD_RADIO_RX_WMBUS ? OS_RF_REC_FRAME : OS_RF_REC_PACKET;
     rec.t_us = p->t_us;
@@ -263,6 +296,9 @@ static void session_task(void *arg)
             if (s->tune) {
                 s->tune = false;
                 board_radio_rx_stop(s->chip);
+                if (s->pulses) {
+                    os_rf_pulses_flush(&s->pz);
+                }
                 s->cfg.freq_hz = s->tune_hz;
                 s->freq_hz = s->tune_hz;
                 s->stats.restarts++;
@@ -275,6 +311,9 @@ static void session_task(void *arg)
             e = board_radio_rx_poll(s->chip, on_packet, s);
             if (e != BOARD_RADIO_OK) {
                 break;
+            }
+            if (s->pulses) {
+                os_rf_pulses_tick(&s->pz, esp_timer_get_time());
             }
             vTaskDelay(1);
         }
@@ -516,6 +555,7 @@ static void session_free(os_rf_session_t *s)
 #endif
     heap_caps_free(s->ring_buf);
     heap_caps_free(s->slots);
+    heap_caps_free(s->pz_buf);
     heap_caps_free(s);
 }
 
@@ -578,6 +618,17 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
             session_free(s);
             return OS_RF_E_NO_MEMORY;
         }
+    }
+    s->pulses = full.mode == OS_RF_PULSES;
+    if (s->pulses) {
+        const uint32_t runs = full.pulse_max ? full.pulse_max : OS_RF_PULSE_RUNS_DEFAULT;
+        s->pz_buf = (int32_t *)heap_caps_malloc(runs * sizeof(int32_t), MALLOC_CAP_SPIRAM);
+        if (!s->pz_buf) {
+            session_free(s);
+            return OS_RF_E_NO_MEMORY;
+        }
+        os_rf_pulses_init(&s->pz, full.pulse_gap_us, full.pulse_squelch_db, full.pulse_min_us, runs, s->pz_buf,
+            on_burst, s);
     }
     s->ring_buf = (uint8_t *)heap_caps_malloc(ring, MALLOC_CAP_SPIRAM);
     s->avail = xSemaphoreCreateBinary();

@@ -3,10 +3,11 @@
 `os_rf.h` lets an app receive with the board's sub-GHz radios -- the LoRa
 chip (LR2021 or V1's SX1262) and the keyboard accessory's CC1101 -- and with
 the co-processor's own Wi-Fi receiver. It is part of the app API from **1.2**
-(**1.3** for IQ, [APPS-SDK §6](APPS-SDK.md)), and the built-in firmware uses
-the same calls. It receives only; nothing here transmits.
+(**1.3** for IQ, **1.4** for PULSES, [APPS-SDK §6](APPS-SDK.md)), and the
+built-in firmware uses the same calls. It receives only; nothing here
+transmits.
 
-Three modes, all measured on the boards below:
+Four modes:
 
 - **PACKET**: FSK or GFSK at a bitrate, deviation and sync word the app
   chooses, a fixed number of bytes after the sync word. The app gets the raw
@@ -15,12 +16,15 @@ Three modes, all measured on the boards below:
   **wireless M-Bus T1 and C1** (EN 13757-4, 868.95 MHz): on the LR2021 by
   its own wM-Bus modem, one mode at a time; on the SX1262 and the CC1101 by
   the firmware (`os_rf_wmbus.c`), T1 and C1 together if the app asks.
+- **PULSES**: the demodulated signal as runs of one level, signed
+  microseconds (positive high, negative low), cut into bursts by an RSSI
+  squelch, for the app's own decoders in the manner of rtl_433 (§6).
 - **IQ**: bursts of raw complex baseband from V1's ESP32-C6, 1850–2700 MHz,
   at 80, 40 or 16 MS/s, up to 16 384 samples a burst, at once or at times on
   the co-processor's clock (§5). The app does its own signal processing.
 
 The layers: `components/os_rf` (sessions, the ring, validation, the wM-Bus
-decoder) over `components/board/board_radio*` (one receiver per chip). The
+decoder, the PULSES burst assembler) over `components/board/board_radio*` (one receiver per chip). The
 CC1101's lives in `board_subghz.cpp`, beside the Sub-GHz app's use of the
 same chip.
 
@@ -87,13 +91,14 @@ all of those have) or `iq` (the co-processor's bursts) (EXTERNAL-APPS §6).
 
 | | LR2021 | SX1262 (V1) | CC1101 (keyboard) |
 |---|---|---|---|
-| Modes | PACKET, FRAME (wM-Bus T1 or C1) | PACKET, FRAME (wM-Bus T1, C1 or both) | PACKET, FRAME (wM-Bus T1, C1 or both) |
+| Modes | PACKET, FRAME (wM-Bus T1 or C1), PULSES | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES |
 | Bands | 150–960 MHz | 150–960 MHz | 300–348, 387–464, 779–928 MHz |
 | Modulation | FSK, GFSK BT 0.5, BT 1.0 | FSK, GFSK BT 0.5, BT 1.0 | FSK, GFSK BT 0.5 |
 | Bitrate | 600–300 000 | 600–300 000 | 600–250 000 |
 | Packet | 1–512 bytes | 1–255 bytes | 1–255 bytes |
 | Sync word | 1–8 bytes | 1–8 bytes | 2 bytes |
 | Bitrate tolerance (`bitrate_tol_ppm`) | 0: must match | ±2 % | −2 … +4 % |
+| PULSES | OOK, 8 µs | OOK, ~83 µs | OOK and FSK, 1 µs |
 | Pauses Meshtastic | yes | yes | no |
 
 **The receive filter**, when the app gives none, is 1.5 × Carson
@@ -242,3 +247,58 @@ An LTE cell's PSS (B1, 2147.6 MHz, PCI 152) found in one burst and the grid
 moved onto it with `os_rf_iq_at()`: on a 55 ms grid every burst then held
 it at its predicted sample, drifting 0.9 sample a burst (the two clocks are
 1 ppm apart). Its MIB decodes off-board from such bursts (ESPECTRO §10.5).
+
+## 6. PULSES: level runs for the app's decoders
+
+```c
+os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_PULSES,
+                   .freq_hz = 433920000u,
+                   .pulse_mod = OS_RF_PULSE_OOK, /* FSK: info.pulse_mods says */
+                   .pulse_gap_us = 0,            /* 0: 10 ms, 1 ms .. 1 s */
+                   .pulse_squelch_db = 0,        /* 0: 8 dB over the floor */
+                   .pulse_min_us = 0,            /* runs shorter join the one before */
+                   .pulse_max = 0};              /* 0: 4096 runs a record */
+```
+
+- **A record is a burst**: `OS_RF_REC_PULSES`, `int32` runs, positive for
+  the high level (carrier on in OOK, the upper frequency in FSK), negative
+  for the low. Two runs of one level never follow each other. `rssi_x2` is
+  the burst's peak, `noise_x2` the floor it was measured against. A burst
+  longer than `pulse_max` comes in records of `pulse_max` runs, each but the
+  last with `pulse_more` set. `pulse_dropped` counts runs the radio's own
+  buffer lost before the session took them.
+- **The squelch.** The session learns the floor from the radio's RSSI: it
+  follows any reading down at once and climbs back 1 dB a second while no
+  burst is open, so one quiet reading does not leave it open to the next
+  noise. A burst opens when the RSSI reaches the floor + `pulse_squelch_db`,
+  with up to 128 runs from before that (minus the quiet that led into them),
+  so the frame's first pulses, heard before the RSSI settled, are kept.
+- **A burst ends** at a low run as long as `pulse_gap_us` (the run is cut to
+  the gap and kept, so the app sees how it ended), or once the RSSI has been
+  under the squelch for that long (FSK, whose slicer never goes quiet), or
+  when the radio sends nothing for the gap.
+- **Each chip's own receiver** makes the runs:
+  - **CC1101**: Flipper's presets (OOK at ≤ 270 kHz filter → `OOK270`, else
+    `OOK650`; FSK at ≤ 12 kHz deviation → `FM238`, else `FM476`), the slicer
+    out on GDO0 and timed by the P4's RMT at 1 µs, with none of the Sub-GHz
+    app's filtering: a 50 µs half-bit survives.
+  - **LR2021**: its OOK demodulator, sampled every 8 µs
+    (`board_lora_ook_rx_start`).
+  - **SX1262**: the RSSI against a threshold, read every ~83 µs
+    (`board_sx1262_ook_rx_start`): pulses shorter than ~170 µs are not
+    resolved.
+- **The Sub-GHz app and a PULSES session exclude each other** on a chip:
+  whichever has it first keeps it, and the other gets `OS_RF_E_BUSY` (the
+  Sub-GHz app, its "busy" screen).
+- **Validation**: a gap outside 1 ms–1 s, a squelch above 60 dB, a minimum
+  above 10 ms or a `pulse_max` outside 16–16 384 return `OS_RF_E_PULSE`; a
+  modulation the radio lacks, `OS_RF_E_MODE`. The ring must hold two records
+  of `pulse_max` runs (`OS_RF_E_ARG` otherwise).
+
+Measured, V1 with the LR2021, external antenna, on the same OOK receiver
+read by a recording probe (not yet through `os_rf.h`): at 433.92 MHz the floor sits at −116 to −120 dBm and a 433 MHz
+remote at −98 dBm opened a burst on every press. Host tests
+(`test/host/test_os_rf.c`) check the assembler against a Nexus-TH frame laid
+out from rtl_433's `nexus.c` behind slicer noise, the squelch's edge, the FSK
+close, the joins, `pulse_more` and the floor's climb. The simulator sends
+that Nexus frame at −60 dBm every `AETHER_SIM_RF_MS` (4 s) amid noise.

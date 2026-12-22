@@ -16,7 +16,13 @@
  * The tolerance is the transmitter rate error a 255-byte packet survived: the
  * SX1262 took +-2 %, the CC1101 -2..+4 % with its bit synchroniser opened to
  * +-6.25 %, and the LR2021's FSK packet engine already corrupts past byte ~100
- * at 250 ppm, so it gets 0: give it the transmitter's real rate. */
+ * at 250 ppm, so it gets 0: give it the transmitter's real rate.
+ *
+ * PULSES: the CC1101's GDO0 is a real pin, timed by the RMT at 1 us, in OOK
+ * or FSK. The LR2021 slices its OOK envelope on its own CPU at 125 kS/s (8 us
+ * a sample); the SX1262 has no OOK demodulator and its envelope is its RSSI,
+ * read by the P4 every ~83 us (board_sx1262_ook.cpp). Neither has a pin with
+ * an FSK bit on it, so they take OOK only. */
 static const board_radio_caps_t kLr2021 = {
     .name = "LR2021",
     .band_count = 1,
@@ -34,6 +40,8 @@ static const board_radio_caps_t kLr2021 = {
     .wmbus = true,
     .pauses_mesh = true,
     .on_accessory = false,
+    .pulse_mods = (1u << BOARD_RADIO_PULSE_OOK),
+    .pulse_res_us = 8u,
 };
 
 static const board_radio_caps_t kSx1262 = {
@@ -53,6 +61,8 @@ static const board_radio_caps_t kSx1262 = {
     .wmbus = false,
     .pauses_mesh = true,
     .on_accessory = false,
+    .pulse_mods = (1u << BOARD_RADIO_PULSE_OOK),
+    .pulse_res_us = 83u,
 };
 
 /* The CC1101's sync word is 16 bits (its 32-bit mode is the same word twice)
@@ -74,6 +84,8 @@ static const board_radio_caps_t kCc1101 = {
     .wmbus = false,
     .pauses_mesh = false,
     .on_accessory = true,
+    .pulse_mods = (1u << BOARD_RADIO_PULSE_OOK) | (1u << BOARD_RADIO_PULSE_FSK),
+    .pulse_res_us = 1u,
 };
 
 bool board_radio_caps_of(board_radio_chip_t chip, board_radio_caps_t *out)

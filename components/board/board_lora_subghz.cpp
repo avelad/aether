@@ -162,6 +162,7 @@ static void rx_task(void *)
     static uint16_t runs[kRingN];
     if (!board_lora_lend_take(&s_stop)) {
         ESP_LOGW(TAG, "the LR2021 could not be borrowed");
+        s_on = false;
         s_task = NULL;
         vTaskDelete(NULL);
         return;
@@ -211,10 +212,9 @@ static void rx_task(void *)
 bool board_lora_ook_rx_start(
     uint32_t frequency_hz, board_lora_run_sink sink, void *ctx, board_lora_rx_fallback fallback)
 {
-    if (s_on) {
-        board_lora_ook_rx_stop();
-    }
-    if (s_task || !board_lora_spectrum_available() || !board_lora_lend_chip()) {
+    /* One receiver: a second caller (the Sub-GHz app, an os_rf session) is
+     * refused, never handed the first one's radio. */
+    if (s_on || s_task || !board_lora_spectrum_available() || !board_lora_lend_chip()) {
         return false;
     }
     s_hz = frequency_hz;

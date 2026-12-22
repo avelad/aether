@@ -37,6 +37,7 @@ typedef struct {
     int64_t next_us;
     uint32_t seq;
     uint8_t buf[512];
+    int32_t runs[1024];
 } sim_rx_t;
 
 static sim_rx_t s_rx[4]; /* by board_radio_chip_t */
@@ -229,6 +230,63 @@ static void three_of_six(const uint8_t *in, size_t n, uint8_t *out)
     }
 }
 
+/* PULSES: noise at the floor every poll, and every few seconds a Nexus-TH
+ * weather sensor at -60 dBm as rtl_433's nexus.c describes it: 36 bits, each
+ * a 500 us pulse then a 1000 us (0) or 2000 us (1) gap, ten repeats behind a
+ * 4000 us sync gap. ID 0xA3, battery good, channel 2, 21.4 C, 58 %. */
+static uint32_t nexus_runs(int32_t *out, uint32_t seq)
+{
+    const uint64_t bits = (0xA3ull << 28) | (0x9ull << 24) | (0x0D6ull << 12) | (0xFull << 8) |
+                          (uint64_t)(58u + seq % 3u);
+    uint32_t n = 0;
+    for (int rep = 0; rep < 10; rep++) {
+        out[n++] = 500;
+        out[n++] = -4000;
+        for (int b = 35; b >= 0; b--) {
+            out[n++] = 500;
+            out[n++] = (bits >> b) & 1u ? -2000 : -1000;
+        }
+    }
+    out[n++] = 500;
+    out[n++] = -20000;
+    return n;
+}
+
+static void pulses_poll(sim_rx_t *r, int64_t now, board_radio_sink sink, void *ctx)
+{
+    board_radio_packet_t p = {0};
+    p.t_us = now;
+    p.data = (const uint8_t *)r->runs;
+    /* What an open slicer makes of no carrier: short runs at random. */
+    uint32_t x = 0x9E3779B9u * (r->seq + 7u);
+    uint32_t n = 0;
+    for (; n < 24; n++) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        const int32_t us = (int32_t)(20u + x % 180u);
+        r->runs[n] = n % 2u ? -us : us;
+    }
+    p.len = (uint16_t)(n * sizeof(int32_t));
+    p.rssi_x2 = (int16_t)(-2 * (112 + (int)(r->seq % 4u)));
+    r->seq++;
+    sink(&p, ctx);
+    if (now < r->next_us || r->cfg.pulse_mod != BOARD_RADIO_PULSE_OOK) {
+        return;
+    }
+    n = nexus_runs(r->runs, r->seq);
+    p.len = (uint16_t)(n * sizeof(int32_t));
+    p.rssi_x2 = -120;
+    sink(&p, ctx);
+    const char *ms = getenv("AETHER_SIM_RF_MS");
+    r->next_us = now + (ms ? atoi(ms) : 4000) * 1000LL;
+}
+
+bool board_radio_receiving(board_radio_chip_t chip)
+{
+    return (unsigned)chip < 4 && s_rx[chip].on;
+}
+
 static bool wmbus_sync(const board_radio_rx_cfg_t *c)
 {
     return c->kind == BOARD_RADIO_RX_PACKET && c->sync_bits == 16 && c->sync[0] == 0x54 && c->sync[1] == 0x3D &&
@@ -245,6 +303,10 @@ board_radio_err_t board_radio_rx_poll(board_radio_chip_t chip, board_radio_sink 
     }
     sim_rx_t *r = &s_rx[chip];
     const int64_t now = esp_timer_get_time();
+    if (r->cfg.kind == BOARD_RADIO_RX_PULSES) {
+        pulses_poll(r, now, sink, ctx);
+        return BOARD_RADIO_OK;
+    }
     if (now < r->next_us) {
         return BOARD_RADIO_OK;
     }

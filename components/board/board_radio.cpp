@@ -13,6 +13,11 @@
  * so there are two: the LoRa chip's, with the state below, and the CC1101's,
  * in board_subghz.cpp. They run at once from two tasks; every SPI access
  * takes the shared bus's lock.
+ *
+ * PULSES are not this file's commands: the chip's own receiver for the
+ * Sub-GHz app makes the runs on its task (board_lora_subghz.h,
+ * board_sx1262_ook.h, flipper_subghz's RMT worker for the CC1101), and they
+ * cross to the poll through a ring (board_radio_runs.h).
  */
 #include "board_radio.h"
 
@@ -21,8 +26,10 @@
 
 #include "board.h"
 #include "board_lora_lend.h"
+#include "board_lora_subghz.h"
 #include "board_radio_calc.h"
 #include "board_radio_cc1101.h"
+#include "board_radio_runs.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -38,6 +45,7 @@
  * build has the code, as for board_sx1262_ook.cpp. */
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
 #define HAS_SX1262 1
+#include "board_sx1262_ook.h"
 #include "sx126x.h"
 #else
 #define HAS_SX1262 0
@@ -56,6 +64,18 @@ static board_radio_chip_t s_lora; /* the LoRa chip receiving, or NONE */
 /* The CC1101's, filled by board_subghz.cpp. */
 EXT_RAM_BSS_ATTR static uint8_t s_cc_pk[256];
 static bool s_cc;
+static board_radio_rx_kind_t s_cc_kind;
+
+/* PULSES: each receiver's runs on their way to the poll. 8192 runs is the
+ * better part of a second of noise from the CC1101's slicer, polled every
+ * millisecond or so. */
+#define RUNS_CAP 8192u
+#define RUNS_TAKE 1024u
+EXT_RAM_BSS_ATTR static int32_t s_lora_runs_buf[RUNS_CAP];
+EXT_RAM_BSS_ATTR static int32_t s_cc_runs_buf[RUNS_CAP];
+EXT_RAM_BSS_ATTR static int32_t s_take[RUNS_TAKE];
+static board_radio_runs_t s_lora_runs = {s_lora_runs_buf, RUNS_CAP, 0, 0, 0};
+static board_radio_runs_t s_cc_runs = {s_cc_runs_buf, RUNS_CAP, 0, 0, 0};
 
 static bool running(board_radio_chip_t chip)
 {
@@ -426,6 +446,90 @@ static void sx_stop(void)
 }
 #endif
 
+/* --- PULSES ------------------------------------------------------------------- */
+
+static void runs_sink(int32_t run_us, void *ctx)
+{
+    board_radio_runs_push((board_radio_runs_t *)ctx, run_us);
+}
+
+static board_radio_err_t lp_start(board_radio_chip_t chip, const board_radio_rx_cfg_t *cfg)
+{
+    board_radio_runs_reset(&s_lora_runs);
+    /* No fallback: board_subghz.cpp slices the I/Q stream on the P4 when the
+     * chip's program does not start, for the Sub-GHz app. Here the session
+     * reports the failure instead. */
+    bool ok = false;
+    if (chip == BOARD_RADIO_LR2021) {
+        if (board_lora_ook_rx_running()) {
+            return BOARD_RADIO_E_BUSY;
+        }
+        ok = board_lora_ook_rx_start(cfg->freq_hz, runs_sink, &s_lora_runs, nullptr);
+    }
+#if HAS_SX1262
+    if (chip == BOARD_RADIO_SX1262) {
+        if (board_sx1262_ook_rx_running()) {
+            return BOARD_RADIO_E_BUSY;
+        }
+        ok = board_sx1262_ook_rx_start(cfg->freq_hz, runs_sink, &s_lora_runs);
+    }
+#endif
+    return ok ? BOARD_RADIO_OK : BOARD_RADIO_E_BUSY;
+}
+
+static bool lp_running(board_radio_chip_t chip, float *rssi)
+{
+    if (chip == BOARD_RADIO_LR2021) {
+        *rssi = board_lora_ook_rx_rssi();
+        return board_lora_ook_rx_running();
+    }
+#if HAS_SX1262
+    if (chip == BOARD_RADIO_SX1262) {
+        *rssi = board_sx1262_ook_rx_rssi();
+        return board_sx1262_ook_rx_running();
+    }
+#endif
+    return false;
+}
+
+static void lp_stop(board_radio_chip_t chip)
+{
+    if (chip == BOARD_RADIO_LR2021) {
+        board_lora_ook_rx_stop();
+    }
+#if HAS_SX1262
+    if (chip == BOARD_RADIO_SX1262) {
+        board_sx1262_ook_rx_stop();
+    }
+#endif
+}
+
+/* The runs since the last poll, a chunk to a call, with the RSSI now. */
+static void runs_deliver(board_radio_runs_t *r, float rssi, board_radio_sink sink, void *ctx)
+{
+    for (;;) {
+        const uint32_t n = board_radio_runs_take(r, s_take, RUNS_TAKE);
+        if (n == 0) {
+            return;
+        }
+        board_radio_packet_t p = {};
+        p.data = (const uint8_t *)s_take;
+        p.len = (uint16_t)(n * sizeof(int32_t));
+        p.t_us = esp_timer_get_time();
+        p.rssi_x2 = rssi > -127.0f ? (int16_t)(rssi * 2.0f) : INT16_MIN;
+        p.dropped = __atomic_load_n(&r->dropped, __ATOMIC_RELAXED);
+        sink(&p, ctx);
+        if (n < RUNS_TAKE) {
+            return;
+        }
+    }
+}
+
+bool board_radio_receiving(board_radio_chip_t chip)
+{
+    return running(chip);
+}
+
 /* --- dispatch ------------------------------------------------------------------ */
 
 board_radio_err_t board_radio_rx_start(board_radio_chip_t chip, const board_radio_rx_cfg_t *cfg,
@@ -441,22 +545,33 @@ board_radio_err_t board_radio_rx_start(board_radio_chip_t chip, const board_radi
         s_kind = cfg->kind;
         s_len = cfg->length;
         s_got = 0;
+    } else {
+        s_cc_kind = cfg->kind;
     }
     board_radio_err_t e = BOARD_RADIO_E_GONE;
-    switch (chip) {
-    case BOARD_RADIO_LR2021:
-        e = lr_start(cfg, cancel);
-        break;
+    if (cfg->kind == BOARD_RADIO_RX_PULSES) {
+        if (chip == BOARD_RADIO_CC1101) {
+            board_radio_runs_reset(&s_cc_runs);
+            e = board_radio_cc1101_pulses_start(cfg, runs_sink, &s_cc_runs);
+        } else {
+            e = lp_start(chip, cfg);
+        }
+    } else {
+        switch (chip) {
+        case BOARD_RADIO_LR2021:
+            e = lr_start(cfg, cancel);
+            break;
 #if HAS_SX1262
-    case BOARD_RADIO_SX1262:
-        e = sx_start(cfg, cancel);
-        break;
+        case BOARD_RADIO_SX1262:
+            e = sx_start(cfg, cancel);
+            break;
 #endif
-    case BOARD_RADIO_CC1101:
-        e = board_radio_cc1101_start(cfg, s_cc_pk);
-        break;
-    default:
-        break;
+        case BOARD_RADIO_CC1101:
+            e = board_radio_cc1101_start(cfg, s_cc_pk);
+            break;
+        default:
+            break;
+        }
     }
     if (e == BOARD_RADIO_OK) {
         if (chip == BOARD_RADIO_CC1101) {
@@ -476,6 +591,19 @@ board_radio_err_t board_radio_rx_poll(board_radio_chip_t chip, board_radio_sink 
     if (!running(chip)) {
         return BOARD_RADIO_E_GONE;
     }
+    if (chip == BOARD_RADIO_CC1101 && s_cc_kind == BOARD_RADIO_RX_PULSES) {
+        if (!board_radio_cc1101_present()) {
+            return BOARD_RADIO_E_GONE;
+        }
+        runs_deliver(&s_cc_runs, board_radio_cc1101_pulses_rssi(), sink, ctx);
+        return BOARD_RADIO_OK;
+    }
+    if (chip != BOARD_RADIO_CC1101 && s_kind == BOARD_RADIO_RX_PULSES) {
+        float rssi = -127.0f;
+        const bool on = lp_running(chip, &rssi);
+        runs_deliver(&s_lora_runs, rssi, sink, ctx);
+        return on ? BOARD_RADIO_OK : BOARD_RADIO_E_FAILED;
+    }
     switch (chip) {
     case BOARD_RADIO_LR2021:
         return lr_poll(sink, ctx);
@@ -493,6 +621,11 @@ board_radio_err_t board_radio_rx_poll(board_radio_chip_t chip, board_radio_sink 
 void board_radio_rx_stop(board_radio_chip_t chip)
 {
     if (!running(chip)) {
+        return;
+    }
+    if (chip != BOARD_RADIO_CC1101 && s_kind == BOARD_RADIO_RX_PULSES) {
+        lp_stop(chip);
+        s_lora = BOARD_RADIO_NONE;
         return;
     }
     switch (chip) {
