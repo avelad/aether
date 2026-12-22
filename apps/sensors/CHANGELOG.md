@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/avelad/aether/compare/app-sensors-v0.1.0...app-sensors-v0.1.1) (2026-12-22)
+
+
+### Bug fixes
+
+* **sensors:** draw the icon in white so the store shows it ([#70](https://github.com/avelad/aether/issues/70)) ([dce2228](https://github.com/avelad/aether/commit/dce2228ab198029feb0d235bb2d59769d1fa6ed2))
+
 ## 0.1.0 (2026-12-22)
 
 
