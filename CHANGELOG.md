@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.4.0](https://github.com/avelad/aether/compare/aether-v1.3.0...aether-v1.4.0) (2026-12-22)
+
+
+### Features
+
+* **os_rf:** a session per radio, wM-Bus frames from the SX1262 and CC1101 ([#43](https://github.com/avelad/aether/issues/43)) ([87fe402](https://github.com/avelad/aether/commit/87fe402992effabef78cf842532711610cbdd0ec))
+* **os_rf:** level runs from every sub-GHz radio for apps ([#49](https://github.com/avelad/aether/issues/49)) ([6de089a](https://github.com/avelad/aether/commit/6de089a9fd977079e8db2f9277bf9529d6f4e96b))
+* **os_rf:** raw I/Q bursts from the co-processor for apps (API 1.3) ([#46](https://github.com/avelad/aether/issues/46)) ([d6ea627](https://github.com/avelad/aether/commit/d6ea62706fd7c31d6d3e94047eb77f8b31f1e70c))
+* **os_rf:** receive packets and wM-Bus frames from apps (API 1.2) ([#42](https://github.com/avelad/aether/issues/42)) ([e2ffca8](https://github.com/avelad/aether/commit/e2ffca8cc8786e5483c184eb7f27f7af255e137a))
+* **sdk:** text input for card apps ([#54](https://github.com/avelad/aether/issues/54)) ([77f3b04](https://github.com/avelad/aether/commit/77f3b0461a156546bafa3dd6ea05a8ed65ff0cb3))
+* **sensors:** add the weather station and TPMS reader external app ([#55](https://github.com/avelad/aether/issues/55)) ([26f2b2a](https://github.com/avelad/aether/commit/26f2b2a557ad50098629f01316283e3172ee2108))
+* **store:** uninstall development directories, with every file in them ([#39](https://github.com/avelad/aether/issues/39)) ([05dd918](https://github.com/avelad/aether/commit/05dd918b11b971d93bbcda8d247e44009adce5b4))
+* **wmbus:** add the wireless M-Bus meter reader external app ([#44](https://github.com/avelad/aether/issues/44)) ([35efc97](https://github.com/avelad/aether/commit/35efc978c2ef52d48e70eb31cd56af0e9ad45f49))
+* **wmbus:** filter and sort the meters, and list up to 200 ([#53](https://github.com/avelad/aether/issues/53)) ([7eb9384](https://github.com/avelad/aether/commit/7eb93847013469c0eb8263c515a36dafadfea7e4))
+* **wmbus:** read Apator, Diehl, Qundis, BMETERS and other makers' own layouts ([#50](https://github.com/avelad/aether/issues/50)) ([ab6eab2](https://github.com/avelad/aether/commit/ab6eab28542cc274ca04ddc9456d4d42a4072556))
+* **wmbus:** read compact frames, with the formats full frames teach ([#52](https://github.com/avelad/aether/issues/52)) ([06cbdcf](https://github.com/avelad/aether/commit/06cbdcfde4d98d5786afa9816409c2e050dd8ce0))
+* **wmbus:** read Techem's heat cost allocators, water meters and smoke detectors ([#48](https://github.com/avelad/aether/issues/48)) ([62d0735](https://github.com/avelad/aether/commit/62d0735cdfa93f17eff647c32b4c6855a937c98c))
+* **wmbus:** read the OMS meters of wmbusmeters' drivers, with their flags ([#51](https://github.com/avelad/aether/issues/51)) ([df0e0f3](https://github.com/avelad/aether/commit/df0e0f3310fe5bf5d956886dcfc5e5c672676dfb))
+
+
+### Bug fixes
+
+* **board:** cap the LR2021 I/Q FSK deviation, hold each burst's last tone ([#41](https://github.com/avelad/aether/issues/41)) ([e3389b1](https://github.com/avelad/aether/commit/e3389b1ae497e0b67a05b9453480d41eb3e41993))
+
 ## [1.3.0](https://github.com/avelad/aether/compare/aether-v1.2.1...aether-v1.3.0) (2026-12-16)
 
 
