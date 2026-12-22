@@ -64,9 +64,14 @@ void cl_fft_ordered(cf *x, int n)
 {
     const cf *s_tw = fft_plan(n)->tw;
     for (int i = 0; i < n; i += 4) { /* the first two stages have no multiplications */
-        cf a = x[i], b = x[i + 1], c = x[i + 2], d = x[i + 3];
-        cf p = {a.re + b.re, a.im + b.im}, q = {a.re - b.re, a.im - b.im}, r = {c.re + d.re, c.im + d.im},
-           s = {c.im - d.im, d.re - c.re};
+        cf a = x[i];
+        cf b = x[i + 1];
+        cf c = x[i + 2];
+        cf d = x[i + 3];
+        cf p = {a.re + b.re, a.im + b.im};
+        cf q = {a.re - b.re, a.im - b.im};
+        cf r = {c.re + d.re, c.im + d.im};
+        cf s = {c.im - d.im, d.re - c.re};
         x[i] = (cf){p.re + r.re, p.im + r.im};
         x[i + 2] = (cf){p.re - r.re, p.im - r.im};
         x[i + 1] = (cf){q.re + s.re, q.im + s.im};
@@ -76,12 +81,21 @@ void cl_fft_ordered(cf *x, int n)
     for (; 2 * h < n; h *= 4) {
         const int st = n / (4 * h);
         for (int i = 0; i < n; i += 4 * h) {
-            cf *restrict a = x + i, *restrict b = a + h, *restrict c = b + h, *restrict d = c + h;
-            const cf *w1 = s_tw, *w2 = s_tw, *w3 = s_tw;
+            cf *restrict a = x + i;
+            cf *restrict b = a + h;
+            cf *restrict c = b + h;
+            cf *restrict d = c + h;
+            const cf *w1 = s_tw;
+            const cf *w2 = s_tw;
+            const cf *w3 = s_tw;
             for (int k = 0; k < h; k++, w1 += st, w2 += 2 * st, w3 += 3 * st) {
-                const cf t = mul(b[k], *w2), u = mul(c[k], *w1), v = mul(d[k], *w3);
-                const cf p = {a[k].re + t.re, a[k].im + t.im}, q = {a[k].re - t.re, a[k].im - t.im};
-                const cf r = {u.re + v.re, u.im + v.im}, z = {u.im - v.im, v.re - u.re};
+                const cf t = mul(b[k], *w2);
+                const cf u = mul(c[k], *w1);
+                const cf v = mul(d[k], *w3);
+                const cf p = {a[k].re + t.re, a[k].im + t.im};
+                const cf q = {a[k].re - t.re, a[k].im - t.im};
+                const cf r = {u.re + v.re, u.im + v.im};
+                const cf z = {u.im - v.im, v.re - u.re};
                 a[k] = (cf){p.re + r.re, p.im + r.im};
                 c[k] = (cf){p.re - r.re, p.im - r.im};
                 b[k] = (cf){q.re + z.re, q.im + z.im};
@@ -91,7 +105,8 @@ void cl_fft_ordered(cf *x, int n)
     }
     if (h < n) {
         for (int k = 0; k < h; k++) {
-            const cf t = mul(x[k + h], s_tw[k]), u = x[k];
+            const cf t = mul(x[k + h], s_tw[k]);
+            const cf u = x[k];
             x[k] = (cf){u.re + t.re, u.im + t.im};
             x[k + h] = (cf){u.re - t.re, u.im - t.im};
         }
@@ -175,7 +190,8 @@ bool cl_ofdm_symbol(
 }
 void cl_mean(const int16_t *iq, int n, float *r, float *i)
 {
-    int32_t a = 0, b = 0;
+    int32_t a = 0;
+    int32_t b = 0;
     for (int k = 0; k < n; k++) {
         a += iq[2 * k];
         b += iq[2 * k + 1];
@@ -249,7 +265,10 @@ float cl_channel(cf *h, const int16_t *k, int n, int span, int a, int b, cf *H)
             h[i] = mul(h[i], q);
         }
     }
-    int lo = 0, hi = 0, cnt = 0, j = 0;
+    int lo = 0;
+    int hi = 0;
+    int cnt = 0;
+    int j = 0;
     cf sum = {0, 0};
     cf p = rot(sl * a);
     const cf ps = rot(sl);

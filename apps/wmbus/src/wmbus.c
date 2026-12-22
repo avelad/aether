@@ -1430,8 +1430,13 @@ static void record_label(const wm_frame_t *f, const wm_record_t *r, wm_medium_t 
     char tag[64];
     const bool named = tag_text(r, tag, sizeof tag);
     const bool max = r->function == 1 || (r->mods & WM_MOD_MAX);
-    snprintf(out, cap, "%s%s", named ? tag : T(quantity_text(r, medium)),
-        max ? T(T_MAX) : r->function == 2 ? T(T_MIN) : "");
+    const char *extreme = "";
+    if (max) {
+        extreme = T(T_MAX);
+    } else if (r->function == 2) {
+        extreme = T(T_MIN);
+    }
+    snprintf(out, cap, "%s%s", named ? tag : T(quantity_text(r, medium)), extreme);
     add_mods(r, out, cap);
     if (!named && tag[0]) {
         add_word(out, cap, tag);
@@ -1469,7 +1474,10 @@ static void techem_card(lv_obj_t *c, const wm_tch_t *t)
 {
     const bool heat = t->model == WM_TCH_COMPACT5 || t->model == WM_TCH_VARIO451;
     const bool hca = t->model == WM_TCH_FHKV3;
-    const char *unit = heat ? "kWh" : hca ? T(T_UNITS) : "m³";
+    const char *unit = hca ? T(T_UNITS) : "m³";
+    if (heat) {
+        unit = "kWh";
+    }
     const int dec = heat || hca ? 0 : 1;
     char s[64];
     char n[32];
@@ -1522,6 +1530,69 @@ static void techem_card(lv_obj_t *c, const wm_tch_t *t)
     }
 }
 
+/* What the meter says, or why it cannot be read. */
+static void detail_reading(lv_obj_t *c, const meter_t *mt)
+{
+    const wm_frame_t *f = &mt->f;
+    const state_t st = meter_state(mt);
+    const wm_medium_t medium = meter_medium(mt);
+    if (st == ST_DAMAGED) {
+        text(c, T(T_DAMAGED), &aether_font_26, C_WARN);
+        wrap_text(c, T(T_DAMAGED_SUB), &aether_font_20, C_DIM);
+    } else if (f->tch.model != WM_TCH_NONE) {
+        techem_card(c, &f->tch);
+    } else if ((f->records > 0 || f->layout != WM_L_NONE || f->status[0]) && (st == ST_READABLE || st == ST_KEY_OK)) {
+        for (int i = 0; i < f->records; i++) {
+            if (is_date(&f->rec[i]) && date_told(f, &f->rec[i])) {
+                continue;
+            }
+            char k[160];
+            char v[48];
+            record_label(f, &f->rec[i], medium, k, sizeof k);
+            record_value(&f->rec[i], v, sizeof v);
+            reading(c, k, v);
+        }
+        if (f->status[0]) {
+            flags_line(c, f->status);
+        }
+    } else if (st == ST_ENCRYPTED) {
+        if (f->sec == WM_UNSUPPORTED || (f->sec_mode != 5 && f->sec_mode != 7)) {
+            text(c, T(T_ENCRYPTED_OTHER), &aether_font_26, C_WARN);
+        } else {
+            char s[160];
+            snprintf(s, sizeof s, T(T_ENCRYPTED_MODE), (int)f->sec_mode);
+            text(c, s, &aether_font_26, C_WARN);
+        }
+        wrap_text(c, T(T_ENCRYPTED_SUB), &aether_font_20, C_DIM);
+    } else if (st == ST_BAD_KEY) {
+        text(c, T(T_BAD_KEY), &aether_font_26, C_BAD);
+        wrap_text(c, T(T_BAD_KEY_SUB), &aether_font_20, C_DIM);
+    } else if (f->compact_unread) {
+        text(c, T(T_COMPACT), &aether_font_26, C_TEXT);
+        wrap_text(c, T(T_COMPACT_SUB), &aether_font_20, C_DIM);
+    } else {
+        /* Plain or opened, and in a layout of the manufacturer's own. */
+        text(c, T(T_UNKNOWN), &aether_font_26, C_TEXT);
+        wrap_text(c, T(T_UNKNOWN_SUB), &aether_font_20, C_DIM);
+    }
+}
+
+/* The layers around the readings, by their control information. */
+static void layers_text(const wm_frame_t *f, char *s, size_t cap)
+{
+    size_t o = 0;
+    s[0] = '\0';
+    if (f->ell) {
+        o += (size_t)snprintf(s + o, cap - o, "ELL (%02X)", f->ell_ci);
+    }
+    if (f->afl && o < cap) {
+        o += (size_t)snprintf(s + o, cap - o, "%sAFL%s (90)", o ? " · " : "", f->afl_mac_len ? " + MAC" : "");
+    }
+    if (f->tpl_ci && o < cap) {
+        snprintf(s + o, cap - o, "%sTPL (%02X)", o ? " · " : "", f->tpl_ci);
+    }
+}
+
 static void build_detail(lv_obj_t *page, const meter_t *mt)
 {
     lv_obj_t *list = scroller(page);
@@ -1547,47 +1618,7 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
         wrap_text(list, s, &aether_font_20, C_DIM);
     }
 
-    const state_t st = meter_state(mt);
-    const wm_medium_t medium = meter_medium(mt);
-    lv_obj_t *c = card(list);
-    if (st == ST_DAMAGED) {
-        text(c, T(T_DAMAGED), &aether_font_26, C_WARN);
-        wrap_text(c, T(T_DAMAGED_SUB), &aether_font_20, C_DIM);
-    } else if (f->tch.model != WM_TCH_NONE) {
-        techem_card(c, &f->tch);
-    } else if ((f->records > 0 || f->layout != WM_L_NONE || f->status[0]) && (st == ST_READABLE || st == ST_KEY_OK)) {
-        for (int i = 0; i < f->records; i++) {
-            if (is_date(&f->rec[i]) && date_told(f, &f->rec[i])) {
-                continue;
-            }
-            char k[160];
-            char v[48];
-            record_label(f, &f->rec[i], medium, k, sizeof k);
-            record_value(&f->rec[i], v, sizeof v);
-            reading(c, k, v);
-        }
-        if (f->status[0]) {
-            flags_line(c, f->status);
-        }
-    } else if (st == ST_ENCRYPTED) {
-        if (f->sec == WM_UNSUPPORTED || (f->sec_mode != 5 && f->sec_mode != 7)) {
-            text(c, T(T_ENCRYPTED_OTHER), &aether_font_26, C_WARN);
-        } else {
-            snprintf(s, sizeof s, T(T_ENCRYPTED_MODE), (int)f->sec_mode);
-            text(c, s, &aether_font_26, C_WARN);
-        }
-        wrap_text(c, T(T_ENCRYPTED_SUB), &aether_font_20, C_DIM);
-    } else if (st == ST_BAD_KEY) {
-        text(c, T(T_BAD_KEY), &aether_font_26, C_BAD);
-        wrap_text(c, T(T_BAD_KEY_SUB), &aether_font_20, C_DIM);
-    } else if (f->compact_unread) {
-        text(c, T(T_COMPACT), &aether_font_26, C_TEXT);
-        wrap_text(c, T(T_COMPACT_SUB), &aether_font_20, C_DIM);
-    } else {
-        /* Plain or opened, and in a layout of the manufacturer's own. */
-        text(c, T(T_UNKNOWN), &aether_font_26, C_TEXT);
-        wrap_text(c, T(T_UNKNOWN_SUB), &aether_font_20, C_DIM);
-    }
+    detail_reading(card(list), mt);
 
     lv_obj_t *d = card(list);
     if (f->afl_has_mcr) {
@@ -1622,17 +1653,7 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
     fmt_ago(mt->last_us, s, sizeof s);
     pair(d, T(T_LAST), s);
 
-    size_t o = 0;
-    s[0] = '\0';
-    if (f->ell) {
-        o += (size_t)snprintf(s + o, sizeof s - o, "ELL (%02X)", f->ell_ci);
-    }
-    if (f->afl && o < sizeof s) {
-        o += (size_t)snprintf(s + o, sizeof s - o, "%sAFL%s (90)", o ? " · " : "", f->afl_mac_len ? " + MAC" : "");
-    }
-    if (f->tpl_ci && o < sizeof s) {
-        snprintf(s + o, sizeof s - o, "%sTPL (%02X)", o ? " · " : "", f->tpl_ci);
-    }
+    layers_text(f, s, sizeof s);
     if (s[0]) {
         pair(d, T(T_LAYERS), s);
     }

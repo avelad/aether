@@ -9,9 +9,11 @@
 #undef malloc /* the firmware tracks an app's calloc too */
 #define malloc(n) calloc(1, (n))
 
+// NOLINTBEGIN(bugprone-suspicious-include): one unit of verbatim files, as the comment above says
 #include "../../../libraries/flipper-tpms/protocols/tpms_bits.c"
 #include "../../../libraries/flipper-tpms/protocols/tpms_engine.c"
 #include "../../../libraries/flipper-tpms/protocols/tpms_protocols.c"
 #include "../../../libraries/flipper-tpms/protocols/tpms_decoders_ook.c"
 #include "../../../libraries/flipper-tpms/protocols/tpms_decoders_fsk_eu.c"
 #include "../../../libraries/flipper-tpms/protocols/tpms_decoders_fsk_asia.c"
+// NOLINTEND(bugprone-suspicious-include)

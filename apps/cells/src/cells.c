@@ -42,7 +42,16 @@ static const char *T(int id)
 
 static uint32_t tech_colour(int tech)
 {
-    return tech == 5 ? 0x9a8cff : tech == 4 ? 0x3fb6e8 : tech == 3 ? 0xffb020 : 0xb8c0ca;
+    switch (tech) {
+    case 5:
+        return 0x9a8cff;
+    case 4:
+        return 0x3fb6e8;
+    case 3:
+        return 0xffb020;
+    default:
+        return 0xb8c0ca;
+    }
 }
 
 typedef enum {
@@ -77,7 +86,8 @@ static int s_graph_w, s_graph_h;
 /* kHz as MHz with the decimals it needs. */
 static void fmt_mhz(uint32_t khz, char *out, size_t cap)
 {
-    const unsigned whole = khz / 1000, rest = khz % 1000;
+    const unsigned whole = khz / 1000;
+    const unsigned rest = khz % 1000;
     const char mark = os_i18n_lang() == OS_LANG_EN ? '.' : ',';
     if (!rest) {
         snprintf(out, cap, "%u", whole);
@@ -111,7 +121,7 @@ static int band_of(const cl_cell_t *c)
 static int level_pct(float level)
 {
     const int p = (int)((level - 15) * 100 / 35);
-    return p < 4 ? 4 : p > 100 ? 100 : p;
+    return LV_CLAMP(4, p, 100);
 }
 
 /* ----------------------------------------------------------------- widgets */
@@ -258,10 +268,16 @@ static int seconds(void)
 }
 static const char *error_text(void)
 {
-    return s.err == CL_WIFI_ON     ? T(T_WIFI_ON)
-           : s.err == CL_NO_RADIO  ? T(T_NO_RADIO)
-           : s.err == CL_NO_MEMORY ? T(T_NO_MEMORY)
-                                   : T(T_RADIO_FAILED);
+    switch (s.err) {
+    case CL_WIFI_ON:
+        return T(T_WIFI_ON);
+    case CL_NO_RADIO:
+        return T(T_NO_RADIO);
+    case CL_NO_MEMORY:
+        return T(T_NO_MEMORY);
+    default:
+        return T(T_RADIO_FAILED);
+    }
 }
 static int percent(void)
 {
@@ -273,7 +289,8 @@ static int operators(void)
     for (int i = 0; i < s.count; i++) {
         bool first = s.cells[i].info.plmn_count > 0;
         for (int j = 0; j < i && first; j++) {
-            const cl_info_t *a = &s.cells[i].info, *b = &s.cells[j].info;
+            const cl_info_t *a = &s.cells[i].info;
+            const cl_info_t *b = &s.cells[j].info;
             first = !b->plmn_count || a->plmn[0].mcc != b->plmn[0].mcc || a->plmn[0].mnc != b->plmn[0].mnc;
         }
         n += first;
@@ -314,7 +331,8 @@ static void cell_row(lv_obj_t *list, int i)
 {
     const cl_cell_t *c = &s.cells[i];
     const int tech = c->nr ? 5 : 4;
-    char line[160] = "", t[64];
+    char line[160] = "";
+    char t[64];
     lv_obj_t *row = press(list, C_CARD, 16, A_CELL, i);
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
@@ -329,7 +347,8 @@ static void cell_row(lv_obj_t *list, int i)
     lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
     lv_obj_set_width(mid, 0);
     lv_obj_set_flex_grow(mid, 1);
-    uint32_t centre, width;
+    uint32_t centre;
+    uint32_t width;
     const bool span = cl_cell_span(c, &centre, &width);
     fmt_mhz(span ? centre : c->khz, t, sizeof t);
     snprintf(line, sizeof line, "%s MHz", t);
@@ -384,7 +403,11 @@ static int announced(lv_obj_t *list, int tech)
             if (again) {
                 continue;
             }
-            char a[24], b[24], name[32], line[64], sub[128];
+            char a[24];
+            char b[24];
+            char name[32];
+            char line[64];
+            char sub[128];
             lv_obj_t *row = card(list);
             lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
             lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -475,7 +498,8 @@ static bool has_graph(void)
 static void graph_points(void)
 {
     /* The last minute, a level a second; at least 12 dB tall. */
-    float lo = 99, hi = -99;
+    float lo = 99;
+    float hi = -99;
     int n = 0;
     for (int i = 0; i < s.history_count; i++) {
         const float v = s.history[i];
@@ -484,11 +508,13 @@ static void graph_points(void)
             hi = v > hi ? v : hi;
         }
     }
-    const float mid = (hi + lo) / 2, half = hi - lo > 12 ? (hi - lo) / 2 : 6;
+    const float mid = (hi + lo) / 2;
+    const float half = hi - lo > 12 ? (hi - lo) / 2 : 6;
     for (int i = 0; i < s.history_count; i++) {
         const float v = s.history[i] > CL_LEVEL_NONE ? s.history[i] : mid - half;
-        s_points[n].x =
-            (lv_value_precise_t)((CL_HISTORY - s.history_count + i) * (s_graph_w - 4) / (CL_HISTORY - 1) + 2);
+        const int x =
+            (CL_HISTORY - s.history_count + i) * (s_graph_w - 4) / (CL_HISTORY - 1) + 2; /* whole pixels */
+        s_points[n].x = (lv_value_precise_t)x;
         s_points[n++].y = (lv_value_precise_t)(s_graph_h - 4 -
                                                (int)((v - mid + half) / (2 * half) * (float)(s_graph_h - 8)));
     }
@@ -516,15 +542,18 @@ static void neighbours_line(const cl_cell_t *c, lv_obj_t *parent)
         int n = 0;
         for (int i = 0; i < c->info.nb_count; i++) {
             const cl_nb_t *x = &c->info.nb[i];
-            n += x->tech == tech && !x->same ? tech == 2 ? x->channels : 1 : 0;
+            if (x->tech == tech && !x->same) {
+                n += tech == 2 ? x->channels : 1;
+            }
         }
         if (n) {
-            char a[32], b[40];
-            snprintf(a, sizeof a,
-                T(tech == 2  ? n == 1 ? T_CHANNELS_ONE : T_CHANNELS
-                    : n == 1 ? T_FREQS_ONE
-                             : T_FREQS),
-                n);
+            char a[32];
+            char b[40];
+            if (tech == 2) {
+                snprintf(a, sizeof a, T(n == 1 ? T_CHANNELS_ONE : T_CHANNELS), n);
+            } else {
+                snprintf(a, sizeof a, T(n == 1 ? T_FREQS_ONE : T_FREQS), n);
+            }
             snprintf(b, sizeof b, "%dG: %s", tech, a);
             pair(parent, line[0] ? "" : T(T_NEIGHBOURS), b, tech_colour(tech));
             line[0] = 1;
@@ -532,31 +561,10 @@ static void neighbours_line(const cl_cell_t *c, lv_obj_t *parent)
     }
 }
 
-static void build_cell(lv_obj_t *list)
+/* Its level now and, once there is some, its history. */
+static void cell_signal(const cl_cell_t *c, lv_obj_t *cols, lv_obj_t *left)
 {
-    const cl_cell_t *c = &s.cells[s_cell];
-    const cl_info_t *o = &c->info;
-    char v[96], a[24], b[24];
-    const bool reading = s.job == CL_READ && s.cell == s_cell;
-    if ((s.job == CL_SCAN || (s.job == CL_READ && s.all)) && !c->complete) {
-        wrap_text(list, T(T_WAITING), &aether_font_20, C_DIM);
-    }
-    if (c->weak && !reading) {
-        lv_obj_t *w = card(list);
-        text(w, T(T_TOO_WEAK), &aether_font_26, C_WARN);
-        wrap_text(w, T(T_TOO_WEAK_SUB), &aether_font_20, C_DIM);
-    } else if (c->unread) {
-        wrap_text(card(list), T(T_UNREADABLE), &aether_font_20, C_DIM);
-    }
-    lv_obj_t *cols = flex(list, s_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
-    lv_obj_t *left = card(cols), *right = card(cols);
-    if (s_wide) {
-        lv_obj_set_flex_grow(left, 2);
-        lv_obj_set_flex_grow(right, 3);
-        lv_obj_set_width(left, 0);
-        lv_obj_set_width(right, 0);
-    }
-
+    char v[96];
     lv_obj_t *head = flex(left, LV_FLEX_FLOW_ROW, 16);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     text(head, T(T_SIGNAL), &aether_font_20, C_DIM);
@@ -574,11 +582,16 @@ static void build_cell(lv_obj_t *list)
         graph_points();
     }
     wrap_text(left, T(T_SIGNAL_SUB), &aether_font_20, C_DIM);
+}
 
-    if (o->sib1) {
-        wrap_text(right, T(T_CONFIRMED), &aether_font_20, C_GOOD);
-    }
-    uint32_t centre, width;
+/* Its carrier: where it is and how wide. */
+static void cell_place(const cl_cell_t *c, lv_obj_t *right)
+{
+    char v[96];
+    char a[24];
+    char b[24];
+    uint32_t centre;
+    uint32_t width;
     const bool span = cl_cell_span(c, &centre, &width);
     fmt_mhz(span ? centre : c->khz, a, sizeof a);
     snprintf(v, sizeof v, "%s MHz", a);
@@ -596,6 +609,41 @@ static void build_cell(lv_obj_t *list)
         snprintf(v, sizeof v, "%s–%s", a, b);
         pair(right, T(T_RANGE), v, C_TEXT);
     }
+}
+
+static void build_cell(lv_obj_t *list)
+{
+    const cl_cell_t *c = &s.cells[s_cell];
+    const cl_info_t *o = &c->info;
+    char v[96];
+    char a[24];
+    const bool reading = s.job == CL_READ && s.cell == s_cell;
+    if ((s.job == CL_SCAN || (s.job == CL_READ && s.all)) && !c->complete) {
+        wrap_text(list, T(T_WAITING), &aether_font_20, C_DIM);
+    }
+    if (c->weak && !reading) {
+        lv_obj_t *w = card(list);
+        text(w, T(T_TOO_WEAK), &aether_font_26, C_WARN);
+        wrap_text(w, T(T_TOO_WEAK_SUB), &aether_font_20, C_DIM);
+    } else if (c->unread) {
+        wrap_text(card(list), T(T_UNREADABLE), &aether_font_20, C_DIM);
+    }
+    lv_obj_t *cols = flex(list, s_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
+    lv_obj_t *left = card(cols);
+    lv_obj_t *right = card(cols);
+    if (s_wide) {
+        lv_obj_set_flex_grow(left, 2);
+        lv_obj_set_flex_grow(right, 3);
+        lv_obj_set_width(left, 0);
+        lv_obj_set_width(right, 0);
+    }
+
+    cell_signal(c, cols, left);
+
+    if (o->sib1) {
+        wrap_text(right, T(T_CONFIRMED), &aether_font_20, C_GOOD);
+    }
+    cell_place(c, right);
     for (int i = 0; i < o->plmn_count; i++) {
         char name[32];
         cl_network(o->plmn[i].mcc, o->plmn[i].mnc, o->plmn[i].mnc_digits, a, sizeof a);
@@ -673,7 +721,8 @@ static int map_nodes(const cl_cell_t *c, uint8_t *order)
 }
 static void node_text(const cl_cell_t *c, const cl_nb_t *x, char *out, size_t cap)
 {
-    char a[24], b[24];
+    char a[24];
+    char b[24];
     if (x->same) {
         char list[64] = "";
         for (int i = 0; i < x->pci_count; i++) {
@@ -717,14 +766,16 @@ static void build_map(lv_obj_t *page, int w)
     static lv_point_precise_t ray[NODES_MAX][2];
     uint8_t order[NODES_MAX];
     const int n = map_nodes(c, order);
-    char t[192], a[24];
+    char t[192];
+    char a[24];
     if (!n) {
         wrap_text(card(page), T(T_MAP_EMPTY), &aether_font_26, C_TEXT);
         return;
     }
     lv_obj_t *row = flex(page, s_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
     lv_obj_set_flex_grow(row, 1);
-    lv_obj_t *area = box(row, C_BLACK, 0), *side = flex(row, LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
+    lv_obj_t *area = box(row, C_BLACK, 0);
+    lv_obj_t *side = flex(row, LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
     lv_obj_update_layout(page);
     int h = lv_obj_get_height(row);
     if (s_wide) {
@@ -737,8 +788,13 @@ static void build_map(lv_obj_t *page, int w)
     lv_obj_set_size(area, w, h);
     lv_obj_set_style_bg_opa(area, LV_OPA_TRANSP, LV_PART_MAIN);
     /* Round an ellipse as large as fits, the same way along it apart. */
-    const int size = 88, cx = w / 2, cy = h / 2, rx = (w - size) / 2 - 2, ry = (h - size) / 2 - 2;
-    int px[NODES_MAX], py[NODES_MAX];
+    const int size = 88;
+    const int cx = w / 2;
+    const int cy = h / 2;
+    const int rx = (w - size) / 2 - 2;
+    const int ry = (h - size) / 2 - 2;
+    int px[NODES_MAX];
+    int py[NODES_MAX];
     float at[ROUND + 1];
     at[0] = 0;
     for (int i = 0; i < ROUND; i++) {
@@ -810,7 +866,9 @@ static void build_map(lv_obj_t *page, int w)
 
 static void spectrum_info(lv_obj_t *row, bool any)
 {
-    char t[160], a[24], b[24];
+    char t[160];
+    char a[24];
+    char b[24];
     if (s_pick < 0 || s_pick >= s.count) {
         lv_obj_t *l = text(row, T(any ? T_SPEC_SUB : T_SPEC_NONE), &aether_font_20, C_DIM);
         lv_obj_set_flex_grow(l, 1);
@@ -818,7 +876,8 @@ static void spectrum_info(lv_obj_t *row, bool any)
         return;
     }
     const cl_cell_t *c = &s.cells[s_pick];
-    uint32_t centre, width;
+    uint32_t centre;
+    uint32_t width;
     tag(row, c->nr ? 5 : 4, true);
     lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
     lv_obj_set_width(mid, 0);
@@ -843,9 +902,12 @@ static void footer(lv_obj_t *page);
 static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
 {
     const cl_band_t *band = &CL_BAND[s_band];
-    const int span = (int)(band->hi_khz - band->lo_khz), n = span / CL_SPEC_KHZ, base = tall - 48;
+    const int span = (int)(band->hi_khz - band->lo_khz);
+    const int n = span / CL_SPEC_KHZ;
+    const int base = tall - 48;
     char t[16];
-    float lo = 999, hi = -999;
+    float lo = 999;
+    float hi = -999;
     for (int i = 0; i < n; i++) {
         lo = s.spec[s_band][i] < lo ? s.spec[s_band][i] : lo;
         hi = s.spec[s_band][i] > hi ? s.spec[s_band][i] : hi;
@@ -854,7 +916,8 @@ static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
     int shown = 0;
     for (int i = 0; i < s.count; i++) {
         const cl_cell_t *c = &s.cells[i];
-        uint32_t centre, width;
+        uint32_t centre;
+        uint32_t width;
         if (!cl_cell_span(c, &centre, &width)) {
             /* The least each can be: the signals it was found by. */
             centre = c->khz;
@@ -863,8 +926,8 @@ static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
         if (centre < band->lo_khz || centre > band->hi_khz) {
             continue;
         }
-        int from = ((int)(centre - width / 2) - (int)band->lo_khz) * w / span,
-            to = ((int)(centre + width / 2) - (int)band->lo_khz) * w / span;
+        int from = ((int)(centre - width / 2) - (int)band->lo_khz) * w / span;
+        int to = ((int)(centre + width / 2) - (int)band->lo_khz) * w / span;
         from = from < 0 ? 0 : from;
         to = to > w ? w : to;
         lv_obj_t *k = press(frame, tech_colour(c->nr ? 5 : 4), 6, A_PICK, i);
@@ -876,7 +939,9 @@ static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
         shown++;
     }
     for (int i = 0; i < n; i++) {
-        s_points[i].x = (lv_value_precise_t)(i * (w - 4) / (n - 1) + 2);
+        /* NOLINTNEXTLINE(clang-analyzer-core.DivideZero): the narrowest band has 120 points */
+        const int x = i * (w - 4) / (n - 1) + 2; /* whole pixels */
+        s_points[i].x = (lv_value_precise_t)x;
         s_points[i].y =
             (lv_value_precise_t)(base - 4 - (int)((s.spec[s_band][i] - lo) / (hi - lo) * (float)(base - 40)));
     }
@@ -891,7 +956,7 @@ static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
         const int x = (khz - (int)band->lo_khz) * w / span - 32;
         lv_obj_set_width(m, 64);
         lv_obj_set_style_text_align(m, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_set_pos(m, x < 0 ? 0 : x > w - 64 ? w - 64 : x, tall - 36);
+        lv_obj_set_pos(m, LV_CLAMP(0, x, w - 64), tall - 36);
     }
     return shown > 0;
 }
@@ -1052,7 +1117,8 @@ static void render(void)
     s_status = s_graph = s_level = NULL;
     lv_obj_set_scrollable(s_root, false);
     lv_obj_update_layout(s_root);
-    const int w = lv_obj_get_width(s_root), h = lv_obj_get_height(s_root);
+    const int w = lv_obj_get_width(s_root);
+    const int h = lv_obj_get_height(s_root);
     const bool list = s_view == V_LIST || s_view == V_CELL;
     s_wide = w > h;
     if (s_fresh || !list || !s_scroll || w != s_shown_w) {

@@ -316,8 +316,8 @@ static char dec_mark(void)
 static void fmt_num(double v, int dec, char *out, size_t cap)
 {
     /* Readings are a few digits; the bounds keep the text inside out. */
-    dec = dec < 0 ? 0 : dec > 2 ? 2 : dec;
-    const int scale = dec == 2 ? 100 : dec == 1 ? 10 : 1;
+    dec = LV_CLAMP(0, dec, 2);
+    const int scale = (const int[]){1, 10, 100}[dec];
     const bool neg = v < 0;
     double m = (neg ? -v : v) * scale + 0.5;
     m = m > 9999999.0 ? 9999999.0 : m;
@@ -652,8 +652,11 @@ static void on_reading(const sn_reading_t *r, void *ctx)
         }
     }
     const bool created = !s;
-    if (!s && !(s = sensor_add(r->kind, r->model, r->id, r->has_id, r->channel))) {
-        return;
+    if (!s) {
+        s = sensor_add(r->kind, r->model, r->id, r->has_id, r->channel);
+        if (!s) {
+            return;
+        }
     }
     /* A transmission repeats its frame several times: one, not several. */
     const int64_t now = b->t_us ? b->t_us : esp_timer_get_time();
@@ -1173,7 +1176,10 @@ static void build_signals(lv_obj_t *page)
 
 static const char *mod_label(int mod)
 {
-    return mod == MOD_ALT ? T(T_ALTERNATE) : mod == MOD_FSK ? "FSK" : "OOK";
+    if (mod == MOD_ALT) {
+        return T(T_ALTERNATE);
+    }
+    return mod == MOD_FSK ? "FSK" : "OOK";
 }
 
 static void build_options(lv_obj_t *page)
@@ -1265,7 +1271,8 @@ static void graph(lv_obj_t *parent, const sensor_t *x)
         hi = mid + 0.5f;
     }
     for (int i = 0; i < x->hist_count; i++) {
-        pts[i].x = (lv_value_precise_t)(i * (w - 4) / (x->hist_count - 1) + 2);
+        const int px = i * (w - 4) / (x->hist_count - 1) + 2; /* whole pixels */
+        pts[i].x = (lv_value_precise_t)px;
         pts[i].y = (lv_value_precise_t)(h - 2 - (int)((x->hist[i] - lo) / (hi - lo) * (float)(h - 4)));
     }
     lv_obj_t *frame = box(parent, C_CARD, 0);

@@ -332,8 +332,8 @@ source under `components/`, `main/` and `coproc/firmware/` conforms to it, and
 `.clang-format-ignore` lists the generated and vendored files it leaves alone.
 Run esp-clang's `clang-format -i` on the files you change.
 
-**Only the lines you touch.** `--all` is clean over the whole tree. The
-default still reports a finding only when it sits on a line the diff adds or
+**Only the lines you touch.** `--all` reports findings on existing lines too.
+The default reports a finding only when it sits on a line the diff adds or
 changes, so a run takes seconds and another session's uncommitted work does
 not fail yours; the exit status is 1 when anything is reported. A changed
 header is checked through every source of its component. `--fix` applies fixes to the
@@ -348,7 +348,12 @@ pass one commit.
 `compile_commands.json` at configure time; the linter reads all `build_*/`
 ones (V1 first, then V2, AIR and the co-processors under `coproc/firmware/`), so the board must have been
 built or configured at least once. A source added since then borrows the
-flags of a sibling in its directory. GCC-only options are dropped and compiler
+flags of a sibling in its directory. The card apps (`apps/<id>/src/`) are in
+no database: the linter makes their entries the way `tools/apps/build-app.py`
+compiles them — the flags of `os_appload.c` in the first P4 build, the app's
+own directory first, its string tables generated from `i18n/` into a temporary
+directory (this needs `python3`), and the API version of its manifest. No SDK
+has to be built. GCC-only options are dropped and compiler
 warnings silenced: the GCC build already polices those
 (`tools/ci/check-warnings.mjs`). A
 parse error is always reported and fails the run — typically a managed

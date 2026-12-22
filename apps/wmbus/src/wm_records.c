@@ -140,10 +140,10 @@ static dib_t read_dib(const uint8_t *b, size_t *p, size_t end, head_t *h)
  * bytes. */
 static void vife_apply(head_t *h, uint8_t e)
 {
-    if (e == 0x00 || e == 0x1D || e == 0x3A || e == 0x3B) {
-        h->vife = e; /* no error, standard conformant, uncorrected, forward */
-    } else if (e >= 0x20 && e <= 0x26 && h->function == 1) {
-        h->vife = e; /* a maximum "per month": the period it is of, not a rate */
+    if (e == 0x00 || e == 0x1D || e == 0x3A || e == 0x3B || (e >= 0x20 && e <= 0x26 && h->function == 1)) {
+        /* No error, standard conformant, uncorrected, forward; or a maximum
+         * "per month": the period it is of, not a rate. */
+        h->vife = e;
     } else if (e == 0x12) {
         h->mods |= WM_MOD_AVERAGE;
     } else if (e == 0x13 || e == 0x1E || e == 0x1F) {
@@ -268,7 +268,7 @@ static bool data_unsigned(uint8_t dif, const uint8_t *d, int n, uint64_t *out)
         } else if ((d[i] >> 4) > 9 || (d[i] & 0x0F) > 9) {
             return false;
         } else {
-            u = u * 100 + (d[i] >> 4) * 10u + (d[i] & 0x0F);
+            u = u * 100 + (uint64_t)(d[i] >> 4) * 10u + (d[i] & 0x0F);
         }
     }
     *out = u;
@@ -493,7 +493,12 @@ static void status_record(walk_t *w, const head_t *h, const uint8_t *d, int n)
                 continue;
             }
         } else {
-            const uint8_t e = h->vife >= 0x15 && h->vife <= 0x1C ? 0x15 : h->vife == 0x1D ? r->vife : h->vife;
+            uint8_t e = h->vife;
+            if (e >= 0x15 && e <= 0x1C) {
+                e = 0x15;
+            } else if (e == 0x1D) {
+                e = r->vife;
+            }
             if (h->table != 0xFD || h->vif != r->vif || h->function != 0 || h->tariff || h->subunit || h->ncode ||
                 h->storage != (r->storage < 0 ? 0u : (uint32_t)r->storage) || e != r->vife) {
                 continue;
@@ -596,7 +601,8 @@ static uint32_t month_days(uint32_t y, uint32_t m)
  * to a month's last day. */
 static uint32_t date_step(uint32_t date, int months, int days)
 {
-    int32_t y = (int32_t)(date / 10000), m = (int32_t)(date / 100 % 100) - 1;
+    int32_t y = (int32_t)(date / 10000);
+    int32_t m = (int32_t)(date / 100 % 100) - 1;
     int32_t d = (int32_t)(date % 100);
     const bool last = (uint32_t)d == month_days((uint32_t)y, (uint32_t)m + 1);
     const int32_t t = y * 12 + m + months;
@@ -629,7 +635,11 @@ static bool profile_step(uint8_t control, uint8_t spacing, int *months, int *day
     *months = 0;
     *days = 0;
     if (spacing == 254 && unit > 0) {
-        *months = unit == 1 ? 6 : unit == 2 ? 3 : 1;
+        if (unit == 1) {
+            *months = 6;
+        } else {
+            *months = unit == 2 ? 3 : 1;
+        }
         return true;
     }
     if (spacing > 250) {
@@ -639,13 +649,73 @@ static bool profile_step(uint8_t control, uint8_t spacing, int *months, int *day
     return true;
 }
 
+/* What a compact profile counts from: the reading and the date that share its
+ * storage number. */
+typedef struct {
+    double base;
+    uint32_t date;
+    uint16_t minutes;
+    bool has_base;
+} profile_from_t;
+
+static profile_from_t profile_from(const wm_frame_t *f, const wm_record_t *as)
+{
+    profile_from_t from = {0};
+    for (int i = 0; i < f->records; i++) {
+        const wm_record_t *r = &f->rec[i];
+        if (r->storage != as->storage || r->tariff != as->tariff || r->subunit != as->subunit) {
+            continue;
+        }
+        if (r->q == as->q && r->mods == as->mods && r->phase == as->phase && r->function == as->function) {
+            from.base = r->value;
+            from.has_base = true;
+        } else if (r->q == WM_Q_DATE || r->q == WM_Q_DATETIME) {
+            from.date = (uint32_t)r->value;
+            from.minutes = r->minutes;
+        }
+    }
+    return from;
+}
+
+/* One reading of a profile, and its date when there is one. */
+static void profile_put(wm_frame_t *f, const wm_record_t *rec, uint32_t date, uint16_t minutes)
+{
+    wm_record_t *r = add(f);
+    if (!r) {
+        return;
+    }
+    *r = *rec;
+    f->records++;
+    r = date ? add(f) : NULL;
+    if (r) {
+        r->q = WM_Q_DATE;
+        r->storage = rec->storage;
+        r->tariff = rec->tariff;
+        r->subunit = rec->subunit;
+        r->value = date;
+        r->minutes = minutes;
+        f->records++;
+    }
+}
+
+static bool all_ff(const uint8_t *s, int len)
+{
+    for (int k = 0; k < len; k++) {
+        if (s[k] != 0xFF) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* A compact profile (EN 13757-3 annex F): one record with the readings of a
  * run of earlier dates, after the one with its storage number, expanded into
  * a record each as wmbusmeters does (dvparser.cc,
  * addSyntheticCompactProfileEntriesFor). */
 static void profile(wm_frame_t *f, const head_t *h, const wm_record_t *as, double scale, const uint8_t *d, size_t n)
 {
-    int months, days;
+    int months;
+    int days;
     if (n < 2 || !profile_step(d[0], d[1], &months, &days)) {
         return;
     }
@@ -656,78 +726,115 @@ static void profile(wm_frame_t *f, const head_t *h, const wm_record_t *as, doubl
         return;
     }
     const bool inverse = h->profile == 0x13;
-    double base = 0;
-    uint32_t date = 0;
-    uint16_t minutes = 0;
-    bool has_base = false;
-    for (int i = 0; i < f->records; i++) {
-        const wm_record_t *r = &f->rec[i];
-        if (r->storage != as->storage || r->tariff != as->tariff || r->subunit != as->subunit) {
-            continue;
-        }
-        if (r->q == as->q && r->mods == as->mods && r->phase == as->phase && r->function == as->function) {
-            base = r->value;
-            has_base = true;
-        } else if (r->q == WM_Q_DATE || r->q == WM_Q_DATETIME) {
-            date = (uint32_t)r->value;
-            minutes = r->minutes;
-        }
-    }
+    profile_from_t from = profile_from(f, as);
     /* Only an inverse profile's steps go back from the present reading; any
      * other's say what each period used, which is what Techem's FHKV sends. */
-    const bool steps = mode && inverse && has_base;
+    const bool steps = mode && inverse && from.has_base;
     if (days == 0 && months == 0) {
-        date = 0;
+        from.date = 0;
     }
-    uint32_t storage = as->storage;
+    wm_record_t rec = *as;
+    if (mode && !steps) {
+        rec.tag = WM_TAG_PERIOD;
+    }
     const size_t slots = (n - 2) / (size_t)len;
     for (size_t i = 0; i < slots; i++) {
         /* 1F has the oldest value last, 13 and 1E the nearest first. */
         const uint8_t *s = d + 2 + (h->profile == 0x1F ? slots - 1 - i : i) * (size_t)len;
-        bool none = true;
-        for (int k = 0; k < len; k++) {
-            none = none && s[k] == 0xFF;
-        }
+        const bool none = all_ff(s, len);
         double v = 0;
-        uint64_t u = 0;
-        const bool ok = !none && (mode == 1 || mode == 2 ? data_unsigned(dif, s, len, &u) : data_value(dif, s, len, &v));
+        bool ok = false;
+        if (!none && (mode == 1 || mode == 2)) {
+            uint64_t u = 0;
+            ok = data_unsigned(dif, s, len, &u);
+            v = (double)(int64_t)u;
+        } else if (!none) {
+            ok = data_value(dif, s, len, &v);
+        }
         if (!ok && mode) {
             return; /* every later one counts from this */
-        }
-        if (mode == 1 || mode == 2) {
-            v = (double)(int64_t)u;
         }
         if (none) {
             continue;
         }
         v *= scale;
         if (steps) {
-            base += mode == 2 ? v : -v;
-            v = base;
+            from.base += mode == 2 ? v : -v;
+            v = from.base;
         }
-        storage++;
-        if (date) {
-            date = date_step(date, inverse ? -months : months, inverse ? -days : days);
+        rec.storage++;
+        if (from.date) {
+            from.date = date_step(from.date, inverse ? -months : months, inverse ? -days : days);
         }
-        wm_record_t *r = ok ? add(f) : NULL;
-        if (r) {
-            *r = *as;
-            r->storage = storage;
-            r->value = v;
-            r->tag = mode && !steps ? WM_TAG_PERIOD : r->tag;
-            f->records++;
-            r = date ? add(f) : NULL;
-            if (r) {
-                r->q = WM_Q_DATE;
-                r->storage = storage;
-                r->tariff = as->tariff;
-                r->subunit = as->subunit;
-                r->value = date;
-                r->minutes = minutes;
-                f->records++;
-            }
+        if (ok) {
+            rec.value = v;
+            profile_put(f, &rec, from.date, from.minutes);
         }
     }
+}
+
+/* The headers of a walk, one after another, for the compact frames. */
+typedef struct {
+    uint8_t b[WM_FORMAT_MAX + 1];
+    size_t len;
+} format_t;
+
+static void format_add(format_t *t, const head_t *h)
+{
+    if (t->len + h->key_len < sizeof t->b) {
+        memcpy(t->b + t->len, h->key, h->key_len);
+        t->len += h->key_len;
+    } else {
+        t->len = sizeof t->b; /* too long to remember */
+    }
+}
+
+/* What some records say beside their value, and the headers some meters get
+ * wrong. */
+static void record_quirks(wm_frame_t *f, head_t *h, const uint8_t *d, int n)
+{
+    if (h->table == 0xFD && n > 0 && n <= 4 &&
+        (h->vif == 0x17 || (f->layout == WM_L_QCALORIC && h->vif == 0x73))) {
+        /* Error flags (Qundis's Q caloric sends them as FD 73). */
+        f->err = 0;
+        for (int i = n - 1; i >= 0; i--) {
+            f->err = (f->err << 8) | d[i];
+        }
+        f->has_err = true;
+    }
+    if (h->table == 0 && h->vif == 0x79 && n == 8) {
+        memcpy(f->eid, d, 8); /* enhanced identification */
+        f->has_eid = true;
+    }
+    if (f->layout == WM_L_MINOMESS && h->dif == 0x8C && h->table == 0 && h->vif == 0x13 && h->storage == 8 &&
+        n == 4) {
+        /* Minomess marks its target BCD and sends it binary; FF FF FF FF is none. */
+        if (d[3] != 0xFF) {
+            h->dif = 0x84;
+        }
+    }
+    if (f->layout == WM_L_QWATER && h->table == 0 && h->vif >> 3 == 7 && h->vife >= 0x54 && h->vife <= 0x57) {
+        h->other = false; /* Q water marks its present flow as a duration */
+    }
+}
+
+/* The bytes of data after a header, *p moved onto them; -1 when they cannot be
+ * or run off the end. */
+static int record_len(wm_frame_t *f, const head_t *h, size_t *p, size_t end)
+{
+    int n = data_len(h->dif);
+    if (n == -1) {
+        if (*p >= end || f->data[*p] >= 0xF0) {
+            return -1;
+        }
+        n = f->data[(*p)++];
+        n -= wm_lvar_base(n); /* a long number: its length alone */
+        if (h->table == 0x7F && h->vif == 0x5F) {
+            f->wbds_at = *p; /* Qundis's walk-by data set */
+            f->wbds_len = (size_t)n;
+        }
+    }
+    return n < 0 || *p + (size_t)n > end ? -1 : n;
 }
 
 /* The records, or none: a walk that runs off the end or meets a length that
@@ -747,8 +854,7 @@ static bool walk_records(wm_frame_t *f, walk_t *w)
     size_t p = f->data_at;
     const size_t end = f->data_at + f->data_len;
     bool whole = true;
-    uint8_t format[WM_FORMAT_MAX + 1] = {0}; /* every header, for the compact frames */
-    size_t format_len = 0;
+    format_t format = {0};
     while (p < end && f->records < WM_RECORDS_MAX) {
         if (b[p] == 0x2F) {
             p++; /* filler */
@@ -771,54 +877,16 @@ static bool walk_records(wm_frame_t *f, walk_t *w)
         }
         h.key = b + at;
         h.key_len = p - at;
-        if (format_len + h.key_len < sizeof format) {
-            memcpy(format + format_len, h.key, h.key_len);
-            format_len += h.key_len;
-        } else {
-            format_len = sizeof format; /* too long to remember */
-        }
-        int n = data_len(h.dif);
-        const bool variable = n == -1;
-        if (variable) {
-            if (p >= end || b[p] >= 0xF0) {
-                whole = false;
-                break;
-            }
-            n = b[p++];
-            n -= n >= 0xE0 ? 0xE0 : n >= 0xD0 ? 0xD0 : n >= 0xC0 ? 0xC0 : 0; /* a long number: its length alone */
-            if (h.table == 0x7F && h.vif == 0x5F) {
-                f->wbds_at = p; /* Qundis's walk-by data set */
-                f->wbds_len = (size_t)n;
-            }
-        }
-        if (n < 0 || p + (size_t)n > end) {
+        format_add(&format, &h);
+        const bool variable = data_len(h.dif) == -1;
+        const int n = record_len(f, &h, &p, end);
+        if (n < 0) {
             whole = false;
             break;
         }
         const uint8_t *d = b + p;
         p += (size_t)n;
-        if (h.table == 0xFD && n > 0 && n <= 4 &&
-            (h.vif == 0x17 || (f->layout == WM_L_QCALORIC && h.vif == 0x73))) {
-            /* Error flags (Qundis's Q caloric sends them as FD 73). */
-            f->err = 0;
-            for (int i = n - 1; i >= 0; i--) {
-                f->err = (f->err << 8) | d[i];
-            }
-            f->has_err = true;
-        }
-        if (h.table == 0 && h.vif == 0x79 && n == 8) {
-            memcpy(f->eid, d, 8); /* enhanced identification */
-            f->has_eid = true;
-        }
-        if (f->layout == WM_L_MINOMESS && h.dif == 0x8C && h.table == 0 && h.vif == 0x13 && h.storage == 8 && n == 4) {
-            /* Minomess marks its target BCD and sends it binary; FF FF FF FF is none. */
-            if (d[3] != 0xFF) {
-                h.dif = 0x84;
-            }
-        }
-        if (f->layout == WM_L_QWATER && h.table == 0 && h.vif >> 3 == 7 && h.vife >= 0x54 && h.vife <= 0x57) {
-            h.other = false; /* Q water marks its present flow as a duration */
-        }
+        record_quirks(f, &h, d, n);
         if (n > 0 && !variable) {
             status_record(w, &h, d, n);
         }
@@ -845,7 +913,7 @@ static bool walk_records(wm_frame_t *f, walk_t *w)
         }
     }
     if (whole && p >= end) {
-        wm_compact_learn(format, format_len);
+        wm_compact_learn(format.b, format.len);
     }
     for (int i = 0; i < profs; i++) {
         profile(f, &prof[i].h, &prof[i].as, prof[i].scale, b + prof[i].at, prof[i].n);

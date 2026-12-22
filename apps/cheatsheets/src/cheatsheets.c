@@ -279,7 +279,8 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bo
     lv_obj_set_style_min_height(c, OS_CHIP_H, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(c, 24, LV_PART_MAIN);
     lv_obj_set_ext_click_area(c, OS_CHIP_EXT);
-    lv_obj_center(text(c, label, &aether_font_26, active ? C_DARK : (enabled ? C_TEXT : C_DIM)));
+    const uint32_t idle = enabled ? C_TEXT : C_DIM;
+    lv_obj_center(text(c, label, &aether_font_26, active ? C_DARK : idle));
     if (!enabled) {
         lv_obj_set_style_bg_opa(c, LV_OPA_40, LV_PART_MAIN);
         lv_obj_set_clickable(c, false);
@@ -551,7 +552,12 @@ static void sheet_ism(lv_obj_t *p)
         }
         lv_obj_t *r = drow(p);
         if (!list[i].range) {
-            const char *msg = band == 2 ? T(T_I_VARIES) : band == 0 ? T(T_I_NOTISM) : T(T_I_NA);
+            const char *msg = T(T_I_NA);
+            if (band == 2) {
+                msg = T(T_I_VARIES);
+            } else if (band == 0) {
+                msg = T(T_I_NOTISM);
+            }
             cell(r, msg, 0, &aether_font_20, C_DIM);
             continue;
         }
@@ -640,7 +646,8 @@ static void wifi_diagram(lv_obj_t *parent, int n)
     const bool stairs = s_wband == CS_B24 && s_wwidth == 20;
     const int bar_h = stairs ? 24 : 48;
     const int pitch = stairs ? 28 : 56;
-    const int rows = stairs ? n : (s_wwidth == 320 ? 2 : 1);
+    const int sets = s_wwidth == 320 ? 2 : 1;
+    const int rows = stairs ? n : sets;
 
     lv_obj_t *d = box(parent, C_CARD, 16);
     lv_obj_set_clickable(d, false);
@@ -654,7 +661,8 @@ static void wifi_diagram(lv_obj_t *parent, int n)
         if (bw < 2) {
             bw = 2;
         }
-        const int row = stairs ? i : (c->set == 2 ? 1 : 0);
+        const int set_row = c->set == 2 ? 1 : 0;
+        const int row = stairs ? i : set_row;
         uint32_t bg = (i & 1) ? 0x1f6feb : 0x388bfd;
         uint32_t fg = 0xffffff;
         if (stairs) {

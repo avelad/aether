@@ -7,4 +7,6 @@
 #undef malloc /* the firmware tracks an app's calloc too */
 #define malloc(n) calloc(1, (n))
 
+// NOLINTBEGIN(bugprone-suspicious-include): a verbatim file, as the comment above says
 #include "../../../libraries/flipper-weather-station/protocols/oregon3.c"
+// NOLINTEND(bugprone-suspicious-include)

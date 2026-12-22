@@ -90,7 +90,8 @@ static uint32_t date_of_days(int64_t z)
 /* Its inverse, for a date that is one. */
 static int64_t days_of_date(uint32_t date)
 {
-    const int64_t m = date / 100 % 100, d = date % 100;
+    const int64_t m = date / 100 % 100;
+    const int64_t d = date % 100;
     const int64_t y = (int64_t)(date / 10000) - (m <= 2);
     const int64_t era = y / 400;
     const int64_t yoe = y - era * 400;
@@ -370,7 +371,8 @@ static void apator162(wm_frame_t *f, const uint8_t *d, size_t n)
         return;
     }
     bool has_total = false, has_days = false;
-    uint32_t total = 0, days = 0;
+    uint32_t total = 0;
+    uint32_t days = 0;
     const uint8_t *hist = NULL; /* the last 7x field: target, then h1.. */
     int hist_n = 0;
     size_t p = 7;
@@ -457,9 +459,11 @@ static void fmradio4(wm_frame_t *f, const uint8_t *d, size_t n)
     }
     const uint32_t t = le16(d + 1);
     const uint32_t m = le16(d + 5);
-    const uint32_t td = t & 31, tm = (t >> 5) & 15;
+    const uint32_t td = t & 31;
+    const uint32_t tm = (t >> 5) & 15;
     const int ty = 2000 + (int)(t >> 9);
-    const uint32_t md = (m >> 4) & 31, mm = (m >> 9) & 15;
+    const uint32_t md = (m >> 4) & 31;
+    const uint32_t mm = (m >> 9) & 15;
     const int my = ty + (mm < tm || (mm == tm && md < td));
     rec(f, WM_Q_VOLUME, le16(d + 7) / 10.0, 0, WM_TAG_NONE, 0);
     rec(f, WM_Q_VOLUME, le16(d + 3) / 10.0, 0, WM_TAG_TARGET, 0);
@@ -481,7 +485,8 @@ static void gwf(wm_frame_t *f)
             {0x02, "CONTINUOUS_FLOW"}, {0x08, "BROKEN_PIPE"}, {0x20, "BATTERY_LOW"}, {0x40, "BACKFLOW"},
         };
         wm_bits(&w, d[1], 0xFF, GWF, N(GWF), "MFCT_FLAGS");
-        rec(f, WM_Q_YEARS, (d[2] / 8) * 0.5, 0, WM_TAG_BATTERY, 0);
+        const int half_years = d[2] / 8;
+        rec(f, WM_Q_YEARS, half_years * 0.5, 0, WM_TAG_BATTERY, 0);
     }
     wm_tpl_words(&w, f->sts, NULL, 0, 0xE0);
     wm_status_set(f, &w);
@@ -559,7 +564,10 @@ static void hydroclima34(wm_frame_t *f, const uint8_t *b, size_t n)
         2641, 2591, 28160, 5283, 39804, 56424, 5228, 65303, 10694, 39854, 56477, 14183, 57667, 57823, 28745, 19734,
     };
     const uint32_t k_raw = le16(b + k_at);
-    const uint32_t u = le16(b + 19), tu = le16(b + 21), c = le16(b + 23), tc = le16(b + 25);
+    const uint32_t u = le16(b + 19);
+    const uint32_t tu = le16(b + 21);
+    const uint32_t c = le16(b + 23);
+    const uint32_t tc = le16(b + 25);
     if (k_raw + u + c == 0) {
         return;
     }
@@ -635,7 +643,8 @@ static void rfmtx1(wm_frame_t *f, const uint8_t *b, size_t n)
         {10, 19, 153, 22, 105, 14, 153, 163, 3, 134, 94, 162, 31, 232, 140, 5},
     };
     const uint8_t key = b[10];
-    double total = 0, scale = 1;
+    double total = 0;
+    double scale = 1;
     for (int i = 0; i < 4; i++) {
         total += bcd2((uint8_t)(b[16 + i] ^ key ^ T[i][key & 15])) * scale;
         scale *= 100;
@@ -822,6 +831,77 @@ static void zenner0b(wm_frame_t *f)
 
 /* ----------------------------------------------------------------- Qundis */
 
+/* Decrypts the n bytes of an encrypted set in place. */
+static void qundis_decrypt(const wm_frame_t *f, const uint8_t *key, uint8_t *b, size_t n)
+{
+    uint8_t iv[16];
+    if (f->tpl_long) {
+        iv[0] = (uint8_t)f->tpl_m;
+        iv[1] = (uint8_t)(f->tpl_m >> 8);
+        memcpy(iv + 2, f->tpl_a, 6);
+    } else if (f->has_eid) {
+        memcpy(iv, f->eid + 4, 2);
+        memcpy(iv + 2, f->eid, 4);
+        memcpy(iv + 6, f->eid + 6, 2);
+    } else {
+        iv[0] = (uint8_t)f->m;
+        iv[1] = (uint8_t)(f->m >> 8);
+        memcpy(iv + 2, f->a, 6);
+    }
+    memset(iv + 8, b[2], 8);
+    wm_aes_t aes;
+    wm_aes_init(&aes, key);
+    wm_aes_cbc_decrypt(&aes, iv, b + 5, b + 5, n - 5);
+    b[4] = 0x00;
+}
+
+/* What a heat or water meter's set counts, and in what unit; WM_Q_NONE when it
+ * is neither's. */
+static wm_quantity_t qundis_unit(wm_layout_t l, const uint8_t *b, double *unit)
+{
+    if (l == WM_L_QWATER && b[8] == 0xC1 && b[9] == 0x13) {
+        *unit = 0.001;
+        return WM_Q_VOLUME;
+    }
+    if (l != WM_L_QHEAT || b[7] != 0x07 || b[8] != 0xC0) {
+        return WM_Q_NONE;
+    }
+    switch (b[9]) {
+    case 0x05:
+        *unit = 100.0;
+        break;
+    case 0x06:
+        *unit = 1000.0;
+        break;
+    case 0x0D:
+        *unit = 1e5 / 3600.0;
+        break;
+    case 0x0E:
+        *unit = 1e6 / 3600.0;
+        break;
+    default:
+        return WM_Q_NONE;
+    }
+    return WM_Q_ENERGY;
+}
+
+/* The present reading, the target date's and last month's. */
+static void qundis_readings(wm_frame_t *f, wm_quantity_t q, double unit, const uint8_t *b)
+{
+    double v;
+    if (bcd8(b + 12, &v)) {
+        rec(f, q, v * unit, 0, WM_TAG_NONE, 0);
+    }
+    if (bcd8(b + 18, &v)) {
+        rec(f, q, v * unit, 0, WM_TAG_TARGET, 0);
+    }
+    date_rec(f, date_g(b + 16), 0, WM_TAG_TARGET, 0);
+    if (bcd8(b + 24, &v)) {
+        rec(f, q, v * unit, 0, WM_TAG_MONTHS_AGO, 1);
+    }
+    date_rec(f, date_g(b + 22), 0, WM_TAG_MONTHS_AGO, 1);
+}
+
 /* The walk-by data set in a 0D FF 5F record. Encrypted (its fifth byte
  * 0x35), the rest is AES-CBC with the mode 5 IV: the meter's address (its
  * enhanced id 07 79 when the frame has no TPL address) and the set's own
@@ -841,72 +921,20 @@ static void qundis(wm_frame_t *f, wm_layout_t l, const uint8_t *key)
         if (!key) {
             wm_word(&w, "MISSING_KEY");
         } else if ((n - 5) % 16 == 0 && n > 5) {
-            uint8_t iv[16];
-            if (f->tpl_long) {
-                iv[0] = (uint8_t)f->tpl_m;
-                iv[1] = (uint8_t)(f->tpl_m >> 8);
-                memcpy(iv + 2, f->tpl_a, 6);
-            } else if (f->has_eid) {
-                memcpy(iv, f->eid + 4, 2);
-                memcpy(iv + 2, f->eid, 4);
-                memcpy(iv + 6, f->eid + 6, 2);
-            } else {
-                iv[0] = (uint8_t)f->m;
-                iv[1] = (uint8_t)(f->m >> 8);
-                memcpy(iv + 2, f->a, 6);
-            }
-            memset(iv + 8, b[2], 8);
-            wm_aes_t aes;
-            wm_aes_init(&aes, key);
-            wm_aes_cbc_decrypt(&aes, iv, b + 5, b + 5, n - 5);
-            b[4] = 0x00;
+            qundis_decrypt(f, key, b, n);
             readable = true;
         }
     }
-    bool read = false;
+    wm_quantity_t q = WM_Q_NONE;
+    double unit = 1;
     if (readable && l == WM_L_QCALORIC && n >= 28 && b[9] == 0x6E) {
-        double v;
-        if (bcd8(b + 12, &v)) {
-            rec(f, WM_Q_HCA, v, 0, WM_TAG_NONE, 0);
-        }
-        if (bcd8(b + 18, &v)) {
-            rec(f, WM_Q_HCA, v, 0, WM_TAG_TARGET, 0);
-        }
-        date_rec(f, date_g(b + 16), 0, WM_TAG_TARGET, 0);
-        if (bcd8(b + 24, &v)) {
-            rec(f, WM_Q_HCA, v, 0, WM_TAG_MONTHS_AGO, 1);
-        }
-        date_rec(f, date_g(b + 22), 0, WM_TAG_MONTHS_AGO, 1);
-        read = true;
-    } else if (readable && (l == WM_L_QHEAT || l == WM_L_QWATER) && n == 53 && b[0] == 0x00 && b[1] == 0x82 &&
-               b[3] == 0x00 && b[4] == 0x00) {
-        wm_quantity_t q = WM_Q_NONE;
-        double unit = 1;
-        if (l == WM_L_QWATER && b[8] == 0xC1 && b[9] == 0x13) {
-            q = WM_Q_VOLUME;
-            unit = 0.001;
-        } else if (l == WM_L_QHEAT && b[7] == 0x07 && b[8] == 0xC0) {
-            q = WM_Q_ENERGY;
-            unit = b[9] == 0x05 ? 100.0 : b[9] == 0x06 ? 1000.0 : b[9] == 0x0D ? 1e5 / 3600.0 : b[9] == 0x0E ? 1e6 / 3600.0 : 0;
-            if (unit == 0) {
-                q = WM_Q_NONE;
-            }
-        }
-        if (q != WM_Q_NONE) {
-            double v;
-            if (bcd8(b + 12, &v)) {
-                rec(f, q, v * unit, 0, WM_TAG_NONE, 0);
-            }
-            if (bcd8(b + 18, &v)) {
-                rec(f, q, v * unit, 0, WM_TAG_TARGET, 0);
-            }
-            date_rec(f, date_g(b + 16), 0, WM_TAG_TARGET, 0);
-            if (bcd8(b + 24, &v)) {
-                rec(f, q, v * unit, 0, WM_TAG_MONTHS_AGO, 1);
-            }
-            date_rec(f, date_g(b + 22), 0, WM_TAG_MONTHS_AGO, 1);
-            read = true;
-        }
+        q = WM_Q_HCA;
+    } else if (readable && n == 53 && b[0] == 0x00 && b[1] == 0x82 && b[3] == 0x00 && b[4] == 0x00) {
+        q = qundis_unit(l, b, &unit);
+    }
+    const bool read = q != WM_Q_NONE;
+    if (read) {
+        qundis_readings(f, q, unit, b);
     }
     if (!read && readable && f->wbds_len >= 5 && f->data[f->wbds_at + 4] == 0x35) {
         wm_word(&w, "FAILED_DECODE"); /* AES-CBC has no check: the layout is it */

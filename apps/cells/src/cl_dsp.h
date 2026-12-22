@@ -37,7 +37,10 @@ static inline float mag2(cf a)
 }
 static inline float clipf(float v, float limit)
 {
-    return v > limit ? limit : v < -limit ? -limit : v;
+    if (v > limit) {
+        return limit;
+    }
+    return v < -limit ? -limit : v;
 }
 
 /* In place, n of 1024, 2048, 4096 or 16384. */
@@ -64,7 +67,8 @@ gold_t cl_gold(uint32_t c_init);
 static inline int gold_bit(gold_t *g)
 {
     const int o = (g->a ^ g->b) & 1;
-    const uint32_t x = ((g->a >> 3) ^ g->a) & 1, y = ((g->b >> 3) ^ (g->b >> 2) ^ (g->b >> 1) ^ g->b) & 1;
+    const uint32_t x = ((g->a >> 3) ^ g->a) & 1;
+    const uint32_t y = ((g->b >> 3) ^ (g->b >> 2) ^ (g->b >> 1) ^ g->b) & 1;
     g->a = (g->a >> 1) | (x << 30);
     g->b = (g->b >> 1) | (y << 30);
     return o;

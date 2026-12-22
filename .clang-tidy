@@ -1,7 +1,7 @@
-# clang-tidy rules for our C/C++ (components/, main/, coproc/firmware/).
+# clang-tidy rules for our C/C++ (components/, main/, coproc/firmware/, apps/).
 # `npm run lint` runs them (tools/lint/lint.mjs) and reports only the lines a
-# change touches; `npm run lint -- --all` checks the whole tree, which is
-# clean. clangd reads the same file and shows the findings in the editor.
+# change touches; `npm run lint -- --all` checks the whole tree. clangd
+# reads the same file and shows the findings in the editor.
 # libraries/ and the vendored libopendroneid are third-party and never linted
 # (AGENTS.md: warnings in libraries/ are not ours to fix).
 #
@@ -64,5 +64,5 @@ CheckOptions:
   readability-function-cognitive-complexity.IgnoreMacros: true
   # int8_t is a number here (dBm, months, offsets), not a character.
   bugprone-signed-char-misuse.CharTypdefsToIgnore: 'int8_t'
-HeaderFilterRegex: '.*/(components|main|coproc/firmware)/.*'
+HeaderFilterRegex: '.*/(components|main|coproc/firmware|apps)/.*'
 ExcludeHeaderFilterRegex: '.*/(libraries|managed_components|libopendroneid)/.*'

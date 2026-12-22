@@ -19,20 +19,22 @@
 // Compile flags come from the compile_commands.json that every ESP-IDF build
 // directory carries (the builds in tools/buildsys/builds.mjs: V1 first, then
 // V2, AIR and the co-processors), so a configured or built tree is needed.
+// The card apps (apps/<id>/) are in none: theirs are made from the first P4
+// build's, the way tools/apps/build-app.py does.
 // Under GitHub Actions each finding is also an annotation on the PR. GCC-only flags are
 // dropped and compiler warnings silenced: the GCC build already polices those
 // (tools/ci/check-warnings.mjs). clang-tidy is Espressif's (esp-clang), which
 // knows the P4's RISC-V extensions; CLANG_TIDY overrides it.
 
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUILDS } from "../buildsys/builds.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const OURS_ROOT = /^(components|main|coproc\/firmware)\//;
+const OURS_ROOT = /^(components|main|coproc\/firmware|apps)\//;
 // Not ours: fetched components and build output inside the co-processor
 // project, and third-party code vendored verbatim outside libraries/.
 const NOT_OURS = /(^|\/)(managed_components|build[^/]*|libopendroneid)\//;
@@ -42,6 +44,9 @@ const HEADER = /\.(h|hh|hpp|inc)$/;
 
 // Builds in order of preference: a file several compile takes the first's flags.
 const BUILD_ORDER = ["t_display_p4", "t_display_p4_v2", "t_display_p4_air", "coproc_c6", "coproc_c5"];
+
+// The source whose flags an app is built with (tools/apps/build_flags.py).
+const APP_FLAGS_FROM = "components/os_appload/os_appload.c";
 
 // GCC options clang rejects ("unknown argument").
 const GCC_ONLY = new Set(["-fno-tree-switch-conversion", "-fstrict-volatile-bitfields", "-fno-shrink-wrap"]);
@@ -117,6 +122,46 @@ function loadDatabase() {
   return { db, dirs };
 }
 
+// The card apps' sources, compiled as tools/apps/build-app.py does: the flags
+// of os_appload.c (tools/apps/build_flags.py), the app's own directory first,
+// its string tables generated into <tmp>/<id>, and the API of its manifest.
+function addApps(db, tmp) {
+  const ref = db.get(APP_FLAGS_FROM);
+  if (!ref) return; // no P4 build: the apps are reported as in no database
+  const flags = [];
+  for (let i = 1; i < ref.args.length; i++) {
+    const a = ref.args[i];
+    if (["-o", "-c", "-MF", "-MT"].includes(a)) i++;
+    else if (!a.startsWith("-MD") && !a.endsWith(".c")) flags.push(a);
+  }
+  for (const id of readdirSync(path.join(ROOT, "apps"))) {
+    const app = path.join(ROOT, "apps", id);
+    const src = path.join(app, "src");
+    if (!existsSync(path.join(app, "manifest.json")) || !existsSync(src)) continue;
+    const [major, minor] = JSON.parse(readFileSync(path.join(app, "manifest.json"), "utf8")).api.split(".");
+    const extra = ["-fPIC", "-fvisibility=hidden", `-DAETHER_APP_API_MAJOR=${major}`, `-DAETHER_APP_API_MINOR=${minor}`];
+    const i18n = path.join(app, "i18n");
+    if (existsSync(i18n)) {
+      const out = path.join(tmp, id);
+      mkdirSync(out);
+      for (const d of readdirSync(i18n, { withFileTypes: true })) {
+        if (!d.isDirectory()) continue;
+        const args = [path.join(ROOT, "tools/gen-i18n.py"), path.join(i18n, d.name), d.name, path.join(out, `${id}_i18n_${d.name}.inc`)];
+        execFileSync("python3", args, { stdio: ["ignore", "ignore", "inherit"] });
+      }
+      extra.push(`-I${out}`);
+    }
+    for (const f of readdirSync(src)) {
+      if (!SOURCE.test(f)) continue;
+      const abs = path.join(src, f);
+      db.set(`apps/${id}/src/${f}`, {
+        directory: ref.directory,
+        args: [ref.args[0], `-I${src}`, ...flags, ...extra, "-c", abs],
+      });
+    }
+  }
+}
+
 // compile_commands "command" strings: shell words with "..." and \" escapes.
 function splitCommand(cmd) {
   const out = [];
@@ -188,10 +233,11 @@ function borrowFlags(db, rel) {
   return null;
 }
 
-// The component a header belongs to: components/<name>, main, coproc/firmware.
+// The component a header belongs to: components/<name>, apps/<id>,
+// main, coproc/firmware.
 function componentOf(rel) {
   const parts = rel.split("/");
-  if (parts[0] === "components") return parts.slice(0, 2).join("/") + "/";
+  if (parts[0] === "components" || parts[0] === "apps") return parts.slice(0, 2).join("/") + "/";
   if (parts[0] === "coproc") return "coproc/firmware/";
   return parts[0] + "/";
 }
@@ -241,12 +287,15 @@ function parse(out) {
 }
 
 async function main() {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "aether-lint-"));
+  process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
   const bin = findClangTidy();
   const { db, dirs } = loadDatabase();
   if (!db.size) {
     console.error("No compile_commands.json in any build directory. Configure a board first, e.g. npm run build:v1.");
     process.exit(2);
   }
+  addApps(db, tmp);
 
   // Which files to report on, and which lines (null = all).
   let report;
@@ -283,75 +332,70 @@ async function main() {
     }
   }
 
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "aether-lint-"));
-  try {
-    const entries = [...units].map(([rel, e]) => ({ directory: e.directory, file: path.join(ROOT, rel), arguments: e.args }));
-    writeFileSync(path.join(tmp, "compile_commands.json"), JSON.stringify(entries));
+  const entries = [...units].map(([rel, e]) => ({ directory: e.directory, file: path.join(ROOT, rel), arguments: e.args }));
+  writeFileSync(path.join(tmp, "compile_commands.json"), JSON.stringify(entries));
 
-    // --fix edits files: one at a time, or two units sharing a header race.
-    const jobs = opts.fix ? 1 : Math.max(1, opts.jobs);
-    const queue = [...units.keys()];
-    const results = [];
-    let done = 0;
-    const tty = process.stderr.isTTY;
-    await Promise.all(
-      Array.from({ length: Math.min(jobs, queue.length) }, async () => {
-        while (queue.length) {
-          results.push(await runTidy(bin, tmp, queue.shift()));
-          if (tty) process.stderr.write(`\rlint: ${++done}/${units.size} files`);
-        }
-      }),
-    );
-    if (tty) process.stderr.write("\r\x1b[K");
-
-    const seen = new Set();
-    const shown = [];
-    const failed = [];
-    for (const r of results) {
-      for (const d of parse(r.out)) {
-        const key = `${d.file}:${d.line}:${d.col}:${d.message}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        if (d.severity === "error") {
-          failed.push(d); // the file did not parse: never hide that
-          continue;
-        }
-        if (!report.has(d.file)) continue;
-        const lines = report.get(d.file);
-        if (lines && !lines.has(d.line)) continue;
-        shown.push(d);
+  // --fix edits files: one at a time, or two units sharing a header race.
+  const jobs = opts.fix ? 1 : Math.max(1, opts.jobs);
+  const queue = [...units.keys()];
+  const results = [];
+  let done = 0;
+  const tty = process.stderr.isTTY;
+  await Promise.all(
+    Array.from({ length: Math.min(jobs, queue.length) }, async () => {
+      while (queue.length) {
+        results.push(await runTidy(bin, tmp, queue.shift()));
+        if (tty) process.stderr.write(`\rlint: ${++done}/${units.size} files`);
       }
-    }
+    }),
+  );
+  if (tty) process.stderr.write("\r\x1b[K");
 
-    shown.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.col - b.col);
-    for (const d of [...failed, ...shown]) console.log(d.text.join("\n"));
-    if (process.env.GITHUB_ACTIONS) {
-      // One annotation per finding, on the pull request's diff.
-      const esc = (t) => t.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-      for (const d of [...failed, ...shown]) {
-        console.log(`::error file=${d.file},line=${d.line},col=${d.col},title=${d.check || "clang-tidy"}::${esc(d.message)}`);
+  const seen = new Set();
+  const shown = [];
+  const failed = [];
+  for (const r of results) {
+    for (const d of parse(r.out)) {
+      const key = `${d.file}:${d.line}:${d.col}:${d.message}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (d.severity === "error") {
+        failed.push(d); // the file did not parse: never hide that
+        continue;
       }
+      if (!report.has(d.file)) continue;
+      const lines = report.get(d.file);
+      if (lines && !lines.has(d.line)) continue;
+      shown.push(d);
     }
-
-    const scope = (opts.files.length && !opts.diff) || opts.all ? "" : ` on lines changed since ${opts.base}`;
-    const where = `(${dirs.join(", ")})`;
-    for (const f of unparsed) {
-      if (opts.skipUnknown) console.log(`lint: ${f} is in no compile database ${where}; another build checks it.`);
-      else console.log(`lint: ${f} is in no compile database ${where}; reconfigure a build that compiles it.`);
-    }
-    if (failed.length) console.log(`lint: ${failed.length} parse error(s): those files were not checked.`);
-    if (shown.length) {
-      const byCheck = new Map();
-      for (const d of shown) byCheck.set(d.check, (byCheck.get(d.check) ?? 0) + 1);
-      console.log(`\nlint: ${shown.length} finding(s)${scope} in ${units.size} file(s) checked:`);
-      for (const [c, n] of [...byCheck].sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(5)}  ${c}`);
-    } else if (!failed.length) {
-      console.log(`lint: clean${scope} (${units.size} file(s) checked).`);
-    }
-    if (shown.length || failed.length || (unparsed.length && !opts.skipUnknown)) process.exitCode = 1;
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
   }
+
+  shown.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.col - b.col);
+  for (const d of [...failed, ...shown]) console.log(d.text.join("\n"));
+  if (process.env.GITHUB_ACTIONS) {
+    // One annotation per finding, on the pull request's diff.
+    const esc = (t) => t.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+    for (const d of [...failed, ...shown]) {
+      console.log(`::error file=${d.file},line=${d.line},col=${d.col},title=${d.check || "clang-tidy"}::${esc(d.message)}`);
+    }
+  }
+
+  const scope = (opts.files.length && !opts.diff) || opts.all ? "" : ` on lines changed since ${opts.base}`;
+  const where = `(${dirs.join(", ")})`;
+  for (const f of unparsed) {
+    if (opts.skipUnknown) console.log(`lint: ${f} is in no compile database ${where}; another build checks it.`);
+    else console.log(`lint: ${f} is in no compile database ${where}; reconfigure a build that compiles it.`);
+  }
+  if (failed.length) console.log(`lint: ${failed.length} parse error(s): those files were not checked.`);
+  if (shown.length) {
+    const byCheck = new Map();
+    for (const d of shown) byCheck.set(d.check, (byCheck.get(d.check) ?? 0) + 1);
+    console.log(`\nlint: ${shown.length} finding(s)${scope} in ${units.size} file(s) checked:`);
+    for (const [c, n] of [...byCheck].sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(5)}  ${c}`);
+  } else if (!failed.length) {
+    console.log(`lint: clean${scope} (${units.size} file(s) checked).`);
+  }
+  if (shown.length || failed.length || (unparsed.length && !opts.skipUnknown)) process.exitCode = 1;
 }
 
 await main();
