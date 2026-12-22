@@ -52,7 +52,7 @@ int64_t esp_timer_get_time(void)
 void vTaskDelay(uint32_t ticks)
 {
     /* The receiver yields one tick after each burst it wanted. */
-    s_now += ticks == 1 ? 1000 + s_think : ticks * 1000;
+    s_now += ticks == 1 ? 1000 + s_think : (int64_t)ticks * 1000;
 }
 static double ticks_at(int64_t us)
 {
