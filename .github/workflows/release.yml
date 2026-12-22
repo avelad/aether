@@ -39,6 +39,7 @@ jobs:
       sha: ${{ steps.rp.outputs.sha || steps.rp.outputs['coproc/firmware--sha'] }}
       tags: ${{ steps.tags.outputs.tags }}
     steps:
+      - uses: actions/checkout@v7
       # RELEASE_PLEASE_TOKEN (docs/RELEASES.md §2.1): with the default token
       # the release pull request triggers no CI, so the checks main requires
       # never report on it.
@@ -48,6 +49,12 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      # GitHub makes every new release the "latest", where devices look for
+      # update.txt: keep the previous one there until this one has its files.
+      - name: Keep the latest release one that devices can update from
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/ci/mark-latest-release.sh
       - id: tags
         if: steps.rp.outputs.releases_created == 'true'
         env:
@@ -145,6 +152,7 @@ jobs:
     if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: release
@@ -157,6 +165,10 @@ jobs:
           for tag in $TAGS; do
             gh release upload "$tag" release/* --clobber --repo "$GITHUB_REPOSITORY"
           done
+      - name: Make it the latest release, now that it has its files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/ci/mark-latest-release.sh
       # The web flasher on Pages writes the newest release's files; publish
       # them now that they are attached. workflow_dispatch is the one event a
       # workflow's own token may start.
