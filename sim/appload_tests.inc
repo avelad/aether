@@ -379,6 +379,21 @@ static void appload_wmbus(void)
         wmbus_shows("22.69 °C", 120) && sg_contains(lv_screen_active(), "303") &&
         sg_contains(lv_screen_active(), "15 months ago"));
     appload_shot("wmbus-eitn40");
+    os_view_pop();
+    settle(30);
+    step("wmbus: the FHKV data IV is listed", wmbus_shows("Heat cost allocator · Techem FHKV data IV", 30000));
+    step("wmbus: its months under their dates", sg_click("Heat cost allocator · Techem FHKV data IV") &&
+        wmbus_shows("Units · in the period · 2019-11-30", 120) && sg_contains(lv_screen_active(), "Units · 2020-12-31"));
+    appload_shot("wmbus-fhkv4");
+    os_view_pop();
+    settle(30);
+    step("wmbus: the EM24 is listed", wmbus_shows("Electricity · Kamstrup EM24", 30000));
+    step("wmbus: its reactive energy and flags", sg_click("Electricity · Kamstrup EM24") &&
+        wmbus_shows("Reactive energy · exported", 30000) && sg_contains(lv_screen_active(), "229 kWh") &&
+        sg_contains(lv_screen_active(), "V_2_OVERFLOW"));
+    appload_shot("wmbus-em24");
+    os_view_pop();
+    settle(30);
     os_app_home();
     settle(60);
     step("wmbus: the chip is let go", !os_chip_foreground(OS_CHIP_LORA) ||

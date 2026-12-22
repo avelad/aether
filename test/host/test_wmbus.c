@@ -474,8 +474,86 @@ static void test_layouts(void)
     }
 }
 
+/* The meters that send OMS records, over every telegram wmbusmeters tests
+ * its drivers with: each value it reads is among the records, as the same
+ * quantity, and the status is the same. */
+#define ANY_TEMP     WM_Q_COUNT /* a temperature, whichever */
+#define COLD_OR_BACK 0x100 /* cooling energy: marked so, or as flowing the other way */
+
+typedef struct {
+    int q;
+    double value;
+    int minutes; /* of a date, -1: any */
+    int mods;
+    int phase;
+} oms_want_t;
+
+static const struct {
+    const char *name, *key, *status, *telegram;
+    int wants;
+    oms_want_t want[96];
+} OMS[] = {
+#include "wmbus_oms_vectors.inc"
+};
+
+static bool temperature(int q)
+{
+    return q >= WM_Q_FLOW_TEMP && q <= WM_Q_EXT_TEMP;
+}
+
+/* wmbusmeters rounds to six decimals of its own unit (kWh, not Wh). */
+static bool kilo(int q)
+{
+    return q == WM_Q_ENERGY || q == WM_Q_POWER || (q >= WM_Q_REACTIVE_ENERGY && q <= WM_Q_APPARENT_POWER);
+}
+
+static bool oms_has(const wm_frame_t *f, const oms_want_t *w)
+{
+    for (int i = 0; i < f->records; i++) {
+        const wm_record_t *r = &f->rec[i];
+        const int q = r->q == WM_Q_DATETIME ? WM_Q_DATE : w->q == ANY_TEMP && temperature(r->q) ? ANY_TEMP : r->q;
+        const int mods = w->mods == COLD_OR_BACK ? 0 : w->mods;
+        if (q != w->q || (r->mods & mods) != mods || r->phase != w->phase ||
+            (w->mods == COLD_OR_BACK && !(r->mods & (WM_MOD_COOLING | WM_MOD_REVERSE)))) {
+            continue;
+        }
+        /* Batteries come in years there, of 365 or 365.25 days. */
+        const double tol = fmax(fabs(w->value) * (w->q == WM_Q_DAYS ? 1e-3 : 1e-6), kilo(w->q) ? 0.001 : 0.000001);
+        if (fabs(r->value - w->value) <= tol && (w->minutes < 0 || r->minutes == w->minutes)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_oms(void)
+{
+    int compact = 0;
+    for (size_t i = 0; i < sizeof OMS / sizeof *OMS; i++) {
+        static wm_frame_t f;
+        CHECK(OMS[i].name, parse(OMS[i].telegram, OMS[i].key, &f));
+        if (f.tpl_ci == 0x73 || f.tpl_ci == 0x79 || f.tpl_ci == 0x7B) {
+            compact++; /* a compact frame: its records' headers are elsewhere */
+            continue;
+        }
+        if (OMS[i].status && strcmp(f.status, OMS[i].status) != 0) {
+            printf("FAIL %s: status \"%s\", not \"%s\" (security %d)\n", OMS[i].name, f.status, OMS[i].status, f.sec);
+            s_fail++;
+        }
+        for (int k = 0; k < OMS[i].wants; k++) {
+            const oms_want_t *w = &OMS[i].want[k];
+            if (!oms_has(&f, w)) {
+                printf("FAIL %s: q %d mods %X phase %d, %.6f\n", OMS[i].name, w->q, w->mods, w->phase, w->value);
+                s_fail++;
+            }
+        }
+    }
+    printf("wmbus: %d compact frames passed over\n", compact);
+}
+
 int main(void)
 {
+    test_oms();
     test_layouts();
     aes_tests();
     techem_tests();

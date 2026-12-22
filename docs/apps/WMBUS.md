@@ -85,13 +85,30 @@ the transport layer (CI 72 long, 7A short, 78 none).
   and the frame's CMAC checked) open with a key; the ELL's AES-CTR is checked
   by its payload CRC. A key is right when the data opens to `2F 2F` and, in
   mode 7, the MAC matches.
-- **OMS records** (EN 13757-3): energy, volume, mass, power, flow, flow and
-  return temperature, their difference, outside temperature, pressure, heat
-  cost allocator units, dates and date-times; storage numbers and maximum or
-  minimum. A record walk that runs off the end of the data, meets an
-  impossible length or a request's "no data" field is a manufacturer's own
-  layout, and then no value is shown rather than numbers that only look like
-  readings.
+- **OMS records** (EN 13757-3), read by `apps/wmbus/src/wm_records.c`:
+  energy, volume, mass, power, flow, the four temperatures, pressure, heat
+  cost allocator units, dates and date-times, voltage, current, frequency,
+  humidity, reactive and apparent energy and power, power factor, counters
+  and durations. What a record's codes say of its value goes in its name:
+  maximum or minimum, exported or reverse flow, net, average, cooling,
+  resettable or partial, base conditions, the phase, the tariff and the
+  subunit. An earlier value shows with the date the frame gives for its
+  storage number, or with that number when it gives none. Compact profiles
+  (annex F) are laid out one value a line, each under its own date. A record walk
+  that runs off the end of the data, meets an impossible length or a
+  request's "no data" field is a manufacturer's own layout, and then no value
+  is shown rather than numbers that only look like readings; a meter known by
+  its model keeps the values before that point.
+- **The meters wmbusmeters knows that send OMS records**: 110 of its drivers.
+  `tools/gen-wmbus-drivers.py` writes `apps/wmbus/src/wm_drivers.inc` from
+  their sources: which manufacturer, version and type each model has, the
+  names of its status flags, and what its non-standard records hold. A meter
+  with no driver there shows its standard records and the transport layer's
+  standard status.
+- **Diehl's scrambled OMS frames** (CI 7A, security mode 16 or more) open with
+  the maker's two keys, which the app carries, or the meter's in `keys.txt`;
+  a sum over the data tells whether the key was right. Mode 5 frames of
+  Diehl meters are tried with the maker's AES key when `keys.txt` has none.
 - **Techem's own layouts** (CI A0–B7), recognised by manufacturer, version
   and type as wmbusmeters' drivers of the same name detect them:
 
@@ -141,8 +158,8 @@ The crypto, the layers and the readings are host-tested
 (`test/host/test_wmbus.c`): AES against FIPS-197 and SP 800-38A, CMAC against
 RFC 4493, and the frames against the readings wmbusmeters publishes for its
 test telegrams (iPERL, Diehl, EV200, Aerius, Emerlin, every Techem model
-above, all 139 radio telegrams of the other layouts' drivers with their status
-flags, an Apator in mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under
+above, all 139 radio telegrams of the other layouts' drivers and 270 of the OMS
+drivers' with their status flags, an Apator in mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under
 ELL CTR).
 
 ## 5. Keys
@@ -166,9 +183,13 @@ reloads the file and opens every meter's last frame with it.
 
 - Type a key on the device: the app API has no system keyboard.
 - Log readings to the card: the app API has no wall clock to stamp them with.
-- Read compact frames (CI 79, Kamstrup's), or a Diehl meter's scrambled
-  frame that is not PRIOS (CI 71, 7A): those are shown as frames, with their
-  state.
+- Read compact frames (CI 73, 79, 7B; Kamstrup's and others'), whose records'
+  headers come in another frame, or a Diehl alarm frame (CI 71): those are
+  shown as frames, with their state.
+- Open security modes other than 5 and 7 and Diehl's (the DES modes 2 and 3
+  among them).
+- Show what wmbusmeters computes from other values (an EM24's apparent
+  energy), or settings, firmware versions and serial numbers.
 - Show everything a layout carries: MK Radio 3a's twelve months, the monthly
   differences of Q heat and Q water, and the NA-1's frame and historic flags
   are left out.

@@ -198,6 +198,7 @@ static void take_apart(const uint8_t *raw, size_t len, wm_frame_t *f)
 /* v with `dec` decimals, trailing zeros dropped, the language's decimal mark. */
 static void fmt_num(double v, int dec, char *out, size_t cap)
 {
+    dec = dec > 6 ? 6 : dec;
     int64_t scale = 1;
     for (int i = 0; i < dec; i++) {
         scale *= 10;
@@ -297,7 +298,7 @@ static state_t meter_state(const meter_t *mt)
     case WM_BAD_KEY: return ST_BAD_KEY;
     case WM_DECRYPTED: return ST_KEY_OK;
     case WM_PLAIN:
-    default: return (f->tch.model != WM_TCH_NONE || f->layout != WM_L_NONE || f->records) ? ST_READABLE : ST_UNKNOWN;
+    default: return (f->tch.model != WM_TCH_NONE || f->layout != WM_L_NONE || f->records || f->status[0]) ? ST_READABLE : ST_UNKNOWN;
     }
 }
 
@@ -659,6 +660,18 @@ static void pair(lv_obj_t *parent, const char *k, const char *v)
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
 }
 
+/* A reading: its value is short and its name can be long, so the name takes
+ * the room left and wraps. */
+static void reading(lv_obj_t *parent, const char *k, const char *v)
+{
+    lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW, 16);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *name = text(r, k, &aether_font_20, C_DIM);
+    lv_obj_set_flex_grow(name, 1);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
+    text(r, v, &aether_font_26, C_TEXT);
+}
+
 static lv_obj_t *scroller(lv_obj_t *parent)
 {
     lv_obj_t *o = flex(parent, LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
@@ -927,80 +940,73 @@ static void build_keys(lv_obj_t *page)
     chip(r, T(T_RELOAD), A_RELOAD, 0, false);
 }
 
-static const int QUANTITY_T[WM_Q_COUNT] = {
-    T_Q_VALUE, T_Q_ENERGY, T_Q_VOLUME, T_Q_MASS, T_Q_POWER, T_Q_FLOW, T_Q_FLOW_TEMP,
-    T_Q_RETURN_TEMP, T_Q_TEMP_DIFF, T_Q_EXT_TEMP, T_Q_PRESSURE, T_Q_HCA, T_Q_DATE, T_Q_DATETIME,
-    T_Q_VALUE, T_Q_VALUE, T_Q_VALUE, T_Q_VALUE, /* voltage and times: their tag names them */
+static bool is_date(const wm_record_t *r)
+{
+    return r->q == WM_Q_DATE || r->q == WM_Q_DATETIME;
+}
+
+/* Each quantity's name, and how its value prints: value / div with dec
+ * decimals and a unit. The times' tag names them. */
+static const struct {
+    int name;
+    double div;
+    uint8_t dec;
+    const char *unit;
+} QUANTITY[WM_Q_COUNT] = {
+    [WM_Q_NONE] = {T_Q_VALUE, 1, 3, ""},
+    [WM_Q_ENERGY] = {T_Q_ENERGY, 1000, 3, " kWh"},
+    [WM_Q_VOLUME] = {T_Q_VOLUME, 1, 3, " m³"},
+    [WM_Q_MASS] = {T_Q_MASS, 1, 3, " kg"},
+    [WM_Q_POWER] = {T_Q_POWER, 1000, 3, " kW"},
+    [WM_Q_FLOW] = {T_Q_FLOW, 1, 3, " m³/h"},
+    [WM_Q_FLOW_TEMP] = {T_Q_FLOW_TEMP, 1, 2, " °C"},
+    [WM_Q_RETURN_TEMP] = {T_Q_RETURN_TEMP, 1, 2, " °C"},
+    [WM_Q_TEMP_DIFF] = {T_Q_TEMP_DIFF, 1, 2, " K"},
+    [WM_Q_EXT_TEMP] = {T_Q_EXT_TEMP, 1, 2, " °C"},
+    [WM_Q_PRESSURE] = {T_Q_PRESSURE, 1, 3, " bar"},
+    [WM_Q_HCA] = {T_Q_HCA, 1, 3, ""},
+    [WM_Q_DATE] = {T_Q_DATE, 1, 0, ""},
+    [WM_Q_DATETIME] = {T_Q_DATETIME, 1, 0, ""},
+    [WM_Q_VOLTAGE] = {T_Q_VOLTAGE, 1, 2, " V"},
+    [WM_Q_YEARS] = {T_Q_DURATION, 1, 1, ""},
+    [WM_Q_DAYS] = {T_Q_DURATION, 1, 0, ""},
+    [WM_Q_SECONDS] = {T_Q_DURATION, 1, 0, " s"},
+    [WM_Q_HOURS] = {T_Q_DURATION, 1, 1, " h"},
+    [WM_Q_CURRENT] = {T_Q_CURRENT, 1, 3, " A"},
+    [WM_Q_FREQUENCY] = {T_Q_FREQUENCY, 1, 2, " Hz"},
+    [WM_Q_HUMIDITY] = {T_Q_HUMIDITY, 1, 1, " %"},
+    [WM_Q_REACTIVE_ENERGY] = {T_Q_REACTIVE_ENERGY, 1000, 3, " kvarh"},
+    [WM_Q_APPARENT_ENERGY] = {T_Q_APPARENT_ENERGY, 1000, 3, " kVAh"},
+    [WM_Q_REACTIVE_POWER] = {T_Q_REACTIVE_POWER, 1000, 3, " kvar"},
+    [WM_Q_APPARENT_POWER] = {T_Q_APPARENT_POWER, 1000, 3, " kVA"},
+    [WM_Q_FACTOR] = {T_Q_FACTOR, 1, 3, ""},
+    [WM_Q_COUNTER] = {T_Q_COUNTER, 1, 0, ""},
 };
+
+static void date_text(uint32_t d, char *out, size_t cap)
+{
+    snprintf(out, cap, "%04u-%02u-%02u", (unsigned)(d / 10000), (unsigned)(d / 100 % 100), (unsigned)(d % 100));
+}
 
 static void record_value(const wm_record_t *r, char *out, size_t cap)
 {
     char n[32];
-    switch (r->q) {
-    case WM_Q_ENERGY:
-        fmt_num(r->value / 1000.0, 3, n, sizeof n);
-        snprintf(out, cap, "%s kWh", n);
-        break;
-    case WM_Q_VOLUME:
-        fmt_num(r->value, 3, n, sizeof n);
-        snprintf(out, cap, "%s m³", n);
-        break;
-    case WM_Q_MASS:
-        fmt_num(r->value, 3, n, sizeof n);
-        snprintf(out, cap, "%s kg", n);
-        break;
-    case WM_Q_POWER:
-        fmt_num(r->value / 1000.0, 3, n, sizeof n);
-        snprintf(out, cap, "%s kW", n);
-        break;
-    case WM_Q_FLOW:
-        fmt_num(r->value, 3, n, sizeof n);
-        snprintf(out, cap, "%s m³/h", n);
-        break;
-    case WM_Q_FLOW_TEMP:
-    case WM_Q_RETURN_TEMP:
-    case WM_Q_EXT_TEMP:
-        fmt_num(r->value, 2, n, sizeof n);
-        snprintf(out, cap, "%s °C", n);
-        break;
-    case WM_Q_TEMP_DIFF:
-        fmt_num(r->value, 2, n, sizeof n);
-        snprintf(out, cap, "%s K", n);
-        break;
-    case WM_Q_PRESSURE:
-        fmt_num(r->value, 3, n, sizeof n);
-        snprintf(out, cap, "%s bar", n);
-        break;
-    case WM_Q_DATE:
-    case WM_Q_DATETIME: {
-        const uint32_t d = (uint32_t)r->value;
+    if (is_date(r)) {
+        date_text((uint32_t)r->value, n, sizeof n);
         if (r->q == WM_Q_DATE) {
-            snprintf(out, cap, "%04u-%02u-%02u", (unsigned)(d / 10000), (unsigned)(d / 100 % 100), (unsigned)(d % 100));
+            snprintf(out, cap, "%s", n);
         } else {
-            snprintf(out, cap, "%04u-%02u-%02u %02u:%02u", (unsigned)(d / 10000), (unsigned)(d / 100 % 100),
-                (unsigned)(d % 100), (unsigned)(r->minutes / 60), (unsigned)(r->minutes % 60));
+            snprintf(out, cap, "%s %02u:%02u", n, (unsigned)(r->minutes / 60), (unsigned)(r->minutes % 60));
         }
-        break;
+        return;
     }
-    case WM_Q_VOLTAGE:
-        fmt_num(r->value, 2, n, sizeof n);
-        snprintf(out, cap, "%s V", n);
-        break;
-    case WM_Q_YEARS:
-        fmt_num(r->value, 1, n, sizeof n);
+    fmt_num(r->value / QUANTITY[r->q].div, QUANTITY[r->q].dec, n, sizeof n);
+    if (r->q == WM_Q_YEARS) {
         snprintf(out, cap, T(T_YEARS), n);
-        break;
-    case WM_Q_DAYS:
-        fmt_num(r->value, 0, n, sizeof n);
+    } else if (r->q == WM_Q_DAYS) {
         snprintf(out, cap, T(T_DAYS), n);
-        break;
-    case WM_Q_SECONDS:
-        fmt_num(r->value, 0, n, sizeof n);
-        snprintf(out, cap, "%s s", n);
-        break;
-    default:
-        fmt_num(r->value, 3, out, cap);
-        break;
+    } else {
+        snprintf(out, cap, "%s%s", n, QUANTITY[r->q].unit);
     }
 }
 
@@ -1018,7 +1024,7 @@ static int quantity_text(const wm_record_t *r, wm_medium_t medium)
         }
     }
     const bool heating = medium == WM_MEDIUM_HEAT || medium == WM_MEDIUM_WARM_WATER || medium == WM_MEDIUM_COOLING;
-    return r->q == WM_Q_FLOW_TEMP && !heating ? T_Q_TEMP : QUANTITY_T[r->q];
+    return r->q == WM_Q_FLOW_TEMP && !heating ? T_Q_TEMP : QUANTITY[r->q].name;
 }
 
 /* What a tag says: a name of its own for the value (true), or what to add
@@ -1034,7 +1040,7 @@ static bool tag_text(const wm_record_t *r, char *out, size_t cap)
     case WM_TAG_OPERATING: snprintf(out, cap, "%s", T(T_TAG_OPERATING)); return true;
     case WM_TAG_TOTAL: snprintf(out, cap, "%s", T(T_TOTAL)); return true;
     case WM_TAG_TARGET:
-        if (r->q == WM_Q_DATE || r->q == WM_Q_DATETIME) {
+        if (is_date(r)) {
             snprintf(out, cap, "%s", T(T_PERIOD_END));
             return true;
         }
@@ -1050,28 +1056,110 @@ static bool tag_text(const wm_record_t *r, char *out, size_t cap)
     case WM_TAG_YEARS_AGO: snprintf(out, cap, T(T_TAG_YEARS_AGO), (unsigned)r->n); return false;
     case WM_TAG_MONTH: snprintf(out, cap, T(T_TAG_MONTH), (unsigned)r->n); return false;
     case WM_TAG_BACKFLOW: snprintf(out, cap, "%s", T(T_TAG_BACKFLOW)); return false;
+    case WM_TAG_ON: snprintf(out, cap, "%s", T(T_TAG_ON)); return true;
+    case WM_TAG_ALARM: snprintf(out, cap, "%s", T(is_date(r) ? T_TAG_LAST_ALARM : T_TAG_ALARMS)); return true;
+    case WM_TAG_REMOVED: snprintf(out, cap, "%s", T(is_date(r) ? T_TAG_LAST_REMOVAL : T_TAG_REMOVALS)); return true;
+    case WM_TAG_TEST: snprintf(out, cap, "%s", T(is_date(r) ? T_TAG_LAST_TEST : T_TAG_TESTS)); return true;
+    case WM_TAG_PERIOD: snprintf(out, cap, "%s", T(T_TAG_PERIOD)); return false;
+    case WM_TAG_INPUT: snprintf(out, cap, T(T_TAG_INPUT), (unsigned)r->n); return false;
     default: out[0] = '\0'; return false;
     }
 }
 
-static void record_label(const wm_record_t *r, wm_medium_t medium, char *out, size_t cap)
+/* Adds " · word" to a label. */
+static void add_word(char *out, size_t cap, const char *word)
 {
-    const char *q = T(quantity_text(r, medium));
-    const char *fn = "";
-    if (r->function == 1) {
-        fn = T(T_MAX);
-    } else if (r->function == 2) {
-        fn = T(T_MIN);
+    const size_t o = strlen(out);
+    snprintf(out + o, cap - o, "%s%s", o ? " · " : "", word);
+}
+
+/* What the record's own codes say of it, after its name. */
+static void add_mods(const wm_record_t *r, char *out, size_t cap)
+{
+    static const char *const PHASE[] = {"", "L1", "L2", "L3", "N", "L1-L2", "L2-L3", "L3-L1"};
+    const bool water = r->q == WM_Q_VOLUME || r->q == WM_Q_FLOW || r->q == WM_Q_MASS;
+    const struct {
+        uint8_t mod;
+        int word;
+    } words[] = {
+        {WM_MOD_REVERSE, water ? T_TAG_BACKFLOW : T_MOD_EXPORTED},
+        {WM_MOD_NET, T_MOD_NET},
+        {WM_MOD_COOLING, T_MOD_COOLING},
+        {WM_MOD_AVERAGE, T_MOD_AVERAGE},
+        {WM_MOD_RESETTABLE, T_MOD_RESETTABLE},
+        {WM_MOD_PARTIAL, T_MOD_PARTIAL},
+        {WM_MOD_BASE, T_MOD_BASE},
+    };
+    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
+        if (r->mods & words[i].mod) {
+            add_word(out, cap, T(words[i].word));
+        }
     }
-    char tag[48];
-    if (tag_text(r, tag, sizeof tag)) {
-        snprintf(out, cap, "%s", tag);
-    } else if (tag[0]) {
-        snprintf(out, cap, "%s%s · %s", q, fn, tag);
-    } else if (r->storage) {
-        snprintf(out, cap, T(T_STORED), q, fn, (unsigned)r->storage);
-    } else {
-        snprintf(out, cap, "%s%s", q, fn);
+    if (r->phase && r->phase < sizeof PHASE / sizeof PHASE[0]) {
+        add_word(out, cap, PHASE[r->phase]);
+    }
+    char s[48];
+    if (r->tariff) {
+        snprintf(s, sizeof s, T(T_TARIFF), (unsigned)r->tariff);
+        add_word(out, cap, s);
+    }
+    if (r->subunit) {
+        snprintf(s, sizeof s, T(T_SUBUNIT), (unsigned)r->subunit);
+        add_word(out, cap, s);
+    }
+}
+
+/* The date an earlier value is of: the frame's one date with its storage
+ * number. */
+static const wm_record_t *stored_date(const wm_frame_t *f, uint32_t storage)
+{
+    const wm_record_t *found = NULL;
+    for (int i = 0; storage && i < f->records; i++) {
+        const wm_record_t *r = &f->rec[i];
+        if (is_date(r) && r->storage == storage && r->tag == WM_TAG_NONE && r->function == 0) {
+            if (found) {
+                return NULL;
+            }
+            found = r;
+        }
+    }
+    return found;
+}
+
+/* Whether a date is told already, on the values it is of. */
+static bool date_told(const wm_frame_t *f, const wm_record_t *d)
+{
+    if (stored_date(f, d->storage) != d) {
+        return false;
+    }
+    for (int i = 0; i < f->records; i++) {
+        const wm_record_t *r = &f->rec[i];
+        if (!is_date(r) && r->storage == d->storage && (r->tag == WM_TAG_NONE || r->tag == WM_TAG_PERIOD)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void record_label(const wm_frame_t *f, const wm_record_t *r, wm_medium_t medium, char *out, size_t cap)
+{
+    char tag[64];
+    const bool named = tag_text(r, tag, sizeof tag);
+    const bool max = r->function == 1 || (r->mods & WM_MOD_MAX);
+    snprintf(out, cap, "%s%s", named ? tag : T(quantity_text(r, medium)),
+        max ? T(T_MAX) : r->function == 2 ? T(T_MIN) : "");
+    add_mods(r, out, cap);
+    if (!named && tag[0]) {
+        add_word(out, cap, tag);
+    }
+    if (r->storage && (r->tag == WM_TAG_NONE || r->tag == WM_TAG_PERIOD)) {
+        const wm_record_t *d = is_date(r) ? NULL : stored_date(f, r->storage);
+        if (d) {
+            date_text((uint32_t)d->value, tag, sizeof tag);
+        } else {
+            snprintf(tag, sizeof tag, T(T_STORED), (unsigned)r->storage);
+        }
+        add_word(out, cap, tag);
     }
 }
 
@@ -1183,13 +1271,16 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
         wrap_text(c, T(T_DAMAGED_SUB), &aether_font_20, C_DIM);
     } else if (f->tch.model != WM_TCH_NONE) {
         techem_card(c, &f->tch);
-    } else if ((f->records > 0 || f->layout != WM_L_NONE) && (st == ST_READABLE || st == ST_KEY_OK)) {
+    } else if ((f->records > 0 || f->layout != WM_L_NONE || f->status[0]) && (st == ST_READABLE || st == ST_KEY_OK)) {
         for (int i = 0; i < f->records; i++) {
-            char k[64];
+            if (is_date(&f->rec[i]) && date_told(f, &f->rec[i])) {
+                continue;
+            }
+            char k[160];
             char v[48];
-            record_label(&f->rec[i], medium, k, sizeof k);
+            record_label(f, &f->rec[i], medium, k, sizeof k);
             record_value(&f->rec[i], v, sizeof v);
-            pair(c, k, v);
+            reading(c, k, v);
         }
         if (f->status[0]) {
             flags_line(c, f->status);

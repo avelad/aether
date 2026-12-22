@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "wm_aes.h"
+#include "wm_status.h"
 
 #define MFCT(a, b, c) ((uint16_t)((((a) - 64) << 10) | (((b) - 64) << 5) | ((c) - 64)))
 
@@ -127,99 +128,6 @@ static void datetime_rec(wm_frame_t *f, uint32_t date, uint32_t minutes, uint32_
     }
 }
 
-/* ------------------------------------------------------------------ status */
-
-/* The status is built the way wmbusmeters builds its "status" field: the
- * flags of each lookup (translatebits.cc, BitToString), the TPL status byte
- * (wmbus.cc, decodeTPLStatusByteWithMfct), sorted, without duplicates and
- * without "OK"; "OK" when nothing is left. */
-typedef struct {
-    uint32_t bit;
-    const char *name;
-} flag_t;
-
-typedef struct {
-    int n;
-    char w[16][48];
-} words_t;
-
-static void word(words_t *w, const char *s)
-{
-    if (!s[0] || strcmp(s, "OK") == 0) {
-        return;
-    }
-    for (int i = 0; i < w->n; i++) {
-        if (strcmp(w->w[i], s) == 0) {
-            return;
-        }
-    }
-    if (w->n < (int)(sizeof w->w / sizeof *w->w)) {
-        snprintf(w->w[w->n++], sizeof w->w[0], "%s", s);
-    }
-}
-
-/* BitToString: each listed bit that is set, in the map's order, clears the
- * bits it names; what is left shows as <rule>_<hex>. */
-static void bits(words_t *w, uint32_t v, uint32_t mask, const flag_t *map, size_t n, const char *rule)
-{
-    v &= mask;
-    for (size_t i = 0; i < n; i++) {
-        if (v & map[i].bit & mask) {
-            word(w, map[i].name);
-            v &= ~map[i].bit;
-        }
-    }
-    if (v) {
-        char s[48];
-        snprintf(s, sizeof s, "%s_%lX", rule, (unsigned long)v);
-        word(w, s);
-    }
-}
-
-/* The TPL status byte: bits 0-4 are EN 13757-7's, 5-7 the manufacturer's. */
-static void tpl_words(words_t *w, uint8_t sts, const flag_t *vendor, size_t nv)
-{
-    static const struct {
-        uint8_t mask, value;
-        const char *name;
-    } STD[] = {
-        {0x03, 0x01, "BUSY"},          {0x03, 0x02, "ERROR"},           {0x03, 0x03, "ALARM"},
-        {0x04, 0x04, "POWER_LOW"},     {0x08, 0x08, "PERMANENT_ERROR"}, {0x10, 0x10, "TEMPORARY_ERROR"},
-    };
-    for (size_t i = 0; i < sizeof STD / sizeof *STD; i++) {
-        if ((sts & STD[i].mask) == STD[i].value) {
-            word(w, STD[i].name);
-        }
-    }
-    if (sts & 0xE0) {
-        if (vendor) {
-            bits(w, sts & 0xE0u, 0xE0, vendor, nv, "TPL_STS");
-        } else {
-            char s[24];
-            snprintf(s, sizeof s, "TPL_STS_%u", (unsigned)(sts & 0xE0));
-            word(w, s);
-        }
-    }
-}
-
-static int word_cmp(const void *a, const void *b)
-{
-    return strcmp((const char *)a, (const char *)b);
-}
-
-static void status_set(wm_frame_t *f, words_t *w)
-{
-    qsort(w->w, (size_t)w->n, sizeof w->w[0], word_cmp);
-    size_t o = 0;
-    f->status[0] = '\0';
-    for (int i = 0; i < w->n && o < sizeof f->status; i++) {
-        o += (size_t)snprintf(f->status + o, sizeof f->status - o, "%s%s", o ? " " : "", w->w[i]);
-    }
-    if (!f->status[0]) {
-        snprintf(f->status, sizeof f->status, "OK");
-    }
-}
-
 #define N(a) (sizeof(a) / sizeof *(a))
 
 /* ------------------------------------------------------------------ Apator */
@@ -276,10 +184,10 @@ static void eitn(wm_frame_t *f, const uint8_t *d0, size_t n)
     }
     rec(f, WM_Q_EXT_TEMP, eitn_temp(le16(d + 13)), 0, WM_TAG_NONE, 0);
     rec(f, WM_Q_EXT_TEMP, eitn_temp(le16(d + 11)), 0, WM_TAG_TARGET, 0);
-    static const flag_t SEAL[] = {{0xFFFF, "SEAL_BROKEN"}};
-    words_t w = {0};
-    bits(&w, esb, 0xFFFF, SEAL, N(SEAL), "STATUS");
-    status_set(f, &w);
+    static const wm_flag_t SEAL[] = {{0xFFFF, "SEAL_BROKEN"}};
+    wm_words_t w = {0};
+    wm_bits(&w, esb, 0xFFFF, SEAL, N(SEAL), "STATUS");
+    wm_status_set(f, &w);
 }
 
 static void eitn40(wm_frame_t *f, const uint8_t *d0, size_t n)
@@ -300,14 +208,14 @@ static void eitn40(wm_frame_t *f, const uint8_t *d0, size_t n)
     for (int i = 1; i <= 15; i++) {
         rec(f, WM_Q_HCA, le16(d + 8 + 2 * i), 0, WM_TAG_MONTHS_AGO, (uint8_t)i);
     }
-    static const flag_t SEAL[] = {
+    static const wm_flag_t SEAL[] = {
         {0x0001, "SENSOR_RADIATOR_OPEN"}, {0x0002, "SENSOR_RADIATOR_SHORT"}, {0x0004, "SENSOR_ROOM_OPEN"},
         {0x0008, "SENSOR_ROOM_SHORT"},    {0x0010, "LOW_BATTERY"},           {0x0020, "EEPROM_ERROR"},
         {0x0040, "OPTICAL_TAMPER"},       {0xFFFF, "SEAL_BROKEN"},
     };
-    words_t w = {0};
-    bits(&w, le16(d + 52), 0xFFFF, SEAL, N(SEAL), "STATUS");
-    status_set(f, &w);
+    wm_words_t w = {0};
+    wm_bits(&w, le16(d + 52), 0xFFFF, SEAL, N(SEAL), "STATUS");
+    wm_status_set(f, &w);
 }
 
 /* NA-1: the access number, a frame status, and 16 bytes of AES-CBC with the
@@ -358,13 +266,13 @@ static void na1(wm_frame_t *f, const uint8_t *d, size_t n, const uint8_t *key)
     if (then >= 0) {
         datetime_rec(f, date_of_days(10957 + then / 86400), (uint32_t)(then % 86400 / 60), 0, WM_TAG_TARGET);
     }
-    static const flag_t CUR[] = {
+    static const wm_flag_t CUR[] = {
         {0x80, "MINIMUM_FLOW"}, {0x40, "MAXIMUM_FLOW"},        {0x20, "REVERSE_FLOW"},   {0x10, "MEASUREMENT_UNCHANGED"},
         {0x08, "LEAK"},         {0x04, "DEVICE_DISCONNECTED"}, {0x02, "MAGNETIC_FIELD"}, {0x01, "BATTERY_LOW"},
     };
-    words_t w = {0};
-    bits(&w, p[14], 0xFF, CUR, N(CUR), "CURRENT_STATUS_FLAGS");
-    status_set(f, &w);
+    wm_words_t w = {0};
+    wm_bits(&w, p[14], 0xFF, CUR, N(CUR), "CURRENT_STATUS_FLAGS");
+    wm_status_set(f, &w);
 }
 
 /* AT-WMBUS-16-2: after the byte that opens it (DIF 0F), the date and time,
@@ -565,18 +473,18 @@ static void gwf(wm_frame_t *f)
 {
     const uint8_t *d = f->data + f->mfct_at;
     const size_t n = f->mfct_len;
-    words_t w = {0};
+    wm_words_t w = {0};
     if (n >= 1 && d[0] != 0x01) {
-        bits(&w, d[0], 0xFF, NULL, 0, "UNKNOWN_MFCT_STATUS");
+        wm_bits(&w, d[0], 0xFF, NULL, 0, "UNKNOWN_MFCT_STATUS");
     } else if (n >= 3) {
-        static const flag_t GWF[] = {
+        static const wm_flag_t GWF[] = {
             {0x02, "CONTINUOUS_FLOW"}, {0x08, "BROKEN_PIPE"}, {0x20, "BATTERY_LOW"}, {0x40, "BACKFLOW"},
         };
-        bits(&w, d[1], 0xFF, GWF, N(GWF), "MFCT_FLAGS");
+        wm_bits(&w, d[1], 0xFF, GWF, N(GWF), "MFCT_FLAGS");
         rec(f, WM_Q_YEARS, (d[2] / 8) * 0.5, 0, WM_TAG_BATTERY, 0);
     }
-    tpl_words(&w, f->sts, NULL, 0);
-    status_set(f, &w);
+    wm_tpl_words(&w, f->sts, NULL, 0, 0xE0);
+    wm_status_set(f, &w);
 }
 
 /* ---------------------------------------------------------------- BMETERS */
@@ -586,15 +494,15 @@ static void hydroclima2(wm_frame_t *f)
 {
     const uint8_t *d = f->data + f->mfct_at;
     const size_t n = f->mfct_len;
-    words_t w = {0};
-    static const flag_t ERR[] = {
+    wm_words_t w = {0};
+    static const wm_flag_t ERR[] = {
         {0x0001, "NOT_CONFIGURED"},       {0x0002, "VERIFICATION_PENDING"}, {0x0100, "TAMPERING"},
         {0x0200, "HEATER_TEMPERATURE_OUT_OF_RANGE"}, {0x0400, "HEATER_TEMPERATURE_LOW"},
         {0x0800, "CONSUMPTION_OVERFLOW"}, {0x2000, "OSCILLATOR_ERROR"},     {0x8000, "POWER_FAILURE"},
     };
 #define T100(o) ((int16_t)le16(d + (o)) / 100.0)
     if (n == 24 && d[0] == 0x10) {
-        bits(&w, le16(d + 1), 0xFFFF, ERR, N(ERR), "ERROR_FLAGS");
+        wm_bits(&w, le16(d + 1), 0xFFFF, ERR, N(ERR), "ERROR_FLAGS");
         rec(f, WM_Q_EXT_TEMP, T100(7), 0, WM_TAG_NONE, 0);
         wm_record_t *r = rec(f, WM_Q_EXT_TEMP, T100(9), 0, WM_TAG_NONE, 0);
         if (r) {
@@ -604,7 +512,7 @@ static void hydroclima2(wm_frame_t *f)
         rec(f, WM_Q_FLOW_TEMP, T100(17), 0, WM_TAG_MONTHS_AGO, 1);
         rec(f, WM_Q_HCA, le24(d + 21), 0, WM_TAG_TOTAL, 0);
     } else if (n == 47 && d[0] == 0x11) {
-        bits(&w, le16(d + 1), 0xFFFF, ERR, N(ERR), "ERROR_FLAGS");
+        wm_bits(&w, le16(d + 1), 0xFFFF, ERR, N(ERR), "ERROR_FLAGS");
         rec(f, WM_Q_FLOW_TEMP, T100(9), 0, WM_TAG_NONE, 0);
         rec(f, WM_Q_EXT_TEMP, T100(11), 0, WM_TAG_NONE, 0);
         wm_record_t *r = rec(f, WM_Q_EXT_TEMP, T100(13), 0, WM_TAG_NONE, 0);
@@ -624,9 +532,9 @@ static void hydroclima2(wm_frame_t *f)
         rec(f, WM_Q_HCA, le24(d + 44), 0, WM_TAG_TOTAL, 0);
     }
 #undef T100
-    static const flag_t GROUPS[] = {{0x20, "EVENT_GROUP_A"}, {0x40, "EVENT_GROUP_B"}, {0x80, "EVENT_GROUP_C"}};
-    tpl_words(&w, f->sts, GROUPS, N(GROUPS));
-    status_set(f, &w);
+    static const wm_flag_t GROUPS[] = {{0x20, "EVENT_GROUP_A"}, {0x40, "EVENT_GROUP_B"}, {0x80, "EVENT_GROUP_C"}};
+    wm_tpl_words(&w, f->sts, GROUPS, N(GROUPS), 0xE0);
+    wm_status_set(f, &w);
 }
 
 /* Hydroclima v3/v4: 16-bit words scrambled with the meter's address and a
@@ -681,7 +589,7 @@ static void hydrodigit(wm_frame_t *f)
     if (n < need) {
         return;
     }
-    words_t w = {0};
+    wm_words_t w = {0};
     size_t p = 1;
     if (c & 0x01) {
         static const double VOLTS[16] = {3.7, 1.9, 2.1, 2.2, 2.3, 2.4, 2.5, 2.65, 2.8, 2.9, 3.05, 3.2, 3.35, 3.5, 3.7, 3.7};
@@ -690,10 +598,10 @@ static void hydrodigit(wm_frame_t *f)
     }
     if (c & 0x02) {
         date_rec(f, ymd(2000 + (int)bcd2(d[p]), d[p + 1] & 15u, bcd2(d[p + 2])), 0, WM_TAG_TAMPER, 0);
-        static const flag_t FRAUD[] = {
+        static const wm_flag_t FRAUD[] = {
             {0x80, "MAGNETIC_FRAUD_ATTEMPT"}, {0x40, "SENSOR_FRAUD_ATTEMPT"}, {0x20, "MODULE_REMOVED"},
         };
-        bits(&w, d[p + 1], 0xE0, FRAUD, N(FRAUD), "FRAUD_TYPE");
+        wm_bits(&w, d[p + 1], 0xE0, FRAUD, N(FRAUD), "FRAUD_TYPE");
         p += 3;
     }
     if (c & 0x80) {
@@ -710,7 +618,7 @@ static void hydrodigit(wm_frame_t *f)
             rec(f, WM_Q_VOLUME, v < 10000000u ? v / 100.0 : 0, 0, WM_TAG_MONTH, (uint8_t)(i + 1));
         }
     }
-    status_set(f, &w);
+    wm_status_set(f, &w);
 }
 
 /* RFM-TX1: the total's four BCD bytes, each scrambled with the access number
@@ -752,9 +660,15 @@ static bool prios(const wm_frame_t *f)
            ((f->ci >= 0xA0 && f->ci <= 0xA7) || (f->ci >= 0xB1 && f->ci <= 0xB3));
 }
 
+/* OMS frames scrambled with the same LFSR. */
+static bool scrambled(const wm_frame_t *f)
+{
+    return diehl(f->m) && (f->c == 0x44 || f->c == 0x46) && f->ci == 0x7A && (f->cfg & 0x1000);
+}
+
 void wm_layout_diehl_address(wm_frame_t *f)
 {
-    if (!prios(f)) {
+    if (!prios(f) && !scrambled(f)) {
         return;
     }
     f->addr_own = true;
@@ -777,10 +691,10 @@ static uint32_t diehl_key(const uint8_t k[8])
     return be32(k) ^ be32(k + 4);
 }
 
-/* decodeDiehlLfsr with the first-byte check (0x4B): the bytes after the
- * frame's 15th (L at 0) XORed with an LFSR seeded from the key, the link
- * address as sent, and the CI and the three bytes after it. */
-static bool diehl_lfsr(const uint8_t *b, size_t n, uint32_t key, uint8_t *out)
+/* decodeDiehlLfsr: the bytes after the frame's 15th (L at 0) XORed with an
+ * LFSR seeded from the key, the link address as sent, and the CI and the
+ * three bytes after it. */
+static void diehl_lfsr(const uint8_t *b, size_t n, uint32_t key, uint8_t *out)
 {
     key ^= be32(b + 1);  /* manufacturer, address 0-1 */
     key ^= be32(b + 5);  /* address 2-5 */
@@ -791,11 +705,41 @@ static bool diehl_lfsr(const uint8_t *b, size_t n, uint32_t key, uint8_t *out)
             key = (key << 1) | bit;
         }
         out[i - 14] = (uint8_t)(b[i] ^ (key & 0xFF));
-        if (i == 14 && out[0] != 0x4B) {
-            return false;
+    }
+}
+
+/* Unscrambles with the key, or the maker's two; the first byte (4B) says
+ * whether it was the one for PRIOS, a sum for OMS records. */
+static bool diehl_open(wm_frame_t *f, const uint8_t *b, size_t n, const uint8_t *key, bool oms, uint8_t *out)
+{
+    static const uint8_t K1[8] = {0x39, 0xBC, 0x8A, 0x10, 0xE6, 0x6D, 0x83, 0xF8};
+    static const uint8_t K2[8] = {0x51, 0x72, 0x89, 0x10, 0xE6, 0x6D, 0x83, 0xF8};
+    const uint8_t *keys[2] = {key ? key : K1, key ? NULL : K2};
+    for (int i = 0; n > 14 && i < 2 && keys[i]; i++) {
+        diehl_lfsr(b, n, diehl_key(keys[i]), out);
+        uint8_t sum = 0;
+        for (size_t k = 0; k < n - 14; k++) {
+            sum = (uint8_t)(sum + out[k]);
+        }
+        if (oms ? (sum & 0xEF) == (b[13] & 0xEF) : out[0] == 0x4B) {
+            f->sec = key ? WM_DECRYPTED : WM_PLAIN;
+            return true;
         }
     }
-    return true;
+    f->sec = key ? WM_BAD_KEY : WM_ENCRYPTED;
+    return false;
+}
+
+bool wm_layout_diehl_open(wm_frame_t *f, const uint8_t *frame, size_t n, const uint8_t *key)
+{
+    return diehl_open(f, frame, n, key, true, f->data + 14);
+}
+
+const uint8_t *wm_layout_diehl_aes(const wm_frame_t *f)
+{
+    static const uint8_t K[16] = {0x51, 0x72, 0x89, 0x10, 0xE6, 0x6D, 0x83, 0xF8,
+        0x51, 0x72, 0x89, 0x10, 0xE6, 0x6D, 0x83, 0xF8};
+    return diehl(f->m) ? K : NULL;
 }
 
 static void izar(wm_frame_t *f, const uint8_t *b, size_t n, const uint8_t *key)
@@ -803,26 +747,10 @@ static void izar(wm_frame_t *f, const uint8_t *b, size_t n, const uint8_t *key)
     if (!prios(f) || n < 15) {
         return;
     }
-    static const uint8_t K1[8] = {0x39, 0xBC, 0x8A, 0x10, 0xE6, 0x6D, 0x83, 0xF8};
-    static const uint8_t K2[8] = {0x51, 0x72, 0x89, 0x10, 0xE6, 0x6D, 0x83, 0xF8};
-    uint32_t keys[2];
-    int nk = 0;
-    if (key) {
-        keys[nk++] = diehl_key(key);
-    } else {
-        keys[nk++] = diehl_key(K1);
-        keys[nk++] = diehl_key(K2);
-    }
     uint8_t dec[WM_FRAME_MAX];
-    bool ok = false;
-    for (int i = 0; i < nk && !ok; i++) {
-        ok = diehl_lfsr(b, n, keys[i], dec);
-    }
-    if (!ok) {
-        f->sec = key ? WM_BAD_KEY : WM_ENCRYPTED;
+    if (!diehl_open(f, b, n, key, false, dec)) {
         return;
     }
-    f->sec = key ? WM_DECRYPTED : WM_PLAIN;
     const size_t size = n - 14;
     if (size != 5 && size < 11) {
         return; /* neither with_billing nor without_billing */
@@ -840,33 +768,37 @@ static void izar(wm_frame_t *f, const uint8_t *b, size_t n, const uint8_t *key)
     }
     rec(f, WM_Q_YEARS, ((alarms >> 8) & 31) * 0.5, 0, WM_TAG_BATTERY, 0);
     rec(f, WM_Q_SECONDS, (double)(1u << ((alarms & 15) + 2)), 0, WM_TAG_TX_PERIOD, 0);
-    static const flag_t ALARMS[] = {
+    static const wm_flag_t ALARMS[] = {
         {0x008000, "LEAKAGE"},          {0x002000, "METER_BLOCKED"},     {0x800000, "BACK_FLOW"},
         {0x400000, "UNDERFLOW"},        {0x200000, "OVERFLOW"},          {0x100000, "SUBMARINE"},
         {0x080000, "SENSOR_FRAUD"},     {0x020000, "MECHANICAL_FRAUD"},  {0x004000, "PREV_LEAKAGE"},
         {0x040000, "PREV_SENSOR_FRAUD"}, {0x010000, "PREV_MECHANICAL_FRAUD"},
     };
-    words_t w = {0};
-    bits(&w, alarms, 0xFFE000, ALARMS, N(ALARMS), "ALARMS");
-    status_set(f, &w);
+    wm_words_t w = {0};
+    wm_bits(&w, alarms, 0xFFE000, ALARMS, N(ALARMS), "ALARMS");
+    wm_status_set(f, &w);
 }
 
 /* ----------------------------------------------------------------- Zenner */
 
 static void minomess(wm_frame_t *f)
 {
-    static const flag_t ERR[] = {
+    static const wm_flag_t ERR[] = {
         {0x8000, "BURSTING"},      {0x4000, "REMOVED"},         {0x2000, "LEAKING"},        {0x1000, "WAS_BACKFLOWING"},
         {0x0800, "BACKFLOWING"},   {0x0400, "WAS_BLOCKED"},     {0x0200, "UNDERSIZED"},     {0x0100, "OVERSIZED"},
         {0x0080, "WAS_REMOVED"},   {0x0040, "WAS_TAMPERED"},    {0x0020, "WAS_LEAKING"},    {0x0010, "TEMPORARY_ERROR"},
         {0x0008, "PERMANENT_ERROR"}, {0x0004, "BATTERY_EOL"},   {0x0002, "ABNORMAL_CONDITION"},
     };
-    words_t w = {0};
+    wm_words_t w = {0};
     if (f->has_err) {
-        bits(&w, f->err, 0xFFFF, ERR, N(ERR), "ERROR_FLAGS");
+        wm_bits(&w, f->err, 0xFFFF, ERR, N(ERR), "ERROR_FLAGS");
     }
-    tpl_words(&w, f->sts, NULL, 0);
-    status_set(f, &w);
+    static const wm_flag_t STS[] = {
+        {0x08, "PERMANENT_ERROR"}, {0x10, "TEMPORARY_ERROR"}, {0x20, "WAS_LEAKING"},
+        {0x40, "WAS_TAMPERED"},    {0x80, "WAS_REMOVED"},
+    };
+    wm_tpl_words(&w, f->sts, STS, N(STS), 0xF8);
+    wm_status_set(f, &w);
 }
 
 /* Zenner 0B: after DIF 0F, a status, the target and the total in 1/256000 m3. */
@@ -879,13 +811,13 @@ static void zenner0b(wm_frame_t *f)
     }
     rec(f, WM_Q_VOLUME, le32(d + 8) / 256000.0, 0, WM_TAG_NONE, 0);
     rec(f, WM_Q_VOLUME, le32(d + 4) / 256000.0, 0, WM_TAG_TARGET, 0);
-    words_t w = {0};
+    wm_words_t w = {0};
     if (le32(d)) {
         char s[32];
         snprintf(s, sizeof s, "STATUS_%lX", (unsigned long)le32(d));
-        word(&w, s);
+        wm_word(&w, s);
     }
-    status_set(f, &w);
+    wm_status_set(f, &w);
 }
 
 /* ----------------------------------------------------------------- Qundis */
@@ -896,7 +828,7 @@ static void zenner0b(wm_frame_t *f)
  * access number (tryDecodeQundisWalkByAes). */
 static void qundis(wm_frame_t *f, wm_layout_t l, const uint8_t *key)
 {
-    words_t w = {0};
+    wm_words_t w = {0};
     uint8_t b[WM_FRAME_MAX];
     size_t n = f->wbds_len;
     bool readable = n > 0;
@@ -907,7 +839,7 @@ static void qundis(wm_frame_t *f, wm_layout_t l, const uint8_t *key)
         readable = false;
         f->sec = key ? WM_BAD_KEY : WM_ENCRYPTED;
         if (!key) {
-            word(&w, "MISSING_KEY");
+            wm_word(&w, "MISSING_KEY");
         } else if ((n - 5) % 16 == 0 && n > 5) {
             uint8_t iv[16];
             if (f->tpl_long) {
@@ -977,11 +909,11 @@ static void qundis(wm_frame_t *f, wm_layout_t l, const uint8_t *key)
         }
     }
     if (!read && readable && f->wbds_len >= 5 && f->data[f->wbds_at + 4] == 0x35) {
-        word(&w, "FAILED_DECODE"); /* AES-CBC has no check: the layout is it */
+        wm_word(&w, "FAILED_DECODE"); /* AES-CBC has no check: the layout is it */
     } else if (read && f->sec == WM_BAD_KEY) {
         f->sec = WM_DECRYPTED;
     }
-    static const flag_t ERR[] = {
+    static const wm_flag_t ERR[] = {
         {0x0001, "NO_FLOW"},          {0x0002, "SUPPLY_SENSOR_INTERRUPTED"}, {0x0004, "RETURN_SENSOR_INTERRUPTED"},
         {0x0008, "TEMPERATURE_ELECTRONICS_ERROR"}, {0x0010, "BATTERY_VOLTAGE_ERROR"},
         {0x0020, "SHORT_CIRCUIT_SUPPLY_SENSOR"},   {0x0040, "SHORT_CIRCUIT_RETURN_SENSOR"},
@@ -989,20 +921,20 @@ static void qundis(wm_frame_t *f, wm_layout_t l, const uint8_t *key)
     };
     if (f->has_err) {
         if (l == WM_L_QCALORIC) {
-            bits(&w, f->err, 0xFF, NULL, 0, "ERROR_FLAGS");
+            wm_bits(&w, f->err, 0xFF, NULL, 0, "ERROR_FLAGS");
         } else {
-            bits(&w, f->err, 0xFFFF, ERR, N(ERR), "ERROR_FLAGS");
+            wm_bits(&w, f->err, 0xFFFF, ERR, N(ERR), "ERROR_FLAGS");
         }
     }
-    tpl_words(&w, f->sts, NULL, 0);
-    status_set(f, &w);
+    wm_tpl_words(&w, f->sts, NULL, 0, 0xE0);
+    wm_status_set(f, &w);
 }
 
 /* ------------------------------------------------------------ Landis+Gyr */
 
 static void qheat55us(wm_frame_t *f)
 {
-    static const flag_t ERR[] = {
+    static const wm_flag_t ERR[] = {
         {0x000001, "F0_PREWARNING"},
         {0x000002, "F4_PREWARNING"},
         {0x000004, "WRONG_INSTALLATION_TEMPERATURE_SENSOR"},
@@ -1020,12 +952,12 @@ static void qheat55us(wm_frame_t *f)
         {0x400000, "F6_RETURN_SENSOR_SHORT_CIRCUIT"},
         {0x800000, "F7_EEPROM_ERROR"},
     };
-    words_t w = {0};
+    wm_words_t w = {0};
     if (f->mfct_len >= 3) {
-        bits(&w, le24(f->data + f->mfct_at), 0xFF033F, ERR, N(ERR), "ERROR_FLAGS");
+        wm_bits(&w, le24(f->data + f->mfct_at), 0xFF033F, ERR, N(ERR), "ERROR_FLAGS");
     }
-    tpl_words(&w, f->sts, NULL, 0);
-    status_set(f, &w);
+    wm_tpl_words(&w, f->sts, NULL, 0, 0xE0);
+    wm_status_set(f, &w);
 }
 
 /* ------------------------------------------------------------------ entry */

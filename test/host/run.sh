@@ -246,7 +246,8 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/cheat
 # The wM-Bus app's AES and frame reader: FIPS-197, SP 800-38A and RFC 4493
 # vectors, wmbusmeters' test telegrams and their published readings.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/wmbus/src \
-   test/host/test_wmbus.c apps/wmbus/src/wm_aes.c apps/wmbus/src/wm_frame.c apps/wmbus/src/wm_layout.c -o /tmp/aether_wmbus_test -lm
+   test/host/test_wmbus.c apps/wmbus/src/wm_aes.c apps/wmbus/src/wm_frame.c apps/wmbus/src/wm_layout.c \
+   apps/wmbus/src/wm_records.c apps/wmbus/src/wm_status.c -o /tmp/aether_wmbus_test -lm
 /tmp/aether_wmbus_test
 
 cc -std=c11 -Wall -Wextra -O1 \

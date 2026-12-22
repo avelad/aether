@@ -18,7 +18,16 @@ bool wm_layout_own(wm_layout_t l);
  * that is not its own, after the record walk. */
 void wm_layout_decode(wm_frame_t *f, wm_layout_t l, const uint8_t *frame, size_t n, const uint8_t *key);
 
-/* Diehl's PRIOS frames: the meter's own number and type, where the link
- * layer carries them in another order (manufacturer_specificities.cc,
+/* Diehl's PRIOS frames, and its scrambled OMS ones: the meter's own number
+ * and type, where the link layer carries them in another order (manufacturer_specificities.cc,
  * transformDiehlAddress). Sets f->addr_own when it applies. */
 void wm_layout_diehl_address(wm_frame_t *f);
+
+/* Diehl's scrambled OMS frames (CI 7A, a security mode of 16 or more):
+ * unscrambles the data after the TPL header in f->data[] and sets f->sec.
+ * False when neither the key nor the maker's opens it. */
+bool wm_layout_diehl_open(wm_frame_t *f, const uint8_t *frame, size_t n, const uint8_t *key);
+
+/* The AES key Diehl's meters leave the factory with, NULL for another
+ * maker's. */
+const uint8_t *wm_layout_diehl_aes(const wm_frame_t *f);

@@ -12,6 +12,7 @@
 
 #include "wm_aes.h"
 #include "wm_layout.h"
+#include "wm_records.h"
 
 #define MFCT(a, b, c) ((uint16_t)((((a) - 64) << 10) | (((b) - 64) << 5) | ((c) - 64)))
 
@@ -99,332 +100,15 @@ wm_medium_t wm_medium(uint16_t m, uint8_t type)
     }
 }
 
-/* ------------------------------------------------------------- the records */
-
-static double pow10i(int e)
-{
-    double v = 1.0;
-    for (; e > 0; e--) {
-        v *= 10.0;
-    }
-    for (; e < 0; e++) {
-        v /= 10.0;
-    }
-    return v;
-}
-
-/* Bytes of data for a DIF's low nibble; -1 for variable, -2 for special. */
-static int data_len(uint8_t dif)
-{
-    static const int8_t LEN[16] = {0, 1, 2, 3, 4, 4, 6, 8, 0, 1, 2, 3, 4, -1, 6, -2};
-    return LEN[dif & 0x0F];
-}
-
-/* The value of the data, false when it is marked invalid or unreadable. */
-static bool data_value(uint8_t dif, const uint8_t *d, int n, double *out)
-{
-    const int t = dif & 0x0F;
-    if (t >= 9 && t <= 0x0E && t != 0x0D) {
-        /* BCD, least significant byte first; an F in the top digit is a minus. */
-        double v = 0;
-        bool neg = false;
-        for (int i = n - 1; i >= 0; i--) {
-            uint8_t hi = (uint8_t)(d[i] >> 4);
-            const uint8_t lo = (uint8_t)(d[i] & 0x0F);
-            if (i == n - 1 && hi == 0x0F) {
-                neg = true;
-                hi = 0;
-            }
-            if (hi > 9 || lo > 9) {
-                return false;
-            }
-            v = v * 100 + hi * 10 + lo;
-        }
-        *out = neg ? -v : v;
-        return true;
-    }
-    if (t == 5) {
-        const uint32_t u = (uint32_t)d[0] | ((uint32_t)d[1] << 8) | ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24);
-        float fl;
-        memcpy(&fl, &u, sizeof fl);
-        *out = fl;
-        return true;
-    }
-    if (n == 0 || n > 8) {
-        return false;
-    }
-    uint64_t u = 0;
-    for (int i = n - 1; i >= 0; i--) {
-        u = (u << 8) | d[i];
-    }
-    if (n < 8 && (u >> (8 * n - 1)) & 1) {
-        u |= ~0ULL << (8 * n); /* sign-extend */
-    }
-    *out = (double)(int64_t)u;
-    return true;
-}
-
-/* EN 13757-3 table 10, the primary VIFs this app shows. */
-static wm_quantity_t vif_quantity(uint8_t vif, int *exp10)
-{
-    const int n = vif & 7;
-    const int n3 = vif & 3;
-    if (vif <= 0x07) {
-        *exp10 = n - 3;
-        return WM_Q_ENERGY;
-    }
-    if (vif <= 0x0F) {
-        *exp10 = n; /* J; parse_records turns it into Wh */
-        return WM_Q_ENERGY;
-    }
-    if (vif <= 0x17) {
-        *exp10 = n - 6;
-        return WM_Q_VOLUME;
-    }
-    if (vif <= 0x1F) {
-        *exp10 = n - 3;
-        return WM_Q_MASS;
-    }
-    if (vif >= 0x28 && vif <= 0x2F) {
-        *exp10 = n - 3;
-        return WM_Q_POWER;
-    }
-    if (vif >= 0x38 && vif <= 0x3F) {
-        *exp10 = n - 6;
-        return WM_Q_FLOW;
-    }
-    if (vif >= 0x58 && vif <= 0x5B) {
-        *exp10 = n3 - 3;
-        return WM_Q_FLOW_TEMP;
-    }
-    if (vif >= 0x5C && vif <= 0x5F) {
-        *exp10 = n3 - 3;
-        return WM_Q_RETURN_TEMP;
-    }
-    if (vif >= 0x60 && vif <= 0x63) {
-        *exp10 = n3 - 3;
-        return WM_Q_TEMP_DIFF;
-    }
-    if (vif >= 0x64 && vif <= 0x67) {
-        *exp10 = n3 - 3;
-        return WM_Q_EXT_TEMP;
-    }
-    if (vif >= 0x68 && vif <= 0x6B) {
-        *exp10 = n3 - 3;
-        return WM_Q_PRESSURE;
-    }
-    *exp10 = 0;
-    if (vif == 0x6C) {
-        return WM_Q_DATE;
-    }
-    if (vif == 0x6D) {
-        return WM_Q_DATETIME;
-    }
-    if (vif == 0x6E) {
-        return WM_Q_HCA;
-    }
-    return WM_Q_NONE;
-}
-
-/* Type G: day, month and year in two bytes. */
-static uint32_t date_g(const uint8_t *d)
-{
-    const uint32_t day = d[0] & 0x1F;
-    const uint32_t month = d[1] & 0x0F;
-    const uint32_t year = 2000u + (((d[0] & 0xE0u) >> 5) | ((d[1] & 0xF0u) >> 1));
-    return year * 10000u + month * 100u + day;
-}
-
-typedef enum { DIB_OK, DIB_END, DIB_BAD } dib_t;
-
-/* The data information block: DIF and DIFEs. DIB_END at a manufacturer's
- * data or "more records follow"; DIB_BAD where no meter's response goes. */
-static dib_t read_dib(const uint8_t *b, size_t *p, size_t end, uint8_t *dif, uint32_t *storage, uint8_t *function)
-{
-    *dif = b[(*p)++];
-    if ((*dif & 0x0F) == 0x0F) {
-        return DIB_END;
-    }
-    if ((*dif & 0x07) == 0) {
-        return DIB_BAD; /* "no data" and "selection for readout": a request's, not a meter's */
-    }
-    *storage = (*dif >> 6) & 1;
-    *function = (uint8_t)((*dif >> 4) & 3);
-    uint8_t dife = *dif;
-    int shift = 1;
-    while ((dife & 0x80) && *p < end) {
-        if (shift > 1 + 4 * 10) {
-            return DIB_BAD; /* ten DIFEs at most */
-        }
-        dife = b[(*p)++];
-        if (shift < 29) {
-            *storage |= (uint32_t)(dife & 0x0F) << shift;
-        }
-        shift += 4;
-    }
-    return *p < end ? DIB_OK : DIB_BAD;
-}
-
-/* The value information block: VIF and VIFEs. known is false for what this
- * app does not show (plain-text units, the extension tables, manufacturer
- * VIFs). */
-static bool read_vib(const uint8_t *b, size_t *p, size_t end, uint8_t *primary, bool *known, uint8_t *first, uint8_t *ext)
-{
-    uint8_t vif = b[(*p)++];
-    *primary = (uint8_t)(vif & 0x7F);
-    *known = true;
-    *first = vif;
-    *ext = 0;
-    if (*primary == 0x7C) {
-        if (*p >= end) {
-            return false;
-        }
-        *p += 1u + b[*p]; /* plain-text unit */
-        *known = false;
-    } else if (vif == 0xFD || vif == 0xFB) {
-        if (*p >= end) {
-            return false;
-        }
-        *known = false;
-        vif = b[(*p)++];
-        *ext = vif;
-    } else if (*primary == 0x7F) {
-        *known = false;
-        if ((vif & 0x80) && *p < end) {
-            vif = b[(*p)++];
-            *ext = vif;
-        }
-    }
-    while ((vif & 0x80) && *p < end) {
-        vif = b[(*p)++]; /* VIF extensions: not shown */
-    }
-    return true;
-}
-
-/* One record's value from its n bytes at d; false when it cannot be one. */
-static bool record_value(wm_record_t *r, uint8_t dif, uint8_t primary, int exp10, const uint8_t *d, int n)
-{
-    if (r->q == WM_Q_DATE || r->q == WM_Q_DATETIME) {
-        if (r->q == WM_Q_DATE && n == 2) {
-            r->value = date_g(d);
-        } else if (r->q == WM_Q_DATETIME && n == 4) {
-            r->value = date_g(d + 2);
-            r->minutes = (uint16_t)((d[1] & 0x1F) * 60 + (d[0] & 0x3F));
-        } else {
-            return false;
-        }
-        const uint32_t v = (uint32_t)r->value;
-        return v / 100 % 100 >= 1 && v / 100 % 100 <= 12 && v % 100 >= 1; /* FF FF: no date */
-    }
-    double v = 0;
-    if (!data_value(dif, d, n, &v)) {
-        return false;
-    }
-    if ((dif & 0x0F) == 4 && v == -2147483648.0) {
-        return false; /* 80 00 00 00: no value */
-    }
-    if (primary >= 0x08 && primary <= 0x0F) {
-        v /= 3600.0; /* J to Wh */
-    }
-    r->value = v * pow10i(exp10);
-    return true;
-}
-
-/* The records, or none: a walk that runs off the end or meets a length that
- * cannot be is a manufacturer's own layout read as if it were DIF/VIF
- * (Apator's, for one), and what it found on the way only looks like values. */
-static bool walk_records(wm_frame_t *f)
-{
-    const uint8_t *b = f->data;
-    size_t p = f->data_at;
-    const size_t end = f->data_at + f->data_len;
-    while (p < end && f->records < WM_RECORDS_MAX) {
-        if (b[p] == 0x2F) {
-            p++; /* filler */
-            continue;
-        }
-        uint8_t dif;
-        uint32_t storage = 0;
-        uint8_t function = 0;
-        const dib_t dib = read_dib(b, &p, end, &dif, &storage, &function);
-        if (dib != DIB_OK) {
-            if (dib == DIB_END && dif == 0x0F) {
-                f->mfct_at = p; /* the manufacturer's data, to the end */
-                f->mfct_len = end - p;
-            }
-            return dib == DIB_END;
-        }
-        uint8_t primary, first, ext;
-        bool known;
-        if (!read_vib(b, &p, end, &primary, &known, &first, &ext)) {
-            return false;
-        }
-        int n = data_len(dif);
-        if (n == -1) {
-            if (p >= end || b[p] >= 0xC0) {
-                return false;
-            }
-            n = b[p++];
-            known = false;
-            if ((first & 0x7F) == 0x7F && ext == 0x5F) {
-                f->wbds_at = p; /* Qundis's walk-by data set */
-                f->wbds_len = (size_t)n;
-            }
-        }
-        if (n < 0 || p + (size_t)n > end) {
-            return false;
-        }
-        if (first == 0xFD && n > 0 && n <= 4 &&
-            ((ext & 0x7F) == 0x17 || (f->layout == WM_L_QCALORIC && (ext & 0x7F) == 0x73))) {
-            /* Error flags (Qundis's Q caloric sends them as FD 73). */
-            f->err = 0;
-            for (int i = n - 1; i >= 0; i--) {
-                f->err = (f->err << 8) | b[p + (size_t)i];
-            }
-            f->has_err = true;
-        }
-        if (primary == 0x79 && first == 0x79 && n == 8) {
-            memcpy(f->eid, b + p, 8); /* enhanced identification */
-            f->has_eid = true;
-        }
-        if (f->layout == WM_L_MINOMESS && dif == 0x8C && primary == 0x13 && storage == 8 && n == 4) {
-            /* Minomess marks its target BCD and sends it binary; FF FF FF FF is none. */
-            if (b[p + 3] != 0xFF) {
-                dif = 0x84;
-            }
-        }
-        int exp10 = 0;
-        const wm_quantity_t q = known ? vif_quantity(primary, &exp10) : WM_Q_NONE;
-        if (q != WM_Q_NONE && n > 0) {
-            wm_record_t *r = &f->rec[f->records];
-            memset(r, 0, sizeof *r);
-            r->q = q;
-            r->function = function;
-            r->storage = storage;
-            if (record_value(r, dif, primary, exp10, b + p, n)) {
-                f->records++;
-            }
-        }
-        p += (size_t)n;
-    }
-    return p == end || f->records == WM_RECORDS_MAX;
-}
-
-static void parse_records(wm_frame_t *f)
-{
-    if (!walk_records(f) && f->layout == WM_L_NONE) {
-        f->records = 0; /* not records at all; a meter known by its layout keeps those before the end broke off */
-    }
-}
-
 /* ------------------------------------------------------------------ layers */
 
 /* ------------------------------------------------------------------ models */
 
-/* The models, by (manufacturer, version, type) as wmbusmeters detects them
- * (drivers/src/<driver>.xmq). A Techem one with a layout decodes below, the
- * other manufacturers' in wm_layout.c; the rest send OMS records, read like
- * any other meter's. */
+/* The models with a layout of their own, and Techem's, by (manufacturer,
+ * version, type) as wmbusmeters detects them (drivers/src/<driver>.xmq). A
+ * Techem one with a layout decodes below, the other manufacturers' in
+ * wm_layout.c; Techem's rest send OMS records, read like any other meter's.
+ * Every other driver's are in wm_drivers.inc. */
 static const struct {
     uint16_t m;
     uint8_t version, type;
@@ -580,7 +264,11 @@ static int model_at(uint16_t m, uint8_t version, uint8_t type)
 const char *wm_model(uint16_t m, uint8_t version, uint8_t type)
 {
     const int i = model_at(m, version, type);
-    return i < 0 ? NULL : MODELS[i].name;
+    const char *name = i < 0 ? NULL : MODELS[i].name;
+    if (i < 0) {
+        (void)wm_oms_driver(m, version, type, &name, NULL);
+    }
+    return name;
 }
 
 wm_medium_t wm_frame_medium(const wm_frame_t *f)
@@ -589,7 +277,11 @@ wm_medium_t wm_frame_medium(const wm_frame_t *f)
     const uint8_t *a;
     wm_meter_address(f, &m, &a);
     const int i = model_at(m, a[4], a[5]);
-    return i >= 0 && MODELS[i].medium != WM_MEDIUM_OTHER ? MODELS[i].medium : wm_medium(m, a[5]);
+    wm_medium_t medium = i >= 0 ? MODELS[i].medium : WM_MEDIUM_OTHER;
+    if (i < 0) {
+        (void)wm_oms_driver(m, a[4], a[5], NULL, &medium);
+    }
+    return medium != WM_MEDIUM_OTHER ? medium : wm_medium(m, a[5]);
 }
 
 /* ------------------------------------------------------------------ Techem */
@@ -729,6 +421,14 @@ static void derive(const uint8_t key[16], uint8_t dc, const uint8_t mcr[4], cons
     wm_aes_cmac(key, in, sizeof in, out);
 }
 
+/* The payload's CRC, after the session number: right once it is decrypted. */
+static bool ell_crc_ok(const wm_frame_t *f, size_t sn_at, size_t n)
+{
+    const size_t crc_at = sn_at + 4;
+    const uint16_t want = (uint16_t)(f->data[crc_at] | (f->data[crc_at + 1] << 8));
+    return crc16(f->data + crc_at + 2, n - crc_at - 2) == want;
+}
+
 /* The ELL's AES-CTR over everything after its session number; the payload
  * CRC that follows the session number checks the key. */
 static bool ell_ctr(wm_frame_t *f, size_t sn_at, const uint8_t *key, size_t n)
@@ -751,9 +451,7 @@ static bool ell_ctr(wm_frame_t *f, size_t sn_at, const uint8_t *key, size_t n)
         for (int i = 15; i >= 0 && ++iv[i] == 0; i--) {
         }
     }
-    const size_t crc_at = sn_at + 4;
-    const uint16_t want = (uint16_t)(f->data[crc_at] | (f->data[crc_at + 1] << 8));
-    return crc16(f->data + crc_at + 2, n - crc_at - 2) == want;
+    return ell_crc_ok(f, sn_at, n);
 }
 
 static size_t parse_ell(wm_frame_t *f, size_t p, size_t n, const uint8_t *key, bool *stop)
@@ -773,7 +471,9 @@ static size_t parse_ell(wm_frame_t *f, size_t p, size_t n, const uint8_t *key, b
         const size_t sn_at = p + 1 + (f->ell_ci == 0x8F ? 10 : 2);
         const int sec = f->data[sn_at + 3] >> 5;
         if (sec == 1) {
-            if (!key) {
+            if (ell_crc_ok(f, sn_at, n)) {
+                f->sec = WM_PLAIN; /* says encrypted, is not */
+            } else if (!key) {
                 f->sec = WM_ENCRYPTED;
                 *stop = true;
             } else if (ell_ctr(f, sn_at, key, n)) {
@@ -918,6 +618,12 @@ static void decrypt_tpl(wm_frame_t *f, const uint8_t *frame, size_t p, size_t n,
     if (f->data[p] == 0x2F && f->data[p + 1] == 0x2F) {
         f->sec = WM_DECRYPTED;
         f->data_len = bytes; /* what follows the encrypted part is not data */
+    } else if (bytes > 16 && f->data[p + bytes - 1] == 0x2F && f->data[p + bytes - 2] == 0x2F) {
+        /* Sanxing's meters fill the check bytes with something else: the
+         * filler at the end tells as much. */
+        f->sec = WM_DECRYPTED;
+        f->data_at += 2;
+        f->data_len = bytes - 2;
     } else {
         f->sec = WM_BAD_KEY;
     }
@@ -963,7 +669,7 @@ bool wm_frame_parse(const uint8_t *frame, size_t n, const uint8_t *key, wm_frame
     wm_meter_address(f, &m, &a);
     const int i = model_at(m, a[4], a[5]);
     wm_layout_t layout = i >= 0 ? MODELS[i].layout : WM_L_NONE;
-    if (f->addr_own) {
+    if (f->addr_own && f->tpl_ci != 0x7A) {
         layout = WM_L_IZAR; /* PRIOS, whatever the model: its first byte is checked */
     } else if (layout == WM_L_IZAR) {
         layout = WM_L_NONE; /* the same meter sending OMS */
@@ -981,14 +687,21 @@ bool wm_frame_parse(const uint8_t *frame, size_t n, const uint8_t *key, wm_frame
     if (f->sec_mode == 5 || f->sec_mode == 7) {
         if (n - p >= 2 && f->data[p] == 0x2F && f->data[p + 1] == 0x2F) {
             f->sec = WM_PLAIN; /* says encrypted, is not */
-        } else if (!key) {
-            f->sec = WM_ENCRYPTED;
-            return true;
         } else {
-            decrypt_tpl(f, frame, p, n, key);
-            if (f->sec != WM_DECRYPTED) {
+            const uint8_t *k = key ? key : f->sec_mode == 5 ? wm_layout_diehl_aes(f) : NULL;
+            if (k) {
+                decrypt_tpl(f, frame, p, n, k);
+            }
+            if (!key) {
+                f->sec = k && f->sec == WM_DECRYPTED ? WM_PLAIN : WM_ENCRYPTED; /* the maker's own key is no secret */
+            }
+            if (f->sec != WM_DECRYPTED && f->sec != WM_PLAIN) {
                 return true;
             }
+        }
+    } else if (f->sec_mode >= 16 && f->addr_own) {
+        if (!wm_layout_diehl_open(f, frame, n, key)) {
+            return true;
         }
     } else if (f->sec_mode != 0) {
         f->sec = WM_UNSUPPORTED;
@@ -996,7 +709,12 @@ bool wm_frame_parse(const uint8_t *frame, size_t n, const uint8_t *key, wm_frame
     }
     if (f->tpl_ci == 0x72 || f->tpl_ci == 0x7A || f->tpl_ci == 0x78) {
         f->layout = (uint8_t)layout; /* the walk treats some of their records apart */
-        parse_records(f);
+        /* A converter this app knows, whatever the meter behind it; then the meter. */
+        int driver = i >= 0 ? WM_DRIVER_NONE : wm_oms_driver(f->m, f->a[4], f->a[5], NULL, NULL);
+        if (driver == WM_DRIVER_UNKNOWN) {
+            driver = wm_oms_driver(m, a[4], a[5], NULL, NULL);
+        }
+        wm_records_parse(f, driver);
         f->layout = WM_L_NONE;
         wm_layout_decode(f, layout, frame, n, key);
     }
