@@ -59,12 +59,14 @@
 #include "mbedtls/sha256.h"
 #include "nvs.h"
 #include "os_appload.h"
+#include "os_busy.h"
 #include "os_i18n.h"
 #include "os_lock.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_power.h"
 #include "os_ui.h"
+#include "os_update.h"
 #ifdef ESP_PLATFORM
 #include "svc_periph.h"
 #endif
@@ -134,6 +136,17 @@ static struct {
     bool under_apps;
     mbedtls_sha256_context sha;
 } s_put;
+
+/* The system image being installed: its bytes go straight to os_update. */
+#define INSTALL_QUIET_MS (15 * 1000) /* no data for this long: the sender is gone */
+#define NOTICE_MS        (20 * 1000) /* a notice the reset never came for goes away */
+static struct {
+    bool active;
+    bool bluetooth;
+    uint32_t size, done;
+    int64_t last_us;
+    fw_info_t info;
+} s_inst;
 
 /* The file last read, kept open: a file is read in many READs. */
 static struct {
@@ -348,12 +361,31 @@ static void watch_cb(lv_timer_t *t)
     }
 }
 
+static bool s_ask_install; /* which question: an install, or access to the card */
+
+static void question_install(lv_obj_t *c)
+{
+    char title[80];
+    char body[256];
+    snprintf(title, sizeof title, T(F_INST_TITLE), s_inst.info.version);
+    snprintf(body, sizeof body, T(s_inst.bluetooth ? F_INST_BLE : F_INST_USB), esp_app_get_description()->version);
+    label(c, AETHER_SYM_UPDATE, &aether_icons_40, C_LINK);
+    label(c, title, &aether_font_32, C_TEXT);
+    label(c, body, &aether_font_20, C_MUTED);
+    button(c, T(F_INSTALL), true, 1);
+    button(c, T(F_CANCEL), false, 0);
+}
+
 static void show_question(void)
 {
     s_dismissed = false;
     lv_obj_t *c = os_modal_open(OS_MODAL_CENTRE);
     lv_obj_add_event_cb(lv_obj_get_parent(c), scrim_pressed_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_set_style_pad_row(c, 16, LV_PART_MAIN);
+    if (s_ask_install) {
+        question_install(c);
+        return;
+    }
     label(c, AETHER_SYM_SDCARD, &aether_icons_40, C_LINK);
     label(c, T(F_ASK_TITLE), &aether_font_32, C_TEXT);
     label(c, T(F_ASK_BODY), &aether_font_20, C_MUTED);
@@ -364,6 +396,7 @@ static void show_question(void)
 static void ask_cb(void *arg)
 {
     (void)arg;
+    os_power_wake();
     show_question();
     lv_timer_create(watch_cb, 100, NULL);
 }
@@ -404,6 +437,14 @@ static void put_abort(void)
         s_put.f = NULL;
         remove(s_put.part);
         mbedtls_sha256_free(&s_put.sha);
+    }
+}
+
+static void install_abort(os_update_err_t why)
+{
+    if (s_inst.active) {
+        s_inst.active = false;
+        os_update_stream_abort(why);
     }
 }
 
@@ -512,6 +553,10 @@ static void do_hello(void)
         k += (size_t)snprintf(json + k, sizeof json - k, "\"mtu\":%u,", (unsigned)st.p.mtu);
     }
 #endif
+    /* The largest system image INSTALL_BEGIN takes. */
+    if (k < sizeof json) {
+        k += (size_t)snprintf(json + k, sizeof json - k, "\"install\":%lu,", (unsigned long)os_update_slot_size());
+    }
     if (s_cur->set_baud && k < sizeof json) {
         k += (size_t)snprintf(json + k, sizeof json - k, "\"baud\":%lu,\"bauds\":[", (unsigned long)s_baud);
         for (size_t i = 0; i < sizeof BAUDS / sizeof BAUDS[0] && k < sizeof json; i++) {
@@ -536,6 +581,27 @@ static bool access_stands(void)
     return s_access == FILESVC_ACCESS_GRANTED && !(s_unasked && s_usb_ask);
 }
 
+/* Puts the question on the screen and waits: OK, DENIED (a no, or no answer
+ * in ASK_MS) or LOCKED. */
+static uint8_t ask(void)
+{
+    s_answer = -1;
+    on_ui(ask_cb);
+    const int64_t until = esp_timer_get_time() + (int64_t)ASK_MS * 1000;
+    bool locked = false;
+    while (s_answer < 0 && esp_timer_get_time() < until && !(locked = os_lock_is_locked())) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    if (s_answer < 0) {
+        s_answer = 0; /* also ends watch_cb */
+        on_ui(close_cb);
+    }
+    if (locked) {
+        return FILESVC_E_LOCKED;
+    }
+    return s_answer == 1 ? FILESVC_OK : FILESVC_E_DENIED;
+}
+
 static uint8_t do_access(void)
 {
     if (os_lock_is_locked()) {
@@ -543,6 +609,9 @@ static uint8_t do_access(void)
     }
     if (access_stands() && s_owner == s_cur) {
         return FILESVC_OK;
+    }
+    if (s_inst.active && s_owner != s_cur) {
+        return FILESVC_E_BUSY; /* the other port is installing the system */
     }
     /* The other port had the session: it ends here, transfer and all. */
     put_abort();
@@ -562,25 +631,12 @@ static uint8_t do_access(void)
         ESP_LOGI(TAG, "access allowed: the question is off in Settings");
         return FILESVC_OK;
     }
-    s_answer = -1;
     s_access = FILESVC_ACCESS_ASKING;
-    on_ui(ask_cb);
-    const int64_t until = esp_timer_get_time() + (int64_t)ASK_MS * 1000;
-    bool locked = false;
-    while (s_answer < 0 && esp_timer_get_time() < until && !(locked = os_lock_is_locked())) {
-        vTaskDelay(pdMS_TO_TICKS(50));
-    }
-    if (s_answer < 0) {
-        s_answer = 0; /* also ends watch_cb */
-        on_ui(close_cb);
-    }
-    if (locked) {
-        s_access = FILESVC_ACCESS_NONE;
-        return FILESVC_E_LOCKED;
-    }
-    s_access = s_answer == 1 ? FILESVC_ACCESS_GRANTED : FILESVC_ACCESS_NONE;
+    s_ask_install = false;
+    const uint8_t said = ask();
+    s_access = said == FILESVC_OK ? FILESVC_ACCESS_GRANTED : FILESVC_ACCESS_NONE;
     ESP_LOGI(TAG, "access %s", s_access == FILESVC_ACCESS_GRANTED ? "allowed" : "refused");
-    return s_access == FILESVC_ACCESS_GRANTED ? FILESVC_OK : FILESVC_E_DENIED;
+    return said;
 }
 
 static void entry(const char *dir, const char *name, bool *full)
@@ -876,7 +932,162 @@ static void do_hash(in_t *in)
     }
 }
 
-/* Every request but HELLO and ACCESS: allowed, unlocked, with a card. */
+/* --- installing the system ------------------------------------------------- */
+
+static uint8_t update_status(os_update_err_t err)
+{
+    switch (err) {
+    case OS_UPD_OK:
+        return FILESVC_OK;
+    case OS_UPD_E_INCOMPATIBLE:
+        return FILESVC_E_IMAGE;
+    case OS_UPD_E_SPACE:
+        return FILESVC_E_SPACE;
+    case OS_UPD_E_POWER:
+        return FILESVC_E_POWER;
+    case OS_UPD_E_BUSY:
+        return FILESVC_E_BUSY;
+    default:
+        return FILESVC_E_IO;
+    }
+}
+
+/* ALWAYS ASKED, whatever the port and the setting for the card: replacing the
+ * system is not reading a file. It needs no access to the card, nor a card. */
+static uint8_t do_install_begin(in_t *in)
+{
+    const uint32_t size = in_u32(in);
+    if (in->bad || in->n < (size_t)FW_IMAGE_HEAD_BYTES) {
+        return FILESVC_E_REQUEST;
+    }
+    if (s_inst.active) {
+        return FILESVC_E_BUSY;
+    }
+    if (os_lock_is_locked()) {
+        return FILESVC_E_LOCKED;
+    }
+    s_inst.bluetooth = false;
+#ifdef ESP_PLATFORM
+    s_inst.bluetooth = s_cur == &BLE_PORT;
+    if (s_inst.bluetooth && !svc_periph_secure()) {
+        return FILESVC_E_ACCESS;
+    }
+#endif
+    os_update_err_t err = os_update_stream_check(in->p, in->n, size, &s_inst.info);
+    if (err != OS_UPD_OK) {
+        return update_status(err);
+    }
+    s_ask_install = true;
+    const uint8_t said = ask();
+    if (said != FILESVC_OK) {
+        return said;
+    }
+    put_abort();
+    get_close();
+    if (s_owner != s_cur) {
+        s_access = FILESVC_ACCESS_NONE; /* it was the other port's, not this one's */
+    }
+    s_owner = s_cur;
+    os_ui_lock();
+    err = os_update_stream_begin(&s_inst.info, size, s_inst.bluetooth ? OS_UPD_VIA_BLUETOOTH : OS_UPD_VIA_USB);
+    os_ui_unlock();
+    if (err != OS_UPD_OK) {
+        return update_status(err);
+    }
+    s_inst.active = true;
+    s_inst.size = size;
+    s_inst.done = 0;
+    s_inst.last_us = esp_timer_get_time();
+    return FILESVC_OK;
+}
+
+/* Allowed by the answer to INSTALL_BEGIN, so a lock meanwhile does not stop it. */
+static uint8_t do_install_data(in_t *in)
+{
+    const uint32_t offset = in_u32(in);
+    if (!s_inst.active || s_owner != s_cur) {
+        return FILESVC_E_STATE;
+    }
+    if (in->bad || offset != s_inst.done || in->n > s_inst.size - s_inst.done) {
+        install_abort(OS_UPD_E_READ);
+        return FILESVC_E_STATE;
+    }
+    if (os_update_stream_write(in->p, in->n) != OS_UPD_OK) {
+        install_abort(OS_UPD_E_WRITE);
+        return FILESVC_E_IO;
+    }
+    s_inst.done += (uint32_t)in->n;
+    s_inst.last_us = esp_timer_get_time();
+    return FILESVC_OK;
+}
+
+static uint8_t do_install_end(void)
+{
+    if (!s_inst.active || s_owner != s_cur) {
+        return FILESVC_E_STATE;
+    }
+    if (s_inst.done != s_inst.size) {
+        install_abort(OS_UPD_E_READ);
+        return FILESVC_E_STATE;
+    }
+    s_inst.active = false;
+    if (os_update_stream_end() != OS_UPD_OK) {
+        return FILESVC_E_IMAGE;
+    }
+    /* The new system listens at this rate from its start, so the client keeps
+     * its port open and never has to reopen it: on V1 that would reset the
+     * board before the new image is confirmed, and the bootloader would go
+     * back to the old one. */
+    if (s_cur->set_baud && s_baud != FILESVC_BAUD_BASE) {
+        next_start_rate(s_baud);
+    }
+    return FILESVC_OK;
+}
+
+/* A cable pulled or a page closed: no request says so, only the silence. */
+static void install_tick(void)
+{
+    if (s_inst.active && esp_timer_get_time() - s_inst.last_us > (int64_t)INSTALL_QUIET_MS * 1000) {
+        ESP_LOGW(TAG, "install: nothing for %d s", INSTALL_QUIET_MS / 1000);
+        install_abort(OS_UPD_E_READ);
+    }
+}
+
+static void notice_end_cb(lv_timer_t *t)
+{
+    (void)t;
+    if (!os_update_busy()) { /* else the curtain is os_update's now */
+        os_busy_end();
+    }
+}
+
+static void notice_cb(void *arg)
+{
+    (void)arg;
+    if (os_busy_active()) {
+        return;
+    }
+    os_busy_begin(AETHER_SYM_UPDATE, T(F_NOTE_TITLE), T(F_NOTE_WARN));
+    os_busy_notice(T(F_NOTE_BODY));
+    lv_timer_t *t = lv_timer_create(notice_end_cb, NOTICE_MS, NULL);
+    lv_timer_set_repeat_count(t, 1);
+}
+
+/* The ROM loader needs nobody's leave, so neither does saying it is coming:
+ * fixed words, for a few seconds, and nothing changes. */
+static uint8_t do_notice(void)
+{
+    if (!s_cur->set_baud) {
+        return FILESVC_E_REQUEST; /* only a cable leads to the ROM loader */
+    }
+    if (os_update_busy()) {
+        return FILESVC_E_BUSY;
+    }
+    on_ui(notice_cb);
+    return FILESVC_OK;
+}
+
+/* Every request but HELLO, ACCESS and the install's: allowed, unlocked, with a card. */
 static uint8_t gate(void)
 {
     const int64_t now = esp_timer_get_time();
@@ -917,6 +1128,14 @@ static void handle(uint8_t type, uint8_t seq, const uint8_t *payload, size_t n)
     } else if (type == FILESVC_ACCESS) {
         out_begin(do_access());
         s_last_us = esp_timer_get_time();
+    } else if (type == FILESVC_INSTALL_BEGIN) {
+        out_begin(do_install_begin(&in));
+    } else if (type == FILESVC_INSTALL_DATA) {
+        out_begin(do_install_data(&in));
+    } else if (type == FILESVC_INSTALL_END) {
+        out_begin(do_install_end());
+    } else if (type == FILESVC_NOTICE) {
+        out_begin(do_notice());
     } else {
         const uint8_t g = gate();
         if (g != FILESVC_OK) {
@@ -974,7 +1193,7 @@ static void serve(const filesvc_port_t *port, filesvc_reader_t *rd)
 #ifdef ESP_PLATFORM
     /* Over Bluetooth every request but the data of a copy is named: a session
      * that stalls says at which step. */
-    if (port == &BLE_PORT && rd->type != FILESVC_PUT_DATA) {
+    if (port == &BLE_PORT && rd->type != FILESVC_PUT_DATA && rd->type != FILESVC_INSTALL_DATA) {
         ESP_LOGI(TAG, "Bluetooth request 0x%02x (%u bytes)", rd->type, (unsigned)rd->payload_len);
     }
 #endif
@@ -995,6 +1214,7 @@ static void task(void *arg)
         }
         xSemaphoreTake(s_handling, portMAX_DELAY);
         rate_tick();
+        install_tick();
         xSemaphoreGive(s_handling);
     }
 }
@@ -1033,6 +1253,9 @@ static void ble_task(void *arg)
         if (was_secure && !secure) {
             xSemaphoreTake(s_handling, portMAX_DELAY);
             filesvc_reader_init(s_rd_ble);
+            if (s_inst.bluetooth) {
+                install_abort(OS_UPD_E_READ);
+            }
             if (s_owner == &BLE_PORT && s_access != FILESVC_ACCESS_NONE) {
                 s_access = FILESVC_ACCESS_NONE;
                 put_abort();

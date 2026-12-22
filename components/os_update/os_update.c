@@ -237,6 +237,7 @@ static volatile os_update_err_t s_err;
 /* What the curtain names. Written before the phase that shows it. */
 static char s_what[80];
 static long s_what_size;
+static os_update_via_t s_via; /* where the image comes from: what the warning says */
 static bool s_step;          /* part of a two-step combined install */
 
 static os_update_coproc_t s_cp;  /* written by the worker, copied out whole */
@@ -418,6 +419,84 @@ static os_update_err_t verify_file(const char *path, const fw_info_t *info, uint
 
 /* --- installing the system ------------------------------------------------- */
 
+/* The other slot, being written front to back. The flash is erased a 64 KB
+ * block at a time just ahead of the data: one block erase costs far less than
+ * its sixteen sectors one by one (what OTA_WITH_SEQUENTIAL_WRITES does), and
+ * the bar still moves from the start instead of waiting for the whole slot. */
+#define ERASE_BLOCK (64 * 1024)
+
+typedef struct {
+    const esp_partition_t *slot;
+    esp_ota_handle_t h;
+    uint32_t size, done, erased;
+} slot_writer_t;
+
+static os_update_err_t slot_open(slot_writer_t *w, uint32_t size)
+{
+    memset(w, 0, sizeof *w);
+    w->slot = esp_ota_get_next_update_partition(NULL);
+    /* A size of one sector: esp_ota_begin() erases just that, and leaves the
+     * rest to slot_write(). */
+    if (!w->slot || size == 0 || size > w->slot->size ||
+        esp_ota_begin(w->slot, w->slot->erase_size, &w->h) != ESP_OK) {
+        return OS_UPD_E_WRITE;
+    }
+    w->size = size;
+    w->erased = w->slot->erase_size;
+    return OS_UPD_OK;
+}
+
+static os_update_err_t slot_write(slot_writer_t *w, const void *buf, size_t n)
+{
+    if (n > w->size - w->done) {
+        return OS_UPD_E_WRITE;
+    }
+    const uint32_t sector = w->slot->erase_size;
+    const uint32_t whole = (w->size + sector - 1) / sector * sector;
+    while (w->erased < w->done + n) {
+        uint32_t to = (w->erased / ERASE_BLOCK + 1) * ERASE_BLOCK;
+        if (to > whole) {
+            to = whole;
+        }
+        if (esp_partition_erase_range(w->slot, w->erased, to - w->erased) != ESP_OK) {
+            return OS_UPD_E_WRITE;
+        }
+        w->erased = to;
+    }
+    if (esp_ota_write(w->h, buf, n) != ESP_OK) {
+        return OS_UPD_E_WRITE;
+    }
+    w->done += (uint32_t)n;
+    s_pct = (int)((uint64_t)w->done * 100 / w->size);
+    return OS_UPD_OK;
+}
+
+/* esp_ota_end() validates the whole image in place -- segments, checksum, the
+ * appended hash -- and refuses to mark a slot bootable otherwise. */
+static os_update_err_t slot_close(slot_writer_t *w, bool keep_coproc)
+{
+    if (esp_ota_end(w->h) != ESP_OK || esp_ota_set_boot_partition(w->slot) != ESP_OK) {
+        return OS_UPD_E_WRITE;
+    }
+    /* THE CHOICE ABOUT THE CO-PROCESSOR IS WRITTEN BEFORE THE RESTART, because
+     * the next thing to read it is the new system's boot sync. */
+    nvs_set_flag("cp_pin", keep_coproc);
+    nvs_set_flag("after_sys", !keep_coproc);
+    return OS_UPD_OK;
+}
+
+/* Long enough for the curtain to say so (and for the answer to leave). The new
+ * image boots on probation and os_update_boot() confirms it; if it never gets
+ * that far, the bootloader goes back to the one that wrote it. */
+static void restart_body(void)
+{
+    s_pct = 100;
+    s_phase = OS_UPD_RESTART;
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    board_restart();
+    end(OS_UPD_DONE, OS_UPD_OK);
+}
+
 static os_update_file_t s_file;   /* the one being installed */
 static bool s_keep;
 
@@ -437,69 +516,42 @@ static void system_body(void)
         return;
     }
 
-    const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
-    FILE *f = slot ? fopen(s_file.path, "rb") : NULL;
+    FILE *f = fopen(s_file.path, "rb");
     if (!f) {
         free(buf);
-        end(OS_UPD_FAILED, slot ? OS_UPD_E_READ : OS_UPD_E_WRITE);
+        end(OS_UPD_FAILED, OS_UPD_E_READ);
         return;
     }
 
     s_pct = 0;
     s_phase = OS_UPD_WRITE;
-    ESP_LOGI(TAG, "writing %s (%ld bytes) into %s", s_file.name, s_file.size, slot->label);
-    /* Sequential: the slot is erased a sector ahead of the write rather than
-     * all at once, so the bar moves from the first second instead of sitting
-     * at zero through a six-megabyte erase. */
-    esp_ota_handle_t h = 0;
-    if (esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &h) != ESP_OK) {
+    slot_writer_t w;
+    err = slot_open(&w, (uint32_t)s_file.size);
+    if (err != OS_UPD_OK) {
         fclose(f);
         free(buf);
-        end(OS_UPD_FAILED, OS_UPD_E_WRITE);
+        end(OS_UPD_FAILED, err);
         return;
     }
-    long done = 0;
-    while (done < s_file.size) {
+    ESP_LOGI(TAG, "writing %s (%ld bytes) into %s", s_file.name, s_file.size, w.slot->label);
+    while (err == OS_UPD_OK && w.done < w.size) {
         const size_t n = fread(buf, 1, CHUNK, f);
-        if (n == 0) {
-            err = OS_UPD_E_READ;
-            break;
-        }
-        if (esp_ota_write(h, buf, n) != ESP_OK) {
-            err = OS_UPD_E_WRITE;
-            break;
-        }
-        done += (long)n;
-        s_pct = (int)((int64_t)done * 100 / s_file.size);
+        err = n == 0 ? OS_UPD_E_READ : slot_write(&w, buf, n);
     }
     fclose(f);
     free(buf);
     if (err != OS_UPD_OK) {
-        esp_ota_abort(h);
+        esp_ota_abort(w.h);
         end(OS_UPD_FAILED, err);
         return;
     }
-    /* esp_ota_end() validates the whole image in place -- segments, checksum,
-     * the appended hash -- and refuses to mark a slot bootable otherwise. */
-    if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(slot) != ESP_OK) {
-        end(OS_UPD_FAILED, OS_UPD_E_WRITE);
+    err = slot_close(&w, s_keep);
+    if (err != OS_UPD_OK) {
+        end(OS_UPD_FAILED, err);
         return;
     }
-
-    /* THE CHOICE ABOUT THE CO-PROCESSOR IS WRITTEN BEFORE THE RESTART, because
-     * the next thing to read it is the new system's boot sync. */
-    nvs_set_flag("cp_pin", s_keep);
-    nvs_set_flag("after_sys", !s_keep);
-
-    s_pct = 100;
-    s_phase = OS_UPD_RESTART;
-    ESP_LOGW(TAG, "system written to %s; restarting into it", slot->label);
-    /* Long enough for the curtain to say so. The new image boots on probation
-     * and os_update_boot() confirms it; if it never gets that far, the
-     * bootloader goes back to the one that wrote it. */
-    vTaskDelay(pdMS_TO_TICKS(1500));
-    board_restart();
-    end(OS_UPD_DONE, OS_UPD_OK);
+    ESP_LOGW(TAG, "system written to %s; restarting into it", w.slot->label);
+    restart_body();
 }
 
 /* --- installing a co-processor image from the card ------------------------ */
@@ -753,11 +805,26 @@ static bool curtain_wanted(os_update_op_t op, os_update_phase_t ph)
     return false;
 }
 
+static const char *warning(bool sys)
+{
+    if (!sys) {
+        return U(U_CP_WARN);
+    }
+    switch (s_via) {
+    case OS_UPD_VIA_USB:
+        return U(U_USB_WARN);
+    case OS_UPD_VIA_BLUETOOTH:
+        return U(U_BLE_WARN);
+    default:
+        return U(U_SYS_WARN);
+    }
+}
+
 static void curtain_render(os_update_op_t op, os_update_phase_t ph, int pct)
 {
     const bool sys = op == OS_UPD_OP_SYSTEM;
     os_busy_begin(sys ? AETHER_SYM_UPDATE : AETHER_SYM_COPROC, U(sys ? U_SYS_TITLE : U_CP_TITLE),
-        U(sys ? U_SYS_WARN : U_CP_WARN));
+        warning(sys));
     s_curtain = true;
 
     char size[24];
@@ -920,6 +987,7 @@ os_update_err_t os_update_install(const os_update_file_t *f, bool keep_coproc)
 
     s_file = *f;
     s_keep = keep_coproc;
+    s_via = OS_UPD_VIA_CARD;
     snprintf(s_what, sizeof s_what, "%s", f->name);
     s_what_size = f->size;
     s_step = f->info.kind == FW_KIND_SYSTEM && !keep_coproc;
@@ -932,6 +1000,94 @@ os_update_err_t os_update_install(const os_update_file_t *f, bool keep_coproc)
     }
     ensure_tick();
     tick_cb(NULL);            /* the curtain now, not a tick from now */
+    return OS_UPD_OK;
+}
+
+/* --- an image sent by a computer or a phone -------------------------------- */
+
+static slot_writer_t s_in;
+
+uint32_t os_update_slot_size(void)
+{
+    const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
+    return slot ? slot->size : 0;
+}
+
+os_update_err_t os_update_stream_check(const uint8_t *head, size_t n, uint32_t size, fw_info_t *info)
+{
+    os_update_running_t run;
+    os_update_running(&run);
+    if (!fw_image_parse(head, n, info) || info->kind != FW_KIND_SYSTEM ||
+        !fw_image_compatible(info, &run.host) || fw_image_hashed_len(info, size) == 0) {
+        return OS_UPD_E_INCOMPATIBLE;
+    }
+    if (size > os_update_slot_size()) {
+        return OS_UPD_E_SPACE;
+    }
+    if (s_worker) {
+        return OS_UPD_E_BUSY;
+    }
+    os_update_power_t pw;
+    os_update_power(&pw);
+    return pw.ok ? OS_UPD_OK : OS_UPD_E_POWER;
+}
+
+os_update_err_t os_update_stream_begin(const fw_info_t *info, uint32_t size, os_update_via_t via)
+{
+    if (s_worker) {
+        return OS_UPD_E_BUSY;
+    }
+    s_worker = true;             /* the caller's task is the worker until end or abort */
+    s_release_wanted = false;
+    s_err = OS_UPD_OK;
+    s_pct = 0;
+    s_via = via;
+    s_step = true;
+    snprintf(s_what, sizeof s_what, "Aether %s", info->version);
+    s_what_size = (long)size;
+    s_op = OS_UPD_OP_SYSTEM;
+    const os_update_err_t err = slot_open(&s_in, size);
+    if (err != OS_UPD_OK) {
+        end(OS_UPD_FAILED, err);
+        s_worker = false;
+        return err;
+    }
+    s_phase = OS_UPD_WRITE;
+    ESP_LOGI(TAG, "receiving %s (%lu bytes) into %s", s_what, (unsigned long)size, s_in.slot->label);
+    ensure_tick();
+    tick_cb(NULL);
+    return OS_UPD_OK;
+}
+
+os_update_err_t os_update_stream_write(const uint8_t *buf, size_t n)
+{
+    return slot_write(&s_in, buf, n);
+}
+
+void os_update_stream_abort(os_update_err_t why)
+{
+    esp_ota_abort(s_in.h);
+    ESP_LOGW(TAG, "install stopped at %lu of %lu bytes", (unsigned long)s_in.done, (unsigned long)s_in.size);
+    end(OS_UPD_FAILED, why);
+    s_worker = false;
+}
+
+os_update_err_t os_update_stream_end(void)
+{
+    if (s_in.done != s_in.size) {
+        os_update_stream_abort(OS_UPD_E_READ);
+        return OS_UPD_E_READ;
+    }
+    const os_update_err_t err = slot_close(&s_in, false);
+    if (err != OS_UPD_OK) {
+        end(OS_UPD_FAILED, err);
+        s_worker = false;
+        return err;
+    }
+    ESP_LOGW(TAG, "system written to %s; restarting into it", s_in.slot->label);
+    if (xTaskCreate(trampoline, "upd_restart", 4096, (void *)restart_body, 4, NULL) != pdPASS) {
+        restart_body();
+    }
     return OS_UPD_OK;
 }
 

@@ -383,8 +383,17 @@ Four tabs use that connection; the hash names them (`#system`, `#apps`,
 
 - **System** (`system.js`) shows what the device runs beside the newest Aether
   for its board and installs it in one step: the board's application image,
-  which carries its co-processor's, written over the same port without asking
-  for it again, everything else in flash and on the card kept. A port where
+  which carries its co-processor's, everything else in flash and on the card
+  kept. **The device installs it itself** ([FILE-SERVICE §4.1](FILE-SERVICE.md#41-installing-the-system)),
+  over the cable or Bluetooth: it asks on its screen, shows the progress, and
+  an install cut short leaves the running system. The page waits for a locked
+  device to be unlocked, offers **Cancel**, and after the restart says whether
+  the device came back on the new version. When the device refuses or fails,
+  over the cable the page offers **Install without its screen**: the ROM loader
+  (§2.7), which also writes the bootloader and the partition table. That is the
+  way in too for a device whose Aether cannot install by itself; it is told to
+  show a notice first ([FILE-SERVICE §4.2](FILE-SERVICE.md#42-the-notice-before-the-rom-loader)),
+  as it is before any write from Advanced. A port where
   no Aether answers in 30 s — a board without Aether, or one too old for the
   file service — is a first install: the browser can tell the chip but not
   the board, so the person picks the board, then installs. Under

@@ -74,7 +74,10 @@ const state = {
 // The page's connection (../device.js) may hold a port this flasher is about
 // to open: `before` takes it over and `after` hands it back. shell.js wires
 // them; on their own they do nothing.
-let hooks = { before: async () => {}, after: async () => {}, held: () => false };
+// Where the application goes in every P4 image set: ota_0 (partitions.csv).
+const APP_OFFSET = 0x30000;
+
+let hooks = { warn: async () => {}, before: async () => {}, after: async () => {}, held: () => false };
 
 export function setHooks(h) {
   hooks = { ...hooks, ...h };
@@ -1122,6 +1125,7 @@ async function flash() {
     try {
       const files = await loadParts(s);
 
+      await hooks.warn(rec.port);
       await hooks.before(rec.port);
       session = await connectSession({ Loader: ESPLoader, Transport, port: rec.port,
         chip: s.chip, useStub: s.useStub, terminal });
@@ -1215,6 +1219,7 @@ async function flash() {
 
         let session = null;
         try {
+          await hooks.warn(rec.port);
           await hooks.before(rec.port);
           session = await connectSession({ Loader: ESPLoader, Transport, port: rec.port,
             chip: s.chip, useStub: s.useStub, terminal: devTerminal });
@@ -1319,6 +1324,17 @@ export function offer() {
   };
 }
 
+/** The newest Aether's application image for `boardId`, for a device that
+ * installs it by itself. Throws when there is none. */
+export async function systemImage(boardId) {
+  const build = appBuild(boardId);
+  if (!build) throw new Error(t("flash.noBuild"));
+  const s = sourceFromManifest(state.manifest, build.id, (path) => `${state.base}${path}`);
+  const app = s.parts.filter((p) => p.address === APP_OFFSET);
+  if (app.length !== 1) throw new Error(t("flash.noBuild"));
+  return (await loadParts({ parts: app }))[0].data;
+}
+
 /**
  * Writes the newest Aether for `boardId` (its application image, which
  * carries the co-processor's) onto `port`, keeping everything else in flash
@@ -1336,6 +1352,7 @@ export async function installOn(port, boardId, onProgress) {
     const files = await loadParts(s);
     const sizes = files.map((f) => f.data.length);
     const all = sizes.reduce((a, b) => a + b, 0);
+    await hooks.warn(port);
     await hooks.before(port);
     session = await connectSession({ Loader: ESPLoader, Transport, port, chip: s.chip, useStub: s.useStub, terminal });
     const { loader } = session;

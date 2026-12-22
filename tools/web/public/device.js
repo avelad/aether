@@ -258,6 +258,47 @@ export async function giveBack(port) {
   await attach(port, 90000);
 }
 
+// How long the notice stays readable before the port is taken.
+const NOTICE_MS = 4000;
+
+/** Before a write by the ROM loader on `port`: the device says on its screen
+ * that it will go dark. One that cannot say it is written all the same. */
+export async function warn(port) {
+  if (!holds(port) || dev.state !== "aether") return;
+  try {
+    await dev.link.svc.notice();
+    await new Promise((r) => setTimeout(r, NOTICE_MS));
+  } catch (e) {
+    logFn(String(e?.message ?? e));
+  }
+}
+
+/**
+ * The device is restarting into a system it installed itself. The port stays
+ * open at its rate, which the device keeps for that start: reopening it would
+ * reset a V1 before the new system is confirmed, and its bootloader would go
+ * back to the old one. Over Bluetooth the link goes with the restart.
+ */
+export async function restarted() {
+  const d = dev.link;
+  if (!d) return;
+  if (d.ble) return disconnect();
+  const mine = ++attempt;
+  set("connecting");
+  // Not a word until it is down: a frame heard now would undo the kept rate.
+  await new Promise((r) => setTimeout(r, 3000));
+  const info = await helloWithin(d, 90000);
+  if (mine !== attempt || dev.link !== d) return;
+  if (info) {
+    d.info = info;
+    set("aether");
+    return;
+  }
+  // Confirmed long ago if it runs at all, so the port may be reopened.
+  await swap();
+  await attach(d.port, 90000);
+}
+
 // --- Bluetooth ------------------------------------------------------------------
 
 // COPROCESSOR §7.4: one service, RX written by the page, TX notified back.

@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { cobsDecode, cobsEncode, crc32, frame, unframe, FileSvc, T, S, DATA_MAX } from "../../tools/web/public/store/filesvc.js";
+import { cobsDecode, cobsEncode, crc32, frame, unframe, FileSvc, Cancelled, T, S, DATA_MAX } from "../../tools/web/public/store/filesvc.js";
 import * as aeapp from "../../tools/web/public/store/aeapp.js";
 
 const u8 = (...a) => Uint8Array.from(a);
@@ -67,8 +67,10 @@ test("frames: round trip, and a changed bit is refused", () => {
  * from the document, with access granted. It answers in batches, as a serial
  * line delivers them, so pipelined replies arrive together.
  */
-function fakeDevice() {
+function fakeDevice({ refuse = 0 } = {}) {
   const files = new Map();
+  const ended = []; // one entry per INSTALL_END: whether every byte was in
+  let inst = null;
   let put = null;
   const dec = new TextDecoder();
   let svc;
@@ -94,6 +96,25 @@ function fakeDevice() {
       if (ok) files.set(put.name, data);
       put = null;
       return answer(type, seq, ok ? S.OK : S.HASH);
+    }
+    if (type === T.INSTALL_BEGIN) {
+      // §4: u32 size, then the image's first 416 bytes.
+      if (p.length !== 4 + 416) return answer(type, seq, S.REQUEST);
+      if (refuse) return answer(type, seq, refuse);
+      inst = { size: v.getUint32(0, true), head: p.slice(4), data: [] };
+      return answer(type, seq, S.OK);
+    }
+    if (type === T.INSTALL_DATA) {
+      if (!inst || v.getUint32(0, true) !== inst.data.length) return answer(type, seq, S.STATE);
+      inst.data.push(...p.subarray(4));
+      return answer(type, seq, S.OK);
+    }
+    if (type === T.INSTALL_END) {
+      const whole = !!inst && inst.data.length === inst.size;
+      if (whole) files.set("(system)", Uint8Array.from(inst.data));
+      ended.push(whole);
+      inst = null;
+      return answer(type, seq, whole ? S.OK : S.STATE);
     }
     if (type === T.STAT) {
       const [name] = path(p, 0);
@@ -130,7 +151,7 @@ function fakeDevice() {
     }, 1);
   };
   svc = new FileSvc(write);
-  return { svc, files };
+  return { svc, files, ended };
 }
 
 test("write then read: the bytes on the device are the bytes sent", async () => {
@@ -141,6 +162,32 @@ test("write then read: the bytes on the device are the bytes sent", async () => 
   assert.deepEqual(files.get("apps/x.aeapp"), data);
   assert.equal(seen.at(-1), data.length);
   assert.deepEqual(await svc.read("apps/x.aeapp"), data);
+});
+
+const image = Uint8Array.from({ length: 5 * DATA_MAX + 77 }, (_, i) => (i * 13 + 5) & 0xff);
+
+test("install: the system written is the image sent, after the person accepts", async () => {
+  const { svc, files, ended } = fakeDevice();
+  const seen = [];
+  await svc.install(image, { begun: () => seen.push("begun"), progress: (n) => seen.push(n) });
+  assert.deepEqual(files.get("(system)"), image);
+  assert.equal(seen[0], "begun");
+  assert.equal(seen.at(-1), image.length);
+  assert.deepEqual(ended, [true]);
+});
+
+test("install: a refusal carries its status and sends nothing", async () => {
+  const { svc, ended } = fakeDevice({ refuse: S.DENIED });
+  await assert.rejects(svc.install(image, { begun: () => assert.fail("begun") }), (e) => e.status === S.DENIED);
+  assert.deepEqual(ended, []);
+});
+
+test("install: cancelling ends it before the last byte", async () => {
+  const { svc, files, ended } = fakeDevice();
+  const stop = new AbortController();
+  await assert.rejects(svc.install(image, { signal: stop.signal, progress: () => stop.abort() }), Cancelled);
+  assert.deepEqual(ended, [false]);
+  assert.equal(files.has("(system)"), false);
 });
 
 test("aeapp: a package signed with node:crypto reads and verifies", async () => {

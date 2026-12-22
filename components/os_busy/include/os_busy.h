@@ -54,6 +54,12 @@ void os_busy_begin(const char *icon, const char *title, const char *warning);
  * where it was, for the stretch of an operation nobody can measure. */
 void os_busy_progress(int pct, const char *detail);
 
+/* A notice in place of progress: hides the bar and the number, and wraps `text`
+ * under the title. For a write nobody here will see the progress of, because
+ * the chip is about to be taken over from the cable. os_busy_begin() brings the
+ * bar back. */
+void os_busy_notice(const char *text);
+
 /* Down again. Safe when nothing is up. */
 void os_busy_end(void);
 

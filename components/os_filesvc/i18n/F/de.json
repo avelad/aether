@@ -2,5 +2,13 @@
   "F_ALLOW": "Erlauben",
   "F_ASK_BODY": "Ein per USB verbundener Computer möchte die Dateien auf der Karte lesen und ändern, Apps eingeschlossen.",
   "F_ASK_TITLE": "Zugriff auf die microSD erlauben?",
-  "F_DENY": "Nicht erlauben"
+  "F_CANCEL": "Abbrechen",
+  "F_DENY": "Nicht erlauben",
+  "F_INSTALL": "Installieren",
+  "F_INST_BLE": "Das per Bluetooth verbundene Gerät fragt danach. Du hast jetzt %s. Deine Einstellungen und die Karte bleiben erhalten.",
+  "F_INST_TITLE": "Aether %s installieren?",
+  "F_INST_USB": "Der per USB verbundene Computer fragt danach. Du hast jetzt %s. Deine Einstellungen und die Karte bleiben erhalten.",
+  "F_NOTE_BODY": "Der Bildschirm geht für ein paar Minuten aus. Das ist normal.",
+  "F_NOTE_TITLE": "Aether wird gleich installiert",
+  "F_NOTE_WARN": "Zieh das Kabel nicht ab, bis das Gerät wieder startet."
 }

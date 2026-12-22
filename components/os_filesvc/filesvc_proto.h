@@ -39,6 +39,10 @@ enum {
     FILESVC_RENAME = 0x18,
     FILESVC_HASH = 0x19,
     FILESVC_BAUD = 0x1A, /* u32 rate, u8 flags (FILESVC_BAUD_NEXT_START) */
+    FILESVC_INSTALL_BEGIN = 0x20, /* u32 size, the image's first FW_IMAGE_HEAD_BYTES */
+    FILESVC_INSTALL_DATA = 0x21,  /* u32 offset, bytes */
+    FILESVC_INSTALL_END = 0x22,   /* before the last byte: cancels */
+    FILESVC_NOTICE = 0x23,        /* the ROM loader is about to take the chip */
     FILESVC_RESPONSE = 0x80,
 };
 
@@ -57,6 +61,10 @@ enum {
     FILESVC_E_LOCKED = 10,  /* the device is locked */
     FILESVC_E_DENIED = 11,  /* the person said no, or did not answer */
     FILESVC_E_UNKNOWN = 12, /* a request type this firmware does not have */
+    FILESVC_E_IMAGE = 13,   /* INSTALL: not a system image for this device, or damaged */
+    FILESVC_E_SPACE = 14,   /* INSTALL_BEGIN: larger than the slot */
+    FILESVC_E_POWER = 15,   /* INSTALL_BEGIN: on battery, below the minimum */
+    FILESVC_E_BUSY = 16,    /* INSTALL_BEGIN, NOTICE: another install is running */
 };
 
 /* BAUD's flag: also listen at that rate from the next start, once. A WebSerial

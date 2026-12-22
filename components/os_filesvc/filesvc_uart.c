@@ -13,6 +13,9 @@
 #include "driver/uart_vfs.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "os_ui.h"
 
 #define PORT   UART_NUM_0
 #define RX_BUF (16 * 1024) /* four requests of data in flight */
@@ -55,10 +58,42 @@ static bool uart_baud(uint32_t baud)
 
 static const filesvc_port_t UART_PORT = {.read = uart_read, .write = uart_write, .set_baud = uart_baud};
 
+/* An interrupt runs on the core that installs it, and the shell starts this
+ * service from LVGL's. There, every write-back of a drawn area holds interrupts
+ * off for longer than the FIFO's headroom: measured on V1 at 3 Mbaud with the
+ * install curtain up, 14 of 300 frames lost a byte. So it goes on the other. */
+#define ISR_CORE (1 - OS_UI_TASK_CORE)
+
+typedef struct {
+    SemaphoreHandle_t done;
+    esp_err_t err;
+} install_t;
+
+static void install_task(void *arg)
+{
+    install_t *in = arg;
+    in->err = uart_driver_install(PORT, RX_BUF, TX_BUF, 0, NULL, 0);
+    xSemaphoreGive(in->done);
+    vTaskDelete(NULL);
+}
+
+static esp_err_t install(void)
+{
+    install_t in = {.done = xSemaphoreCreateBinary(), .err = ESP_ERR_NO_MEM};
+    if (!in.done) {
+        return in.err;
+    }
+    if (xTaskCreatePinnedToCore(install_task, "uart_install", 4096, &in, OS_UI_TASK_PRIO, NULL, ISR_CORE) == pdPASS) {
+        xSemaphoreTake(in.done, portMAX_DELAY);
+    }
+    vSemaphoreDelete(in.done);
+    return in.err;
+}
+
 const filesvc_port_t *filesvc_port(void)
 {
     if (!uart_is_driver_installed(PORT)) {
-        const esp_err_t err = uart_driver_install(PORT, RX_BUF, TX_BUF, 0, NULL, 0);
+        const esp_err_t err = install();
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "UART0 driver: %s", esp_err_to_name(err));
             return NULL;

@@ -110,9 +110,9 @@ is ordered by build date.
 1. **Verify first.** The file is hashed and compared with its last 32 bytes
    before anything is erased; a copy cut short or damaged fails here and costs
    nothing. `esp_ota_end()` validates the image again after the write.
-2. **Write the other slot** (`ota_0`/`ota_1`, 7.5 MiB each) with
-   `OTA_WITH_SEQUENTIAL_WRITES`, so the bar moves from the start instead of
-   waiting on a full-slot erase. The slot size is the partition table's,
+2. **Write the other slot** (`ota_0`/`ota_1`, 7.75 MiB each), erasing it in
+   64 KB blocks just ahead of the data (`slot_write()`), so the bar moves from
+   the start instead of waiting on a full-slot erase. The slot size is the partition table's,
    and only a cable flash writes the partition table: an image larger than the
    running layout's slot fails to write, and the running system stays.
 3. **Record the co-processor choice**, then restart through `board_restart()`,
@@ -129,6 +129,11 @@ power cut during step 2 must not also cost the system just installed.
 **Rollback needs a bootloader built with it, and the bootloader is not updated
 from the card.** A board gets it with one full flash over the cable (web
 flasher).
+
+**An image can also come from a computer or a phone**, over USB or Bluetooth,
+from the web page or `filesvc.py` ([FILE-SERVICE §4.1](../FILE-SERVICE.md)). It is
+written to the slot as it arrives, with no copy on the card: the headers are
+checked first, and step 1's hash is `esp_ota_end()`'s after the write.
 
 ## 4. Power
 

@@ -13,6 +13,7 @@ typedef struct {
     char label[17];
     uint32_t address;
     uint32_t size;
+    uint32_t erase_size;
 } esp_partition_t;
 
 typedef uint32_t esp_ota_handle_t;
@@ -32,6 +33,7 @@ typedef enum {
 const esp_partition_t *esp_ota_get_running_partition(void);
 const esp_partition_t *esp_ota_get_next_update_partition(const esp_partition_t *start_from);
 esp_err_t esp_ota_begin(const esp_partition_t *partition, size_t image_size, esp_ota_handle_t *out_handle);
+esp_err_t esp_partition_erase_range(const esp_partition_t *partition, size_t offset, size_t size);
 esp_err_t esp_ota_write(esp_ota_handle_t handle, const void *data, size_t size);
 esp_err_t esp_ota_end(esp_ota_handle_t handle);
 esp_err_t esp_ota_abort(esp_ota_handle_t handle);

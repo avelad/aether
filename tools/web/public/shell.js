@@ -167,7 +167,7 @@ show(location.hash.slice(1));
 // The flasher comes last: it opens the ports it already has leave to use, to
 // identify them, and needs its hooks before it does (see device.js).
 const flasher = await import("./flasher/app.js");
-flasher.setHooks({ before: device.lend, after: device.giveBack, held: device.holds });
+flasher.setHooks({ warn: device.warn, before: device.lend, after: device.giveBack, held: device.holds });
 device.onChange(() => { if (device.dev.port) flasher.track(device.dev.port); });
 system.init(flasher);
 flasher.loaded.then(() => show(location.hash.slice(1)));

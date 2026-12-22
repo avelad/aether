@@ -1,4 +1,5 @@
 {
+  "U_BLE_WARN": "Garde l'appareil allumé et près de l'ordinateur ou du téléphone. En cas d'interruption, l'appareil continue de démarrer la version actuelle et l'installation doit être relancée.",
   "U_CHECKING": "Vérification de l'image",
   "U_CP_TITLE": "Installation du coprocesseur",
   "U_CP_WARN": "Ne coupe pas l'alimentation et n'éteins pas l'appareil. En cas d'interruption, le coprocesseur conserve son micrologiciel précédent et l'installation doit être relancée.",
@@ -9,5 +10,6 @@
   "U_STEP_1": "1 sur 2",
   "U_STEP_2": "2 sur 2",
   "U_SYS_TITLE": "Installation du système",
-  "U_SYS_WARN": "Ne coupe pas l'alimentation et n'éteins pas l'appareil. En cas d'interruption, l'appareil continue de démarrer la version actuelle et l'installation doit être relancée."
+  "U_SYS_WARN": "Ne coupe pas l'alimentation et n'éteins pas l'appareil. En cas d'interruption, l'appareil continue de démarrer la version actuelle et l'installation doit être relancée.",
+  "U_USB_WARN": "Ne débranche pas le câble et n'éteins pas l'appareil. En cas d'interruption, l'appareil continue de démarrer la version actuelle et l'installation doit être relancée."
 }
