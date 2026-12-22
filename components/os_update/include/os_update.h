@@ -128,7 +128,7 @@ bool os_update_file_at(const char *path, os_update_file_t *out);
  *
  * Every release carries update.txt (fw_release.h); the newest one is at
  * OS_UPDATE_RELEASES "/latest/download/update.txt", which GitHub redirects to
- * the asset of the most recent release. The system image for this board is
+ * the asset of the release marked latest. The system image for this board is
  * DOWNLOADED TO THE CARD, into OS_UPDATE_DIR, checked against the manifest's
  * SHA-256 and then installed exactly as a file copied there by hand would be:
  * the same header checks, the same verification, the same confirmation. The

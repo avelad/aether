@@ -40,6 +40,12 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-apps-config.json
           manifest-file: .release-please-apps-manifest.json
+      # GitHub makes every new release the "latest", where devices look for
+      # update.txt: give it back to the system's.
+      - name: Keep the latest release one that devices can update from
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/ci/mark-latest-release.sh
 
   # The signing key lives in the `release` environment, not in the
   # repository: this job waits there until a required reviewer approves it,

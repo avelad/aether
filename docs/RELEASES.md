@@ -99,9 +99,9 @@ until it reconfigures; `npm run build` always does.
    change still ships new system images — the same system number around the new
    co-processor.
 
-The images are attached some minutes after the release appears (the build);
-until then a device asking for the newest manifest gets a 404 and says the
-server could not be reached.
+The images are attached some minutes after the release appears (the build).
+Until then the previous release stays GitHub's *latest*, so a device asking for
+the newest manifest is offered that one (§3).
 
 Every push to `main` also publishes the documentation site
 (`.github/workflows/docs.yml`, [BUILD-AND-FLASH §3](BUILD-AND-FLASH.md)), and the
@@ -145,7 +145,15 @@ release proposed **1.0.0** for both components rather than a bump from it.
 ## 3. The Updates app reads update.txt
 
 `OS_UPDATE_RELEASES "/latest/download/update.txt"` — GitHub redirects it to the
-`update.txt` of the most recent release. The format is in
+`update.txt` of the release marked *latest*. GitHub gives that mark to every
+release as it is created, an app's included, and one without `update.txt`
+answers 404, which the device reports as the server not reached. So
+`tools/ci/mark-latest-release.sh` puts the mark on the newest system or
+co-processor release that has the file: `release.yml` and `apps.yml` run it
+right after release-please on every push to `main`, and `release.yml` again
+once the files are attached. By hand, `--dry-run` says what it would change.
+
+The format is in
 `components/fw_image/include/fw_release.h`: `key=value` lines, per board (`v1`,
 `v2`, `air`) and per co-processor chip (`c6`, `c5`) a file, version, size and
 SHA-256, and the `tag` to download from, so the download comes from the release
