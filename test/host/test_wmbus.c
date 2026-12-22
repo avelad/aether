@@ -416,8 +416,67 @@ static void key_tests(void)
     CHECK("key label", strcmp(k[0].label, "my warm water") == 0 && k[1].label[0] == '\0');
 }
 
+/* The manufacturers' own layouts, over every telegram wmbusmeters tests its
+ * drivers with. */
+#define ANY_TAG 255 /* an OMS record: only that the value is there */
+
+typedef struct {
+    int q, tag, n;
+    double value;
+    int minutes;
+    bool absent;
+} want_t;
+
+static const struct {
+    const char *name, *key, *status, *telegram;
+    int wants;
+    want_t want[32];
+} LAYOUTS[] = {
+#include "wmbus_layout_vectors.inc"
+};
+
+static bool has(const wm_frame_t *f, const want_t *w)
+{
+    for (int i = 0; i < f->records; i++) {
+        const wm_record_t *r = &f->rec[i];
+        if (r->q != w->q || (w->tag != ANY_TAG && (r->tag != w->tag || r->n != w->n))) {
+            continue;
+        }
+        /* wmbusmeters rounds to six decimals of its own unit (kWh, not Wh). */
+        const double tol = r->q == WM_Q_ENERGY ? 0.001 : 0.000001;
+        if (w->absent || (fabs(r->value - w->value) <= tol && (r->q != WM_Q_DATETIME || r->minutes == w->minutes))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_layouts(void)
+{
+    for (size_t i = 0; i < sizeof LAYOUTS / sizeof *LAYOUTS; i++) {
+        static wm_frame_t f;
+        CHECK(LAYOUTS[i].name, parse(LAYOUTS[i].telegram, LAYOUTS[i].key, &f));
+        if (f.layout == WM_L_NONE) {
+            printf("FAIL %s: no layout\n", LAYOUTS[i].name);
+            s_fail++;
+        }
+        if (LAYOUTS[i].status && strcmp(f.status, LAYOUTS[i].status) != 0) {
+            printf("FAIL %s: status \"%s\", not \"%s\"\n", LAYOUTS[i].name, f.status, LAYOUTS[i].status);
+            s_fail++;
+        }
+        for (int k = 0; k < LAYOUTS[i].wants; k++) {
+            const want_t *w = &LAYOUTS[i].want[k];
+            if (has(&f, w) == w->absent) {
+                printf("FAIL %s: q %d tag %d n %d, %.6f\n", LAYOUTS[i].name, w->q, w->tag, w->n, w->value);
+                s_fail++;
+            }
+        }
+    }
+}
+
 int main(void)
 {
+    test_layouts();
     aes_tests();
     techem_tests();
     record_tests();

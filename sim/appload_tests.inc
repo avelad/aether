@@ -366,6 +366,19 @@ static void appload_wmbus(void)
         wmbus_shows("2019-12-31", 120) && sg_contains(lv_screen_active(), "1026") &&
         sg_contains(lv_screen_active(), "22.44 °C"));
     appload_shot("wmbus-hca");
+    os_view_pop();
+    settle(30);
+    step("wmbus: the Izar is listed", wmbus_shows("Water · Sappel Izar", 30000));
+    step("wmbus: its reading and its alarms", sg_click("Water · Sappel Izar") && wmbus_shows("3.488 m³", 120) &&
+        sg_contains(lv_screen_active(), "2019-09-30") && sg_contains(lv_screen_active(), "METER_BLOCKED"));
+    appload_shot("wmbus-izar");
+    os_view_pop();
+    settle(30);
+    step("wmbus: the E-ITN 40 is listed", wmbus_shows("Heat cost allocator · Apator E-ITN 40", 30000));
+    step("wmbus: its months and temperatures", sg_click("Heat cost allocator · Apator E-ITN 40") &&
+        wmbus_shows("22.69 °C", 120) && sg_contains(lv_screen_active(), "303") &&
+        sg_contains(lv_screen_active(), "15 months ago"));
+    appload_shot("wmbus-eitn40");
     os_app_home();
     settle(60);
     step("wmbus: the chip is let go", !os_chip_foreground(OS_CHIP_LORA) ||

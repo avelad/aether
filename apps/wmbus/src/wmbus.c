@@ -262,6 +262,8 @@ static const struct {
     {"LUG", "Landis+Gyr"},  {"QDS", "Qundis"},   {"SEN", "Sensus"},    {"SON", "Sontex"},
     {"TCH", "Techem"},      {"ZRI", "Zenner"},   {"ZRM", "Zenner"},    {"IST", "ista"},
     {"BHG", "Brunata"},     {"MAD", "Maddalena"}, {"WEH", "Wehrle"},   {"AMT", "Aquametro"},
+    {"APT", "Apator"},      {"BMP", "BMETERS"},  {"BFW", "BFW"},       {"GWF", "GWF"},
+    {"LSE", "Landis & Staefa"}, {"SAP", "Sappel"}, {"SPL", "Sappel"},
 };
 
 static const char *mfct_name(uint16_t m, char code[4])
@@ -278,10 +280,7 @@ static const char *mfct_name(uint16_t m, char code[4])
 /* What the meter is: its own address when a converter carries it. */
 static wm_medium_t meter_medium(const meter_t *mt)
 {
-    uint16_t m;
-    const uint8_t *a;
-    wm_meter_address(&mt->f, &m, &a);
-    return wm_medium(m, a[5]);
+    return wm_frame_medium(&mt->f);
 }
 
 typedef enum { ST_READABLE, ST_ENCRYPTED, ST_KEY_OK, ST_BAD_KEY, ST_UNKNOWN, ST_DAMAGED } state_t;
@@ -298,7 +297,7 @@ static state_t meter_state(const meter_t *mt)
     case WM_BAD_KEY: return ST_BAD_KEY;
     case WM_DECRYPTED: return ST_KEY_OK;
     case WM_PLAIN:
-    default: return (f->tch.model != WM_TCH_NONE || f->records) ? ST_READABLE : ST_UNKNOWN;
+    default: return (f->tch.model != WM_TCH_NONE || f->layout != WM_L_NONE || f->records) ? ST_READABLE : ST_UNKNOWN;
     }
 }
 
@@ -931,6 +930,7 @@ static void build_keys(lv_obj_t *page)
 static const int QUANTITY_T[WM_Q_COUNT] = {
     T_Q_VALUE, T_Q_ENERGY, T_Q_VOLUME, T_Q_MASS, T_Q_POWER, T_Q_FLOW, T_Q_FLOW_TEMP,
     T_Q_RETURN_TEMP, T_Q_TEMP_DIFF, T_Q_EXT_TEMP, T_Q_PRESSURE, T_Q_HCA, T_Q_DATE, T_Q_DATETIME,
+    T_Q_VALUE, T_Q_VALUE, T_Q_VALUE, T_Q_VALUE, /* voltage and times: their tag names them */
 };
 
 static void record_value(const wm_record_t *r, char *out, size_t cap)
@@ -982,6 +982,22 @@ static void record_value(const wm_record_t *r, char *out, size_t cap)
         }
         break;
     }
+    case WM_Q_VOLTAGE:
+        fmt_num(r->value, 2, n, sizeof n);
+        snprintf(out, cap, "%s V", n);
+        break;
+    case WM_Q_YEARS:
+        fmt_num(r->value, 1, n, sizeof n);
+        snprintf(out, cap, T(T_YEARS), n);
+        break;
+    case WM_Q_DAYS:
+        fmt_num(r->value, 0, n, sizeof n);
+        snprintf(out, cap, T(T_DAYS), n);
+        break;
+    case WM_Q_SECONDS:
+        fmt_num(r->value, 0, n, sizeof n);
+        snprintf(out, cap, "%s s", n);
+        break;
     default:
         fmt_num(r->value, 3, out, cap);
         break;
@@ -989,21 +1005,91 @@ static void record_value(const wm_record_t *r, char *out, size_t cap)
 }
 
 /* A flow temperature is a heating circuit's; on a gas or water meter the
- * same VIF is the medium's own temperature. */
-static void record_label(const wm_record_t *r, bool heating, char *out, size_t cap)
+ * same VIF is the medium's own temperature, and a heat cost allocator's two
+ * are its radiator's and its room's. */
+static int quantity_text(const wm_record_t *r, wm_medium_t medium)
 {
-    const char *q = T(r->q == WM_Q_FLOW_TEMP && !heating ? T_Q_TEMP : QUANTITY_T[r->q]);
+    if (medium == WM_MEDIUM_HCA) {
+        if (r->q == WM_Q_FLOW_TEMP) {
+            return T_RADIATOR;
+        }
+        if (r->q == WM_Q_EXT_TEMP) {
+            return T_ROOM;
+        }
+    }
+    const bool heating = medium == WM_MEDIUM_HEAT || medium == WM_MEDIUM_WARM_WATER || medium == WM_MEDIUM_COOLING;
+    return r->q == WM_Q_FLOW_TEMP && !heating ? T_Q_TEMP : QUANTITY_T[r->q];
+}
+
+/* What a tag says: a name of its own for the value (true), or what to add
+ * after the quantity's (false). */
+static bool tag_text(const wm_record_t *r, char *out, size_t cap)
+{
+    switch (r->tag) {
+    case WM_TAG_LEAK: snprintf(out, cap, "%s", T(T_TAG_LEAK)); return true;
+    case WM_TAG_TAMPER: snprintf(out, cap, "%s", T(T_TAG_TAMPER)); return true;
+    case WM_TAG_SEASON: snprintf(out, cap, "%s", T(T_TAG_SEASON)); return true;
+    case WM_TAG_BATTERY: snprintf(out, cap, "%s", T(T_TAG_BATTERY)); return true;
+    case WM_TAG_TX_PERIOD: snprintf(out, cap, "%s", T(T_TAG_TX_PERIOD)); return true;
+    case WM_TAG_OPERATING: snprintf(out, cap, "%s", T(T_TAG_OPERATING)); return true;
+    case WM_TAG_TOTAL: snprintf(out, cap, "%s", T(T_TOTAL)); return true;
+    case WM_TAG_TARGET:
+        if (r->q == WM_Q_DATE || r->q == WM_Q_DATETIME) {
+            snprintf(out, cap, "%s", T(T_PERIOD_END));
+            return true;
+        }
+        snprintf(out, cap, "%s", T(T_LAST_PERIOD));
+        return false;
+    case WM_TAG_MONTHS_AGO:
+        if (r->n > 1) {
+            snprintf(out, cap, T(T_TAG_MONTHS_AGO), (unsigned)r->n);
+        } else {
+            snprintf(out, cap, "%s", T(r->n ? T_TAG_MONTH_AGO : T_TAG_MONTH_NOW));
+        }
+        return false;
+    case WM_TAG_YEARS_AGO: snprintf(out, cap, T(T_TAG_YEARS_AGO), (unsigned)r->n); return false;
+    case WM_TAG_MONTH: snprintf(out, cap, T(T_TAG_MONTH), (unsigned)r->n); return false;
+    case WM_TAG_BACKFLOW: snprintf(out, cap, "%s", T(T_TAG_BACKFLOW)); return false;
+    default: out[0] = '\0'; return false;
+    }
+}
+
+static void record_label(const wm_record_t *r, wm_medium_t medium, char *out, size_t cap)
+{
+    const char *q = T(quantity_text(r, medium));
     const char *fn = "";
     if (r->function == 1) {
         fn = T(T_MAX);
     } else if (r->function == 2) {
         fn = T(T_MIN);
     }
-    if (r->storage) {
+    char tag[48];
+    if (tag_text(r, tag, sizeof tag)) {
+        snprintf(out, cap, "%s", tag);
+    } else if (tag[0]) {
+        snprintf(out, cap, "%s%s · %s", q, fn, tag);
+    } else if (r->storage) {
         snprintf(out, cap, T(T_STORED), q, fn, (unsigned)r->storage);
     } else {
         snprintf(out, cap, "%s%s", q, fn);
     }
+}
+
+/* The meter's own flags: none, or the names wmbusmeters gives them. */
+static void flags_line(lv_obj_t *c, const char *status)
+{
+    if (strcmp(status, "OK") == 0) {
+        pair(c, T(T_FLAGS), T(T_FLAGS_OK));
+        return;
+    }
+    text(c, T(T_FLAGS), &aether_font_20, C_DIM);
+    char s[WM_STATUS_MAX];
+    size_t i = 0;
+    for (; status[i] && i + 1 < sizeof s; i++) {
+        s[i] = status[i] == ' ' ? '\n' : status[i]; /* one flag a line */
+    }
+    s[i] = '\0';
+    wrap_text(c, s, &aether_font_20, C_WARN);
 }
 
 /* A Techem layout's readings: this period large, then what else it sends. */
@@ -1091,21 +1177,22 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
 
     const state_t st = meter_state(mt);
     const wm_medium_t medium = meter_medium(mt);
-    const bool heating = medium == WM_MEDIUM_HEAT || medium == WM_MEDIUM_WARM_WATER ||
-                         medium == WM_MEDIUM_COOLING || medium == WM_MEDIUM_HCA;
     lv_obj_t *c = card(list);
     if (st == ST_DAMAGED) {
         text(c, T(T_DAMAGED), &aether_font_26, C_WARN);
         wrap_text(c, T(T_DAMAGED_SUB), &aether_font_20, C_DIM);
     } else if (f->tch.model != WM_TCH_NONE) {
         techem_card(c, &f->tch);
-    } else if (f->records > 0 && (st == ST_READABLE || st == ST_KEY_OK)) {
+    } else if ((f->records > 0 || f->layout != WM_L_NONE) && (st == ST_READABLE || st == ST_KEY_OK)) {
         for (int i = 0; i < f->records; i++) {
             char k[64];
             char v[48];
-            record_label(&f->rec[i], heating, k, sizeof k);
+            record_label(&f->rec[i], medium, k, sizeof k);
             record_value(&f->rec[i], v, sizeof v);
             pair(c, k, v);
+        }
+        if (f->status[0]) {
+            flags_line(c, f->status);
         }
     } else if (st == ST_ENCRYPTED) {
         if (f->sec == WM_UNSUPPORTED || (f->sec_mode != 5 && f->sec_mode != 7)) {
