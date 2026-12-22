@@ -32,6 +32,7 @@
 #include "os_busy.h"
 #include "os_i18n.h"
 #include "os_notify.h"
+#include "os_ui.h"
 #include "os_svc.h"
 #include "svc_scan.h"
 
@@ -493,6 +494,9 @@ static void restart_body(void)
     s_pct = 100;
     s_phase = OS_UPD_RESTART;
     vTaskDelay(pdMS_TO_TICKS(1500));
+    /* This is not the LVGL task, and the shutdown deletes the panel and the
+     * touch: hold LVGL out of them. Never released -- a reset follows. */
+    os_ui_lock();
     board_restart();
     end(OS_UPD_DONE, OS_UPD_OK);
 }

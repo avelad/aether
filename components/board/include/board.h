@@ -136,12 +136,10 @@ bool board_sd_mounted(void);
  * Returns the (possibly updated) mounted state. */
 bool board_sd_poll(void);
 
-/* Unmount the card, through the driver, and leave it unmounted.
- *
- * Wanted by the restart path: a restart must NOT run the power-off sequence
- * (dropping the rails and coming straight back is a slower, more fragile reboot
- * than asking for one, as LILYGO's own firmware notes), but a torn FAT survives a
- * reboot perfectly well, so the card still has to come down first. */
+/* Close the card for good, ahead of a restart: waits for the file operation in
+ * flight, stops every later one and cuts the card's power. It cannot be mounted
+ * again before the reset; file calls in other tasks block until then. Safe with
+ * tasks still using the card. */
 void board_sd_unmount(void);
 
 /* Total/free bytes on the card. False if no card is mounted. */

@@ -842,6 +842,24 @@ Local changes to a submodule are kept as patches in
   because the panel and its reset line are on the XL9535, which a P4 reset does
   not touch. With `board_prepare_power_off()` first — screen deinitialised, reset
   held low — **47 of 47** restarts come up.
+- **The card is closed at shutdown, not unmounted.** Any task may be inside a
+  file operation, and `esp_vfs_fat_sdcard_unmount()` frees the volume's mutexes
+  under it: an assert in `_lock_close()` or `spinlock_acquire()` that cuts the
+  shutdown short. FatFs runs every operation under one mutex per volume, so
+  `board.cpp` wraps the unmount and, once a shutdown has begun, takes that mutex
+  and keeps it: the operation in flight finishes, later ones wait until the
+  reset, and only then do the SDMMC slot and the card's power go. Nothing is
+  lost by it, because `f_mount(NULL)` writes nothing to the card; a file open
+  for writing keeps what its last sync or close wrote, either way. Measured on
+  V1 with two tasks reading and writing without pause: **12 of 12** restarts
+  panic when it is unmounted, **0 of 13** when it is closed; 7 of 7 power-offs
+  reach deep sleep. A card pulled while running still takes ESP-IDF's path.
+- **No frame is drawn while the panel is deleted.** The shutdown refuses new
+  flushes and waits for the copy in flight. The power menu and Settings restart
+  from the LVGL task, so nothing else draws meanwhile; an installed update
+  restarts from its own task and holds `os_ui_lock()` for it. Measured on V1
+  with the screen invalidated every 5 ms: 3 of 12 restarts draw on a deleted
+  panel without this, 0 of 12 with it.
 - **The DW-GDMA stays clocked through the shutdown, on every board.** Deleting
   the DPI panel deletes the DW-GDMA channel that feeds it, and ESP-IDF 5.5.5's
   `channel_destroy()` gates the block's clock before it frees the channel's

@@ -102,7 +102,7 @@ static void do_restart(lv_timer_t *t)
     /* A RESTART IS NOT A POWER-OFF (as LILYGO's own firmware has it): running
      * the shutdown sequence and coming straight back is a slower and more
      * fragile reboot than asking for one.
-     * The card still gets unmounted, because a torn FAT survives a reboot. */
+     * The card is still closed first, because a torn FAT survives a reboot. */
     /* THE SCREEN GOES DARK BEFORE THE CHIP GOES.
      *
      * A reset does not stop the panel: it keeps scanning whatever is in its

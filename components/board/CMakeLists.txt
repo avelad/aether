@@ -45,6 +45,9 @@ idf_component_register(
     LDFRAGMENTS ${BOARD_LDFRAGMENTS}
 )
 
+# The card is closed, not unmounted, at shutdown (board.cpp).
+target_link_options(${COMPONENT_LIB} INTERFACE "LINKER:--wrap=esp_vfs_fat_sdcard_unmount")
+
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     target_link_options(${COMPONENT_LIB} INTERFACE
         "LINKER:--wrap=_ZN14cpp_bus_driver6Xl95x59GpioWriteENS0_3PinEh"
