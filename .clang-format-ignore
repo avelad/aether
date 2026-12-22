@@ -6,6 +6,7 @@ components/maptile/maptile.c
 components/meshtastic/mesh_hw_model.c
 components/os_air_marker/aircraft_markers.inc
 components/app_meshtastic/heart_icons.h
+apps/cells/src/cl_tables.c
 sim/sdkconfig_lv.h
 test/host/fixtures/*
 # Third-party code vendored verbatim, and fetched trees.

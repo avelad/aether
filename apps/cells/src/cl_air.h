@@ -1,0 +1,95 @@
+/*
+ * The app's receiver: one task that takes I/Q bursts from the co-processor
+ * (os_rf.h) and turns them into cells. It searches the bands, reads what a
+ * cell broadcasts, follows its signal, and measures the spectrum. It never
+ * transmits, and it does not read paging, which carries subscribers'
+ * temporary identities.
+ *
+ * Requests return at once and replace the one before; the screens copy the
+ * state out when cl_air_gen() moves.
+ */
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "cl_rrc.h"
+
+#define CL_CELLS_MAX  32
+#define CL_HISTORY    60
+#define CL_LEVEL_NONE (-100.0f)
+
+typedef struct {
+    bool nr;
+    bool weak;         /* the last try to read it fell short of signal */
+    bool unread;       /* 5G: a set-up this reader does not take */
+    uint16_t pci;
+    uint32_t khz;      /* 4G: its centre; 5G: its synchronisation block's */
+    uint8_t nrb;       /* 4G: its width, resource blocks; 0 until its MIB is read */
+    uint8_t ports, ng;
+    float level;       /* dB, relative: the receiver's gain is fixed, not calibrated */
+    /* 5G, from its MIB */
+    uint8_t kssb, coreset, search, dmrs, ssb, half;
+    bool complete;     /* every message of interest has been read */
+    cl_info_t info;
+} cl_cell_t;
+
+/* The centre and width of what it occupies; false while not known. */
+bool cl_cell_span(const cl_cell_t *c, uint32_t *centre_khz, uint32_t *width_khz);
+
+typedef enum {
+    CL_IDLE,
+    CL_SCAN,
+    CL_READ,
+    CL_WATCH,
+    CL_SPECTRUM
+} cl_job_t;
+typedef enum {
+    CL_OK,
+    CL_NO_RADIO,
+    CL_WIFI_ON,
+    CL_RADIO_FAILED,
+    CL_NO_MEMORY
+} cl_err_t;
+
+/* The parts of the spectrum the co-processor's receiver reaches where phones
+ * are answered. */
+#define CL_BANDS    4
+#define CL_SPEC_KHZ 250
+#define CL_SPEC_MAX 360
+typedef struct {
+    uint16_t name; /* MHz, as people call it */
+    uint32_t lo_khz, hi_khz;
+} cl_band_t;
+extern const cl_band_t CL_BAND[CL_BANDS];
+
+typedef struct {
+    cl_job_t job;
+    cl_err_t err;
+    int cell;            /* READ and WATCH: which */
+    int step, steps;     /* SCAN: windows, then cells; READ: messages */
+    bool naming;         /* SCAN: its second half, asking each cell who it is */
+    bool all;            /* READ: one of all of them */
+    int all_done, all_count;
+    int64_t since_us;    /* when this cell's reading, or the scan, began */
+    bool scanned;        /* a search has ended, now or before the app opened */
+    int count;
+    cl_cell_t cells[CL_CELLS_MAX];
+    float history[CL_HISTORY]; /* WATCH: a level each second, the latest last */
+    int history_count;
+    bool spec_ok[CL_BANDS];
+    float spec[CL_BANDS][CL_SPEC_MAX]; /* dB, from lo_khz up */
+} cl_state_t;
+
+/* Loads the last search and starts the task. */
+bool cl_air_start(void);
+void cl_air_stop(void);
+
+void cl_air_scan(void);
+/* Reads a cell if it has not been, or again, then follows its signal. */
+void cl_air_open(int cell, bool again);
+void cl_air_read_all(void);
+void cl_air_spectrum(int band);
+void cl_air_idle(void);
+
+uint32_t cl_air_gen(void);
+void cl_air_copy(cl_state_t *out);

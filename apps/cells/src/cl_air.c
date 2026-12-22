@@ -1,0 +1,1369 @@
+/*
+ * The receiver's task (cl_air.h).
+ *
+ * Everything is timed on the co-processor's clock, 16 ticks a microsecond:
+ * once a burst shows where a cell's frames start, the bursts after it are
+ * asked for at the subframes that carry what is wanted (os_rf_iq_at). The
+ * next burst is asked for before the last one is worked on, so the readout
+ * and the arithmetic overlap.
+ */
+#include "cl_air.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "cl_dsp.h"
+#include "cl_lte.h"
+#include "cl_nr.h"
+#include "cl_sync.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "os_appdata.h"
+#include "os_rf.h"
+
+#define GAIN     60         /* the receiver's gain index: fixed, so levels compare */
+#define MS       16000u     /* ticks */
+#define FRAME    (10 * MS)
+#define CYCLE    (1024 * FRAME) /* the frame numbers' */
+#define SLOTS    3 /* bursts a session holds: those nobody asked for fill it between two that were */
+#define LEAD     150 /* ticks before a subframe its burst starts */
+#define DELAY    48 /* from the trigger to the first sample */
+#define PSS_LTE  6933 /* a subframe's start to its primary signal's useful part */
+#define PSS_STEP 12000 /* ticks: a burst holds this much more than the signals it looks for */
+#define OPENS    3 /* the co-processor restarts for a session, and now and then does not answer */
+/* The soonest a burst can be asked for. The co-processor may be handing over
+ * two others first: at 80 ms one in six is too late, at 110 one in two hundred, and
+ * each costs a third of a second. */
+#define AHEAD (110 * MS)
+
+const cl_band_t CL_BAND[CL_BANDS] = {
+    {1800, 1850000, 1880000}, {1900, 1930000, 2000000}, {2100, 2110000, 2200000}, {2600, 2620000, 2690000}};
+
+typedef struct {
+    cl_job_t job;
+    int arg;
+    bool again;
+} request_t;
+
+static SemaphoreHandle_t s_lock, s_done, s_work, s_worked; /* the last two: cl_sync's second lane */
+static volatile uint32_t s_gen, s_seq;
+static volatile bool s_stop, s_running;
+static request_t s_req;
+static cl_state_t s_st;
+static uint32_t s_mine; /* the request being served */
+static float s_ppm; /* the two clocks' difference: the co-processor's crystal */
+static bool s_ppm_known;
+#define PPMS 9
+static float s_ppms[PPMS];
+static int s_ppm_n;
+
+static struct {
+    os_rf_session_t *s;
+    int index, msps;
+    int stopped; /* why the last session ended by itself */
+    uint32_t khz;
+    uint32_t last; /* the last burst's tick */
+    uint32_t ref;  /* a tick, and when the P4 has a burst taken then (clock_read) */
+    int64_t ref_us;
+    bool ref_set;
+    uint32_t epoch; /* where the frame numbers' cycle starts */
+    uint32_t want;
+    int32_t off; /* the burst asked for, from the epoch */
+    int per;
+} s_air = {.index = -1};
+
+static int16_t s_iq[2 * CL_BURST];
+static uint8_t s_out[CL_OUT_MAX];
+static cl_msg_t s_msg;
+static cl_lte_t s_lte;
+static cl_info_t s_info;
+
+/* ---- state ---- */
+
+static void hold(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+}
+static void release(bool changed)
+{
+    xSemaphoreGive(s_lock);
+    if (changed) {
+        s_gen++;
+    }
+}
+static bool gone(void)
+{
+    return s_stop || s_seq != s_mine;
+}
+static void step(int n, int of)
+{
+    hold();
+    s_st.step = n;
+    s_st.steps = of;
+    release(true);
+}
+static bool fail(cl_err_t e)
+{
+    hold();
+    s_st.err = e;
+    release(true);
+    return false;
+}
+
+/* ---- bursts ---- */
+
+static void radio_off(void)
+{
+    os_rf_close(s_air.s);
+    s_air.s = NULL;
+}
+
+/* Every burst reads the co-processor's clock, late by its way over the link.
+ * Now and then that takes 100 ms more, and a request reckoned from such a
+ * burst is for a time gone: only an earlier arrival moves the reckoning at once. */
+static void clock_read(uint32_t tick, int64_t us)
+{
+    const int32_t past = (int32_t)(tick - s_air.ref);
+    const int64_t due = s_air.ref_us + past / 16, late = us - due;
+    s_air.ref_us = !s_air.ref_set ? us : due + (late < 100 ? late : 100);
+    s_air.ref = tick;
+    s_air.ref_set = true;
+}
+
+/* The next burst in time for `until`, or false: none, or the session ended. */
+static bool next(uint32_t want, bool any, int64_t until)
+{
+    while (!gone()) {
+        const int64_t left = until - esp_timer_get_time();
+        if (left <= 0) {
+            return false;
+        }
+        os_rf_rec_t r = {.size = sizeof r};
+        if (!os_rf_read(s_air.s, &r, s_iq, sizeof s_iq, left > 100000 ? 100 : (uint32_t)(left / 1000) + 1)) {
+            continue;
+        }
+        if (r.type == OS_RF_REC_STOPPED) {
+            radio_off();
+            s_air.stopped = r.status;
+            return false;
+        }
+        if (r.type != OS_RF_REC_IQ || r.bytes < CL_BURST * 4) {
+            continue;
+        }
+        clock_read(r.iq_t, r.t_us);
+        const int32_t d = (int32_t)(r.iq_t - want);
+        if (any || (d > -200 && d < 200)) {
+            s_air.last = r.iq_t;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool tune(uint32_t khz, int msps)
+{
+    if (s_air.s && s_air.msps == msps) {
+        if (khz != s_air.khz && os_rf_tune(s_air.s, khz * 1000) != OS_RF_OK) {
+            return fail(CL_RADIO_FAILED);
+        }
+        s_air.khz = khz;
+        return true;
+    }
+    radio_off();
+    s_air.stopped = OS_RF_OK;
+    if (s_air.index < 0) {
+        for (int i = 0; i < os_rf_count(); i++) {
+            os_rf_info_t f = {.size = sizeof f};
+            if (os_rf_info(i, &f) && f.modes & OS_RF_IQ && f.iq_samples_max >= CL_BURST) {
+                s_air.index = i;
+            }
+        }
+        if (s_air.index < 0) {
+            return fail(CL_NO_RADIO);
+        }
+    }
+    const os_rf_cfg_t c = {.size = sizeof c,
+        .mode = OS_RF_IQ,
+        .freq_hz = khz * 1000,
+        .iq_rate_hz = (uint32_t)msps * 1000000u,
+        .iq_samples = CL_BURST,
+        /* No period: on one, the session is busy waiting for its next burst
+         * and an earlier one asked for is late. */
+        .ring_bytes = SLOTS * CL_BURST * 4,
+        .iq_gain = GAIN};
+    for (int i = 0; i < OPENS && !gone(); i++) {
+        const os_rf_err_t e = os_rf_open(s_air.index, &c, &s_air.s);
+        if (e != OS_RF_OK) {
+            s_air.s = NULL;
+            return fail(e == OS_RF_E_BUSY        ? CL_WIFI_ON
+                        : e == OS_RF_E_NO_MEMORY ? CL_NO_MEMORY
+                                                 : CL_RADIO_FAILED);
+        }
+        /* The first burst says what the clock reads: it starts over with each session. */
+        s_air.ref_set = false;
+        if (next(0, true, esp_timer_get_time() + 12000000)) {
+            s_air.msps = msps;
+            s_air.khz = khz;
+            s_air.epoch = s_air.last;
+            return true;
+        }
+        if (s_air.stopped == OS_RF_E_BUSY) {
+            return fail(CL_WIFI_ON);
+        }
+        radio_off();
+    }
+    return gone() ? false : fail(CL_RADIO_FAILED);
+}
+
+/* So many ticks of the cell's time on the co-processor's clock. */
+static uint32_t stretched(int32_t ticks)
+{
+    return (uint32_t)(ticks + (int32_t)lrintf((float)ticks * -s_ppm * 1e-6f));
+}
+
+/* The soonest there is still time for: `off` ticks into the cycle, or any
+ * whole number of `per` frames later. */
+static uint32_t soonest(int32_t off, int per)
+{
+    while ((int32_t)(s_air.last - s_air.epoch) > (int32_t)CYCLE) {
+        s_air.epoch += stretched(CYCLE);
+    }
+    const uint32_t now = s_air.ref + (uint32_t)((esp_timer_get_time() - s_air.ref_us) * 16);
+    const int32_t every = per * (int32_t)FRAME;
+    const uint32_t base = s_air.epoch + (uint32_t)off;
+    const int32_t gap = (int32_t)(now + AHEAD - base);
+    /* Floor division: the epoch may lie ahead. */
+    const int32_t k = gap > 0 ? gap / every + 1 : -(-gap / every);
+    return base + stretched(k * every);
+}
+/* Asks for that burst. */
+static void aim(int32_t off, int per)
+{
+    s_air.off = off;
+    s_air.per = per;
+    if (s_air.s) {
+        s_air.want = soonest(off, per);
+        os_rf_iq_at(s_air.s, s_air.want);
+    }
+}
+/* The burst aimed at. Aimed at before working on the last one, it arrives
+ * meanwhile and is here already. One that got lost is asked for again. */
+static bool fetch(void)
+{
+    for (int i = 0; i < 4 && s_air.s && !gone(); i++) {
+        const int64_t due = s_air.ref_us + (int32_t)(s_air.want - s_air.ref) / 16, now = esp_timer_get_time();
+        if (next(s_air.want, false, (due > now ? due : now) + 250000)) {
+            vTaskDelay(1);
+            return true;
+        }
+        aim(s_air.off, s_air.per);
+    }
+    if (!gone()) {
+        radio_off();
+        fail(s_air.stopped == OS_RF_E_BUSY ? CL_WIFI_ON : CL_RADIO_FAILED);
+    }
+    return false;
+}
+static bool burst(int32_t off, int per)
+{
+    aim(off, per);
+    return fetch();
+}
+/* Where the subframe or slot meant to start at `at` does, seconds into the burst. */
+static double start_of(uint32_t at)
+{
+    return ((int32_t)(at - s_air.last) - DELAY) / 16e6;
+}
+/* Moves the epoch by a share of how far off a burst's subframe was. */
+static void follow(uint32_t at, double found, float share)
+{
+    const int32_t d = (int32_t)lrintf((float)((found - start_of(at)) * 16e6) * share);
+    if (d > -80 && d < 80) {
+        s_air.epoch += (uint32_t)d;
+    }
+}
+/* The clocks' difference: the median of the last looks at clear cells. One
+ * burst's own reading is off by up to 3 ppm, and following each one, or
+ * trusting the first, leaves every later search and reading beside its cell. */
+static void ppm_add(float ppm)
+{
+    s_ppms[s_ppm_n++ % PPMS] = ppm;
+    float v[PPMS];
+    const int n = s_ppm_n < PPMS ? s_ppm_n : PPMS;
+    for (int i = 0; i < n; i++) {
+        int j = i;
+        for (; j && v[j - 1] > s_ppms[i]; j--) {
+            v[j] = v[j - 1];
+        }
+        v[j] = s_ppms[i];
+    }
+    s_ppm = (v[n / 2] + v[(n - 1) / 2]) / 2;
+    s_ppm_known = true;
+}
+static void clock_seen(const cl_hit_t *h, double hz, float base_ppm)
+{
+    if (h->pss >= 0.45f && h->sss >= 0.4f) {
+        ppm_add(base_ppm + h->cfo / (float)(hz * 1e-6));
+    }
+}
+
+/* ---- 4G ---- */
+
+static int rate_of(const cl_cell_t *c)
+{
+    return !c->nr && c->nrb > 50 ? 40 : 16;
+}
+/* Where a part's burst starts, from its subframe. */
+static int32_t part_off(int msps, int part)
+{
+    return msps == 16 ? -LEAD : (int32_t)lrintf((float)(cl_lte_part_at[part] * 16e6));
+}
+
+/* Finds the cell's frames: the epoch becomes the start of a subframe 0. */
+static bool lte_find(cl_cell_t *c, int msps)
+{
+    const uint32_t steps = msps == 40 ? 20 : 7, width = msps == 40 ? 4000 : PSS_STEP;
+    const double off = s_ppm * 1e-3 * c->khz;
+    cl_hit_t best = {0};
+    float top = 0;
+    uint32_t at = 0;
+    aim(0, 1);
+    for (uint32_t i = 0; i < 3 * steps; i++) {
+        if (!fetch()) {
+            return false;
+        }
+        const uint32_t t = s_air.last;
+        aim((int32_t)((i + 1) % steps * width), 1);
+        cl_hit_t h;
+        const float v = cl_sync_find(s_iq, msps, off, false, c->pci, &h);
+        if (v > top) {
+            top = v;
+            best = h;
+            at = t;
+        }
+        if (top > 0.2f || (i % steps == steps - 1 && top > (i < steps ? 0.12f : 0.05f))) {
+            break;
+        }
+    }
+    if (top < 0.012f) {
+        return false;
+    }
+    clock_seen(&best, c->khz * 1e3, s_ppm);
+    hold();
+    c->level = best.level;
+    release(true);
+    s_air.epoch =
+        at + DELAY + (uint32_t)lrintf((float)(best.pos * 16 / msps)) - PSS_LTE + (best.half ? 5 * MS : 0);
+    return true;
+}
+
+/* Its master block: the frame number, which sets the epoch, and its width. */
+static bool lte_mib(cl_cell_t *c, int msps, int tries)
+{
+    static const uint8_t WIDTH[3] = {50, 25, 6};
+    /* What each good checksum said: sixteen bits, tried in so many ways, pass
+     * by chance now and then. Two bursts that agree, frame number included, do not. */
+    struct {
+        uint32_t epoch;
+        int burst, nrb, ng, ports;
+    } was[8];
+    int seen = 0;
+    const int part = msps == 40 ? 3 : 0;
+    const uint32_t zero = s_air.epoch;
+    for (int i = 0; i < tries; i++) {
+        if (!burst(part_off(msps, part) + (int32_t)((uint32_t)(i & 3) * FRAME), 4)) {
+            return false;
+        }
+        const uint32_t sf = s_air.want - (uint32_t)part_off(msps, part);
+        for (int w = 0; w < (c->nrb ? 1 : 3); w++) {
+            double found;
+            float snr;
+            s_lte = (cl_lte_t){.pci = c->pci,
+                .nrb = c->nrb && c->nrb <= (msps == 40 ? 110 : 50) ? c->nrb : WIDTH[w],
+                .ports = 4,
+                .msps = msps,
+                .fc = c->khz * 1e3,
+                .ppm = s_ppm,
+                .ppm0 = s_ppm};
+            cl_lte_front(&s_lte, s_iq, CL_BURST, part, 0, start_of(sf), &found, &snr);
+            for (int p = 4; p; p /= 2) {
+                s_lte.ports = p;
+                int nrb, ng, ports;
+                const int sfn = cl_lte_mib(&s_lte, &nrb, &ng, &ports);
+                if (sfn < 0) {
+                    continue;
+                }
+                const uint32_t epoch = sf - stretched(sfn * (int32_t)FRAME);
+                bool again = false;
+                for (int k = 0; k < seen; k++) {
+                    /* The frame numbers start over every CYCLE. */
+                    int32_t d = (int32_t)(epoch - was[k].epoch) % (int32_t)CYCLE;
+                    d = d < 0 ? -d : d;
+                    again |= was[k].burst != i && (d < (int32_t)MS || d > (int32_t)(CYCLE - MS)) &&
+                             was[k].nrb == nrb && was[k].ng == ng && was[k].ports == ports;
+                }
+                if (!again) {
+                    was[seen < 8 ? seen++ : 7] = (typeof(was[0])){epoch, i, nrb, ng, ports};
+                    continue;
+                }
+                s_air.epoch = sf;
+                follow(sf, found, 1);
+                s_air.epoch -= stretched(sfn * (int32_t)FRAME);
+                hold();
+                c->nrb = (uint8_t)nrb;
+                c->ports = (uint8_t)ports;
+                c->ng = (uint8_t)ng;
+                release(true);
+                return true;
+            }
+        }
+    }
+    s_air.epoch = zero;
+    return false;
+}
+
+/* One message: subframe y of the `span` from `first` on, every `per` frames.
+ * `*hint` is where in its window the last one was found. */
+static int lte_message(cl_cell_t *c, int first, int span, int per, int *hint)
+{
+    const bool sib1 = !hint;
+    const int parts = s_air.msps == 40 ? 3 : 1, passes = sib1 ? 14 : span == 40 ? 2 : 3;
+    cl_dci_t d;
+    int hit = -1, got = 0;
+    double found;
+    float snr;
+    s_lte = (cl_lte_t){.pci = c->pci,
+        .nrb = c->nrb,
+        .ports = c->ports,
+        .msps = s_air.msps,
+        .ng = c->ng,
+        .fc = c->khz * 1e3,
+        .ppm = s_ppm,
+        .ppm0 = s_ppm};
+    memset(&s_msg, 0, sizeof s_msg);
+    for (int i = 0; i < passes * span && hit < 0; i++) {
+        const int y = ((hint ? *hint : 0) + i) % span, x = first + y, sf = x % 10;
+        if (!sib1 && sf == 5 && x / 10 % 2 == 0) {
+            continue; /* SIB1's own */
+        }
+        if (!burst(x * (int32_t)MS + part_off(s_air.msps, 0), per)) {
+            return 0;
+        }
+        const uint32_t at = s_air.want - (uint32_t)part_off(s_air.msps, 0);
+        if (cl_lte_front(&s_lte, s_iq, CL_BURST, 0, sf, start_of(at), &found, &snr) > 0.5f) {
+            follow(at, found, 0.5f);
+        }
+        s_lte.turn = sib1 ? 0 : y;
+        if (cl_lte_dci(&s_lte, sf, &d)) {
+            hit = y;
+            s_lte.locked = true;
+            got = cl_lte_msg(&s_lte, sf, &d, &s_msg, s_out);
+        }
+    }
+    if (hit < 0) {
+        return 0;
+    }
+    if (hint) {
+        *hint = hit;
+    }
+    const int x = first + hit;
+    for (int i = 1; i < 36 && !got; i++) {
+        const int part = i % parts;
+        const int32_t o = part_off(s_air.msps, part);
+        if (!burst(x * (int32_t)MS + o, per)) {
+            return 0;
+        }
+        const uint32_t at = s_air.want - (uint32_t)o;
+        if (cl_lte_front(&s_lte, s_iq, CL_BURST, part, x % 10, start_of(at), &found, &snr) > 0.5f && !part) {
+            follow(at, found, 0.5f);
+        }
+        const bool have = !part && cl_lte_dci(&s_lte, x % 10, &d);
+        if (part || have) {
+            got = cl_lte_msg(&s_lte, x % 10, have ? &d : NULL, &s_msg, s_out);
+        }
+    }
+    return got;
+}
+/* SIB1: subframe 5 of every eighth frame, always the same redundancy version. */
+static bool lte_sib1(cl_cell_t *c)
+{
+    const int n = lte_message(c, 5, 1, 8, NULL);
+    return n && cl_rrc_lte_sib1(s_out, n, &s_info);
+}
+
+/* ---- 5G ---- */
+
+/* Finds its block and reads the MIB in it, which sets the epoch. Tuned so
+ * that the co-processor's own leak stays outside the block. */
+static bool nr_find(cl_cell_t *c, int rounds)
+{
+    const uint32_t khz = c->khz - 1920;
+    if (!tune(khz, 16)) {
+        return false;
+    }
+    const double cfo = s_ppm * 1e-3 * c->khz, off = (c->khz - khz) * 1e3 + cfo;
+    aim(0, 2);
+    for (int i = 0; i < 27 * rounds; i++) {
+        if (!fetch()) {
+            return false;
+        }
+        const uint32_t t = s_air.last;
+        aim((i + 1) % 27 * (int32_t)PSS_STEP, 2);
+        cl_hit_t h;
+        cl_nr_mib_t m;
+        if (cl_sync_find(s_iq, 16, off, true, c->pci, &h) < 0.03f) {
+            continue;
+        }
+        clock_seen(&h, c->khz * 1e3, s_ppm);
+        if (!cl_nr_mib(s_iq, CL_BURST, h.pos, c->pci, 128, cfo, &m)) {
+            continue;
+        }
+        static const uint8_t FIRST[4] = {2, 8, 16, 22}; /* TS 38.213 4.1, case A */
+        const int l = FIRST[m.ssb];
+        const uint32_t into = (uint32_t)m.half * 5 * MS + (uint32_t)(l / 14) * MS +
+                              (uint32_t)lrintf((float)(cl_symbol_at(l % 14) * 16e6));
+        s_air.epoch = t + DELAY + (uint32_t)lrintf((float)h.pos) - into - stretched(m.sfn * (int32_t)FRAME);
+        hold();
+        c->level = h.level;
+        c->half = (uint8_t)m.half;
+        c->kssb = (uint8_t)m.kssb;
+        c->coreset = (uint8_t)m.coreset;
+        c->search = (uint8_t)m.search;
+        c->dmrs = (uint8_t)m.dmrs;
+        c->ssb = (uint8_t)m.ssb;
+        /* 48 blocks in one symbol is what this reads (TS 38.213 table 13-1). */
+        c->unread = m.scs30 || m.kssb > 23 || (m.coreset != 6 && m.coreset != 7);
+        release(true);
+        return true;
+    }
+    return false;
+}
+/* Where SIB1 is announced (TS 38.213 table 13-11): slots n0 and n0 + 1 of the
+ * even frames (or odd), at one symbol. */
+static void nr_monitor(const cl_cell_t *c, int *slot, int *sym)
+{
+    static const uint8_t O[16] = {0, 0, 2, 2, 5, 5, 7, 7, 0, 5, 0, 0, 2, 2, 5, 5};
+    static const uint8_t S[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 2, 1, 2};
+    const int i = c->ssb, x = c->search;
+    const int twice = x < 8 && x % 2 ? 1 : x == 8 || x == 9 ? 4 : 2; /* 2 M */
+    *slot = (O[x] + i * twice / 2) % 20;
+    *sym = twice == 1 && i % 2 ? 1 : S[x];
+}
+static uint32_t nr_coreset_khz(const cl_cell_t *c)
+{
+    const int rb = c->coreset == 6 ? 12 : 16;
+    return c->khz - 1800 - 15u * c->kssb - 180u * (unsigned)rb + 4320;
+}
+static cl_nr_t nr_setup(const cl_cell_t *c)
+{
+    cl_nr_t q = {.pci = c->pci, .fc = nr_coreset_khz(c) * 1e3, .ppm = s_ppm, .dmrs = c->dmrs};
+    q.crb = s_info.point_a - (c->coreset == 6 ? 12 : 16);
+    memcpy(q.tda, s_info.tda, sizeof q.tda);
+    memcpy(q.tda_b, s_info.tda_b, sizeof q.tda_b);
+    return q;
+}
+static double nr_start(void)
+{
+    return start_of(s_air.want + LEAD) * 16e6;
+}
+static bool nr_sib1(cl_cell_t *c)
+{
+    int slot, sym, got = 0;
+    bool keep = false;
+    if (!tune(nr_coreset_khz(c), 16)) {
+        return false;
+    }
+    cl_nr_t q = nr_setup(c);
+    nr_monitor(c, &slot, &sym);
+    q.sym = sym;
+    /* It repeats every 16 frames, not always in each second one. Bursts come at
+     * so even a pace that taking just the next could try the same few for
+     * ever: always the soonest of those not tried yet. */
+    uint32_t tried = 0;
+    for (int i = 0; i < 48 && got <= 0; i++) {
+        int32_t off = 0;
+        uint32_t when = 0;
+        int which = -1;
+        for (int k = 0; k < 16; k++) {
+            const int32_t o = (int32_t)(k / 2 * 2) * (int32_t)FRAME + (slot + k % 2) * (int32_t)MS - LEAD;
+            const uint32_t t = tried >> k & 1 ? 0 : soonest(o, 16);
+            if (!(tried >> k & 1) && (which < 0 || (int32_t)(t - when) < 0)) {
+                which = k;
+                when = t;
+                off = o;
+            }
+        }
+        tried |= 1u << which;
+        tried = tried == 0xffff ? 0 : tried;
+        const int s = slot + which % 2;
+        if (!burst(off, 16)) {
+            return false;
+        }
+        cl_nr_dci_t d;
+        got = cl_nr_slot(&q, s_iq, CL_BURST, nr_start(), s % 10, false, keep, &d, s_out);
+        keep |= d.found && !d.si;
+        if (got < 0) {
+            hold();
+            c->unread = true;
+            release(true);
+            return false;
+        }
+    }
+    return got > 0 && cl_rrc_nr_sib1(s_out, got, &s_info);
+}
+static bool nr_message(const cl_cell_t *c, int which)
+{
+    const int first = which * s_info.si_window, span = s_info.si_window;
+    int slot, sym, hit = -1, got = 0;
+    cl_nr_t q = nr_setup(c);
+    nr_monitor(c, &slot, &sym);
+    const bool shared = s_info.osi_sym & 0x80; /* searched where SIB1 is */
+    q.sym = shared ? sym : s_info.osi_sym;
+    for (int i = 0; i < 2 * span && got <= 0; i++) {
+        const int x = first + (hit >= 0 ? hit : i % span);
+        if (shared && (x % 20 - slot + 20) % 20 > 1) {
+            continue;
+        }
+        if (!burst(x * (int32_t)MS - LEAD, s_info.si[which].period)) {
+            return false;
+        }
+        cl_nr_dci_t d;
+        got = cl_nr_slot(&q, s_iq, CL_BURST, nr_start(), x % 10, true, hit >= 0, &d, s_out);
+        if (d.found && d.si) {
+            hit = x - first;
+        }
+        if (got < 0) {
+            return false;
+        }
+    }
+    return got > 0 && cl_rrc_nr_si(s_out, got, &s_info);
+}
+
+/* ---- a cell ---- */
+
+/* The messages worth the time: who is near it, and its power. */
+#define LTE_WANTED (1u << 2 | 1u << 4 | 1u << 5 | 1u << 6 | 1u << 7 | 1u << 24)
+#define NR_WANTED  (1u << 4 | 1u << 5)
+
+static void info_put(cl_cell_t *c)
+{
+    hold();
+    c->info = s_info;
+    release(true);
+}
+/* What to read of a cell: whose it is, and only if 16 MS/s show it whole;
+ * whose it is; or every message. */
+typedef enum {
+    READ_NARROW,
+    READ_NAME,
+    READ_WHOLE
+} read_t;
+static bool cell_read(cl_cell_t *c, read_t what)
+{
+    const bool whole = what == READ_WHOLE;
+    hold();
+    s_st.cell = (int)(c - s_st.cells);
+    if (whole) { /* a search goes on counting its own */
+        s_st.step = 0;
+        s_st.steps = 3;
+        s_st.since_us = esp_timer_get_time();
+    }
+    release(true);
+    memset(&s_info, 0, sizeof s_info);
+    bool ok = false;
+    if (c->nr) {
+        ok = nr_find(c, 2);
+        if (ok && !gone()) {
+            if (whole) {
+                step(1, 3);
+            }
+            ok = !c->unread && nr_sib1(c);
+        }
+    } else {
+        ok = tune(c->khz, rate_of(c)) && lte_find(c, s_air.msps) &&
+             lte_mib(c, s_air.msps, what == READ_NARROW ? 12 : 40);
+        if (what == READ_NARROW && rate_of(c) != s_air.msps) {
+            return false; /* its turn comes with the other wide ones */
+        }
+        if (ok && !gone() && rate_of(c) != s_air.msps) {
+            /* Wider than this rate shows: again from its own. */
+            ok = tune(c->khz, 40) && lte_find(c, 40) && lte_mib(c, 40, 40);
+        }
+        if (ok && !gone()) {
+            if (whole) {
+                step(1, 3);
+            }
+            ok = lte_sib1(c);
+        }
+    }
+    if (gone() || !s_air.s) {
+        return false;
+    }
+    if (!ok) {
+        hold();
+        c->weak = !c->unread;
+        release(true);
+        return false;
+    }
+    info_put(c);
+    bool all = true;
+    if (whole) {
+        const uint32_t want = c->nr ? NR_WANTED : LTE_WANTED;
+        int todo = 0, done = 0, hint = 0;
+        for (int i = 0; i < s_info.si_count; i++) {
+            todo += (s_info.si[i].sibs & want) && !s_info.si[i].on_demand;
+        }
+        for (int i = 0; i < s_info.si_count && !gone() && s_air.s; i++) {
+            const cl_si_t *m = &s_info.si[i];
+            if (!(m->sibs & want) || m->on_demand) {
+                continue;
+            }
+            step(2 + done++, 2 + todo);
+            bool got;
+            if (c->nr) {
+                got = nr_message(c, i);
+            } else {
+                const int n = lte_message(c, i * s_info.si_window, s_info.si_window, m->period, &hint);
+                got = n && cl_rrc_lte_si(s_out, n, &s_info);
+            }
+            all &= got;
+            info_put(c);
+        }
+        if (gone() || !s_air.s) {
+            return false;
+        }
+    }
+    hold();
+    c->weak = !all;
+    c->complete = whole && all;
+    release(true);
+    return all;
+}
+
+/* Its level each second, until something else is asked. */
+static void cell_watch(cl_cell_t *c, bool found)
+{
+    int misses = 0;
+    float shown = c->level;
+    if (!found) {
+        found = c->nr ? nr_find(c, 1) : tune(c->khz, rate_of(c)) && lte_find(c, s_air.msps);
+    }
+    if (gone() || !s_air.s) {
+        return;
+    }
+    const uint32_t khz = c->nr ? nr_coreset_khz(c) : c->khz;
+    while (!gone() && s_air.s) {
+        float level = CL_LEVEL_NONE;
+        if (found) {
+            /* 4G: subframe 0's signals; 5G: its block's, whose place the MIB gave. */
+            static const uint8_t FIRST[4] = {2, 8, 16, 22};
+            const int l = FIRST[c->ssb & 3];
+            const int32_t at = c->nr ? (c->half * 5 + l / 14) * (int32_t)MS +
+                                           (int32_t)lrintf((float)(cl_symbol_at(l % 14) * 16e6))
+                                     : PSS_LTE;
+            if (!tune(khz, rate_of(c)) || !burst(at - 2400, c->nr ? 2 : 1)) {
+                return;
+            }
+            cl_hit_t h;
+            const double off = (c->khz - (double)khz) * 1e3 + s_ppm * 1e-3 * c->khz;
+            if (cl_sync_find(s_iq, s_air.msps, off, c->nr, c->pci, &h) > 0.01f) {
+                const double ticks = h.pos * 16 / s_air.msps + DELAY;
+                follow(s_air.want + 2400, (ticks - DELAY) / 16e6, 0.3f);
+                shown += (h.level - shown) * 0.6f;
+                level = shown;
+                misses = 0;
+            } else if (++misses < 4) {
+                level = shown;
+            }
+        }
+        hold();
+        if (level > CL_LEVEL_NONE) {
+            c->level = level;
+        }
+        if (s_st.history_count == CL_HISTORY) {
+            memmove(s_st.history, s_st.history + 1, (CL_HISTORY - 1) * sizeof(float));
+            s_st.history_count--;
+        }
+        s_st.history[s_st.history_count++] = level;
+        release(true);
+        for (int i = 0; i < 8 && !gone(); i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+    }
+}
+
+/* ---- the search ---- */
+
+static cl_cell_t *cell_for(const cl_hit_t *h)
+{
+    const uint32_t khz = (uint32_t)(h->hz / 1000 + 0.5);
+    for (int i = 0; i < s_st.count; i++) {
+        cl_cell_t *c = &s_st.cells[i];
+        if (c->nr == h->nr && c->pci == h->pci && c->khz + 700 > khz && c->khz < khz + 700) {
+            return c;
+        }
+    }
+    return NULL;
+}
+
+typedef struct {
+    cl_hit_t h;
+    int seen;
+} found_t;
+static found_t s_found[24];
+static int s_found_count;
+
+static void found_add(const cl_hit_t *h)
+{
+    for (int i = 0; i < s_found_count; i++) {
+        found_t *f = &s_found[i];
+        if (f->h.nr == h->nr && f->h.pci == h->pci && fabs(f->h.hz - h->hz) < 7e5) {
+            f->seen++;
+            if (h->pss * h->sss > f->h.pss * f->h.sss) {
+                f->h = *h;
+            }
+            return;
+        }
+    }
+    if (s_found_count < (int)(sizeof s_found / sizeof s_found[0])) {
+        s_found[s_found_count++] = (found_t){*h, 1};
+    }
+}
+
+static float s_spec[64];
+static void spectrum_put(int band, uint32_t khz, int bursts)
+{
+    hold();
+    for (int i = 12; i < 52; i++) {
+        const int at = ((int)khz + (i - 32) * CL_SPEC_KHZ - (int)CL_BAND[band].lo_khz) / CL_SPEC_KHZ;
+        if (at >= 0 && at < CL_SPEC_MAX) {
+            /* The converter's own offset sits in the middle. */
+            const float v = i == 32 || i == 31 ? (s_spec[30] + s_spec[33]) / 2 : s_spec[i];
+            s_st.spec[band][at] = 10 * log10f(v / (float)bursts + 1e-3f);
+        }
+    }
+    release(false);
+}
+
+/* Seen once and not clearly: noise, or a cell so weak that it was luck. Looks
+ * for that one alone, twice through the places it can be in. */
+static bool found_again(found_t *f, uint32_t khz)
+{
+    const int steps = f->h.nr ? 27 : 7, frames = f->h.nr ? 2 : 1;
+    const double off = f->h.hz - khz * 1e3 + s_ppm * 1e-6 * f->h.hz;
+    aim(0, frames);
+    for (int i = 0; i < (f->h.nr ? steps : 2 * steps); i++) {
+        if (!fetch()) {
+            return false;
+        }
+        aim((i + 1) % steps * (int32_t)PSS_STEP, frames);
+        cl_hit_t h;
+        /* Over 1400 bursts without the cell, none passes 0.035. */
+        if (cl_sync_find(s_iq, 16, off, f->h.nr, f->h.pci, &h) > 0.05f) {
+            f->seen++;
+            break;
+        }
+    }
+    return true;
+}
+
+/* 10 MHz around khz. A 4G cell shows every 5 ms and a 5G one every 20: the
+ * bursts walk through both. A quiet window is searched for 4G only once: a 5G
+ * carrier with nobody on it is as quiet as an empty one between its blocks. */
+static bool window(int band, uint32_t khz, bool wide, float *floor_db)
+{
+    enum {
+        ROUND = 7,
+        LTE = 14,
+        ALL = 27
+    };
+    s_found_count = 0;
+    memset(s_spec, 0, sizeof s_spec);
+    if (!tune(khz, 16)) {
+        return false;
+    }
+    aim(0, 2);
+    int lte = LTE;
+    for (int i = 0; i < ALL; i++) {
+        if (!fetch()) {
+            return false;
+        }
+        aim((i + 1) * (int32_t)PSS_STEP, 2);
+        cl_hit_t hits[CL_HITS_MAX];
+        const float ppm = s_ppm;
+        const unsigned what = (i < lte ? CL_4G : 0u) | CL_5G | (wide ? CL_WIDE : 0u);
+        const int k = cl_sync_search(s_iq, khz * 1e3, ppm, what, hits);
+        cl_sync_spectrum(NULL, s_spec, 64);
+        for (int j = 0; j < k; j++) {
+            clock_seen(&hits[j], khz * 1e3, 0);
+            found_add(&hits[j]);
+        }
+        if (i == ROUND - 1 && !s_found_count) {
+            float hi = -99, lo = 99;
+            for (int j = 13; j < 51; j++) {
+                if (j >= 30 && j <= 33) {
+                    continue;
+                }
+                const float v =
+                    10 * log10f((s_spec[j - 1] + s_spec[j] + s_spec[j + 1]) / (3 * ROUND) + 1e-3f);
+                hi = v > hi ? v : hi;
+                lo = v < lo ? v : lo;
+            }
+            *floor_db = lo < *floor_db ? lo : *floor_db;
+            if (hi < *floor_db + 3) {
+                lte = ROUND;
+            }
+        }
+    }
+    spectrum_put(band, khz, ALL);
+    for (int i = 0; i < s_found_count; i++) {
+        if (s_found[i].seen < 2 && s_found[i].h.sss < CL_SSS_SURE && !found_again(&s_found[i], khz)) {
+            return false;
+        }
+    }
+    hold();
+    for (int i = 0; i < s_found_count; i++) {
+        const found_t *f = &s_found[i];
+        if (f->seen < 2 && f->h.sss < CL_SSS_SURE) {
+            continue;
+        }
+        cl_cell_t *c = cell_for(&f->h);
+        if (!c && s_st.count < CL_CELLS_MAX) {
+            c = &s_st.cells[s_st.count++];
+            memset(c, 0, sizeof *c);
+            c->nr = f->h.nr;
+            c->pci = (uint16_t)f->h.pci;
+            c->khz = (uint32_t)(f->h.hz / 1000 + 0.5);
+        }
+        if (c) {
+            c->level = f->h.level;
+        }
+    }
+    release(true);
+    return true;
+}
+
+/* What the last search left. The layout is the struct's own: another size or
+ * version is not read. */
+#define FILE_NAME    "cells.bin"
+#define FILE_VERSION 1u
+typedef struct {
+    uint32_t version, size;
+    int32_t count;
+    float ppm;
+    bool ppm_known, spec_ok[CL_BANDS];
+    float spec[CL_BANDS][CL_SPEC_MAX];
+    cl_cell_t cells[CL_CELLS_MAX];
+} saved_t;
+static saved_t s_saved;
+
+static void save(void)
+{
+    memset(&s_saved, 0, sizeof s_saved);
+    s_saved.version = FILE_VERSION;
+    s_saved.size = sizeof s_saved;
+    s_saved.count = s_st.count;
+    s_saved.ppm = s_ppm;
+    s_saved.ppm_known = s_ppm_known;
+    memcpy(s_saved.spec_ok, s_st.spec_ok, sizeof s_saved.spec_ok);
+    memcpy(s_saved.spec, s_st.spec, sizeof s_saved.spec);
+    memcpy(s_saved.cells, s_st.cells, sizeof s_saved.cells);
+    os_appdata_write(FILE_NAME, &s_saved, sizeof s_saved);
+}
+static void load(void)
+{
+    const int n = os_appdata_read(FILE_NAME, &s_saved, sizeof s_saved);
+    if (n != (int)sizeof s_saved || s_saved.version != FILE_VERSION || s_saved.size != sizeof s_saved ||
+        s_saved.count < 0 || s_saved.count > CL_CELLS_MAX) {
+        return;
+    }
+    if (s_saved.ppm_known) {
+        ppm_add(clipf(s_saved.ppm, 40)); /* one voice among the new ones */
+    }
+    s_st.scanned = true;
+    s_st.count = s_saved.count;
+    memcpy(s_st.spec_ok, s_saved.spec_ok, sizeof s_st.spec_ok);
+    memcpy(s_st.spec, s_saved.spec, sizeof s_st.spec);
+    memcpy(s_st.cells, s_saved.cells, sizeof s_st.cells);
+}
+
+static int windows(int band)
+{
+    return (int)((CL_BAND[band].hi_khz - CL_BAND[band].lo_khz) / 10000);
+}
+static void scan(void)
+{
+    /* 1900 first: in most of the world nothing answers phones there, which
+     * shows how quiet an empty window is. */
+    static const uint8_t ORDER[CL_BANDS] = {1, 0, 2, 3};
+    int total = 0, done = 0;
+    float floor_db = 99;
+    for (int b = 0; b < CL_BANDS; b++) {
+        total += windows(b);
+    }
+    hold();
+    s_st.count = 0;
+    s_st.scanned = false;
+    s_st.naming = false;
+    s_st.since_us = esp_timer_get_time();
+    release(true);
+    /* Nothing at all, on a board never used: perhaps its clock is far off. */
+    for (int wide = 0; wide < 2; wide++) {
+        done = 0;
+        for (int b = 0; b < CL_BANDS; b++) {
+            const int band = ORDER[b];
+            for (int w = 0; w < windows(band); w++) {
+                step(done++, total);
+                if (!window(band, CL_BAND[band].lo_khz + 5000 + 10000 * (uint32_t)w, wide, &floor_db)) {
+                    return;
+                }
+            }
+            hold();
+            s_st.spec_ok[band] = true;
+            release(true);
+        }
+        if (s_st.count || s_ppm_known) {
+            break;
+        }
+    }
+    hold();
+    s_st.scanned = true;
+    s_st.naming = true;
+    release(true);
+    save();
+    /* Whose each one is: first those this rate shows whole, then the wide ones. */
+    done = 0;
+    for (int i = 0; i < s_st.count; i++) {
+        cl_cell_t *c = &s_st.cells[i];
+        step(i, 2 * s_st.count);
+        if (!c->nr) {
+            cell_read(c, READ_NARROW);
+        }
+        if (gone() || !s_air.s) {
+            return;
+        }
+    }
+    int left = 0;
+    for (int i = 0; i < s_st.count; i++) {
+        left += !s_st.cells[i].info.sib1;
+    }
+    for (int rate = 16; rate <= 40; rate += 24) {
+        for (int i = 0; i < s_st.count; i++) {
+            cl_cell_t *c = &s_st.cells[i];
+            if (rate_of(c) != rate || c->info.sib1) {
+                continue;
+            }
+            const int at = s_st.count + done++;
+            if (c->nr || c->nrb > 50) { /* the narrow ones had their turn above */
+                cell_read(c, READ_NAME);
+            } else {
+                hold();
+                c->weak = true;
+                release(true);
+            }
+            if (gone() || !s_air.s) {
+                return;
+            }
+            step(at + 1, s_st.count + left);
+        }
+    }
+    save();
+}
+
+static void measure(int band)
+{
+    for (int w = 0; w < windows(band); w++) {
+        const uint32_t khz = CL_BAND[band].lo_khz + 5000 + 10000 * (uint32_t)w;
+        step(w, windows(band));
+        memset(s_spec, 0, sizeof s_spec);
+        if (!tune(khz, 16)) {
+            return;
+        }
+        aim(0, 1);
+        for (int i = 0; i < 12; i++) {
+            if (!fetch()) {
+                return;
+            }
+            aim((i + 1) * 53000, 1);
+            cl_sync_spectrum(s_iq, s_spec, 64);
+        }
+        spectrum_put(band, khz, 12);
+        hold();
+        release(true);
+    }
+    hold();
+    s_st.spec_ok[band] = true;
+    release(true);
+    save();
+}
+
+static void read_all(void)
+{
+    int count = 0, done = 0;
+    for (int i = 0; i < s_st.count; i++) {
+        count += !s_st.cells[i].complete;
+    }
+    for (int rate = 16; rate <= 40; rate += 24) {
+        for (int i = 0; i < s_st.count; i++) {
+            cl_cell_t *c = &s_st.cells[i];
+            if (c->complete || rate_of(c) != rate) {
+                continue;
+            }
+            hold();
+            s_st.all = true;
+            s_st.all_done = done++;
+            s_st.all_count = count;
+            release(true);
+            cell_read(c, READ_WHOLE);
+            if (gone() || !s_air.s) {
+                return;
+            }
+        }
+    }
+    save();
+}
+
+/* ---- the task ---- */
+
+static void serve(const request_t *r)
+{
+    hold();
+    s_st.job = r->job;
+    s_st.err = CL_OK;
+    s_st.step = s_st.steps = 0;
+    s_st.all = s_st.naming = false;
+    s_st.cell = r->arg;
+    s_st.history_count = 0;
+    release(true);
+    switch (r->job) {
+    case CL_SCAN:
+        scan();
+        break;
+    case CL_READ:
+        if (r->arg < 0) {
+            read_all();
+        } else if (r->arg < s_st.count) {
+            cl_cell_t *c = &s_st.cells[r->arg];
+            bool found = false;
+            if (r->again || !c->complete) {
+                found = cell_read(c, READ_WHOLE);
+                if (!gone() && s_air.s) {
+                    save();
+                }
+            }
+            if (!gone() && s_st.err == CL_OK) {
+                hold();
+                s_st.job = CL_WATCH;
+                release(true);
+                cell_watch(c, found);
+            }
+        }
+        break;
+    case CL_SPECTRUM:
+        measure(r->arg);
+        break;
+    default:
+        break;
+    }
+    if (!gone()) {
+        hold();
+        s_st.job = CL_IDLE;
+        s_st.all = s_st.naming = false;
+        release(true);
+    }
+}
+
+/* The search's second lane runs beside the screen's task, below it. */
+static void (*volatile s_lane)(int lane);
+static void helper(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        xSemaphoreTake(s_work, portMAX_DELAY);
+        if (!s_lane) {
+            break;
+        }
+        s_lane(1);
+        xSemaphoreGive(s_worked);
+    }
+    xSemaphoreGive(s_worked);
+    vTaskDelete(NULL);
+}
+static void both(void (*fn)(int lane))
+{
+    s_lane = fn;
+    xSemaphoreGive(s_work);
+    fn(0);
+    xSemaphoreTake(s_worked, portMAX_DELAY);
+}
+
+static void task(void *arg)
+{
+    (void)arg;
+    int64_t idle_us = esp_timer_get_time();
+    s_mine = 0;
+    while (!s_stop) {
+        if (s_seq != s_mine) {
+            hold();
+            const request_t r = s_req;
+            s_mine = s_seq;
+            release(false);
+            serve(&r);
+            idle_us = esp_timer_get_time();
+        }
+        /* The radio goes back to the others once nobody has asked for a while. */
+        if (s_air.s && esp_timer_get_time() - idle_us > 5000000) {
+            radio_off();
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    radio_off();
+    if (cl_sync_both) {
+        s_lane = NULL;
+        xSemaphoreGive(s_work);
+        xSemaphoreTake(s_worked, portMAX_DELAY);
+    }
+    xSemaphoreGive(s_done);
+    vTaskDelete(NULL);
+}
+
+bool cl_air_start(void)
+{
+    memset(&s_st, 0, sizeof s_st);
+    s_air.s = NULL;
+    s_air.index = -1;
+    s_stop = false;
+    s_seq = 0;
+    s_ppm = 0;
+    s_ppm_known = false;
+    s_ppm_n = 0;
+    s_lock = xSemaphoreCreateMutex();
+    s_done = xSemaphoreCreateBinary();
+    s_work = xSemaphoreCreateBinary();
+    s_worked = xSemaphoreCreateBinary();
+    if (!s_lock || !s_done || !s_work || !s_worked) {
+        s_st.err = CL_NO_MEMORY;
+        return false;
+    }
+    load();
+    /* Without the second one the search is slower, no more. */
+    cl_sync_both = xTaskCreatePinnedToCore(helper, "cells2", 4096, NULL, 1, NULL, 0) == pdPASS ? both : NULL;
+    s_running = xTaskCreatePinnedToCore(task, "cells", 10240, NULL, 2, NULL, 1) == pdPASS;
+    if (!s_running) {
+        s_st.err = CL_NO_MEMORY;
+        if (cl_sync_both) {
+            s_lane = NULL;
+            xSemaphoreGive(s_work);
+            xSemaphoreTake(s_worked, portMAX_DELAY);
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    }
+    s_gen++;
+    return s_running;
+}
+void cl_air_stop(void)
+{
+    if (s_running) {
+        s_stop = true;
+        xSemaphoreTake(s_done, portMAX_DELAY);
+        vTaskDelay(pdMS_TO_TICKS(20)); /* it gives that just before it ends */
+        s_running = false;
+    }
+    if (s_lock) {
+        vSemaphoreDelete(s_lock);
+    }
+    if (s_done) {
+        vSemaphoreDelete(s_done);
+    }
+    if (s_work) {
+        vSemaphoreDelete(s_work);
+    }
+    if (s_worked) {
+        vSemaphoreDelete(s_worked);
+    }
+    s_lock = s_done = s_work = s_worked = NULL;
+}
+static void ask(cl_job_t job, int arg, bool again)
+{
+    if (!s_running) {
+        return;
+    }
+    hold();
+    s_req = (request_t){job, arg, again};
+    /* Shown at once: the task may be in the middle of something. */
+    s_st.job = job;
+    s_st.cell = arg;
+    s_st.err = CL_OK;
+    s_st.step = s_st.steps = 0;
+    s_st.all = job == CL_READ && arg < 0;
+    s_st.since_us = esp_timer_get_time();
+    s_seq++;
+    release(true);
+}
+void cl_air_scan(void)
+{
+    ask(CL_SCAN, 0, false);
+}
+void cl_air_open(int cell, bool again)
+{
+    ask(CL_READ, cell, again);
+}
+void cl_air_read_all(void)
+{
+    ask(CL_READ, -1, false);
+}
+void cl_air_spectrum(int band)
+{
+    ask(CL_SPECTRUM, band, false);
+}
+void cl_air_idle(void)
+{
+    ask(CL_IDLE, 0, false);
+}
+uint32_t cl_air_gen(void)
+{
+    return s_gen;
+}
+void cl_air_copy(cl_state_t *out)
+{
+    if (!s_lock) {
+        *out = s_st;
+        return;
+    }
+    hold();
+    memcpy(out, &s_st, sizeof *out);
+    release(false);
+}
+
+bool cl_cell_span(const cl_cell_t *c, uint32_t *centre_khz, uint32_t *width_khz)
+{
+    if (!c->nr) {
+        *centre_khz = c->khz;
+        *width_khz = c->nrb == 6 ? 1400 : c->nrb * 200u;
+        return c->nrb;
+    }
+    if (!c->info.carrier_rb) {
+        return false;
+    }
+    /* Point A lies under the synchronisation block's lowest common block by
+     * the offset SIB1 gives (TS 38.211 4.4.4.2). */
+    const uint32_t a = c->khz - 1800 - 15u * c->kssb - 180u * c->info.point_a;
+    const uint32_t rb = 12u * c->info.carrier_scs;
+    *centre_khz = a + rb * c->info.carrier_off + rb * c->info.carrier_rb / 2;
+    /* TS 38.101-1 table 5.3.2-1, 15 and 30 kHz */
+    static const struct {
+        uint16_t rb, mhz;
+    } W15[] = {{25, 5}, {52, 10}, {79, 15}, {106, 20}, {133, 25}, {160, 30}, {216, 40}, {270, 50}},
+      W30[] = {{11, 5}, {24, 10}, {38, 15}, {51, 20}, {65, 25}, {78, 30}, {106, 40}, {133, 50}, {162, 60},
+          {217, 80}, {245, 90}, {273, 100}};
+    const bool wide = c->info.carrier_scs == 30;
+    *width_khz = rb * c->info.carrier_rb;
+    for (unsigned i = 0; i < (wide ? sizeof W30 / sizeof W30[0] : sizeof W15 / sizeof W15[0]); i++) {
+        if ((wide ? W30 : W15)[i].rb == c->info.carrier_rb) {
+            *width_khz = (wide ? W30 : W15)[i].mhz * 1000u;
+        }
+    }
+    return true;
+}
