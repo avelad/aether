@@ -5,8 +5,9 @@ USB serial port or Bluetooth LE: browse, copy both ways, rename, delete, and
 install apps. Every client speaks the same protocol: the web page (an app
 store and a file manager, beside the flasher), the command line, and the
 simulator's pseudo-terminal. Nothing on the card is reachable until the person
-allows it **on the device**: by answering a question for the cable, by opening
-the Bluetooth connection screen for Bluetooth.
+allows it **on the device**: by answering a question for the cable (or turning
+that question off in Settings), by opening the Bluetooth connection screen for
+Bluetooth.
 
 The device side is `components/os_filesvc`, a task started at boot
 (`os_filesvc_start()`, after the lock screen exists).
@@ -18,7 +19,7 @@ card and its space, the app API and capabilities, the line rates. Every other
 request but `ACCESS` and `BAUD` is refused until access is granted.
 
 Over the cable, `ACCESS` opens a question on the device, a centred card with
-**Allow** and **Deny**:
+**Allow** and **Deny**, unless it is turned off (below):
 
 - Only the person answers. **Deny** or a tap outside the card is a no. If
   anything else closes the card (the shell starting up, another modal, Esc),
@@ -31,6 +32,14 @@ Over the cable, `ACCESS` opens a question on the device, a centred card with
 - Each request counts as activity, at most once a second, so the screen does
   not time out and lock in the middle of a long copy. The timeout counts again
   from the last request.
+
+**The question can be turned off** in Settings › Storage › Access over USB ›
+Ask for permission. It is on by default and kept in NVS (`filesvc/usb_ask`), so
+a factory reset turns it on again. Off, `ACCESS` over the cable is granted at
+once on an unlocked device: any computer that is plugged in then reads and
+changes the card. A locked device still refuses, and access still ends on a
+lock and after 10 minutes without a request. Turning the question on ends, at
+the next request, access that was granted without it.
 
 **Over Bluetooth, `ACCESS` asks nothing.** The tunnel exists only while the
 person has the connection screen open on the unlocked device, and the peer
@@ -218,8 +227,8 @@ python3 tools/filesvc/filesvc.py rm b.txt
 `manifest.json`, `app.elf` (or the simulator's `app.so`) and `icon.png` to
 `apps/<id>/`, the id from the manifest, in one connection, the manifest last.
 `--port` names the port (default: the only USB serial port there is). The
-first command that needs access asks for it on the screen. A locked device
-refuses that at once, and opening V1's port restarts the board, which comes
+first command that needs access asks for it on the screen, unless Settings
+turns the question off. A locked device refuses that at once, and opening V1's port restarts the board, which comes
 up locked when a lock is set; so the client says so and asks again every 2 s
 for up to 5 minutes, until the device is unlocked. `--baud auto`, the
 default, moves to the fastest rate that answers; `--baud 115200` stays.

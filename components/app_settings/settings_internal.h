@@ -435,6 +435,10 @@ enum {
     D_BLE_UNNAMED,
     D_BLE_VISIBLE,
     D_BLE_VISIBLE_BODY,
+    /* --- the file service's question on the cable, settings_filesvc.c --- */
+    D_USB_ACCESS,
+    D_USB_ASK,
+    D_USB_ASK_NOTE,
     D_COUNT
 };
 
@@ -536,6 +540,9 @@ int settings_rd_bt(void);
 int settings_rd_mesh(void);
 int settings_rd_air(void);
 int settings_rd_trk(void);
+
+/* The card over USB, a group of the storage screen (settings_filesvc.c). */
+void settings_filesvc_section(lv_obj_t *root);
 
 /* --- the vendor tables, built in settings_vendor.c --- */
 void settings_vendor_detail(lv_obj_t *root);
