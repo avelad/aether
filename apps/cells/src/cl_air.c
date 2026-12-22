@@ -126,7 +126,8 @@ static void radio_off(void)
 static void clock_read(uint32_t tick, int64_t us)
 {
     const int32_t past = (int32_t)(tick - s_air.ref);
-    const int64_t due = s_air.ref_us + past / 16, late = us - due;
+    const int64_t due = s_air.ref_us + past / 16;
+    const int64_t late = us - due;
     s_air.ref_us = !s_air.ref_set ? us : due + (late < 100 ? late : 100);
     s_air.ref = tick;
     s_air.ref_set = true;
@@ -197,9 +198,10 @@ static bool tune(uint32_t khz, int msps)
         const os_rf_err_t e = os_rf_open(s_air.index, &c, &s_air.s);
         if (e != OS_RF_OK) {
             s_air.s = NULL;
-            return fail(e == OS_RF_E_BUSY        ? CL_WIFI_ON
-                        : e == OS_RF_E_NO_MEMORY ? CL_NO_MEMORY
-                                                 : CL_RADIO_FAILED);
+            if (e == OS_RF_E_BUSY) {
+                return fail(CL_WIFI_ON);
+            }
+            return fail(e == OS_RF_E_NO_MEMORY ? CL_NO_MEMORY : CL_RADIO_FAILED);
         }
         /* The first burst says what the clock reads: it starts over with each session. */
         s_air.ref_set = false;
@@ -253,7 +255,8 @@ static void aim(int32_t off, int per)
 static bool fetch(void)
 {
     for (int i = 0; i < 4 && s_air.s && !gone(); i++) {
-        const int64_t due = s_air.ref_us + (int32_t)(s_air.want - s_air.ref) / 16, now = esp_timer_get_time();
+        const int64_t due = s_air.ref_us + (int32_t)(s_air.want - s_air.ref) / 16;
+        const int64_t now = esp_timer_get_time();
         if (next(s_air.want, false, (due > now ? due : now) + 250000)) {
             vTaskDelay(1);
             return true;
@@ -324,7 +327,8 @@ static int32_t part_off(int msps, int part)
 /* Finds the cell's frames: the epoch becomes the start of a subframe 0. */
 static bool lte_find(cl_cell_t *c, int msps)
 {
-    const uint32_t steps = msps == 40 ? 20 : 7, width = msps == 40 ? 4000 : PSS_STEP;
+    const uint32_t steps = msps == 40 ? 20 : 7;
+    const uint32_t width = msps == 40 ? 4000 : PSS_STEP;
     const double off = s_ppm * 1e-3 * c->khz;
     cl_hit_t best = {0};
     float top = 0;
@@ -359,16 +363,34 @@ static bool lte_find(cl_cell_t *c, int msps)
     return true;
 }
 
+/* What a master block said: when its frame numbers start, and the cell. */
+typedef struct {
+    uint32_t epoch;
+    int burst, nrb, ng, ports;
+} mib_seen_t;
+
+/* Whether another burst said the same as x. */
+static bool mib_agrees(const mib_seen_t *was, int seen, const mib_seen_t *x)
+{
+    for (int k = 0; k < seen; k++) {
+        /* The frame numbers start over every CYCLE. */
+        int32_t d = (int32_t)(x->epoch - was[k].epoch) % (int32_t)CYCLE;
+        d = d < 0 ? -d : d;
+        if (was[k].burst != x->burst && (d < (int32_t)MS || d > (int32_t)(CYCLE - MS)) &&
+            was[k].nrb == x->nrb && was[k].ng == x->ng && was[k].ports == x->ports) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Its master block: the frame number, which sets the epoch, and its width. */
 static bool lte_mib(cl_cell_t *c, int msps, int tries)
 {
     static const uint8_t WIDTH[3] = {50, 25, 6};
     /* What each good checksum said: sixteen bits, tried in so many ways, pass
      * by chance now and then. Two bursts that agree, frame number included, do not. */
-    struct {
-        uint32_t epoch;
-        int burst, nrb, ng, ports;
-    } was[8];
+    mib_seen_t was[8];
     int seen = 0;
     const int part = msps == 40 ? 3 : 0;
     const uint32_t zero = s_air.epoch;
@@ -390,22 +412,17 @@ static bool lte_mib(cl_cell_t *c, int msps, int tries)
             cl_lte_front(&s_lte, s_iq, CL_BURST, part, 0, start_of(sf), &found, &snr);
             for (int p = 4; p; p /= 2) {
                 s_lte.ports = p;
-                int nrb, ng, ports;
+                int nrb;
+                int ng;
+                int ports;
                 const int sfn = cl_lte_mib(&s_lte, &nrb, &ng, &ports);
                 if (sfn < 0) {
                     continue;
                 }
                 const uint32_t epoch = sf - stretched(sfn * (int32_t)FRAME);
-                bool again = false;
-                for (int k = 0; k < seen; k++) {
-                    /* The frame numbers start over every CYCLE. */
-                    int32_t d = (int32_t)(epoch - was[k].epoch) % (int32_t)CYCLE;
-                    d = d < 0 ? -d : d;
-                    again |= was[k].burst != i && (d < (int32_t)MS || d > (int32_t)(CYCLE - MS)) &&
-                             was[k].nrb == nrb && was[k].ng == ng && was[k].ports == ports;
-                }
-                if (!again) {
-                    was[seen < 8 ? seen++ : 7] = (typeof(was[0])){epoch, i, nrb, ng, ports};
+                const mib_seen_t now = {epoch, i, nrb, ng, ports};
+                if (!mib_agrees(was, seen, &now)) {
+                    was[seen < 8 ? seen++ : 7] = now;
                     continue;
                 }
                 s_air.epoch = sf;
@@ -429,9 +446,12 @@ static bool lte_mib(cl_cell_t *c, int msps, int tries)
 static int lte_message(cl_cell_t *c, int first, int span, int per, int *hint)
 {
     const bool sib1 = !hint;
-    const int parts = s_air.msps == 40 ? 3 : 1, passes = sib1 ? 14 : span == 40 ? 2 : 3;
+    const int parts = s_air.msps == 40 ? 3 : 1;
+    const int si_passes = span == 40 ? 2 : 3;
+    const int passes = sib1 ? 14 : si_passes;
     cl_dci_t d;
-    int hit = -1, got = 0;
+    int hit = -1;
+    int got = 0;
     double found;
     float snr;
     s_lte = (cl_lte_t){.pci = c->pci,
@@ -444,7 +464,9 @@ static int lte_message(cl_cell_t *c, int first, int span, int per, int *hint)
         .ppm0 = s_ppm};
     memset(&s_msg, 0, sizeof s_msg);
     for (int i = 0; i < passes * span && hit < 0; i++) {
-        const int y = ((hint ? *hint : 0) + i) % span, x = first + y, sf = x % 10;
+        const int y = ((hint ? *hint : 0) + i) % span;
+        const int x = first + y;
+        const int sf = x % 10;
         if (!sib1 && sf == 5 && x / 10 % 2 == 0) {
             continue; /* SIB1's own */
         }
@@ -503,7 +525,8 @@ static bool nr_find(cl_cell_t *c, int rounds)
     if (!tune(khz, 16)) {
         return false;
     }
-    const double cfo = s_ppm * 1e-3 * c->khz, off = (c->khz - khz) * 1e3 + cfo;
+    const double cfo = s_ppm * 1e-3 * c->khz;
+    const double off = (c->khz - khz) * 1e3 + cfo;
     aim(0, 2);
     for (int i = 0; i < 27 * rounds; i++) {
         if (!fetch()) {
@@ -546,8 +569,14 @@ static void nr_monitor(const cl_cell_t *c, int *slot, int *sym)
 {
     static const uint8_t O[16] = {0, 0, 2, 2, 5, 5, 7, 7, 0, 5, 0, 0, 2, 2, 5, 5};
     static const uint8_t S[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 2, 1, 2};
-    const int i = c->ssb, x = c->search;
-    const int twice = x < 8 && x % 2 ? 1 : x == 8 || x == 9 ? 4 : 2; /* 2 M */
+    const int i = c->ssb;
+    const int x = c->search;
+    int twice = 2; /* 2 M */
+    if (x < 8 && x % 2) {
+        twice = 1;
+    } else if (x == 8 || x == 9) {
+        twice = 4;
+    }
     *slot = (O[x] + i * twice / 2) % 20;
     *sym = twice == 1 && i % 2 ? 1 : S[x];
 }
@@ -570,7 +599,9 @@ static double nr_start(void)
 }
 static bool nr_sib1(cl_cell_t *c)
 {
-    int slot, sym, got = 0;
+    int slot;
+    int sym;
+    int got = 0;
     bool keep = false;
     if (!tune(nr_coreset_khz(c), 16)) {
         return false;
@@ -615,8 +646,12 @@ static bool nr_sib1(cl_cell_t *c)
 }
 static bool nr_message(const cl_cell_t *c, int which)
 {
-    const int first = which * s_info.si_window, span = s_info.si_window;
-    int slot, sym, hit = -1, got = 0;
+    const int first = which * s_info.si_window;
+    const int span = s_info.si_window;
+    int slot;
+    int sym;
+    int hit = -1;
+    int got = 0;
     cl_nr_t q = nr_setup(c);
     nr_monitor(c, &slot, &sym);
     const bool shared = s_info.osi_sym & 0x80; /* searched where SIB1 is */
@@ -660,6 +695,38 @@ typedef enum {
     READ_NAME,
     READ_WHOLE
 } read_t;
+
+/* The other messages SIB1 lists that say something wanted; false if any was
+ * not read. */
+static bool read_messages(cl_cell_t *c)
+{
+    bool all = true;
+    const uint32_t want = c->nr ? NR_WANTED : LTE_WANTED;
+    int todo = 0;
+    int done = 0;
+    int hint = 0;
+    for (int i = 0; i < s_info.si_count; i++) {
+        todo += (s_info.si[i].sibs & want) && !s_info.si[i].on_demand;
+    }
+    for (int i = 0; i < s_info.si_count && !gone() && s_air.s; i++) {
+        const cl_si_t *m = &s_info.si[i];
+        if (!(m->sibs & want) || m->on_demand) {
+            continue;
+        }
+        step(2 + done++, 2 + todo);
+        bool got;
+        if (c->nr) {
+            got = nr_message(c, i);
+        } else {
+            const int n = lte_message(c, i * s_info.si_window, s_info.si_window, m->period, &hint);
+            got = n && cl_rrc_lte_si(s_out, n, &s_info);
+        }
+        all &= got;
+        info_put(c);
+    }
+    return all;
+}
+
 static bool cell_read(cl_cell_t *c, read_t what)
 {
     const bool whole = what == READ_WHOLE;
@@ -710,27 +777,7 @@ static bool cell_read(cl_cell_t *c, read_t what)
     info_put(c);
     bool all = true;
     if (whole) {
-        const uint32_t want = c->nr ? NR_WANTED : LTE_WANTED;
-        int todo = 0, done = 0, hint = 0;
-        for (int i = 0; i < s_info.si_count; i++) {
-            todo += (s_info.si[i].sibs & want) && !s_info.si[i].on_demand;
-        }
-        for (int i = 0; i < s_info.si_count && !gone() && s_air.s; i++) {
-            const cl_si_t *m = &s_info.si[i];
-            if (!(m->sibs & want) || m->on_demand) {
-                continue;
-            }
-            step(2 + done++, 2 + todo);
-            bool got;
-            if (c->nr) {
-                got = nr_message(c, i);
-            } else {
-                const int n = lte_message(c, i * s_info.si_window, s_info.si_window, m->period, &hint);
-                got = n && cl_rrc_lte_si(s_out, n, &s_info);
-            }
-            all &= got;
-            info_put(c);
-        }
+        all = read_messages(c);
         if (gone() || !s_air.s) {
             return false;
         }
@@ -851,7 +898,8 @@ static void spectrum_put(int band, uint32_t khz, int bursts)
  * for that one alone, twice through the places it can be in. */
 static bool found_again(found_t *f, uint32_t khz)
 {
-    const int steps = f->h.nr ? 27 : 7, frames = f->h.nr ? 2 : 1;
+    const int steps = f->h.nr ? 27 : 7;
+    const int frames = f->h.nr ? 2 : 1;
     const double off = f->h.hz - khz * 1e3 + s_ppm * 1e-6 * f->h.hz;
     aim(0, frames);
     for (int i = 0; i < (f->h.nr ? steps : 2 * steps); i++) {
@@ -867,6 +915,49 @@ static bool found_again(found_t *f, uint32_t khz)
         }
     }
     return true;
+}
+
+/* Whether the window's spectrum, of so many bursts, is flat and near the lowest
+ * floor seen, which it lowers. */
+static bool window_quiet(int bursts, float *floor_db)
+{
+    float hi = -99;
+    float lo = 99;
+    for (int j = 13; j < 51; j++) {
+        if (j >= 30 && j <= 33) {
+            continue;
+        }
+        const float v =
+            10 * log10f((s_spec[j - 1] + s_spec[j] + s_spec[j + 1]) / (3 * (float)bursts) + 1e-3f);
+        hi = v > hi ? v : hi;
+        lo = v < lo ? v : lo;
+    }
+    *floor_db = lo < *floor_db ? lo : *floor_db;
+    return hi < *floor_db + 3;
+}
+
+/* The window's cells that are sure, or were found again, into the list. */
+static void found_put(void)
+{
+    hold();
+    for (int i = 0; i < s_found_count; i++) {
+        const found_t *f = &s_found[i];
+        if (f->seen < 2 && f->h.sss < CL_SSS_SURE) {
+            continue;
+        }
+        cl_cell_t *c = cell_for(&f->h);
+        if (!c && s_st.count < CL_CELLS_MAX) {
+            c = &s_st.cells[s_st.count++];
+            memset(c, 0, sizeof *c);
+            c->nr = f->h.nr;
+            c->pci = (uint16_t)f->h.pci;
+            c->khz = (uint32_t)(f->h.hz / 1000 + 0.5);
+        }
+        if (c) {
+            c->level = f->h.level;
+        }
+    }
+    release(true);
 }
 
 /* 10 MHz around khz. A 4G cell shows every 5 ms and a 5G one every 20: the
@@ -901,18 +992,7 @@ static bool window(int band, uint32_t khz, bool wide, float *floor_db)
             found_add(&hits[j]);
         }
         if (i == ROUND - 1 && !s_found_count) {
-            float hi = -99, lo = 99;
-            for (int j = 13; j < 51; j++) {
-                if (j >= 30 && j <= 33) {
-                    continue;
-                }
-                const float v =
-                    10 * log10f((s_spec[j - 1] + s_spec[j] + s_spec[j + 1]) / (3 * ROUND) + 1e-3f);
-                hi = v > hi ? v : hi;
-                lo = v < lo ? v : lo;
-            }
-            *floor_db = lo < *floor_db ? lo : *floor_db;
-            if (hi < *floor_db + 3) {
+            if (window_quiet(ROUND, floor_db)) {
                 lte = ROUND;
             }
         }
@@ -923,25 +1003,7 @@ static bool window(int band, uint32_t khz, bool wide, float *floor_db)
             return false;
         }
     }
-    hold();
-    for (int i = 0; i < s_found_count; i++) {
-        const found_t *f = &s_found[i];
-        if (f->seen < 2 && f->h.sss < CL_SSS_SURE) {
-            continue;
-        }
-        cl_cell_t *c = cell_for(&f->h);
-        if (!c && s_st.count < CL_CELLS_MAX) {
-            c = &s_st.cells[s_st.count++];
-            memset(c, 0, sizeof *c);
-            c->nr = f->h.nr;
-            c->pci = (uint16_t)f->h.pci;
-            c->khz = (uint32_t)(f->h.hz / 1000 + 0.5);
-        }
-        if (c) {
-            c->level = f->h.level;
-        }
-    }
-    release(true);
+    found_put();
     return true;
 }
 
@@ -998,7 +1060,8 @@ static void scan(void)
     /* 1900 first: in most of the world nothing answers phones there, which
      * shows how quiet an empty window is. */
     static const uint8_t ORDER[CL_BANDS] = {1, 0, 2, 3};
-    int total = 0, done = 0;
+    int total = 0;
+    int done = 0;
     float floor_db = 99;
     for (int b = 0; b < CL_BANDS; b++) {
         total += windows(b);
@@ -1101,7 +1164,8 @@ static void measure(int band)
 
 static void read_all(void)
 {
-    int count = 0, done = 0;
+    int count = 0;
+    int done = 0;
     for (int i = 0; i < s_st.count; i++) {
         count += !s_st.cells[i].complete;
     }

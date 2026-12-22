@@ -618,6 +618,38 @@ static void decrypt_tpl(wm_frame_t *f, const uint8_t *frame, size_t p, size_t n,
     }
 }
 
+/* Opens what the TPL says is encrypted, from p on. False when it stays
+ * unreadable; f->sec says why. */
+static bool open_tpl(wm_frame_t *f, const uint8_t *frame, size_t p, size_t n, const uint8_t *key)
+{
+    if (f->sec_mode == 5 || f->sec_mode == 7) {
+        if (n - p >= 2 && f->data[p] == 0x2F && f->data[p + 1] == 0x2F) {
+            f->sec = WM_PLAIN; /* says encrypted, is not */
+            return true;
+        }
+        const uint8_t *k = key;
+        if (!k && f->sec_mode == 5) {
+            k = wm_layout_diehl_aes(f);
+        }
+        if (k) {
+            decrypt_tpl(f, frame, p, n, k);
+        }
+        if (!key) {
+            f->sec =
+                k && f->sec == WM_DECRYPTED ? WM_PLAIN : WM_ENCRYPTED; /* the maker's own key is no secret */
+        }
+        return f->sec == WM_DECRYPTED || f->sec == WM_PLAIN;
+    }
+    if (f->sec_mode >= 16 && f->addr_own) {
+        return wm_layout_diehl_open(f, frame, n, key);
+    }
+    if (f->sec_mode != 0) {
+        f->sec = WM_UNSUPPORTED;
+        return false;
+    }
+    return true;
+}
+
 bool wm_frame_parse(const uint8_t *frame, size_t n, const uint8_t *key, wm_frame_t *f)
 {
     memset(f, 0, sizeof *f);
@@ -673,27 +705,7 @@ bool wm_frame_parse(const uint8_t *frame, size_t n, const uint8_t *key, wm_frame
         }
         return true;
     }
-    if (f->sec_mode == 5 || f->sec_mode == 7) {
-        if (n - p >= 2 && f->data[p] == 0x2F && f->data[p + 1] == 0x2F) {
-            f->sec = WM_PLAIN; /* says encrypted, is not */
-        } else {
-            const uint8_t *k = key ? key : f->sec_mode == 5 ? wm_layout_diehl_aes(f) : NULL;
-            if (k) {
-                decrypt_tpl(f, frame, p, n, k);
-            }
-            if (!key) {
-                f->sec = k && f->sec == WM_DECRYPTED ? WM_PLAIN : WM_ENCRYPTED; /* the maker's own key is no secret */
-            }
-            if (f->sec != WM_DECRYPTED && f->sec != WM_PLAIN) {
-                return true;
-            }
-        }
-    } else if (f->sec_mode >= 16 && f->addr_own) {
-        if (!wm_layout_diehl_open(f, frame, n, key)) {
-            return true;
-        }
-    } else if (f->sec_mode != 0) {
-        f->sec = WM_UNSUPPORTED;
+    if (!open_tpl(f, frame, p, n, key)) {
         return true;
     }
     const bool compact = f->tpl_ci == 0x73 || f->tpl_ci == 0x7B || f->tpl_ci == 0x79;

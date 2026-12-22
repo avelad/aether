@@ -12,6 +12,7 @@
 #undef malloc /* the firmware tracks an app's calloc too */
 #define malloc(n) calloc(1, (n))
 
+// NOLINTBEGIN(bugprone-suspicious-include): one unit of verbatim files, as the comment above says
 #include "../../../libraries/flipper-weather-station/protocols/acurite_592txr.c"
 #undef TAG
 #include "../../../libraries/flipper-weather-station/protocols/acurite_5n1.c"
@@ -64,3 +65,4 @@
 #undef TAG
 #include "../../../libraries/flipper-weather-station/protocols/ws_generic.c"
 #undef TAG
+// NOLINTEND(bugprone-suspicious-include)

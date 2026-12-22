@@ -31,123 +31,140 @@ typedef struct {
     float pm;
 } path_t; /* node of size 2^s at offset 2^s */
 static path_t s_paths[LST];
-static int polar_dec(const float *ch, const uint8_t *info, int K, uint8_t (*res)[72])
+/* The next bit's likelihood: down the tree from the node phase ph turns at. */
+static void polar_llr(path_t *q, const float *ch, int ph)
 {
-    path_t *P = s_paths;
-    int np = 1, ni = 0;
-    P[0].pm = 0;
-    for (int ph = 0; ph < 512; ph++) {
-        const int t = ph ? low_zeros(ph) : 9;
-        for (int p = 0; p < np; p++) {
-            path_t *q = &P[p];
-            int s = t;
-            if (ph) {
-                const float *up = s == 8 ? ch : q->l + (2 << s);
-                const int h = 1 << s;
-                float *o = q->l + h;
-                const uint8_t *c = q->c + h;
-                for (int i = 0; i < h; i++) {
-                    o[i] = up[i + h] + (c[i] ? -up[i] : up[i]);
-                }
-            }
-            for (s = s - 1; s >= 0; s--) {
-                const float *up = s == 8 ? ch : q->l + (2 << s);
-                const int h = 1 << s;
-                float *o = q->l + h;
-                for (int i = 0; i < h; i++) {
-                    const float a = up[i], b = up[i + h], x = fabsf(a), y = fabsf(b), m = x < y ? x : y;
-                    o[i] = (a < 0) != (b < 0) ? -m : m;
-                }
-            }
-        }
-        uint8_t dec[LST];
-        if (!info[ph]) {
-            for (int p = 0; p < np; p++) {
-                const float a = P[p].l[1];
-                if (a < 0) {
-                    P[p].pm -= a;
-                }
-                dec[p] = 0;
-            }
-        } else {
-            float c[2 * LST];
-            int o[2 * LST];
-            const int m = 2 * np;
-            for (int p = 0; p < np; p++) {
-                const float a = P[p].l[1];
-                c[p] = P[p].pm + (a < 0 ? -a : 0);
-                c[p + np] = P[p].pm + (a > 0 ? a : 0);
-            }
-            for (int i = 0; i < m; i++) {
-                int j = i;
-                while (j && c[o[j - 1]] > c[i]) {
-                    o[j] = o[j - 1];
-                    j--;
-                }
-                o[j] = i;
-            }
-            const int keep = m < LST ? m : LST;
-            int8_t own[LST];
-            memset(own, -1, sizeof own);
-            int todo[LST], nt = 0;
-            float pm[LST];
-            for (int i = 0; i < keep; i++) {
-                const int p = o[i] % np;
-                if (own[p] < 0) {
-                    own[p] = i;
-                } else {
-                    todo[nt++] = i;
-                }
-            }
-            int fr = 0;
-            for (int i = 0; i < nt; i++) {
-                while (fr < np && own[fr] >= 0) {
-                    fr++;
-                }
-                const int src = o[todo[i]] % np;
-                memcpy(&P[fr], &P[src], sizeof(path_t));
-                own[fr] = todo[i];
-                fr++;
-            }
-            np = keep;
-            for (int p = 0; p < np; p++) {
-                const int i = own[p];
-                pm[p] = c[o[i]];
-                dec[p] = o[i] >= m / 2;
-            }
-            for (int p = 0; p < np; p++) {
-                P[p].pm = pm[p];
-                P[p].u[ni] = dec[p];
-            }
-            ni++;
-        }
-        for (int p = 0; p < np; p++) {
-            uint8_t cur[512];
-            cur[0] = dec[p];
-            int s = 0;
-            uint8_t *c = P[p].c;
-            while ((ph >> s) & 1) {
-                const int h = 1 << s;
-                memcpy(cur + h, cur, h);
-                for (int i = 0; i < h; i++) {
-                    cur[i] = c[h + i] ^ cur[h + i];
-                }
-                s++;
-            }
-            if (s < 9) {
-                memcpy(c + (1 << s), cur, 1 << s);
-            }
+    int s = ph ? low_zeros(ph) : 9;
+    if (ph) {
+        const float *up = s == 8 ? ch : q->l + (2 << s);
+        const int h = 1 << s;
+        float *o = q->l + h;
+        const uint8_t *c = q->c + h;
+        for (int i = 0; i < h; i++) {
+            o[i] = up[i + h] + (c[i] ? -up[i] : up[i]);
         }
     }
-    int o[LST];
-    for (int i = 0; i < np; i++) {
+    for (s = s - 1; s >= 0; s--) {
+        const float *up = s == 8 ? ch : q->l + (2 << s);
+        const int h = 1 << s;
+        float *o = q->l + h;
+        for (int i = 0; i < h; i++) {
+            const float a = up[i];
+            const float b = up[i + h];
+            const float x = fabsf(a);
+            const float y = fabsf(b);
+            const float m = x < y ? x : y;
+            o[i] = (a < 0) != (b < 0) ? -m : m;
+        }
+    }
+}
+/* The places of v's n values from the smallest up. */
+static void order(const float *v, int n, int *o)
+{
+    for (int i = 0; i < n; i++) {
         int j = i;
-        while (j && P[o[j - 1]].pm > P[i].pm) {
+        while (j && v[o[j - 1]] > v[i]) {
             o[j] = o[j - 1];
             j--;
         }
         o[j] = i;
     }
+}
+/* Information bit ni both ways in each of np paths, the best LST kept. dec: the
+ * bit each took. Returns how many there are now. */
+static int polar_fork(path_t *P, int np, int ni, uint8_t *dec)
+{
+    float c[2 * LST];
+    int o[2 * LST];
+    const int m = 2 * np;
+    for (int p = 0; p < np; p++) {
+        const float a = P[p].l[1];
+        c[p] = P[p].pm + (a < 0 ? -a : 0);
+        c[p + np] = P[p].pm + (a > 0 ? a : 0);
+    }
+    order(c, m, o);
+    const int keep = m < LST ? m : LST;
+    int8_t own[LST];
+    memset(own, -1, sizeof own);
+    int todo[LST];
+    int nt = 0;
+    for (int i = 0; i < keep; i++) {
+        const int p = o[i] % np;
+        if (own[p] < 0) {
+            own[p] = i;
+        } else {
+            todo[nt++] = i;
+        }
+    }
+    int fr = 0;
+    for (int i = 0; i < nt; i++) {
+        while (fr < np && own[fr] >= 0) {
+            fr++;
+        }
+        const int src = o[todo[i]] % np;
+        memcpy(&P[fr], &P[src], sizeof(path_t));
+        own[fr] = todo[i];
+        fr++;
+    }
+    for (int p = 0; p < keep; p++) {
+        const int i = own[p];
+        dec[p] = o[i] >= m / 2;
+        P[p].pm = c[o[i]];
+        P[p].u[ni] = dec[p];
+    }
+    return keep;
+}
+/* Phase ph's bit, back up the tree. */
+static void polar_bit(path_t *q, int ph, uint8_t bit)
+{
+    uint8_t cur[512];
+    cur[0] = bit;
+    int s = 0;
+    uint8_t *c = q->c;
+    while ((ph >> s) & 1) {
+        const int h = 1 << s;
+        memcpy(cur + h, cur, h);
+        for (int i = 0; i < h; i++) {
+            cur[i] = c[h + i] ^ cur[h + i];
+        }
+        s++;
+    }
+    if (s < 9) {
+        memcpy(c + (1 << s), cur, 1 << s);
+    }
+}
+
+static int polar_dec(const float *ch, const uint8_t *info, int K, uint8_t (*res)[72])
+{
+    path_t *P = s_paths;
+    int np = 1;
+    int ni = 0;
+    P[0].pm = 0;
+    for (int ph = 0; ph < 512; ph++) {
+        for (int p = 0; p < np; p++) {
+            polar_llr(&P[p], ch, ph);
+        }
+        uint8_t dec[LST] = {0};
+        if (info[ph]) {
+            np = polar_fork(P, np, ni++, dec);
+        } else {
+            for (int p = 0; p < np; p++) {
+                const float a = P[p].l[1];
+                if (a < 0) {
+                    P[p].pm -= a;
+                }
+            }
+        }
+        for (int p = 0; p < np; p++) {
+            polar_bit(&P[p], ph, dec[p]);
+        }
+    }
+    float pm[LST];
+    int o[LST];
+    for (int i = 0; i < np; i++) {
+        pm[i] = P[i].pm;
+    }
+    order(pm, np, o);
     for (int i = 0; i < np; i++) {
         memcpy(res[i], P[o[i]].u, K);
     }
@@ -158,8 +175,10 @@ bool cl_polar_msg(const float *e, int E, int K, bool dci_crc, uint8_t *out)
     enum {
         N = 512
     };
-    static float y[N], d[N];
-    static uint8_t info[N], res[LST][72];
+    static float y[N];
+    static float d[N];
+    static uint8_t info[N];
+    static uint8_t res[LST][72];
     static uint16_t J[N];
     uint8_t pi[72];
     int np = 0;
@@ -224,9 +243,49 @@ bool cl_polar_msg(const float *e, int E, int K, bool dci_crc, uint8_t *out)
     return false;
 }
 /* ---- LDPC, base graph 2 (CL_TS 38.212 5.3.2), layered normalised min-sum ---- */
+/* One row of the base graph: its n blocks at c[], turned by s[]. m: what the
+ * row said of each bit the last time. */
+static void ldpc_row(float *L, float *m, const int *c, const int *s, int n, int Z)
+{
+    for (int z = 0; z < Z; z++) {
+        float q[12];
+        float m1 = 1e9f;
+        float m2 = 1e9f;
+        int at = 0;
+        int sg = 0;
+        float *p[12];
+        for (int j = 0; j < n; j++) {
+            int i = z + s[j];
+            if (i >= Z) {
+                i -= Z;
+            }
+            p[j] = &L[c[j] + i];
+            q[j] = *p[j] - m[j * Z + z];
+            const float v = fabsf(q[j]);
+            sg ^= q[j] < 0;
+            if (v < m1) {
+                m2 = m1;
+                m1 = v;
+                at = j;
+            } else if (v < m2) {
+                m2 = v;
+            }
+        }
+        m1 *= .75f;
+        m2 *= .75f;
+        for (int j = 0; j < n; j++) {
+            const float v = j == at ? m2 : m1;
+            const float w = (sg ^ (q[j] < 0)) ? -v : v;
+            m[j * Z + z] = w;
+            *p[j] = q[j] + w;
+        }
+    }
+}
+
 int cl_ldpc(const float *y, int ny, int B, int A, int Z, uint8_t *out)
 {
-    static float L[52 * 384], M[200 * 384];
+    static float L[52 * 384];
+    static float M[200 * 384];
     static const uint8_t odd[8] = {1, 3, 5, 7, 9, 11, 13, 15};
     int a = Z;
     while (!(a & 1)) {
@@ -247,43 +306,16 @@ int cl_ldpc(const float *y, int ny, int B, int A, int Z, uint8_t *out)
     for (int it = 1; it <= 40; it++) {
         float *m = M;
         for (int r = 0; r < 42; r++) {
-            int c[12], s[12], n = 0;
+            int c[12];
+            int s[12];
+            int n = 0;
             for (int j = 0; j < 52; j++) {
                 if (T[r * 52 + j] != 65535) {
                     c[n] = j * Z;
                     s[n++] = T[r * 52 + j] % Z;
                 }
             }
-            for (int z = 0; z < Z; z++) {
-                float q[12], m1 = 1e9f, m2 = 1e9f;
-                int at = 0, sg = 0;
-                float *p[12];
-                for (int j = 0; j < n; j++) {
-                    int i = z + s[j];
-                    if (i >= Z) {
-                        i -= Z;
-                    }
-                    p[j] = &L[c[j] + i];
-                    q[j] = *p[j] - m[j * Z + z];
-                    const float v = fabsf(q[j]);
-                    sg ^= q[j] < 0;
-                    if (v < m1) {
-                        m2 = m1;
-                        m1 = v;
-                        at = j;
-                    } else if (v < m2) {
-                        m2 = v;
-                    }
-                }
-                m1 *= .75f;
-                m2 *= .75f;
-                for (int j = 0; j < n; j++) {
-                    const float v = j == at ? m2 : m1;
-                    const float w = (sg ^ (q[j] < 0)) ? -v : v;
-                    m[j * Z + z] = w;
-                    *p[j] = q[j] + w;
-                }
-            }
+            ldpc_row(L, m, c, s, n, Z);
             m += n * Z;
         }
         int any = 0;
@@ -298,9 +330,56 @@ int cl_ldpc(const float *y, int ny, int B, int A, int Z, uint8_t *out)
     return 0;
 }
 /* ---- tail-biting convolutional code, rate 1/3 (CL_TS 36.212 5.1.3.1) ---- */
+/* The three bits the coder sends for each state and input. */
+static const uint8_t *conv_out(void)
+{
+    static uint8_t out[128];
+    static bool rdy;
+    if (!rdy) {
+        for (int s = 0; s < 128; s++) {
+            static const uint8_t P[3] = {0133, 0171, 0165};
+            out[s] = 0;
+            for (int i = 0; i < 3; i++) {
+                out[s] |= parity(s & P[i]) << i;
+            }
+        }
+        rdy = true;
+    }
+    return out;
+}
+/* One step of the Viterbi: pm, each state's metric; br, each output's. Returns
+ * which of its two ways into each state won. */
+static uint64_t conv_step(float *pm, const float *br, const uint8_t *out)
+{
+    float nw[64];
+    uint64_t w = 0;
+    float mx = -1e30f;
+    for (int d = 0; d < 64; d++) {
+        const int u = d >> 5;
+        const int s0 = (d & 31) << 1;
+        const float x = pm[s0] + br[out[u << 6 | s0]];
+        const float y = pm[s0 | 1] + br[out[u << 6 | s0 | 1]];
+        if (y > x) {
+            nw[d] = y;
+            w |= 1ull << d;
+        } else {
+            nw[d] = x;
+        }
+        if (nw[d] > mx) {
+            mx = nw[d];
+        }
+    }
+    for (int d = 0; d < 64; d++) {
+        pm[d] = nw[d] - mx;
+    }
+    return w;
+}
+
 int cl_conv_msg(const float *e, int E, int size, uint8_t *b)
 {
-    const int K = size + 16, Rw = (K + 31) / 32, nd = 32 * Rw - K;
+    const int K = size + 16;
+    const int Rw = (K + 31) / 32;
+    const int nd = 32 * Rw - K;
     static float a[3][64];
     uint8_t ix[64];
     int m = 0;
@@ -322,19 +401,8 @@ int cl_conv_msg(const float *e, int E, int size, uint8_t *b)
             }
         }
     }
-    static uint8_t out[128];
-    static bool rdy;
-    if (!rdy) {
-        for (int s = 0; s < 128; s++) {
-            static const uint8_t P[3] = {0133, 0171, 0165};
-            out[s] = 0;
-            for (int i = 0; i < 3; i++) {
-                out[s] |= parity(s & P[i]) << i;
-            }
-        }
-        rdy = true;
-    }
-    float pm[64] = {0}, nw[64];
+    const uint8_t *out = conv_out();
+    float pm[64] = {0};
     static uint64_t tb[3 * 64];
     for (int t = 0; t < 3 * K; t++) {
         float br[8];
@@ -343,25 +411,7 @@ int cl_conv_msg(const float *e, int E, int size, uint8_t *b)
             br[v] =
                 (v & 1 ? -a[0][i] : a[0][i]) + (v & 2 ? -a[1][i] : a[1][i]) + (v & 4 ? -a[2][i] : a[2][i]);
         }
-        uint64_t w = 0;
-        float mx = -1e30f;
-        for (int d = 0; d < 64; d++) {
-            const int u = d >> 5, s0 = (d & 31) << 1;
-            const float x = pm[s0] + br[out[u << 6 | s0]], y = pm[s0 | 1] + br[out[u << 6 | s0 | 1]];
-            if (y > x) {
-                nw[d] = y;
-                w |= 1ull << d;
-            } else {
-                nw[d] = x;
-            }
-            if (nw[d] > mx) {
-                mx = nw[d];
-            }
-        }
-        for (int d = 0; d < 64; d++) {
-            pm[d] = nw[d] - mx;
-        }
-        tb[t] = w;
+        tb[t] = conv_step(pm, br, out);
     }
     int s = 0;
     for (int d = 1; d < 64; d++) {
@@ -384,7 +434,11 @@ int cl_conv_msg(const float *e, int E, int size, uint8_t *b)
 /* ---- cl_turbo code (CL_TS 36.212 5.1.3.2, 5.1.4.1) ---- */
 void cl_turbo_soft(const float *e, int E, int K, int rv, float (*acc)[CL_TURBO_MAX])
 {
-    const int D = K + 4, Rw = (D + 31) / 32, Kp = 32 * Rw, nd = Kp - D, Nc = 3 * Kp;
+    const int D = K + 4;
+    const int Rw = (D + 31) / 32;
+    const int Kp = 32 * Rw;
+    const int nd = Kp - D;
+    const int Nc = 3 * Kp;
     static int16_t w[3 * 2272];
     for (int k = 0; k < Kp; k++) {
         const int i = (CL_TPERM[k / Rw] + 32 * (k % Rw));
@@ -408,82 +462,110 @@ void cl_turbo_soft(const float *e, int E, int K, int rv, float (*acc)[CL_TURBO_M
         }
     }
 }
+/* The turbo code's trellis: where each state goes on each bit, and the parity
+ * it sends. */
+static uint8_t s_next[8][2];
+static uint8_t s_par[8][2];
+static void trellis(void)
+{
+    static bool ready;
+    if (ready) {
+        return;
+    }
+    ready = true;
+    for (int q = 0; q < 8; q++) {
+        for (int u = 0; u < 2; u++) {
+            const int s1 = q >> 2 & 1;
+            const int s2 = q >> 1 & 1;
+            const int s3 = q & 1;
+            const int a = u ^ s2 ^ s3;
+            s_next[q][u] = a << 2 | s1 << 1 | s2;
+            s_par[q][u] = a ^ s1 ^ s3;
+        }
+    }
+}
+/* One step forward: a, the states' metrics; b, the next ones'. x and y: half
+ * the likelihoods of the bit and its parity. */
+static void bcjr_ahead(const float *a, float *b, float x, float y)
+{
+    float mx = -1e30f;
+    for (int q = 0; q < 8; q++) {
+        b[q] = -1e9f;
+    }
+    for (int q = 0; q < 8; q++) {
+        for (int u = 0; u < 2; u++) {
+            const float v = a[q] + (u ? -x : x) + (s_par[q][u] ? -y : y);
+            if (v > b[s_next[q][u]]) {
+                b[s_next[q][u]] = v;
+            }
+        }
+    }
+    for (int q = 0; q < 8; q++) {
+        if (b[q] > mx) {
+            mx = b[q];
+        }
+    }
+    for (int q = 0; q < 8; q++) {
+        b[q] -= mx;
+    }
+}
+/* One step back over B, a being the metrics forward. Returns the bit's
+ * likelihood. */
+static float bcjr_back(const float *a, float *B, float x, float y)
+{
+    float m[2] = {-1e30f, -1e30f};
+    float C[8];
+    float mx = -1e30f;
+    for (int q = 0; q < 8; q++) {
+        C[q] = -1e30f;
+        for (int u = 0; u < 2; u++) {
+            const float v = B[s_next[q][u]] + (u ? -x : x) + (s_par[q][u] ? -y : y);
+            if (v > C[q]) {
+                C[q] = v;
+            }
+            if (a[q] + v > m[u]) {
+                m[u] = a[q] + v;
+            }
+        }
+        if (C[q] > mx) {
+            mx = C[q];
+        }
+    }
+    for (int q = 0; q < 8; q++) {
+        B[q] = C[q] - mx;
+    }
+    return m[0] - m[1];
+}
+
 static void bcjr(const float *s, const float *z, const float *la, int K, float *L)
 {
     static float A[CL_TURBO_MAX + 4][8];
-    static bool ready;
-    static uint8_t nx[8][2], pa[8][2];
-    if (!ready) {
-        ready = true;
-        for (int q = 0; q < 8; q++) {
-            for (int u = 0; u < 2; u++) {
-                const int s1 = q >> 2 & 1, s2 = q >> 1 & 1, s3 = q & 1, a = u ^ s2 ^ s3;
-                nx[q][u] = a << 2 | s1 << 1 | s2;
-                pa[q][u] = a ^ s1 ^ s3;
-            }
-        }
-    }
+    trellis();
     const int N = K + 3;
-    for (int q = 0; q < 8; q++) {
-        A[0][q] = q ? -1e9f : 0;
-    }
-    for (int t = 0; t < N; t++) {
-        const float x = .5f * (s[t] + (t < K ? la[t] : 0)), y = .5f * z[t];
-        float *b = A[t + 1], mx = -1e30f;
-        for (int q = 0; q < 8; q++) {
-            b[q] = -1e9f;
-        }
-        for (int q = 0; q < 8; q++) {
-            for (int u = 0; u < 2; u++) {
-                const float v = A[t][q] + (u ? -x : x) + (pa[q][u] ? -y : y);
-                if (v > b[nx[q][u]]) {
-                    b[nx[q][u]] = v;
-                }
-            }
-        }
-        for (int q = 0; q < 8; q++) {
-            if (b[q] > mx) {
-                mx = b[q];
-            }
-        }
-        for (int q = 0; q < 8; q++) {
-            b[q] -= mx;
-        }
-    }
     float B[8];
     for (int q = 0; q < 8; q++) {
-        B[q] = q ? -1e9f : 0;
+        A[0][q] = q ? -1e9f : 0;
+        B[q] = A[0][q];
+    }
+    for (int t = 0; t < N; t++) {
+        bcjr_ahead(A[t], A[t + 1], .5f * (s[t] + (t < K ? la[t] : 0)), .5f * z[t]);
     }
     for (int t = N - 1; t >= 0; t--) {
-        const float x = .5f * (s[t] + (t < K ? la[t] : 0)), y = .5f * z[t];
-        float m[2] = {-1e30f, -1e30f}, C[8], mx = -1e30f;
-        for (int q = 0; q < 8; q++) {
-            C[q] = -1e30f;
-            for (int u = 0; u < 2; u++) {
-                const float v = B[nx[q][u]] + (u ? -x : x) + (pa[q][u] ? -y : y);
-                if (v > C[q]) {
-                    C[q] = v;
-                }
-                if (A[t][q] + v > m[u]) {
-                    m[u] = A[t][q] + v;
-                }
-            }
-            if (C[q] > mx) {
-                mx = C[q];
-            }
-        }
-        for (int q = 0; q < 8; q++) {
-            B[q] = C[q] - mx;
-        }
+        const float l = bcjr_back(A[t], B, .5f * (s[t] + (t < K ? la[t] : 0)), .5f * z[t]);
         if (t < K) {
-            L[t] = m[0] - m[1];
+            L[t] = l;
         }
     }
 }
 int cl_turbo(float (*d)[CL_TURBO_MAX], int A, int K, uint8_t *out)
 {
-    static float xs[CL_TURBO_MAX], xi[CL_TURBO_MAX], z1[CL_TURBO_MAX], z2[CL_TURBO_MAX], la[CL_TURBO_MAX],
-        lb[CL_TURBO_MAX], L[CL_TURBO_MAX];
+    static float xs[CL_TURBO_MAX];
+    static float xi[CL_TURBO_MAX];
+    static float z1[CL_TURBO_MAX];
+    static float z2[CL_TURBO_MAX];
+    static float la[CL_TURBO_MAX];
+    static float lb[CL_TURBO_MAX];
+    static float L[CL_TURBO_MAX];
     static uint16_t pi[CL_TURBO_MAX];
     int ix = 0;
     while (CL_CB[ix] != K) {

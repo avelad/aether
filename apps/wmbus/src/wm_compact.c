@@ -80,8 +80,7 @@ static int value_len(uint8_t dif, const uint8_t *d, size_t left)
     if (left == 0 || d[0] >= 0xF0) {
         return -1;
     }
-    const int l = d[0];
-    return 1 + (l >= 0xE0 ? l - 0xE0 : l >= 0xD0 ? l - 0xD0 : l >= 0xC0 ? l - 0xC0 : l);
+    return 1 + d[0] - wm_lvar_base(d[0]);
 }
 
 static bool filler(const uint8_t *d, size_t from, size_t to)
@@ -97,7 +96,8 @@ static bool filler(const uint8_t *d, size_t from, size_t to)
  * that fill its last block are neither data nor in the full frame's CRC. */
 static size_t rebuild(const format_t *t, const uint8_t *d, size_t n, size_t enc, uint8_t *out, size_t cap)
 {
-    size_t o = 0, at = 0;
+    size_t o = 0;
+    size_t at = 0;
     for (size_t h = 0; h < t->len && at < n;) {
         if (at < enc && filler(d, at, enc)) {
             at = enc;

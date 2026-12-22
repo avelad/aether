@@ -140,7 +140,10 @@ static void on_tpms(const TpmsFrame *f, void *context)
     r.channel = SN_NONE_U8;
     r.humidity = SN_NONE_U8;
     r.button = SN_NONE_U8;
-    r.battery_low = (f->have & TPMS_HAS_BATTERY) ? ((f->have & TPMS_BATTERY_LOW) ? 1 : 0) : SN_NONE_U8;
+    r.battery_low = SN_NONE_U8;
+    if (f->have & TPMS_HAS_BATTERY) {
+        r.battery_low = (f->have & TPMS_BATTERY_LOW) ? 1 : 0;
+    }
     r.has_pressure = (f->have & TPMS_HAS_PRESSURE) != 0;
     r.pressure_bar = r.has_pressure ? (float)f->pressure_kpa_x100 / 10000.0f : 0.0f;
     r.has_temp = (f->have & TPMS_HAS_TEMP) != 0;

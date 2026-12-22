@@ -72,7 +72,8 @@ static void extensions(rd_t *r, ext_fn fn, cl_info_t *o)
         if (!there[i]) {
             continue;
         }
-        const int bits = 8 * octets(r), from = r->i;
+        const int bits = 8 * octets(r);
+        const int from = r->i;
         skip(r, bits);
         if (fn && !r->bad) {
             rd_t g = {r->b, from + bits, from, false};
@@ -111,7 +112,10 @@ uint32_t cl_earfcn_khz(uint32_t earfcn, uint16_t *band)
 /* TS 38.104 table 5.4.2.1-1. */
 uint32_t cl_nrarfcn_khz(uint32_t arfcn)
 {
-    return arfcn < 600000 ? arfcn * 5 : arfcn < 2016667 ? 3000000 + (arfcn - 600000) * 15 : 0;
+    if (arfcn < 600000) {
+        return arfcn * 5;
+    }
+    return arfcn < 2016667 ? 3000000 + (arfcn - 600000) * 15 : 0;
 }
 uint16_t cl_band_of(uint32_t khz, bool nr)
 {
@@ -275,9 +279,12 @@ static void sib2_ext(rd_t *r, int group, cl_info_t *o)
 }
 static void sib2(rd_t *r, cl_info_t *o)
 {
-    const bool ext = flag(r), access = flag(r), mbsfn = flag(r);
+    const bool ext = flag(r);
+    const bool access = flag(r);
+    const bool mbsfn = flag(r);
     if (access) {
-        const bool sig = flag(r), data = flag(r);
+        const bool sig = flag(r);
+        const bool data = flag(r);
         skip(r, 1);
         opt(r, sig, 12);
         opt(r, data, 12);
@@ -313,7 +320,8 @@ static void sib2(rd_t *r, cl_info_t *o)
     if (timers_ext) {
         extensions(r, NULL, o);
     }
-    const bool ul = flag(r), ul_bw = flag(r);
+    const bool ul = flag(r);
+    const bool ul_bw = flag(r);
     opt(r, ul, 16);
     opt(r, ul_bw, 3);
     skip(r, 5);
@@ -331,7 +339,8 @@ static void sib2(rd_t *r, cl_info_t *o)
 }
 static void sib3(rd_t *r, cl_info_t *o)
 {
-    const bool ext = flag(r), speed = flag(r);
+    const bool ext = flag(r);
+    const bool speed = flag(r);
     skip(r, 4);
     opt(r, speed, 18);
     opt(r, flag(r), 5);
@@ -458,7 +467,8 @@ static void sib6(rd_t *r, cl_info_t *o)
     if (HAS(p, 3, 0)) {
         const int count = (int)u(r, 4) + 1;
         for (int i = 0; i < count && !r->bad; i++) {
-            const bool more = flag(r), prio = flag(r);
+            const bool more = flag(r);
+            const bool prio = flag(r);
             uint16_t band;
             const uint32_t khz = uarfcn_khz(u(r, 14), &band);
             opt(r, prio, 3);
@@ -474,7 +484,8 @@ static void sib6(rd_t *r, cl_info_t *o)
     if (HAS(p, 3, 1)) {
         const int count = (int)u(r, 4) + 1; /* 3G TDD: not kept */
         for (int i = 0; i < count && !r->bad; i++) {
-            const bool more = flag(r), prio = flag(r);
+            const bool more = flag(r);
+            const bool prio = flag(r);
             skip(r, 14);
             opt(r, prio, 3);
             skip(r, 10 + 6 + 7);
@@ -569,7 +580,8 @@ static void sib7(rd_t *r, cl_info_t *o)
             } else {
                 r->bad = true;
             }
-            const bool prio = flag(r), pmax = flag(r);
+            const bool prio = flag(r);
+            const bool pmax = flag(r);
             opt(r, prio, 3);
             skip(r, 8 + 6);
             opt(r, pmax, 6);
@@ -646,7 +658,8 @@ bool cl_rrc_lte_si(const uint8_t *b, int n, cl_info_t *o)
     for (int i = 0; i < count && !r.bad; i++) {
         if (flag(&r)) {
             const uint32_t t = u(&r, 7); /* sib12 is 0; sib24 follows sib21 */
-            const int bits = 8 * octets(&r), from = r.i;
+            const int bits = 8 * octets(&r);
+            const int from = r.i;
             skip(&r, bits);
             if (t == 10 && !r.bad) {
                 rd_t g = {b, from + bits, from, false};
@@ -710,7 +723,8 @@ static void nr_band_list(rd_t *r)
 {
     const int count = (int)u(r, 3) + 1;
     for (int i = 0; i < count && !r->bad; i++) {
-        const bool band = flag(r), power = flag(r);
+        const bool band = flag(r);
+        const bool power = flag(r);
         opt(r, band, 10);
         if (power) {
             const int m = (int)u(r, 3) + 1;
@@ -728,14 +742,17 @@ static void nr_rssi(rd_t *r)
     skip(r, 2);
 }
 
-/* SIB1 from the serving cell's settings on: the carrier, and how the other
- * messages are scheduled. */
-static bool nr_serving(rd_t *r, cl_info_t *o)
+enum {
+    NR_SPACES = 41 /* search spaces, by number */
+};
+
+/* The carrier's bands, the first kept. */
+static void nr_own_bands(rd_t *r, cl_info_t *o)
 {
-    skip(r, 5 + 1); /* presence bits, downlinkConfigCommon's frequency part has none but its extension */
     const int bands = (int)u(r, 3) + 1;
     for (int i = 0; i < bands && !r->bad; i++) {
-        const bool there = flag(r), power = flag(r);
+        const bool there = flag(r);
+        const bool power = flag(r);
         if (there) {
             const uint16_t band = (uint16_t)(u(r, 10) + 1);
             o->band = i ? o->band : band;
@@ -748,7 +765,11 @@ static bool nr_serving(rd_t *r, cl_info_t *o)
             }
         }
     }
-    o->point_a = (uint16_t)u(r, 12);
+}
+
+/* Its place and width, for each spacing, the first kept. */
+static void nr_carriers(rd_t *r, cl_info_t *o)
+{
     const int carriers = (int)u(r, 3) + 1;
     for (int i = 0; i < carriers; i++) {
         const bool more = flag(r);
@@ -764,79 +785,114 @@ static bool nr_serving(rd_t *r, cl_info_t *o)
             o->carrier_rb = rb;
         }
     }
+}
+
+/* One search space; sym[its number] = its first symbol. False if not read. */
+static bool nr_search_space(rd_t *r, uint8_t *sym)
+{
+    const uint32_t v = u(r, 6);
+    const uint32_t id = u(r, 6); /* coreset, period, duration, symbols, candidates, type */
+    opt(r, HAS(v, 6, 0), 4);
+    if (HAS(v, 6, 1)) {
+        static const uint8_t LEN[16] = {0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0};
+        skip(r, LEN[u(r, 4)]);
+    }
+    opt(r, HAS(v, 6, 2), 12);
+    if (HAS(v, 6, 3)) {
+        const uint32_t s = u(r, 14);
+        int first = 0;
+        while (first < 13 && !(s >> (13 - first) & 1)) {
+            first++;
+        }
+        if (id < NR_SPACES) {
+            sym[id] = (uint8_t)first;
+        }
+    }
+    opt(r, HAS(v, 6, 4), 15);
+    if (HAS(v, 6, 5)) {
+        if (flag(r)) {
+            return false; /* a device's own */
+        }
+        const uint32_t w = u(r, 6);
+        opt(r, HAS(w, 6, 1), 1); /* format 0-0 / 1-0's extension bit */
+    }
+    return true;
+}
+
+/* Where the other messages' PDCCH is. False if not read. */
+static bool nr_pdcch_common(rd_t *r, cl_info_t *o)
+{
+    if (!flag(r)) {
+        return false; /* released */
+    }
+    /* extension, CORESET 0, common CORESET, search space 0, list, SIB1, others, paging, random access */
+    const uint32_t c = u(r, 9);
+    opt(r, HAS(c, 9, 1), 4);
+    if (HAS(c, 9, 2)) {
+        return false; /* a CORESET of its own: not read */
+    }
+    opt(r, HAS(c, 9, 3), 4);
+    uint8_t sym[NR_SPACES] = {0};
+    if (HAS(c, 9, 4)) {
+        const int m = (int)u(r, 2) + 1;
+        for (int i = 0; i < m && !r->bad; i++) {
+            if (!nr_search_space(r, sym)) {
+                return false;
+            }
+        }
+    }
+    opt(r, HAS(c, 9, 5), 6);
+    if (HAS(c, 9, 6)) {
+        const uint32_t id = u(r, 6);
+        o->osi_sym = id < NR_SPACES ? sym[id] : 0;
+        o->osi_sym |= id ? 0 : 0x80; /* search space 0: SIB1's */
+    }
+    opt(r, HAS(c, 9, 7), 6);
+    opt(r, HAS(c, 9, 8), 6);
+    if (HAS(c, 9, 0)) {
+        extensions(r, NULL, o);
+    }
+    return true;
+}
+
+/* The symbols their PDSCH can take. */
+static void nr_pdsch_common(rd_t *r, cl_info_t *o)
+{
+    skip(r, 1);
+    if (!flag(r)) {
+        return;
+    }
+    const int m = (int)u(r, 4) + 1;
+    for (int i = 0; i < m; i++) {
+        opt(r, flag(r), 6);
+        o->tda_b[i] = (uint8_t)u(r, 1);
+        /* TS 38.214 5.1.2.1: first symbol and length in one number */
+        const int v = (int)u(r, 7);
+        const int a = v / 14;
+        const int c = v % 14;
+        o->tda[i][0] = (uint8_t)(a + 1 + c <= 14 ? c : 13 - c);
+        o->tda[i][1] = (uint8_t)(a + 1 + c <= 14 ? a + 1 : 15 - a);
+    }
+}
+
+/* SIB1 from the serving cell's settings on: the carrier, and how the other
+ * messages are scheduled. */
+static bool nr_serving(rd_t *r, cl_info_t *o)
+{
+    skip(r, 5 + 1); /* presence bits, downlinkConfigCommon's frequency part has none but its extension */
+    nr_own_bands(r, o);
+    o->point_a = (uint16_t)u(r, 12);
+    nr_carriers(r, o);
     const uint32_t p = u(r, 3); /* extension, PDCCH, PDSCH */
     skip(r, 1 + 16 + 3);        /* the initial part: prefix, place, spacing */
     if (r->bad) {
         return false;
     }
-    if (HAS(p, 3, 1)) {
-        if (!flag(r)) {
-            return false; /* released */
-        }
-        /* extension, CORESET 0, common CORESET, search space 0, list, SIB1, others, paging, random access */
-        const uint32_t c = u(r, 9);
-        opt(r, HAS(c, 9, 1), 4);
-        if (HAS(c, 9, 2)) {
-            return false; /* a CORESET of its own: not read */
-        }
-        opt(r, HAS(c, 9, 3), 4);
-        uint8_t sym[41] = {0};
-        if (HAS(c, 9, 4)) {
-            const int m = (int)u(r, 2) + 1;
-            for (int i = 0; i < m && !r->bad; i++) {
-                const uint32_t v = u(r, 6),
-                               id = u(r, 6); /* coreset, period, duration, symbols, candidates, type */
-                opt(r, HAS(v, 6, 0), 4);
-                if (HAS(v, 6, 1)) {
-                    static const uint8_t LEN[16] = {0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0};
-                    skip(r, LEN[u(r, 4)]);
-                }
-                opt(r, HAS(v, 6, 2), 12);
-                if (HAS(v, 6, 3)) {
-                    const uint32_t s = u(r, 14);
-                    int first = 0;
-                    while (first < 13 && !(s >> (13 - first) & 1)) {
-                        first++;
-                    }
-                    if (id < sizeof sym) {
-                        sym[id] = (uint8_t)first;
-                    }
-                }
-                opt(r, HAS(v, 6, 4), 15);
-                if (HAS(v, 6, 5)) {
-                    if (flag(r)) {
-                        return false; /* a device's own */
-                    }
-                    const uint32_t w = u(r, 6);
-                    opt(r, HAS(w, 6, 1), 1); /* format 0-0 / 1-0's extension bit */
-                }
-            }
-        }
-        opt(r, HAS(c, 9, 5), 6);
-        if (HAS(c, 9, 6)) {
-            const uint32_t id = u(r, 6);
-            o->osi_sym = id < sizeof sym ? sym[id] : 0;
-            o->osi_sym |= id ? 0 : 0x80; /* search space 0: SIB1's */
-        }
-        opt(r, HAS(c, 9, 7), 6);
-        opt(r, HAS(c, 9, 8), 6);
-        if (HAS(c, 9, 0)) {
-            extensions(r, NULL, o);
-        }
+    if (HAS(p, 3, 1) && !nr_pdcch_common(r, o)) {
+        return false;
     }
     if (HAS(p, 3, 2) && flag(r)) {
-        skip(r, 1);
-        if (flag(r)) {
-            const int m = (int)u(r, 4) + 1;
-            for (int i = 0; i < m; i++) {
-                opt(r, flag(r), 6);
-                o->tda_b[i] = (uint8_t)u(r, 1);
-                /* TS 38.214 5.1.2.1: first symbol and length in one number */
-                const int v = (int)u(r, 7), a = v / 14, c = v % 14;
-                o->tda[i][0] = (uint8_t)(a + 1 + c <= 14 ? c : 13 - c);
-                o->tda[i][1] = (uint8_t)(a + 1 + c <= 14 ? a + 1 : 15 - a);
-            }
-        }
+        nr_pdsch_common(r, o);
     }
     return !r->bad;
 }
@@ -864,7 +920,9 @@ bool cl_rrc_nr_sib1(const uint8_t *b, int n, cl_info_t *o)
     uint16_t mcc = 0;
     o->plmn_count = 0;
     for (int g = 0; g < groups && !r.bad; g++) {
-        const bool ext = flag(&r), tac = flag(&r), ran = flag(&r);
+        const bool ext = flag(&r);
+        const bool tac = flag(&r);
+        const bool ran = flag(&r);
         const int count = (int)u(&r, 4) + 1;
         for (int i = 0; i < count; i++) {
             const cl_plmn_t q = plmn(&r, &mcc);
@@ -874,7 +932,8 @@ bool cl_rrc_nr_sib1(const uint8_t *b, int n, cl_info_t *o)
         }
         const uint32_t area = tac ? u(&r, 24) : 0;
         opt(&r, ran, 8);
-        const uint64_t hi = u(&r, 4), id = hi << 32 | u(&r, 32);
+        const uint64_t hi = u(&r, 4);
+        const uint64_t id = hi << 32 | u(&r, 32);
         skip(&r, 1);
         if (ext) {
             extensions(&r, NULL, o);
@@ -989,9 +1048,30 @@ static void nr_sib2(rd_t *r, cl_info_t *o)
         extensions(r, NULL, o);
     }
 }
+/* SIB4's cells with an offset of their own. */
+static void nr_offset_cells(rd_t *r, cl_info_t *o, cl_nb_t *x)
+{
+    const int cells = (int)u(r, 4) + 1;
+    for (int k = 0; k < cells && !r->bad; k++) {
+        const uint32_t q = u(r, 4);
+        const uint16_t pci = (uint16_t)u(r, 10);
+        skip(r, 5);
+        for (int j = 1; j < 4; j++) {
+            opt(r, HAS(q, 4, j), 3);
+        }
+        if (HAS(q, 4, 0)) {
+            extensions(r, NULL, o);
+        }
+        if (!r->bad) {
+            add_pci(x, pci);
+        }
+    }
+}
+
 static void nr_sib4(rd_t *r, cl_info_t *o)
 {
-    const bool ext = flag(r), late = flag(r);
+    const bool ext = flag(r);
+    const bool late = flag(r);
     const int count = (int)u(r, 3) + 1;
     for (int i = 0; i < count && !r->bad; i++) {
         const bool more = flag(r);
@@ -1034,21 +1114,7 @@ static void nr_sib4(rd_t *r, cl_info_t *o)
         opt(r, HAS(p, 17, 13), 2);
         opt(r, HAS(p, 17, 14), 5);
         if (HAS(p, 17, 15)) {
-            const int cells = (int)u(r, 4) + 1;
-            for (int k = 0; k < cells && !r->bad; k++) {
-                const uint32_t q = u(r, 4);
-                const uint16_t pci = (uint16_t)u(r, 10);
-                skip(r, 5);
-                for (int j = 1; j < 4; j++) {
-                    opt(r, HAS(q, 4, j), 3);
-                }
-                if (HAS(q, 4, 0)) {
-                    extensions(r, NULL, o);
-                }
-                if (!r->bad) {
-                    add_pci(x, pci);
-                }
-            }
+            nr_offset_cells(r, o, x);
         }
         if (HAS(p, 17, 16)) {
             const int cells = (int)u(r, 4) + 1;
@@ -1067,6 +1133,23 @@ static void nr_sib4(rd_t *r, cl_info_t *o)
         extensions(r, NULL, o);
     }
 }
+/* A 4G carrier's other bands, with their power limits. */
+static void nr_lte_bands(rd_t *r)
+{
+    const int m = (int)u(r, 3) + 1;
+    for (int k = 0; k < m && !r->bad; k++) {
+        const bool power = flag(r);
+        skip(r, 8);
+        if (power) {
+            const int c = (int)u(r, 3) + 1;
+            for (int j = 0; j < c; j++) {
+                opt(r, flag(r), 6);
+                skip(r, 9);
+            }
+        }
+    }
+}
+
 static void nr_sib5(rd_t *r, cl_info_t *o)
 {
     const bool ext = flag(r);
@@ -1082,23 +1165,13 @@ static void nr_sib5(rd_t *r, cl_info_t *o)
             }
             cl_nb_t *x = neighbour(o, 4, khz, band);
             if (HAS(q, 6, 0)) {
-                const int m = (int)u(r, 3) + 1;
-                for (int k = 0; k < m && !r->bad; k++) {
-                    const bool power = flag(r);
-                    skip(r, 8);
-                    if (power) {
-                        const int c = (int)u(r, 3) + 1;
-                        for (int j = 0; j < c; j++) {
-                            opt(r, flag(r), 6);
-                            skip(r, 9);
-                        }
-                    }
-                }
+                nr_lte_bands(r);
             }
             if (HAS(q, 6, 1)) {
                 const int cells = (int)u(r, 3) + 1;
                 for (int k = 0; k < cells; k++) {
-                    const bool a = flag(r), c = flag(r);
+                    const bool a = flag(r);
+                    const bool c = flag(r);
                     const uint16_t pci = (uint16_t)u(r, 9);
                     skip(r, 5);
                     opt(r, a, 3);

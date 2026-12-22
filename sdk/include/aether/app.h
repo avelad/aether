@@ -61,6 +61,7 @@ typedef struct {
     __attribute__((visibility("default"))) int aether_app_entry(int argc, char **argv) \
     {                                                                           \
         if (argc == 1 && argv && argv[0]) {                                     \
+            /* NOLINTNEXTLINE(bugprone-casting-through-void): argv[0] carries the result's address */ \
             *(const aether_app_t **)(void *)argv[0] = &(desc);                 \
         }                                                                       \
         return 0;                                                               \
