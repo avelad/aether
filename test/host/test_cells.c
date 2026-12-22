@@ -6,6 +6,7 @@
  */
 #include <assert.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -472,14 +473,33 @@ static void check_lte(const cl_cell_t *c, int nrb, int ports, int mnc)
         s_now = s_task = 0;                                                                                  \
     }
 
+/* The search's second lane as a thread, as the board's other core runs it. */
+static void (*s_half)(int lane);
+static int s_halves;
+static void *half(void *arg)
+{
+    (void)arg;
+    s_half(1);
+    return NULL;
+}
+static void two_threads(void (*fn)(int lane))
+{
+    pthread_t t;
+    s_half = fn;
+    s_halves++;
+    assert(!pthread_create(&t, NULL, half, NULL));
+    fn(0);
+    assert(!pthread_join(t, NULL));
+}
 static void test_scan(void)
 {
+    cl_sync_both = two_threads;
     lte_cell(277, 2115.0, 50, 2, 1.2f, 1, 1);
     lte_cell(83, 2132.5, 25, 1, 1.5f, 3, 1);
     lte_cell(400, 1865.0, 25, 4, 1.5f, 1, 3);
     nr_cell(437, 2151.65, 1.2f);
     scan();
-    assert(s_st.err == CL_OK && s_st.scanned && s_st.count == 4);
+    assert(s_st.err == CL_OK && s_st.scanned && s_st.count == 4 && s_halves);
     assert(fabsf(s_ppm + 1.9f) < 0.4f);
     check_lte(get(false, 277), 50, 2, 1);
     check_lte(get(false, 83), 25, 1, 3);
@@ -499,7 +519,7 @@ static void test_lte(int nrb, int ports)
     s_ppm_known = true;
     s_st.count = 1;
     s_st.cells[0] = (cl_cell_t){.pci = (uint16_t)(150 + nrb), .khz = 1865000};
-    const bool ok = cell_read(&s_st.cells[0], true);
+    const bool ok = cell_read(&s_st.cells[0], READ_WHOLE);
     const cl_cell_t *c = &s_st.cells[0];
     assert(ok && c->complete && !c->weak);
     check_lte(c, nrb, ports, 7);
@@ -520,7 +540,7 @@ static void test_nr(void)
     s_ppm_known = true;
     s_st.count = 1;
     s_st.cells[0] = (cl_cell_t){.nr = true, .pci = 437, .khz = 2151650};
-    const bool ok = cell_read(&s_st.cells[0], true);
+    const bool ok = cell_read(&s_st.cells[0], READ_WHOLE);
     const cl_cell_t *c = &s_st.cells[0];
     assert(ok && c->complete);
     assert(c->info.plmn[0].mcc == 1 && c->info.plmn[0].mnc == 1 && c->info.tac == 0xbeef);
@@ -543,10 +563,10 @@ static void test_weak(void)
 {
     s_st.count = 1;
     s_st.cells[0] = (cl_cell_t){.pci = 77, .khz = 1865000, .nrb = 50, .ports = 2};
-    assert(!cell_read(&s_st.cells[0], true) && s_st.cells[0].weak && !s_st.cells[0].info.sib1);
+    assert(!cell_read(&s_st.cells[0], READ_WHOLE) && s_st.cells[0].weak && !s_st.cells[0].info.sib1);
     radio_off();
     s_open_err = OS_RF_E_BUSY;
-    assert(!cell_read(&s_st.cells[0], true) && s_st.err == CL_WIFI_ON);
+    assert(!cell_read(&s_st.cells[0], READ_WHOLE) && s_st.err == CL_WIFI_ON);
     s_open_err = OS_RF_OK;
 }
 /* A few wrong readings of the clock do not move it, first or not. */

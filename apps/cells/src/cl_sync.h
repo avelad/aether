@@ -35,6 +35,9 @@ enum {
 /* Looks for primary signals in a burst tuned to fc, then reads the secondary
  * of each. ppm is the clocks' difference. Strongest first. */
 int cl_sync_search(const int16_t *iq, double fc, float ppm, unsigned what, cl_hit_t *hits);
+/* Runs fn(0) and fn(1) at once and returns when both have: the search's two
+ * halves. Without it one does all. */
+extern void (*cl_sync_both)(void (*fn)(int lane));
 
 /* One known signal in a burst at msps: its position and share of the energy,
  * 0 when the burst does not hold it. */

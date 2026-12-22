@@ -14,7 +14,7 @@
   "T_CONFIRMED": "Confirmado: lo emite la propia celda",
   "T_COUNT_CELLS": "%d celdas",
   "T_EMPTY": "¿Qué celdas tienes alrededor?",
-  "T_EMPTY_SUB": "Busca celdas 4G y 5G entre 1850 y 2700 MHz y lee lo que emiten: el operador, el ancho y sus vecinas. Solo recibe, y tarda unos ocho minutos. Meshtastic, el Bluetooth y los escaneos Wi-Fi se pausan mientras tanto.",
+  "T_EMPTY_SUB": "Busca celdas 4G y 5G entre 1850 y 2700 MHz y lee lo que emiten: el operador, el ancho y sus vecinas. Solo recibe, y tarda unos cinco minutos. Meshtastic, el Bluetooth y los escaneos Wi-Fi se pausan mientras tanto.",
   "T_FIVE_G": "Ofrece 5G",
   "T_FREQ": "Frecuencia",
   "T_FREQS": "%d frecuencias",

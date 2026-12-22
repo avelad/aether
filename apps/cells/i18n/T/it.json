@@ -14,7 +14,7 @@
   "T_CONFIRMED": "Confermato: lo trasmette la cella stessa",
   "T_COUNT_CELLS": "%d celle",
   "T_EMPTY": "Quali celle hai intorno?",
-  "T_EMPTY_SUB": "Cerca celle 4G e 5G tra 1850 e 2700 MHz e legge ciò che trasmettono: operatore, larghezza e celle vicine. Riceve soltanto, e impiega circa otto minuti. Meshtastic, Bluetooth e scansioni Wi-Fi restano in pausa nel frattempo.",
+  "T_EMPTY_SUB": "Cerca celle 4G e 5G tra 1850 e 2700 MHz e legge ciò che trasmettono: operatore, larghezza e celle vicine. Riceve soltanto, e impiega circa cinque minuti. Meshtastic, Bluetooth e scansioni Wi-Fi restano in pausa nel frattempo.",
   "T_FIVE_G": "Offre 5G",
   "T_FREQ": "Frequenza",
   "T_FREQS": "%d frequenze",

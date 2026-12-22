@@ -42,6 +42,10 @@ static inline float clipf(float v, float limit)
 
 /* In place, n of 1024, 2048, 4096 or 16384. */
 void cl_fft(cf *x, int n);
+/* The same for x already in the transform's own order: x[i] holds sample
+ * cl_fft_order(n)[i]. Reordering takes a sixth of the time. */
+const uint16_t *cl_fft_order(int n);
+void cl_fft_ordered(cf *x, int n);
 
 /* OFDM symbols at 16 or 40 MS/s, where one is not a power of two long:
  * Bluestein's transform gives the m 15 kHz subcarriers from k0 on. */

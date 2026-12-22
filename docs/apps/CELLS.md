@@ -101,7 +101,25 @@ searched for 4G only 7 times, but always 27 for 5G: a 5G carrier with nobody
 on it sends so little that it looks like an empty window. The primary
 signal's peak is looked for between samples too: halfway, a neighbouring
 raster's own can pass it. A cell counts when its secondary signal is clear
-once, or seen twice.
+once, or seen twice; one seen once and not clearly is looked for again, alone,
+before it is dropped.
+
+The search is limited by arithmetic, not by the radio. A burst's spectrum is
+taken once, and each candidate carrier is correlated through short transforms
+of its own bins, whose templates are kept already in the transform's order.
+Two tasks share the candidates, one on each core: the receiver's own on core 1,
+and one on core 0 below the screen's priority. If the second cannot start, the
+first does it all.
+
+**Naming.** Cells up to 10 MHz wide are read in one go at 16 MS/s. Wider ones
+need 40 MS/s, and changing the rate restarts the session, so they are left for
+the end, together. A 5G cell's SIB1 repeats every 16 frames, not always in
+every second one: the app walks through all its places, soonest first.
+
+**How far ahead to ask.** Each burst is asked for 110 ms ahead. The
+co-processor may be handing over two others first: at 80 ms one request in six
+comes too late, at 110 about one in two hundred, and each costs a third of a
+second.
 
 **A message** seldom fits one burst's quality or width. A 20 MHz cell is wider
 than the receiver, so it is received in parts, retuned between them; and soft
@@ -118,12 +136,12 @@ On a T-Display-P4 V1, indoors, against real cells in Spain:
 
 | | |
 |---|---|
-| Cells found | 11: seven 4G and two 5G carriers of Movistar (shared with DIGI), Orange and Vodafone, both 5G ones standalone; two 4G ones too weak to read |
-| Search of the four bands | about 4 min, some 9 s a window of 10 MHz |
-| Naming what it found | about 4 min more; the names appear one by one |
-| *Read all*, 11 cells | 4 min 50 s |
+| Cells found | 12: eight 4G and two 5G carriers of Movistar (shared with DIGI), Orange and Vodafone, both 5G ones standalone; two 4G ones too weak to read |
+| Search of the four bands | 2 min 20 s, 5 s a window of 10 MHz |
+| Naming what it found | 1 min 40 s to 2 min 40 s more, the longer the more weak cells there are; the names appear one by one |
+| *Read all*, 12 cells | 4 min 40 s |
 | Opening the app from the card | 0.11-0.17 s; `app.elf` is 164 KB |
-| Memory | 2.9 MB of PSRAM; the receiver's task has 6.4 of its 10 KB of stack left |
+| Memory | 3.2 MB of PSRAM; the receiver's task has 6.5 of its 10 KB of stack left |
 | Closing | nothing left behind, by the loader's count |
 
 A burst takes about 40 ms over the link, and now and then 150. Over
@@ -138,7 +156,7 @@ transmitter written from the specifications, 36.211/212/213/331 and
 38.211/212/213/214/331, not from the decoder; a fake co-processor on virtual
 time samples it with noise, a clock 1.9 ppm off and the real one's limits:
 requests taken only between bursts, bursts that arrive 110 ms late, sessions
-that never start. It covers a search over several cells, readings of 5, 10 and
-20 MHz 4G cells and of a 5G one, a cell too weak to read, an empty band, wrong
-readings of the clock and random messages, under the address and
-undefined-behaviour sanitizers.
+that never start. The search's second task runs there as a thread. It covers a
+search over several cells, readings of 5, 10 and 20 MHz 4G cells and of a 5G
+one, a cell too weak to read, an empty band, wrong readings of the clock and
+random messages, under the address and undefined-behaviour sanitizers.

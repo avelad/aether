@@ -43,19 +43,26 @@ static const plan_t *fft_plan(int n)
     }
     return p;
 }
+const uint16_t *cl_fft_order(int n)
+{
+    return fft_plan(n)->rev;
+}
 void cl_fft(cf *x, int n)
 {
-    const plan_t *pl = fft_plan(n);
-    const cf *s_tw = pl->tw;
-    const uint16_t *s_rev = pl->rev;
+    const uint16_t *rev = cl_fft_order(n);
     for (int i = 0; i < n; i++) {
-        const int j = s_rev[i];
+        const int j = rev[i];
         if (j > i) {
             cf t = x[i];
             x[i] = x[j];
             x[j] = t;
         }
     }
+    cl_fft_ordered(x, n);
+}
+void cl_fft_ordered(cf *x, int n)
+{
+    const cf *s_tw = fft_plan(n)->tw;
     for (int i = 0; i < n; i += 4) { /* the first two stages have no multiplications */
         cf a = x[i], b = x[i + 1], c = x[i + 2], d = x[i + 3];
         cf p = {a.re + b.re, a.im + b.im}, q = {a.re - b.re, a.im - b.im}, r = {c.re + d.re, c.im + d.im},

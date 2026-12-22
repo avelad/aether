@@ -25,8 +25,18 @@
 #define PSS_MIN 0.24f
 #define SSS_MIN 0.16f
 
-static cf s_spec[CL_BURST], s_work[2048], s_line[2048];
-static float s_sum[2049];
+static cf s_spec[CL_BURST];
+
+/* What one of the two that search works in. */
+typedef struct {
+    cf work[4096], line[4096];
+    float sum[4097];
+    cl_hit_t hits[CL_HITS_MAX];
+    int count;
+} lane_t;
+static lane_t s_lane[2];
+/* Set by who has a second task to run it on. */
+void (*cl_sync_both)(void (*fn)(int lane));
 
 /* ---- sequences ---- */
 
@@ -99,69 +109,84 @@ static void sss_lte(int n1, int n2, int half, int8_t *d)
 
 /* ---- one signal at the full rate ---- */
 
-static cf s_base[2700]; /* the last symbol subcarriers() took, its carrier at zero */
-
-/* `len` subcarriers of one symbol by the plain sum, `off` Hz from the tuned centre. */
+/* The `pss_len` subcarriers of one symbol, `off` Hz from the tuned centre. */
+#define SPAN 64 /* subcarriers either side: what 5G's signals take */
 static bool subcarriers(const int16_t *iq, int msps, double start, double off, bool nr, cf *out)
 {
+    static cf all[2 * SPAN + 1];
     const int len = (int)(msps * 1e6 / 15e3 + 0.5), s0 = (int)floor(start + 0.5), m = pss_len(nr);
     if (s0 < 0 || s0 + len > CL_BURST) {
         return false;
     }
     float mr, mi;
     cl_mean(iq, CL_BURST, &mr, &mi);
-    const cf step = rot(-CL_2PI * off / (msps * 1e6)), turn = rot(-CL_2PI * 15e3 / (msps * 1e6));
-    cf p = {1, 0};
-    for (int i = 0; i < len; i++) {
-        s_base[i] = mul((cf){iq[2 * (s0 + i)] - mr, iq[2 * (s0 + i) + 1] - mi}, p);
-        p = mul(p, step);
-        if ((i & 127) == 127) {
-            const float g = 1.5f - 0.5f * mag2(p);
-            p.re *= g;
-            p.im *= g;
-        }
+    cl_ofdm_init(msps, -SPAN, 2 * SPAN + 1);
+    if (!cl_ofdm_symbol(iq, CL_BURST, mr, mi, start, 0, off, all)) {
+        return false;
     }
-    /* Horner's rule at exp(-2 pi i k / len): one multiplication a sample. */
-    cf w = rot(-CL_2PI * 15e3 * pss_bin(nr, 0) / (msps * 1e6));
     for (int n = 0; n < m; n++) {
-        if (n) {
-            w = mul(w, turn);
-            if (!nr && n == 31) {
-                w = mul(w, turn); /* 4G leaves the centre one empty */
-            }
-        }
-        cf a = {0, 0};
-        for (int i = len - 1; i >= 0; i--) {
-            a = mul(a, w);
-            a.re += s_base[i].re;
-            a.im += s_base[i].im;
-        }
-        const double d = CL_2PI * 15e3 * pss_bin(nr, n) * (start - s0) / (msps * 1e6);
-        out[n] = mul(a, rot(d));
+        out[n] = all[SPAN + pss_bin(nr, n)];
     }
     return true;
 }
 
-/* What frequency offset is left, Hz: the primary signal's second half against its first. */
-static float drift(const cf *d, bool nr, int msps)
+/* A primary signal in time, `len` samples of its useful part at `rate`. */
+static void pss_wave(bool nr, int n2, int len, double rate, double off, cf *out)
 {
-    const int len = (int)(msps * 1e6 / 15e3 + 0.5), m = pss_len(nr);
-    cf half[2] = {{0, 0}, {0, 0}};
+    static cf d[127];
+    const int m = pss_len(nr);
+    pss_seq(nr, n2, d);
+    /* One subcarrier's step turns as the sample goes on, and so does the first. */
+    const cf s1 = rot(CL_2PI * 15e3 / rate), f1 = rot(CL_2PI * (15e3 * pss_bin(nr, 0) + off) / rate);
+    cf st = {1, 0}, first = {1, 0};
     for (int i = 0; i < len; i++) {
-        cf a = {0, 0}, p = rot(CL_2PI * 15e3 * pss_bin(nr, 0) * i / (msps * 1e6));
-        const cf st = rot(CL_2PI * 15e3 * i / (msps * 1e6));
+        if (!(i & 63)) { /* before the products drift */
+            st = rot(CL_2PI * 15e3 * i / rate);
+            first = rot(CL_2PI * (15e3 * pss_bin(nr, 0) + off) * i / rate);
+        }
+        cf a = {0, 0}, p = first;
         for (int k = 0; k < m; k++) {
             if (!nr && k == 31) {
-                p = mul(p, st);
+                p = mul(p, st); /* 4G leaves the centre one empty */
             }
             const cf x = mul(d[k], p);
             a.re += x.re;
             a.im += x.im;
             p = mul(p, st);
         }
-        const cf y = mulc(s_base[i], a);
+        out[i] = a;
+        st = mul(st, s1);
+        first = mul(first, f1);
+    }
+}
+
+/* What frequency offset is left, Hz: the primary signal's second half against its first. */
+static float drift(const int16_t *iq, int msps, double start, double off, bool nr, int n2)
+{
+    static struct {
+        bool made;
+        cf w[2700];
+    } waves[2][2][3];
+    const int len = (int)(msps * 1e6 / 15e3 + 0.5), s0 = (int)floor(start + 0.5);
+    typeof(&waves[0][0][0]) t = &waves[msps == 40][nr][n2];
+    if (!t->made) {
+        t->made = true;
+        pss_wave(nr, n2, len, msps * 1e6, 0, t->w);
+    }
+    float mr, mi;
+    cl_mean(iq, CL_BURST, &mr, &mi);
+    const cf step = rot(-CL_2PI * off / (msps * 1e6));
+    cf half[2] = {{0, 0}, {0, 0}}, p = {1, 0};
+    for (int i = 0; i < len; i++) {
+        const cf x = mul((cf){iq[2 * (s0 + i)] - mr, iq[2 * (s0 + i) + 1] - mi}, p), y = mulc(x, t->w[i]);
         half[i >= len / 2].re += y.re;
         half[i >= len / 2].im += y.im;
+        p = mul(p, step);
+        if ((i & 127) == 127) {
+            const float g = 1.5f - 0.5f * mag2(p);
+            p.re *= g;
+            p.im *= g;
+        }
     }
     const cf z = mulc(half[1], half[0]);
     return atan2f(z.im, z.re) / (float)CL_2PI * 30e3f;
@@ -193,7 +218,7 @@ static bool secondary(const int16_t *iq, int msps, double off, cl_hit_t *h, int 
             h->pos -= atan2(s.im, s.re) / (CL_2PI * 15e3) * fs;
         }
     }
-    h->cfo += drift(d, h->nr, msps);
+    h->cfo += drift(iq, msps, h->pos, off, h->nr, n2);
     float e = 0;
     for (int n = 0; n < m; n++) {
         cf a = {0, 0};
@@ -247,63 +272,101 @@ static bool secondary(const int16_t *iq, int msps, double off, cl_hit_t *h, int 
 
 /* ---- the search ---- */
 
-/* The primary signal's spectrum on `n` bins of BIN, conjugated, for a
- * carrier `frac` Hz above the middle bin. */
-static void template_make(bool nr, int n2, int n, float frac, cf *out)
+/* The primary signal's spectrum on `n` bins of `bin` Hz, conjugated, for a
+ * carrier `frac` Hz above the middle one. It is in the transform's own order,
+ * as every line is: no correlation has to put anything in place. */
+static void template_make(bool nr, int n2, int n, double bin, float frac, cf *out)
 {
-    static cf d[127];
-    pss_seq(nr, n2, d);
-    const int len = (int)(n * BIN / 15e3 + 0.5), m = pss_len(nr);
-    const double rate = n * BIN;
+    const int len = (int)(n * bin / 15e3 + 0.5);
     memset(out, 0, (size_t)n * sizeof *out);
+    pss_wave(nr, n2, len, n * bin, frac, out);
     float e = 0;
     for (int i = 0; i < len; i++) {
-        cf a = {0, 0}, p = rot(CL_2PI * (15e3 * pss_bin(nr, 0) + frac) * i / rate);
-        const cf st = rot(CL_2PI * 15e3 * i / rate);
-        for (int k = 0; k < m; k++) {
-            if (!nr && k == 31) {
-                p = mul(p, st);
-            }
-            const cf x = mul(d[k], p);
-            a.re += x.re;
-            a.im += x.im;
-            p = mul(p, st);
-        }
-        out[i] = a;
-        e += mag2(a);
+        e += mag2(out[i]);
     }
     cl_fft(out, n);
     const float g = 1 / sqrtf(e);
+    const uint16_t *order = cl_fft_order(n);
     for (int i = 0; i < n; i++) {
-        out[i] = (cf){out[i].re * g, -out[i].im * g};
+        const int j = order[i];
+        if (j < i) {
+            continue;
+        }
+        const cf a = out[i], b = out[j];
+        out[i] = (cf){b.re * g, -b.im * g};
+        out[j] = (cf){a.re * g, -a.im * g};
     }
 }
 
-typedef struct {
-    int n;           /* bins, and samples of the narrow signal */
-    cf t[3][2048];   /* one a primary signal */
-    float frac;      /* what they were made for */
-    bool made;
-} bank_t;
-
 /* Carriers fall between bins: templates are kept for a few offsets. */
-static const bank_t *bank(bool nr, float frac)
+#define LTE_BINS  1024
+#define NR_BINS   2048
+#define LTE_KINDS 5
+#define NR_KINDS  3
+static cf s_lte[LTE_KINDS][3][LTE_BINS], s_nr[NR_KINDS][3][NR_BINS];
+static void banks_make(void)
 {
-    static bank_t lte[5], fast[3];
-    bank_t *b = nr ? fast : lte;
-    const int kinds = nr ? 3 : 5;
-    int i = (int)floorf((frac / (float)BIN + 0.5f) * (float)kinds);
-    i = i < 0 ? 0 : i >= kinds ? kinds - 1 : i;
-    b += i;
-    if (!b->made) {
-        b->made = true;
-        b->n = nr ? 2048 : 1024;
-        b->frac = ((i + 0.5f) / kinds - 0.5f) * (float)BIN;
+    static bool made;
+    if (made) {
+        return;
+    }
+    made = true;
+    for (int i = 0; i < LTE_KINDS + NR_KINDS; i++) {
+        const bool nr = i >= LTE_KINDS;
+        const int k = nr ? i - LTE_KINDS : i, kinds = nr ? NR_KINDS : LTE_KINDS;
         for (int n2 = 0; n2 < 3; n2++) {
-            template_make(nr, n2, b->n, b->frac, b->t[n2]);
+            template_make(nr, n2, nr ? NR_BINS : LTE_BINS, BIN, ((k + 0.5f) / kinds - 0.5f) * (float)BIN,
+                nr ? s_nr[k][n2] : s_lte[k][n2]);
         }
     }
-    return b;
+}
+static int kind(float frac, int kinds)
+{
+    const int i = (int)floorf((frac / (float)BIN + 0.5f) * (float)kinds);
+    return i < 0 ? 0 : i >= kinds ? kinds - 1 : i;
+}
+
+/* The line's energy up to each of its samples. */
+static void energy(lane_t *w, int n)
+{
+    /* The inverse through the same transform: conjugate in, conjugate out. */
+    for (int i = 0; i < n; i++) {
+        w->work[i] = (cf){w->line[i].re, -w->line[i].im};
+    }
+    cl_fft_ordered(w->work, n);
+    w->sum[0] = 0;
+    for (int i = 0; i < n; i++) {
+        w->sum[i + 1] = w->sum[i] + mag2(w->work[i]);
+    }
+}
+/* How much of the line's energy at its best place is the template's. `tight`:
+ * the line has no more samples than the signal is wide. */
+static float peak(lane_t *w, int n, int len, const cf *t, bool tight, float *at)
+{
+    for (int i = 0; i < n; i++) {
+        const cf v = mul(w->line[i], t[i]);
+        w->work[i] = (cf){v.re, -v.im};
+    }
+    cl_fft_ordered(w->work, n);
+    float best = 0;
+    int where = 0; /* half samples */
+    for (int i = 0; i + len < n; i++) {
+        const cf a = w->work[i], b = w->work[i + 1];
+        const float e = w->sum[i + len] - w->sum[i], v = mag2(a);
+        if (v > best * e) {
+            best = v / (e + 1e-9f);
+            where = 2 * i;
+        }
+        /* Between two samples the peak shows in both, 2 / pi of it in each.
+         * Without this a neighbouring raster's own peak can pass it. */
+        const float h = tight ? mag2((cf){a.re + b.re, a.im + b.im}) * 0.6169f : 0;
+        if (h > best * e) {
+            best = h / (e + 1e-9f);
+            where = 2 * i + 1;
+        }
+    }
+    *at = (float)where / 2;
+    return best;
 }
 
 static void hit_add(cl_hit_t *hits, int *count, const cl_hit_t *h)
@@ -332,58 +395,29 @@ static void hit_add(cl_hit_t *hits, int *count, const cl_hit_t *h)
     }
 }
 
-static void carrier(double fc, double hz, double shift, bool nr, cl_hit_t *hits, int *count)
+static void carrier(lane_t *w, double fc, double hz, double shift, bool nr)
 {
     const double d = hz - fc + shift;
-    const int mid = (int)floor(d / BIN + 0.5);
-    const bank_t *b = bank(nr, (float)(d - mid * BIN));
-    const int n = b->n;
+    const int mid = (int)floor(d / BIN + 0.5), n = nr ? NR_BINS : LTE_BINS;
+    const int k = kind((float)(d - mid * BIN), nr ? NR_KINDS : LTE_KINDS);
+    const uint16_t *order = cl_fft_order(n);
     for (int i = 0; i < n; i++) {
-        const int k = i < n / 2 ? i : i - n;
-        s_line[i] = s_spec[(mid + k) & (CL_BURST - 1)];
+        const int b = order[i];
+        w->line[i] = s_spec[(mid + (b < n / 2 ? b : b - n)) & (CL_BURST - 1)];
     }
-    memcpy(s_work, s_line, (size_t)n * sizeof(cf));
-    /* The inverse through the same transform: conjugate in, conjugate out. */
-    for (int i = 0; i < n; i++) {
-        s_work[i].im = -s_work[i].im;
-    }
-    cl_fft(s_work, n);
-    s_sum[0] = 0;
-    for (int i = 0; i < n; i++) {
-        s_sum[i + 1] = s_sum[i] + mag2(s_work[i]);
-    }
-    const int len = (int)(n * BIN / 15e3 + 0.5);
+    energy(w, n);
     for (int n2 = 0; n2 < 3; n2++) {
-        for (int i = 0; i < n; i++) {
-            const cf v = mul(s_line[i], b->t[n2][i]);
-            s_work[i] = (cf){v.re, -v.im};
-        }
-        cl_fft(s_work, n);
-        float best = 0;
-        double at = 0;
-        for (int i = 0; i + len <= n; i++) {
-            const float e = s_sum[i + len] - s_sum[i], v = mag2(s_work[i]);
-            if (v > best * e) {
-                best = v / (e + 1e-9f);
-                at = i;
-            }
-            /* Between two samples the peak shows in both, 2 / pi of it in each.
-             * Without this a neighbouring raster's own peak can pass it. */
-            const cf two = {s_work[i].re + s_work[i + 1].re, s_work[i].im + s_work[i + 1].im};
-            const float h = mag2(two) * 0.6169f;
-            if (i + len < n && h > best * e) {
-                best = h / (e + 1e-9f);
-                at = i + 0.5;
-            }
-        }
+        float at;
+        const float best =
+            peak(w, n, (int)(n * BIN / 15e3 + 0.5), nr ? s_nr[k][n2] : s_lte[k][n2], true, &at);
         if (best >= PSS_MIN) {
             const cl_hit_t h = {.nr = nr,
                 .hz = hz,
                 .pci = -1 - n2,
                 .pss = best,
-                .pos = at * CL_BURST / n,
+                .pos = (double)at * CL_BURST / n,
                 .cfo = (float)shift};
-            hit_add(hits, count, &h);
+            hit_add(w->hits, &w->count, &h);
         }
     }
 }
@@ -398,26 +432,65 @@ static void spectrum(const int16_t *iq)
     cl_fft(s_spec, CL_BURST);
 }
 
+/* The carriers of a search: each lane takes the next one nobody has. */
+static struct {
+    double hz, shift;
+    bool nr;
+} s_jobs[9 * 160];
+static int s_job_count, s_job_next;
+static double s_job_fc;
+static void lane(int which)
+{
+    lane_t *w = &s_lane[which];
+    w->count = 0;
+    for (int i; (i = __atomic_fetch_add(&s_job_next, 1, __ATOMIC_RELAXED)) < s_job_count;) {
+        carrier(w, s_job_fc, s_jobs[i].hz, s_jobs[i].shift, s_jobs[i].nr);
+    }
+}
+static void job(double hz, double shift, bool nr)
+{
+    if (s_job_count < (int)(sizeof s_jobs / sizeof *s_jobs)) {
+        s_jobs[s_job_count++] = (typeof(s_jobs[0])){hz, shift, nr};
+    }
+}
+
 int cl_sync_search(const int16_t *iq, double fc, float ppm, unsigned what, cl_hit_t *hits)
 {
     static cl_hit_t raw[CL_HITS_MAX];
     int count = 0;
     spectrum(iq);
+    banks_make();
+    s_job_count = s_job_next = 0;
+    s_job_fc = fc;
     for (int w = what & CL_WIDE ? -4 : 0; w <= (what & CL_WIDE ? 4 : 0); w++) {
         const double shift = ppm * 1e-6 * fc + w * 5e3;
         /* 4G: every 100 kHz. */
-        for (int r = (int)ceil((fc - 5.05e6) / 1e5); what & CL_4G && r <= (int)floor((fc + 5.05e6) / 1e5);
-            r++) {
-            carrier(fc, r * 1e5, shift, false, raw, &count);
+        const int lo = (int)ceil((fc - 5.05e6) / 1e5), hi = (int)floor((fc + 5.05e6) / 1e5);
+        /* One in five has the same template (512 bins on), and stays in the cache with it. */
+        for (int k = 0; what & CL_4G && k < 5; k++) {
+            for (int r = lo + k; r <= hi; r += 5) {
+                job(r * 1e5, shift, false);
+            }
         }
         /* 5G: N x 1.2 MHz + M x 50 kHz (TS 38.104 5.4.3.1). */
         for (int n = (int)((fc - 6.3e6) / 1.2e6); what & CL_5G && n <= (int)((fc + 6.3e6) / 1.2e6) + 1; n++) {
             for (int m = 1; m <= 5; m += 2) {
                 const double hz = n * 1.2e6 + m * 5e4;
                 if (fabs(hz - fc) <= 5.05e6) {
-                    carrier(fc, hz, shift, true, raw, &count);
+                    job(hz, shift, true);
                 }
             }
+        }
+    }
+    s_lane[1].count = 0;
+    if (cl_sync_both) {
+        cl_sync_both(lane);
+    } else {
+        lane(0);
+    }
+    for (int l = 0; l < 2; l++) {
+        for (int i = 0; i < s_lane[l].count; i++) {
+            hit_add(raw, &count, &s_lane[l].hits[i]);
         }
     }
     int kept = 0;
@@ -440,70 +513,33 @@ int cl_sync_search(const int16_t *iq, double fc, float ppm, unsigned what, cl_hi
 
 float cl_sync_find(const int16_t *iq, int msps, double off_hz, bool nr, int pci, cl_hit_t *hit)
 {
-    /* Down to 2 MS/s (4G) or 4 (5G) through a Hann window, then the plain correlation. */
-    static float xr[8192], xi[8192], tr[267], ti[267];
-    static cf d[127];
-    const int rate = nr ? 4 : 2, dec = msps / rate, len = 4 * dec, tl = nr ? 267 : 133, m = pss_len(nr);
-    float w[80], mr, mi;
-    cl_mean(iq, CL_BURST, &mr, &mi);
-    for (int i = 0; i < len; i++) {
-        w[i] = 0.5f - 0.5f * cosf((float)CL_2PI * ((float)i + 0.5f) / (float)len);
+    /* On the signal and the empty subcarriers beside it, no more: the rest is energy that is not its own. */
+    static struct {
+        int nr, n2, n, msps, kind;
+        cf t[4096];
+    } was = {.n = 0};
+    const double bin = msps * 1e6 / CL_BURST;
+    const int n = msps == 40 ? 1024 : nr ? 4096 : 2048, side = (int)((nr ? 1e6 : 0.55e6) / bin);
+    const int mid = (int)floor(off_hz / bin + 0.5), k = (int)floor((off_hz / bin - mid) * 8 + 0.5);
+    if (was.nr != nr || was.n2 != pci % 3 || was.n != n || was.msps != msps || was.kind != k) {
+        was.nr = nr;
+        was.n2 = pci % 3;
+        was.n = n;
+        was.msps = msps;
+        was.kind = k;
+        template_make(nr, pci % 3, n, bin, (float)(k * bin / 8), was.t);
     }
-    pss_seq(nr, pci % 3, d);
-    float et = 0;
-    for (int i = 0; i < tl; i++) {
-        cf a = {0, 0};
-        for (int k = 0; k < m; k++) {
-            const cf x = mul(d[k], rot(CL_2PI * 15e3 * pss_bin(nr, k) * i / (rate * 1e6)));
-            a.re += x.re;
-            a.im += x.im;
-        }
-        tr[i] = a.re;
-        ti[i] = a.im;
-        et += mag2(a);
+    lane_t *w = &s_lane[0];
+    spectrum(iq);
+    const uint16_t *order = cl_fft_order(n);
+    for (int i = 0; i < n; i++) {
+        const int b = order[i] < n / 2 ? order[i] : order[i] - n;
+        w->line[i] = b < -side || b > side ? (cf){0, 0} : s_spec[(mid + b) & (CL_BURST - 1)];
     }
-    int n = 0;
-    const cf turn = rot(-CL_2PI * off_hz * dec / (msps * 1e6)), in = rot(-CL_2PI * off_hz / (msps * 1e6));
-    cf ph = {1, 0}, tap[80];
-    cf q = {1, 0};
-    for (int i = 0; i < len; i++) {
-        tap[i] = (cf){q.re * w[i], q.im * w[i]};
-        q = mul(q, in);
-    }
-    for (; n * dec + len <= CL_BURST; n++) {
-        cf a = {0, 0};
-        for (int i = 0; i < len; i++) {
-            const cf v = mul((cf){iq[2 * (n * dec + i)] - mr, iq[2 * (n * dec + i) + 1] - mi}, tap[i]);
-            a.re += v.re;
-            a.im += v.im;
-        }
-        a = mul(a, ph);
-        ph = mul(ph, turn);
-        if ((n & 127) == 127) {
-            const float g = 1.5f - 0.5f * mag2(ph);
-            ph.re *= g;
-            ph.im *= g;
-        }
-        xr[n] = a.re;
-        xi[n] = a.im;
-    }
-    float best = 0;
-    int at = 0;
-    for (int p = 0; p + tl <= n; p++) {
-        float r = 0, i = 0, e = 0;
-        for (int k = 0; k < tl; k++) {
-            const float a = xr[p + k], b = xi[p + k];
-            r += a * tr[k] + b * ti[k];
-            i += b * tr[k] - a * ti[k];
-            e += a * a + b * b;
-        }
-        const float v = (r * r + i * i) / (e * et + 1e-9f);
-        if (v > best) {
-            best = v;
-            at = p;
-        }
-    }
-    *hit = (cl_hit_t){.nr = nr, .pci = pci, .pss = best, .pos = at * dec + len / 2.0 - 0.5};
+    energy(w, n);
+    float at;
+    const float best = peak(w, n, (int)(n * bin / 15e3 + 0.5), was.t, false, &at);
+    *hit = (cl_hit_t){.nr = nr, .pci = pci, .pss = best, .pos = (double)at * CL_BURST / n};
     if (best < 0.06f) {
         return 0;
     }
