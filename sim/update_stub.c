@@ -15,8 +15,8 @@
 #include "fw_image.h"
 
 static const esp_partition_t s_slots[2] = {
-    {.label = "ota_0", .address = 0x30000, .size = 0x7C0000},
-    {.label = "ota_1", .address = 0x7F0000, .size = 0x7C0000},
+    {.label = "ota_0", .address = 0x30000, .size = 0x7C0000, .erase_size = 4096},
+    {.label = "ota_1", .address = 0x7F0000, .size = 0x7C0000, .erase_size = 4096},
 };
 static int s_running = 0;
 static int s_boot = 0;
@@ -38,6 +38,11 @@ esp_err_t esp_ota_begin(const esp_partition_t *p, size_t size, esp_ota_handle_t 
     (void)size;
     *h = 1;
     return ESP_OK;
+}
+
+esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t offset, size_t size)
+{
+    return offset % p->erase_size == 0 && size % p->erase_size == 0 && offset + size <= p->size ? ESP_OK : ESP_FAIL;
 }
 
 esp_err_t esp_ota_write(esp_ota_handle_t h, const void *data, size_t size)

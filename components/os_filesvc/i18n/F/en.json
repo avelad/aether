@@ -2,5 +2,13 @@
   "F_ALLOW": "Allow",
   "F_ASK_BODY": "A computer connected by USB wants to read and change the files on the card, apps included.",
   "F_ASK_TITLE": "Allow access to the microSD?",
-  "F_DENY": "Don't allow"
+  "F_CANCEL": "Cancel",
+  "F_DENY": "Don't allow",
+  "F_INSTALL": "Install",
+  "F_INST_BLE": "The device connected over Bluetooth asks for it. You have %s now. Your settings and the card are kept.",
+  "F_INST_TITLE": "Install Aether %s?",
+  "F_INST_USB": "The computer connected by USB asks for it. You have %s now. Your settings and the card are kept.",
+  "F_NOTE_BODY": "The screen will go off for a couple of minutes. This is normal.",
+  "F_NOTE_TITLE": "Aether is about to be installed",
+  "F_NOTE_WARN": "Do not unplug the cable until the device starts again."
 }

@@ -1,4 +1,5 @@
 {
+  "U_BLE_WARN": "Lass das Gerät eingeschaltet und in der Nähe des Computers oder Telefons. Bei einer Unterbrechung startet das Gerät weiter die aktuelle Version und die Installation muss neu gestartet werden.",
   "U_CHECKING": "Abbild wird geprüft",
   "U_CP_TITLE": "Coprozessor wird installiert",
   "U_CP_WARN": "Trenne nicht die Stromversorgung und schalte das Gerät nicht aus. Bei einer Unterbrechung behält der Coprozessor seine bisherige Firmware und die Installation muss neu gestartet werden.",
@@ -9,5 +10,6 @@
   "U_STEP_1": "1 von 2",
   "U_STEP_2": "2 von 2",
   "U_SYS_TITLE": "System wird installiert",
-  "U_SYS_WARN": "Trenne nicht die Stromversorgung und schalte das Gerät nicht aus. Bei einer Unterbrechung startet das Gerät weiter die aktuelle Version und die Installation muss neu gestartet werden."
+  "U_SYS_WARN": "Trenne nicht die Stromversorgung und schalte das Gerät nicht aus. Bei einer Unterbrechung startet das Gerät weiter die aktuelle Version und die Installation muss neu gestartet werden.",
+  "U_USB_WARN": "Zieh das Kabel nicht ab und schalte das Gerät nicht aus. Bei einer Unterbrechung startet das Gerät weiter die aktuelle Version und die Installation muss neu gestartet werden."
 }

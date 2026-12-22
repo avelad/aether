@@ -6,7 +6,7 @@
  * when nobody is looking at that face -- an install the person walked away
  * from, and the co-processor sync on the boot after a system update.
  *
- * THREE WAYS IN, TWO KINDS OF FILE. A system image (the P4's) carries the
+ * THREE WAYS TO INSTALL, TWO KINDS OF FILE. A system image (the P4's) carries the
  * co-processor image it was built with (main/CMakeLists, EMBED_FILES), so it IS
  * the combined update: install it, reboot, and the sync below brings the
  * co-processor into step. "System only" is the same file with the carried
@@ -216,6 +216,7 @@ typedef enum {
     OS_UPD_E_WRITE,          /* the flash, or the far chip refused it          */
     OS_UPD_E_LINK,           /* no co-processor to talk to                     */
     OS_UPD_E_BUSY,
+    OS_UPD_E_SPACE,          /* larger than the slot                           */
 } os_update_err_t;
 
 typedef struct {
@@ -229,6 +230,38 @@ typedef struct {
  * only the system and pin the co-processor that is there. A system install
  * ends in a restart; a co-processor install ends in OS_UPD_DONE. */
 os_update_err_t os_update_install(const os_update_file_t *f, bool keep_coproc);
+
+/* A system image that arrives in pieces from a computer or a phone (the file
+ * service, docs/FILE-SERVICE.md §4), written straight into the other slot: no
+ * card involved. It is always the combined install. The caller has asked the
+ * person, and its task does the writing: check, begin, write in order, then
+ * end or abort. */
+typedef enum {
+    OS_UPD_VIA_CARD = 0,
+    OS_UPD_VIA_USB,
+    OS_UPD_VIA_BLUETOOTH,
+} os_update_via_t;
+
+/* The largest image an install can take; 0 when there is no slot. */
+uint32_t os_update_slot_size(void);
+
+/* Whether an image that starts with `head` (FW_IMAGE_HEAD_BYTES of it) and is
+ * `size` long may be installed now. Fills `info` when it is an image. */
+os_update_err_t os_update_stream_check(const uint8_t *head, size_t n, uint32_t size, fw_info_t *info);
+
+/* (under os_ui_lock) Raises the curtain and opens the slot. `via` picks what
+ * the warning says: over Bluetooth there is no cable to leave connected. */
+os_update_err_t os_update_stream_begin(const fw_info_t *info, uint32_t size, os_update_via_t via);
+
+/* The next bytes. After an error, abort. */
+os_update_err_t os_update_stream_write(const uint8_t *buf, size_t n);
+
+/* Drops the install; the running system stays the one that boots. */
+void os_update_stream_abort(os_update_err_t why);
+
+/* The last byte is in: validates the image and restarts into it 1.5 s after
+ * returning OS_UPD_OK. An error has already ended the install. */
+os_update_err_t os_update_stream_end(void);
 
 void os_update_status(os_update_status_t *out);
 bool os_update_busy(void);

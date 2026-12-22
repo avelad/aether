@@ -30,6 +30,9 @@ static void eat_cb(lv_event_t *e)
 void os_busy_begin(const char *icon, const char *title, const char *warning)
 {
     if (s_root) {                       /* already up: relabel, do not rebuild */
+        lv_label_set_long_mode(s_detail, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_hidden(s_pct, false);
+        lv_obj_set_hidden(s_bar, false);
         if (icon) {
             lv_label_set_text(s_icon, icon);
         }
@@ -137,6 +140,17 @@ void os_busy_progress(int pct, const char *detail)
          * gone backwards. */
         lv_label_set_text(s_pct, "");
     }
+}
+
+void os_busy_notice(const char *text)
+{
+    if (!s_root) {
+        return;
+    }
+    lv_label_set_long_mode(s_detail, LV_LABEL_LONG_MODE_WRAP);
+    lv_label_set_text(s_detail, text);
+    lv_obj_set_hidden(s_pct, true);
+    lv_obj_set_hidden(s_bar, true);
 }
 
 void os_busy_end(void)

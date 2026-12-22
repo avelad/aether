@@ -15,6 +15,11 @@ usage: filesvc.py [--port <dev>] [--baud auto|<rate>] <command> [args]
                             the simulator's app.so, icon.png) in apps/<its manifest's
                             id>/, in one connection
 
+  firmware <image.bin>      install a system image (aether.bin): the device asks, writes
+                            it into its other slot and restarts into it
+  notice                    show the "about to be installed" notice, as the web page does
+                            before the ROM loader writes the chip
+
 Paths are relative to the card, '/'-separated. The first command that needs
 access asks for it on the device's screen; answer there. Without --port, the
 only USB serial port present is used.
@@ -45,6 +50,8 @@ WINDOW = 3  # requests in flight while writing; the device buffers 16 KB
 
 HELLO, ACCESS = 0x01, 0x02
 LIST, STAT, READ, PUT_BEGIN, PUT_DATA, PUT_END, DELETE, MKDIR, RENAME, HASH, BAUD = range(0x10, 0x1B)
+INSTALL_BEGIN, INSTALL_DATA, INSTALL_END, NOTICE = range(0x20, 0x24)
+IMAGE_HEAD = 416  # what INSTALL_BEGIN carries of the image (fw_image.h)
 BASE_BAUD = 115200
 FAST = (3000000, 1500000, 921600, 460800)  # tried in turn by --baud auto
 UNLOCK_WAIT_S = 300  # how long access() waits for the device to be unlocked
@@ -55,7 +62,8 @@ NEXT_START = 0x01
 RESPONSE = 0x80
 STATUS = ['ok', 'access not granted', 'not found', 'already exists', 'I/O error', 'bad request', 'no card',
           'hash mismatch', 'directory not empty', 'out of order', 'the device is locked',
-          'refused on the device', 'unknown request']
+          'refused on the device', 'unknown request', 'not an image for this device, or damaged',
+          'the image does not fit', 'battery too low', 'busy with another install']
 
 
 class FileSvcError(Exception):
@@ -303,19 +311,41 @@ class Device:
 
     def write(self, path, data, progress=None):
         self.call(PUT_BEGIN, path_bytes(path) + struct.pack('<I', len(data)), what=path)
+        self._stream(PUT_DATA, data, path, progress)
+        self.call(PUT_END, hashlib.sha256(data).digest(), timeout=30, what=path)
+
+    def _stream(self, kind, data, what, progress, timeout=10):
         pending, off = [], 0
         while off < len(data) or pending:
             while off < len(data) and len(pending) < WINDOW:
                 chunk = data[off:off + DATA_MAX]
-                pending.append(self.send(PUT_DATA, struct.pack('<I', off) + chunk))
+                pending.append(self.send(kind, struct.pack('<I', off) + chunk))
                 off += len(chunk)
-            r = self.wait(pending[:1], PUT_DATA)[0]
+            r = self.wait(pending[:1], kind, timeout)[0]
             pending.pop(0)
             if r[0] != 0:
-                raise FileSvcError(r[0], path)
+                raise FileSvcError(r[0], what)
             if progress:
                 progress(min(off, len(data)), len(data))
-        self.call(PUT_END, hashlib.sha256(data).digest(), timeout=30, what=path)
+
+    def firmware(self, data, progress=None):
+        """Installs a system image. Returns the seconds the transfer took and
+        the seconds the final check took."""
+        print('Accept the install on the device...', file=sys.stderr)
+        self.call(INSTALL_BEGIN, struct.pack('<I', len(data)) + data[:IMAGE_HEAD], timeout=75, what='firmware')
+        t0 = time.monotonic()
+        self._stream(INSTALL_DATA, data, 'firmware', progress, 20)
+        t1 = time.monotonic()
+        self.call(INSTALL_END, timeout=60, what='firmware')
+        return t1 - t0, time.monotonic() - t1
+
+    def restarted(self):
+        """After firmware(): what the device is once it has restarted. The port
+        stays open: opening it again would reset a V1 before the new system is
+        confirmed. The device keeps the line rate for that start."""
+        time.sleep(3)
+        self.buf.clear()
+        return self.hello(wait=90)
 
     def delete(self, path):
         self.call(DELETE, path_bytes(path), what=path)
@@ -379,6 +409,15 @@ def main():
         if baud != str(BASE_BAUD):
             rate = dev.speed_up(FAST if baud == 'auto' else (int(baud),))
             print(f'{rate} baud', file=sys.stderr)
+        if cmd == 'firmware' and len(args) == 1:
+            data = Path(args[0]).read_bytes()
+            sent, checked = dev.firmware(data, bar)
+            print(f'\n{len(data)} bytes in {sent:.1f} s, checked in {checked:.1f} s; restarting...', file=sys.stderr)
+            print(json.dumps(dev.restarted(), indent=2))
+            return
+        if cmd == 'notice' and not args:
+            dev.call(NOTICE, what='notice')
+            return
         dev.access()
         if cmd == 'ls':
             for e in dev.ls(args[0] if args else ''):

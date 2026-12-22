@@ -392,6 +392,7 @@ static void install_cb(lv_event_t *e)
         [OS_UPD_E_WRITE] = A_E_WRITE,
         [OS_UPD_E_LINK] = A_E_LINK,
         [OS_UPD_E_BUSY] = A_E_BUSY,
+        [OS_UPD_E_SPACE] = A_E_WRITE,
     };
     snprintf(s_result, sizeof s_result, "%s", T(kErr[err]));
     s_result_colour = C_RED;
@@ -886,6 +887,7 @@ static void tick_cb(lv_timer_t *t)
                 [OS_UPD_E_WRITE] = A_E_WRITE,
                 [OS_UPD_E_LINK] = A_E_LINK,
                 [OS_UPD_E_BUSY] = A_E_BUSY,
+                [OS_UPD_E_SPACE] = A_E_WRITE,
             };
             snprintf(s_result, sizeof s_result, "%s", T(kErr[st.err]));
             s_result_colour = C_RED;

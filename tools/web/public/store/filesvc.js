@@ -7,6 +7,9 @@ export const PROTO = 1;
 export const DATA_MAX = 4096;
 const WINDOW = 3; // data requests in flight while writing: the device buffers 16 KB
 
+/** How much of an image INSTALL_BEGIN carries: its headers (fw_image.h). */
+const IMAGE_HEAD = 416;
+
 /** Every link starts at this rate; BAUD moves it (docs/FILE-SERVICE.md §2). */
 export const BASE_BAUD = 115200;
 export const BAUD_NEXT_START = 0x01;
@@ -15,12 +18,14 @@ export const T = {
   HELLO: 0x01, ACCESS: 0x02,
   LIST: 0x10, STAT: 0x11, READ: 0x12, PUT_BEGIN: 0x13, PUT_DATA: 0x14, PUT_END: 0x15,
   DELETE: 0x16, MKDIR: 0x17, RENAME: 0x18, HASH: 0x19, BAUD: 0x1a,
+  INSTALL_BEGIN: 0x20, INSTALL_DATA: 0x21, INSTALL_END: 0x22, NOTICE: 0x23,
   RESPONSE: 0x80,
 };
 
 export const S = {
   OK: 0, ACCESS: 1, NOTFOUND: 2, EXISTS: 3, IO: 4, REQUEST: 5, NOCARD: 6, HASH: 7,
   NOTEMPTY: 8, STATE: 9, LOCKED: 10, DENIED: 11, UNKNOWN: 12,
+  IMAGE: 13, SPACE: 14, POWER: 15, BUSY: 16,
 };
 const STATUS_NAMES = Object.fromEntries(Object.entries(S).map(([k, v]) => [v, k.toLowerCase()]));
 
@@ -304,30 +309,65 @@ export class FileSvc {
    * device discard path.part, so the card keeps what it had. */
   async write(path, data, progress, signal) {
     await this.call(T.PUT_BEGIN, new Out().path(path).u32(data.length).done(), path);
+    // Answered STATE when cancelled: the device discards path.part.
+    await this.#stream(T.PUT_DATA, data, path, progress, signal, () => this.call(T.PUT_END, new Uint8Array(32), path));
+    await this.call(T.PUT_END, await sha256(data), path, 30000);
+    progress?.(data.length, data.length);
+  }
+
+  /** Sends `data` as `type` requests (u32 offset, bytes), WINDOW in flight.
+   * Aborting `signal` stops sending and calls `cancel`, then throws. */
+  async #stream(type, data, what, progress, signal, cancel, timeoutMs = 10000) {
     const pending = [];
     let off = 0, acked = 0;
     while (off < data.length || pending.length) {
       if (signal?.aborted) {
         await Promise.allSettled(pending.map((q) => q.answer));
-        await this.call(T.PUT_END, new Uint8Array(32), path).catch(() => {}); // answered STATE: discarded
+        await cancel().catch(() => {});
         throw new Cancelled();
       }
       while (off < data.length && pending.length < WINDOW && !signal?.aborted) {
         const chunk = data.subarray(off, off + DATA_MAX);
-        pending.push({ answer: this.send(T.PUT_DATA, new Out().u32(off).bytes(chunk).done()), n: chunk.length });
+        pending.push({ answer: this.send(type, new Out().u32(off).bytes(chunk).done(), timeoutMs), n: chunk.length });
         off += chunk.length;
       }
       const { answer, n } = pending.shift();
-      const r = await answer;
+      let r;
+      try {
+        r = await answer;
+      } catch (e) {
+        await Promise.allSettled(pending.map((q) => q.answer));
+        throw e;
+      }
       if (r.status !== S.OK) {
         await Promise.allSettled(pending.map((q) => q.answer));
-        throw new FileSvcError(r.status, path);
+        throw new FileSvcError(r.status, what);
       }
       acked += n;
       progress?.(acked, data.length);
     }
-    await this.call(T.PUT_END, await sha256(data), path, 30000);
-    progress?.(data.length, data.length);
+  }
+
+  /** Installs the system image `data`: the device asks the person, writes it
+   * into its other slot as it arrives and restarts into it soon after this
+   * resolves. `begun` is called when the person has accepted. Aborting
+   * `signal` leaves the running system as it was. */
+  async install(data, { begun, progress, signal } = {}) {
+    await this.call(T.INSTALL_BEGIN, new Out().u32(data.length).bytes(data.subarray(0, IMAGE_HEAD)).done(), "install", 75000);
+    begun?.();
+    const cancel = () => this.call(T.INSTALL_END, undefined, "install");
+    if (signal?.aborted) {
+      await cancel().catch(() => {});
+      throw new Cancelled();
+    }
+    await this.#stream(T.INSTALL_DATA, data, "install", progress, signal, cancel, 20000);
+    await this.call(T.INSTALL_END, undefined, "install", 60000);
+  }
+
+  /** Puts "about to be installed, the screen will go off" on the device, just
+   * before the ROM loader takes the chip. */
+  async notice() {
+    await this.call(T.NOTICE, undefined, "notice", 2000);
   }
 
   async remove(path) {

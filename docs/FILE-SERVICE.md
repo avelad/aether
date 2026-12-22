@@ -2,7 +2,7 @@
 
 The microSD card of a running device, from a computer or a phone, over the
 USB serial port or Bluetooth LE: browse, copy both ways, rename, delete, and
-install apps. Every client speaks the same protocol: the web page (an app
+install apps; and installing Aether itself (§4.1). Every client speaks the same protocol: the web page (an app
 store and a file manager, beside the flasher), the command line, and the
 simulator's pseudo-terminal. Nothing on the card is reachable until the person
 allows it **on the device**: by answering a question for the cable (or turning
@@ -116,6 +116,11 @@ when it holds 32 bytes (`uart_set_rx_full_threshold`). At the driver's default
 of 120, 8 bytes of headroom is 27 µs at 3 Mbaud, and a late interrupt loses a
 byte of every long write.
 
+The driver's interrupt runs on the core LVGL does not use (`ISR_CORE`). On
+LVGL's, every write-back of a drawn area holds interrupts off for longer than
+the FIFO's headroom: with the install curtain up, 14 of 300 requests of 4 KiB
+went unanswered at 3 Mbaud, and none of 300 on the other core.
+
 `BAUD` takes a rate and a flag:
 
 - The device answers at the old rate, waits for the answer to leave, and
@@ -178,21 +183,27 @@ vectors and against an in-memory device.
 | 0x18 | `RENAME` | path, path | — (refused over an existing target) |
 | 0x19 | `HASH` | path | 32-byte SHA-256 |
 | 0x1A | `BAUD` | u32 rate, u8 flags | — (§2) |
+| 0x20 | `INSTALL_BEGIN` | u32 size, the image's first 416 bytes | — (§4.1) |
+| 0x21 | `INSTALL_DATA` | u32 offset, bytes | — |
+| 0x22 | `INSTALL_END` | — | — |
+| 0x23 | `NOTICE` | — | — (§4.2) |
 
 The first payload byte of every answer is the status: `OK` 0, `ACCESS` 1,
 `NOTFOUND` 2, `EXISTS` 3, `IO` 4, `REQUEST` 5, `NOCARD` 6, `HASH` 7,
 `NOTEMPTY` 8, `STATE` 9, `LOCKED` 10, `DENIED` 11, `UNKNOWN` 12 (a request
-type this firmware does not have).
+type this firmware does not have), `IMAGE` 13, `SPACE` 14, `POWER` 15, `BUSY` 16
+(§4.1).
 
 `HELLO`'s JSON:
 
 ```json
 {"board": "v1", "version": "1.0.0", "card": true, "total": 255908511744,
- "free": 26189922304, "baud": 115200, "bauds": [115200, 460800, 921600, 1500000, 3000000],
+ "free": 26189922304, "install": 8126464, "baud": 115200, "bauds": [115200, 460800, 921600, 1500000, 3000000],
  "api": "1.0", "caps": ["audio", "gps", "haptic", "internet", "mic"]}
 ```
 
-Over Bluetooth `baud` and `bauds` are absent and `mtu` (the ATT MTU, §2) is
+`install` is the largest system image the device can install by itself (§4.1),
+the size of its other slot. Over Bluetooth `baud` and `bauds` are absent and `mtu` (the ATT MTU, §2) is
 there.
 
 **A write is atomic.** `PUT_BEGIN` opens `<path>.part`; `PUT_DATA` must come in
@@ -209,6 +220,54 @@ without a restart.
 FAT refuses a directory with something in it as "denied"; `DELETE` looks
 inside and answers `NOTEMPTY`. Clients delete a tree file by file.
 
+### 4.1 Installing the system
+
+The device installs its own system image as it arrives, over the cable or
+Bluetooth, with the progress on its screen. It needs neither a card nor access
+to it, and it is **always asked on the screen**, whatever the port and the
+setting for the card: *Install Aether X?*, with **Install** and **Cancel**.
+
+1. `INSTALL_BEGIN` carries the size and the image's headers (`fw_image.h`).
+   Before asking, the device refuses an image that is not a system for this
+   board and silicon (`IMAGE`), one larger than the slot (`SPACE`), a battery
+   below the Updates app's minimum (`POWER`), another install or the boot sync
+   under way (`BUSY`), or a locked screen (`LOCKED`). The answer comes when the
+   person has decided: `OK`, or `DENIED` after a no or 60 s.
+2. `INSTALL_DATA`, in order, goes straight into the other slot through
+   `os_update` (`os_update_stream_*`), under the same curtain as an install
+   from the card. Its warning speaks of the cable, or over Bluetooth of staying
+   on and nearby. A lock does not stop it: the person already accepted.
+3. `INSTALL_END` validates the image and answers; 1.5 s later the device
+   restarts into it. It is the combined install, so the co-processor follows on
+   that start ([UPDATES §1](apps/UPDATES.md)).
+
+At 3 Mbaud on V1 the 7.1 MiB of an image take 37 to 47 s, and the device
+answers again about 8 s after the restart; the ROM loader takes 58 s to write
+the same image, compressed.
+
+Until the end the running system is untouched. An `INSTALL_END` before the last
+byte cancels (`STATE`); a session that ends, or 15 s without data, does the
+same, and the device goes on as it was.
+
+**The client keeps the port open across the restart.** After a good
+`INSTALL_END` on a line above 115200, the device stores that rate for its next
+start, as `BAUD_NEXT_START` does. Reopening the port would reset a V1 while the
+new image is still on probation, and its bootloader would go back to the old
+one. The client stays silent for 3 s, because a frame heard before the restart
+erases the stored rate, and then asks `HELLO`; a version other than the one
+sent means the bootloader went back.
+
+This route does not write the bootloader or the partition table; the ROM
+loader's does.
+
+### 4.2 The notice before the ROM loader
+
+A write by the chip's ROM loader resets the P4, so nothing can be drawn during
+it. `NOTICE`, sent just before, puts up a curtain that says the screen will go
+off for a couple of minutes and that the cable must stay. It asks nothing and
+needs no access: the words are fixed and it goes away after 20 s if no reset
+comes. Only the cable has it.
+
 ## 5. Command line
 
 `tools/filesvc/filesvc.py` (Python 3, pyserial):
@@ -222,6 +281,7 @@ python3 tools/filesvc/filesvc.py get DCIM/photo.jpg photo.jpg
 python3 tools/filesvc/filesvc.py put notes.txt notes.txt
 python3 tools/filesvc/filesvc.py mv a.txt b.txt
 python3 tools/filesvc/filesvc.py rm b.txt
+python3 tools/filesvc/filesvc.py firmware dist/t_display_p4/aether.bin   # §4.1
 ```
 
 `install` with a directory copies an app while it is being written:
@@ -357,7 +417,8 @@ every request; the site's build makes them from the newest release of each app
 - One client at a time: a second program that opens the port takes it, and
   one session across the two transports (§1).
 - Bluetooth has run on V1 only, from Chrome on macOS, at about 30 KB/s to
-  the card (§2); Android has not been tried. The first install of
+  the card (§2); Android has not been tried. Installing Aether over it (§4.1) has
+  not been run on a board. The first install of
   Aether stays on the cable: the P4's ROM has no Bluetooth loader.
 - Reads are one request at a time.
 - Files over 4 GiB are not supported (sizes and offsets are 32 bits).
