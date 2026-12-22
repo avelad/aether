@@ -58,8 +58,9 @@ moves the session and ends a transfer in progress.
 two GATT characteristics: the client writes requests to RX and subscribes to
 TX for the answers. On the device, Settings › Bluetooth › Connect a computer
 or phone makes it visible for 5 minutes as `Aether XXXX`, shows the pairing
-code, then the peer's name and the file being received; leaving the screen
-disconnects. The first connection pairs with the six digits shown; a
+code, then the peer's name and the file being received; leaving the screen or
+switching Bluetooth off disconnects, and with Bluetooth off the screen says so
+and the device is not visible. The first connection pairs with the six digits shown; a
 remembered peer reconnects without them, and only while that screen is open.
 The same page lists the remembered peers by the name each gave when it
 connected, with **Forget** on each and **Forget all**. There is no line rate:

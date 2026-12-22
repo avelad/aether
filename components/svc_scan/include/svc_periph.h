@@ -25,7 +25,8 @@ void svc_periph_init(void);
 
 /* The connection screen opened or closed. Opening advertises for
  * SVC_PERIPH_VISIBLE_S under svc_periph_name(); closing stops advertising
- * and drops a connection. */
+ * and drops a connection. Opening does nothing while Bluetooth is switched
+ * off; the screen closes and opens again as the switch moves. */
 #define SVC_PERIPH_VISIBLE_S 300
 void svc_periph_open(void);
 void svc_periph_close(void);
