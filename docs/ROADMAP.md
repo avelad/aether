@@ -453,7 +453,7 @@ path or hardware verification. Every 🟢 below needs an AIR board.
 | Camera | 🟢 | CSI profiles for SC2336 / OV2710 / OV5645 | Shared camera path; fitted sensor, supply profile and capture unverified |
 | Camera regulator | 🟢 | SGM38121 | Driver init and camera rail controls used |
 | GPIO expander | 🟢 | XL9535 | Driver init and board control paths used |
-| microSD | 🟢 | Four-bit SDMMC; power on XL9535 IO0 | Mount/unmount built; removal/reinsertion unverified |
+| microSD | 🟢 | Four-bit SDMMC; power on XL9535 IO0 | Mount/unmount built; removal/reinsertion measured on V1 by cutting the card's power, unverified by hand |
 | IMU | 🟢 | BHI260AP | Motion path wired; axes unverified |
 | Compass | 🟢 | QMC6309 | Magnetometer path wired; LILYGO's AIR axis row assumed for it; axes/calibration unverified |
 | Co-processor | 🟢 | ESP32-C5, SDIO and power/download controls | Dual-band C5 image; link, update and Remote ID unverified |

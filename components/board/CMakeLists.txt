@@ -45,8 +45,10 @@ idf_component_register(
     LDFRAGMENTS ${BOARD_LDFRAGMENTS}
 )
 
-# The card is closed, not unmounted, at shutdown (board.cpp).
-target_link_options(${COMPONENT_LIB} INTERFACE "LINKER:--wrap=esp_vfs_fat_sdcard_unmount")
+# The card's volume is parked, never unmounted (board.cpp).
+target_link_options(${COMPONENT_LIB} INTERFACE
+    "LINKER:--wrap=esp_vfs_fat_sdcard_unmount"
+    "LINKER:--wrap=esp_vfs_fat_sdmmc_mount")
 
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     target_link_options(${COMPONENT_LIB} INTERFACE

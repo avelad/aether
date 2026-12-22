@@ -250,22 +250,37 @@ list.
 
 ## 5b. The microSD
 
-**Removal and re-insertion go through the driver.** `board_sd_poll()` unmounts
-through the driver's `DeinitSdmmc()`, which also drops the card's power enable
-(`kSdPowerEn`). The global `esp_vfs_fat_sdmmc_unmount()` would free the
-`sdmmc_card_t` the driver still holds in `sd_card_`, and the driver's next
-`InitSdmmc()` (which starts by deinitialising `sd_card_`) would then use freed
-memory.
+**Removal is noticed by asking the card.** There is no card-detect line in use
+(V2 declares one on GPIO 49, which Aether leaves alone; AIR assigns GPIO 49 to
+KEY), so `board_sd_poll()` sends the card a status command about once a second
+and takes two misses in a row as a removal. A reply is not enough: a card that
+lost its supply for a moment can keep answering while stuck sending data, with
+every read failing, so that state counts as a miss too and the card is powered
+again. `stat("/sdcard")` cannot tell:
+ESP-IDF answers for the root of a volume without touching the card, and on V1
+it still succeeds 15 s after the card has lost power.
+
+**The volume is parked, never unmounted.** `esp_vfs_fat_sdcard_unmount()` frees
+the volume's mutexes and context under any task inside a file operation, so
+`board.cpp` wraps it and `esp_vfs_fat_sdmmc_mount()`. On a removal it takes
+FatFs's volume mutex, which waits for the operation in flight, and swaps the
+disk behind the volume for one that is never ready: open files and new calls
+get an error, and nothing is freed. When a card answers again, FatFs is first
+made to forget the old one, so it cannot write that card's allocation table
+over the new card, and then the real disk goes back. A file opened before the
+removal stays invalid afterwards; its owner has to close it. Both paths go
+through the driver, which owns the `sdmmc_card_t` and cuts the card's power.
+
+Measured on V1 by cutting the card's power while two tasks read, wrote and
+listed it without pause: **78 of 78** removals are noticed in 1.5–1.8 s and
+bring the card back with its data intact, three of them from the stuck state,
+and internal memory does not shrink. With ESP-IDF's unmount in its place, 9 of
+15 removals panic.
 
 **Open:**
 
-1. **Removal is detected by `stat("/sdcard")`**, and a mount point can survive
-   the card that backs it. On the four-bit SDMMC path
-   `disk_status_check_enable` is **true on V1, false on V2 and AIR**; V2 declares
-   a detect pin on GPIO 49, which Aether does not use; AIR assigns GPIO 49 to KEY.
-   Which call notices a pulled card — `stat`, `opendir`, `statvfs`, or none until
-   a read fails — is a property of this filesystem on this card. *Measure with a
-   card yanked mid-write, then change it.*
+1. **A card pulled by hand, and swapped for a different one**: the figures above
+   cut the card's power rather than its contacts.
 2. **USB mass storage** (LILYGO `1d4f883`) — Files is the app that would want it.
 
 ## 5c. The power button
@@ -716,7 +731,7 @@ Ethernet and no keyboard expansion.
 1. **Power budget, the rest**: Wi-Fi associated, Ethernet with a link, brightness
    levels, GNSS, and the draw on the USB side (charger included).
 2. **AMOLED sleep versus blank** (§3).
-3. **microSD removal detection** with a card pulled mid-write (§5b).
+3. **microSD pulled by hand**, and swapped for another card (§5b).
 4. **Power-off charging** (§5).
 5. **V2 and the AIR**: display/touch, card insertion/removal, camera/profile,
    motion axes, C5 link/update, haptics, power-key short/long presses and
@@ -853,7 +868,7 @@ Local changes to a submodule are kept as patches in
   for writing keeps what its last sync or close wrote, either way. Measured on
   V1 with two tasks reading and writing without pause: **12 of 12** restarts
   panic when it is unmounted, **0 of 13** when it is closed; 7 of 7 power-offs
-  reach deep sleep. A card pulled while running still takes ESP-IDF's path.
+  reach deep sleep. A card pulled while running is parked instead (§5b).
 - **No frame is drawn while the panel is deleted.** The shutdown refuses new
   flushes and waits for the copy in flight. The power menu and Settings restart
   from the LVGL task, so nothing else draws meanwhile; an installed update
