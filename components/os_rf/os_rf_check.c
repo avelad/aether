@@ -48,77 +48,75 @@ static bool in_band(const board_radio_caps_t *caps, uint32_t hz)
     return false;
 }
 
-os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out,
-    uint32_t *ring_bytes, uint32_t *decode)
+/* A decoded protocol's frames: wM-Bus's. */
+static os_rf_err_t check_frame(
+    const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out, uint32_t *decode)
 {
-    memset(out, 0, sizeof *out);
-    *decode = 0;
-    const uint32_t ring = cfg->ring_bytes ? cfg->ring_bytes : OS_RF_RING_DEFAULT;
-    if (ring < OS_RF_RING_MIN || ring > OS_RF_RING_MAX) {
-        return OS_RF_E_ARG;
+    const bool one = cfg->proto_mode == OS_RF_WMBUS_T1 || cfg->proto_mode == OS_RF_WMBUS_C1;
+    const bool both = cfg->proto_mode == OS_RF_WMBUS_T1C1 && !caps->wmbus;
+    if (cfg->proto != OS_RF_PROTO_WMBUS || !(one || both)) {
+        return OS_RF_E_PROTO;
     }
-    if (cfg->mode == OS_RF_FRAME) {
-        const bool one = cfg->proto_mode == OS_RF_WMBUS_T1 || cfg->proto_mode == OS_RF_WMBUS_C1;
-        const bool both = cfg->proto_mode == OS_RF_WMBUS_T1C1 && !caps->wmbus;
-        if (cfg->proto != OS_RF_PROTO_WMBUS || !(one || both)) {
-            return OS_RF_E_PROTO;
-        }
-        out->freq_hz = cfg->freq_hz ? cfg->freq_hz : OS_RF_WMBUS_HZ;
-        if (!in_band(caps, out->freq_hz)) {
-            return OS_RF_E_FREQ;
-        }
-        *ring_bytes = ring;
-        if (caps->wmbus) {
-            out->kind = BOARD_RADIO_RX_WMBUS;
-            out->wmbus_mode = (board_radio_wmbus_mode_t)cfg->proto_mode;
-            return OS_RF_OK;
-        }
-        /* T1 is 100 kchip/s at +-50 kHz, C1 100 kbps at +-45 kHz: one setting. */
-        out->kind = BOARD_RADIO_RX_PACKET;
-        out->mod = BOARD_RADIO_MOD_FSK;
-        out->bitrate = 100000u;
-        out->deviation_hz = 50000u;
-        out->sync[0] = (uint8_t)(OS_RF_WMBUS_SYNC >> 8);
-        out->sync[1] = (uint8_t)OS_RF_WMBUS_SYNC;
-        out->sync_bits = 16;
-        out->length = caps->packet_max;
-        *decode = both ? (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) : 1u << cfg->proto_mode;
+    out->freq_hz = cfg->freq_hz ? cfg->freq_hz : OS_RF_WMBUS_HZ;
+    if (!in_band(caps, out->freq_hz)) {
+        return OS_RF_E_FREQ;
+    }
+    if (caps->wmbus) {
+        out->kind = BOARD_RADIO_RX_WMBUS;
+        out->wmbus_mode = (board_radio_wmbus_mode_t)cfg->proto_mode;
         return OS_RF_OK;
     }
-    if (cfg->mode == OS_RF_PULSES) {
-        if ((unsigned)cfg->pulse_mod > 31u || !(caps->pulse_mods & (1u << cfg->pulse_mod))) {
-            return OS_RF_E_MODE;
-        }
-        if (!in_band(caps, cfg->freq_hz)) {
-            return OS_RF_E_FREQ;
-        }
-        if (cfg->bw_hz > caps->bw_max) {
-            return OS_RF_E_BW;
-        }
-        if (cfg->deviation_hz > caps->deviation_max) {
-            return OS_RF_E_DEVIATION;
-        }
-        if ((cfg->pulse_gap_us && (cfg->pulse_gap_us < OS_RF_PULSE_GAP_MIN || cfg->pulse_gap_us > OS_RF_PULSE_GAP_MAX)) ||
-            cfg->pulse_squelch_db > OS_RF_PULSE_SQUELCH_MAX || cfg->pulse_min_us > OS_RF_PULSE_MIN_MAX ||
-            (cfg->pulse_max && (cfg->pulse_max < OS_RF_PULSE_RUNS_MIN || cfg->pulse_max > OS_RF_PULSE_RUNS_MAX))) {
-            return OS_RF_E_PULSE;
-        }
-        /* The longest record has to fit, with its header, or it never would. */
-        const uint32_t runs = cfg->pulse_max ? cfg->pulse_max : OS_RF_PULSE_RUNS_DEFAULT;
-        if (ring < runs * 4u + 2u * (uint32_t)sizeof(os_rf_rec_t)) {
-            return OS_RF_E_ARG;
-        }
-        out->kind = BOARD_RADIO_RX_PULSES;
-        out->freq_hz = cfg->freq_hz;
-        out->bw_hz = cfg->bw_hz;
-        out->deviation_hz = cfg->deviation_hz;
-        out->pulse_mod = (board_radio_pulse_mod_t)cfg->pulse_mod;
-        *ring_bytes = ring;
-        return OS_RF_OK;
-    }
-    if (cfg->mode != OS_RF_PACKET) {
+    /* T1 is 100 kchip/s at +-50 kHz, C1 100 kbps at +-45 kHz: one setting. */
+    out->kind = BOARD_RADIO_RX_PACKET;
+    out->mod = BOARD_RADIO_MOD_FSK;
+    out->bitrate = 100000u;
+    out->deviation_hz = 50000u;
+    out->sync[0] = (uint8_t)(OS_RF_WMBUS_SYNC >> 8);
+    out->sync[1] = (uint8_t)OS_RF_WMBUS_SYNC;
+    out->sync_bits = 16;
+    out->length = caps->packet_max;
+    *decode = both ? (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) : 1u << cfg->proto_mode;
+    return OS_RF_OK;
+}
+
+static os_rf_err_t check_pulses(
+    const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, uint32_t ring, board_radio_rx_cfg_t *out)
+{
+    if ((unsigned)cfg->pulse_mod > 31u || !(caps->pulse_mods & (1u << cfg->pulse_mod))) {
         return OS_RF_E_MODE;
     }
+    if (!in_band(caps, cfg->freq_hz)) {
+        return OS_RF_E_FREQ;
+    }
+    if (cfg->bw_hz > caps->bw_max) {
+        return OS_RF_E_BW;
+    }
+    if (cfg->deviation_hz > caps->deviation_max) {
+        return OS_RF_E_DEVIATION;
+    }
+    if ((cfg->pulse_gap_us &&
+            (cfg->pulse_gap_us < OS_RF_PULSE_GAP_MIN || cfg->pulse_gap_us > OS_RF_PULSE_GAP_MAX)) ||
+        cfg->pulse_squelch_db > OS_RF_PULSE_SQUELCH_MAX || cfg->pulse_min_us > OS_RF_PULSE_MIN_MAX ||
+        (cfg->pulse_max &&
+            (cfg->pulse_max < OS_RF_PULSE_RUNS_MIN || cfg->pulse_max > OS_RF_PULSE_RUNS_MAX))) {
+        return OS_RF_E_PULSE;
+    }
+    /* The longest record has to fit, with its header, or it never would. */
+    const uint32_t runs = cfg->pulse_max ? cfg->pulse_max : OS_RF_PULSE_RUNS_DEFAULT;
+    if (ring < runs * 4u + 2u * (uint32_t)sizeof(os_rf_rec_t)) {
+        return OS_RF_E_ARG;
+    }
+    out->kind = BOARD_RADIO_RX_PULSES;
+    out->freq_hz = cfg->freq_hz;
+    out->bw_hz = cfg->bw_hz;
+    out->deviation_hz = cfg->deviation_hz;
+    out->pulse_mod = (board_radio_pulse_mod_t)cfg->pulse_mod;
+    return OS_RF_OK;
+}
+
+static os_rf_err_t check_packet(
+    const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out)
+{
     if (!in_band(caps, cfg->freq_hz)) {
         return OS_RF_E_FREQ;
     }
@@ -150,6 +148,28 @@ os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, 
     memcpy(out->sync, cfg->sync, sizeof out->sync);
     out->sync_bits = cfg->sync_bits;
     out->length = cfg->length;
-    *ring_bytes = ring;
     return OS_RF_OK;
+}
+
+os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out,
+    uint32_t *ring_bytes, uint32_t *decode)
+{
+    memset(out, 0, sizeof *out);
+    *decode = 0;
+    const uint32_t ring = cfg->ring_bytes ? cfg->ring_bytes : OS_RF_RING_DEFAULT;
+    if (ring < OS_RF_RING_MIN || ring > OS_RF_RING_MAX) {
+        return OS_RF_E_ARG;
+    }
+    os_rf_err_t e = OS_RF_E_MODE;
+    if (cfg->mode == OS_RF_FRAME) {
+        e = check_frame(caps, cfg, out, decode);
+    } else if (cfg->mode == OS_RF_PULSES) {
+        e = check_pulses(caps, cfg, ring, out);
+    } else if (cfg->mode == OS_RF_PACKET) {
+        e = check_packet(caps, cfg, out);
+    }
+    if (e == OS_RF_OK) {
+        *ring_bytes = ring;
+    }
+    return e;
 }

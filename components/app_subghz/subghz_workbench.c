@@ -993,8 +993,8 @@ static bool decode_start(const int32_t *pulses, size_t count, const board_subghz
     atomic_init(&j->done, false);
     atomic_init(&j->progress, 0);
     if (xTaskCreate(decode_worker, "subghz_decode", 8192, j, 3, NULL) != pdPASS) {
-        job_release(j);
-        job_release(j);
+        free(j->pulses); /* no worker, so nobody else holds it */
+        free(j);
         return false;
     }
     job = j;

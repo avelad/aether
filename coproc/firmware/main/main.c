@@ -322,6 +322,156 @@ static void send_status(void)
     }
 }
 
+/* What runs here, and from which slot. */
+static void req_version(uint8_t op)
+{
+    /* The slot matters as much as the version. Two builds of the same
+     * commit report the same string, so the partition is what tells you
+     * whether an update actually took -- and, after one, whether the
+     * co-processor kept the new image or its bootloader rolled back. */
+    const esp_app_desc_t *me = esp_app_get_description();
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    char out[48];
+    const int n = snprintf(out, sizeof out, "%s@%s", me->version, run ? run->label : "?");
+    reply(op, RID_LINK_ST_OK, out, (size_t)(n > 0 ? n : 0));
+}
+
+/* An update of size(4, little-endian) bytes. */
+static void req_ota_begin(uint8_t op, const uint8_t *arg, size_t arglen)
+{
+    if (arglen != 4) {
+        reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+        return;
+    }
+    /* THE RADIOS STOP FOR AN UPDATE. A sniffer at work fills the send queue
+     * with observations and log lines, and the replies this transfer needs
+     * then cannot get out -- an update that fails because the thing being
+     * updated was busy being useful. Listening resumes when the P4 sets the
+     * mode again, which it does after every update. */
+    sdr_stop();
+    sniff_stop();
+    wifi_sniff_stop();
+    const uint32_t total =
+        (uint32_t)arg[0] | ((uint32_t)arg[1] << 8) | ((uint32_t)arg[2] << 16) | ((uint32_t)arg[3] << 24);
+    reply(op, ota_begin(total), NULL, 0);
+}
+
+/* A walk of one device. */
+static void req_gatt_connect(uint8_t op, const uint8_t *arg, size_t arglen)
+{
+    if (arglen != 8 || sdr_running()) {
+        reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+        return;
+    }
+    reply(op, gatt_connect(arg[0], arg[1], arg + 2) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+}
+
+/* One of its characteristics, live: a sequence number and the UUID. */
+static void req_gatt_live(uint8_t op, const uint8_t *arg, size_t arglen)
+{
+    if (arglen < 2) {
+        reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+        return;
+    }
+    /* The UUID arrives without a terminator -- the frame's length is what
+     * says how long it is -- so it gets one here rather than being trusted
+     * to have brought its own. */
+    char uuid[40];
+    size_t n = arglen - 1;
+    if (n >= sizeof uuid) {
+        n = sizeof uuid - 1;
+    }
+    memcpy(uuid, arg + 1, n);
+    uuid[n] = '\0';
+    reply(op, gatt_live(arg[0], uuid) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+}
+
+/* Joins the network the P4 chose. */
+static void req_sta_connect(uint8_t op, const uint8_t *arg, size_t arglen)
+{
+    if (s_mode != RID_LINK_MODE_WIFI_STA || !sta_running()) {
+        reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+        return;
+    }
+    /* ssid_len(1) + ssid + pass_len(1) + pass, and for Enterprise an
+     * identity and a username after them -- RID_LINK_REQ_STA_CONNECT.
+     * The decoder refuses a tail that does not add up rather than reading
+     * it as a personal join, which would offer the EAP password to a PSK
+     * network as its key. */
+    rid_link_sta_join_t j;
+    if (!rid_link_sta_join_decode(arg, arglen, &j)) {
+        reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+        return;
+    }
+    reply(op,
+        sta_connect(j.ssid, j.ssid_len, j.pass, j.pass_len, j.ident, j.ident_len, j.user, j.user_len)
+            ? RID_LINK_ST_OK
+            : RID_LINK_ST_FAILED,
+        NULL, 0);
+}
+
+/* A flood of filler for ms(2, big-endian). */
+static void req_link_test(uint8_t op, const uint8_t *arg, size_t arglen)
+{
+    if (arglen != 2) {
+        reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+        return;
+    }
+    uint32_t ms = (uint32_t)arg[0] << 8 | arg[1];
+    if (ms > 5000) {
+        ms = 5000;   /* the task watchdog is five seconds */
+    }
+    /* ANSWERED BEFORE IT STARTS, because the flood is what the caller is
+     * timing and a reply that arrived after it would be part of the
+     * measurement. The P4 starts its clock when this lands. */
+    reply(op, RID_LINK_ST_OK, NULL, 0);
+    const uint32_t sent = link_flood(ms);
+    ESP_LOGI(TAG, "link test: %u frames in %u ms", (unsigned)sent, (unsigned)ms);
+}
+
+/* The management peripheral. */
+static void req_periph_start(uint8_t op, const uint8_t *arg, size_t arglen)
+{
+    if (sdr_running()) {
+        reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+        return;
+    }
+    /* timeout(2, little-endian) + name */
+    char name[RID_LINK_PERIPH_NAME_MAX + 1] = "";
+    uint16_t timeout_s = 300;
+    if (arglen >= 2) {
+        timeout_s = (uint16_t)(arg[0] | arg[1] << 8);
+        const size_t n = arglen - 2 > RID_LINK_PERIPH_NAME_MAX ? RID_LINK_PERIPH_NAME_MAX : arglen - 2;
+        memcpy(name, arg + 2, n);
+    }
+    reply(op, periph_start(name[0] ? name : "Aether", timeout_s) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL,
+        0);
+}
+
+/* A baseband capture. */
+static void req_sdr_capture(uint8_t op, const uint8_t *arg, size_t arglen)
+{
+    rid_link_sdr_req_t req;
+    rid_link_sdr_cap_t cap = {0};
+    if (!sdr_running() || !rid_link_sdr_req_decode(arg, arglen, &req)) {
+        reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
+        return;
+    }
+    const uint8_t st = sdr_capture(&req, &cap);
+    uint8_t out[RID_LINK_SDR_CAP_LEN];
+    reply(op, st, out, rid_link_sdr_cap_encode(&cap, out, sizeof out));
+}
+
+/* Part of what it captured: two 16-bit numbers, little-endian. */
+static void req_sdr_read(uint8_t op, const uint8_t *arg, size_t arglen)
+{
+    static uint8_t out[RID_LINK_BODY_MAX - 2];
+    const size_t n = arglen == 4 ? sdr_read((uint16_t)(arg[0] | arg[1] << 8),
+                                       (uint16_t)(arg[2] | arg[3] << 8), out, sizeof out)
+                                 : 0;
+    reply(op, n ? RID_LINK_ST_OK : RID_LINK_ST_BAD_STATE, out, n);
+}
+
 static void handle_request(const uint8_t *body, size_t len)
 {
     if (len < 1) {
@@ -332,18 +482,9 @@ static void handle_request(const uint8_t *body, size_t len)
     const size_t arglen = len - 1;
 
     switch (op) {
-    case RID_LINK_REQ_VERSION: {
-        /* The slot matters as much as the version. Two builds of the same
-         * commit report the same string, so the partition is what tells you
-         * whether an update actually took -- and, after one, whether the
-         * co-processor kept the new image or its bootloader rolled back. */
-        const esp_app_desc_t *me = esp_app_get_description();
-        const esp_partition_t *run = esp_ota_get_running_partition();
-        char out[48];
-        const int n = snprintf(out, sizeof out, "%s@%s", me->version, run ? run->label : "?");
-        reply(op, RID_LINK_ST_OK, out, (size_t)(n > 0 ? n : 0));
+    case RID_LINK_REQ_VERSION:
+        req_version(op);
         break;
-    }
 
     /* WHICH IMAGE, EXACTLY. The version above is a git describe, so every build
      * of one dirty tree answers the same thing -- and the P4's automatic update
@@ -363,24 +504,9 @@ static void handle_request(const uint8_t *body, size_t len)
         reply(op, RID_LINK_ST_OK, tail, n);
         break;
     }
-    case RID_LINK_REQ_OTA_BEGIN: {
-        if (arglen != 4) {
-            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
-            break;
-        }
-        /* THE RADIOS STOP FOR AN UPDATE. A sniffer at work fills the send queue
-         * with observations and log lines, and the replies this transfer needs
-         * then cannot get out -- an update that fails because the thing being
-         * updated was busy being useful. Listening resumes when the P4 sets the
-         * mode again, which it does after every update. */
-        sdr_stop();
-        sniff_stop();
-        wifi_sniff_stop();
-        const uint32_t total =
-            (uint32_t)arg[0] | ((uint32_t)arg[1] << 8) | ((uint32_t)arg[2] << 16) | ((uint32_t)arg[3] << 24);
-        reply(op, ota_begin(total), NULL, 0);
+    case RID_LINK_REQ_OTA_BEGIN:
+        req_ota_begin(op, arg, arglen);
         break;
-    }
     case RID_LINK_REQ_OTA_DATA: {
         const ota_status_t st = ota_write(arg, arglen);
         /* Only failures are answered. Acknowledging every chunk would halve
@@ -397,30 +523,11 @@ static void handle_request(const uint8_t *body, size_t len)
      * RID_LINK_MSG_GATT records, over the seconds that follow -- see gatt.c
      * for why a walk cannot be a request/response at all. */
     case RID_LINK_REQ_GATT_CONNECT:
-        if (arglen != 8 || sdr_running()) {
-            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
-            break;
-        }
-        reply(op, gatt_connect(arg[0], arg[1], arg + 2) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+        req_gatt_connect(op, arg, arglen);
         break;
-    case RID_LINK_REQ_GATT_LIVE: {
-        if (arglen < 2) {
-            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
-            break;
-        }
-        /* The UUID arrives without a terminator -- the frame's length is what
-         * says how long it is -- so it gets one here rather than being trusted
-         * to have brought its own. */
-        char uuid[40];
-        size_t n = arglen - 1;
-        if (n >= sizeof uuid) {
-            n = sizeof uuid - 1;
-        }
-        memcpy(uuid, arg + 1, n);
-        uuid[n] = '\0';
-        reply(op, gatt_live(arg[0], uuid) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+    case RID_LINK_REQ_GATT_LIVE:
+        req_gatt_live(op, arg, arglen);
         break;
-    }
     case RID_LINK_REQ_GATT_CANCEL:
         gatt_cancel(arglen >= 1 ? arg[0] : 0);
         reply(op, RID_LINK_ST_OK, NULL, 0);
@@ -431,28 +538,9 @@ static void handle_request(const uint8_t *body, size_t len)
      * Both are refused outside WIFI_STA. A request that quietly switched
      * mode would change what this chip is listening to without anybody
      * deciding to, and the decision belongs to whoever is at the screen. */
-    case RID_LINK_REQ_STA_CONNECT: {
-        if (s_mode != RID_LINK_MODE_WIFI_STA || !sta_running()) {
-            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
-            break;
-        }
-        /* ssid_len(1) + ssid + pass_len(1) + pass, and for Enterprise an
-         * identity and a username after them -- RID_LINK_REQ_STA_CONNECT.
-         * The decoder refuses a tail that does not add up rather than reading
-         * it as a personal join, which would offer the EAP password to a PSK
-         * network as its key. */
-        rid_link_sta_join_t j;
-        if (!rid_link_sta_join_decode(arg, arglen, &j)) {
-            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
-            break;
-        }
-        reply(op,
-            sta_connect(j.ssid, j.ssid_len, j.pass, j.pass_len, j.ident, j.ident_len, j.user, j.user_len)
-                ? RID_LINK_ST_OK
-                : RID_LINK_ST_FAILED,
-            NULL, 0);
+    case RID_LINK_REQ_STA_CONNECT:
+        req_sta_connect(op, arg, arglen);
         break;
-    }
     case RID_LINK_REQ_STA_DISCONNECT:
         sta_disconnect();
         reply(op, RID_LINK_ST_OK, NULL, 0);
@@ -467,23 +555,9 @@ static void handle_request(const uint8_t *body, size_t len)
         sta_report();          /* the answer proper, as a MSG_STA */
         break;
 
-    case RID_LINK_REQ_LINK_TEST: {
-        if (arglen != 2) {
-            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
-            break;
-        }
-        uint32_t ms = (uint32_t)arg[0] << 8 | arg[1];
-        if (ms > 5000) {
-            ms = 5000;   /* the task watchdog is five seconds */
-        }
-        /* ANSWERED BEFORE IT STARTS, because the flood is what the caller is
-         * timing and a reply that arrived after it would be part of the
-         * measurement. The P4 starts its clock when this lands. */
-        reply(op, RID_LINK_ST_OK, NULL, 0);
-        const uint32_t sent = link_flood(ms);
-        ESP_LOGI(TAG, "link test: %u frames in %u ms", (unsigned)sent, (unsigned)ms);
+    case RID_LINK_REQ_LINK_TEST:
+        req_link_test(op, arg, arglen);
         break;
-    }
 
     case RID_LINK_REQ_OTA_END:
         if (arglen != 32) {
@@ -495,22 +569,9 @@ static void handle_request(const uint8_t *body, size_t len)
          * itself or the bootloader puts this one back. */
         break;
 
-    case RID_LINK_REQ_PERIPH_START: {
-        if (sdr_running()) {
-            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
-            break;
-        }
-        /* timeout(2, little-endian) + name */
-        char name[RID_LINK_PERIPH_NAME_MAX + 1] = "";
-        uint16_t timeout_s = 300;
-        if (arglen >= 2) {
-            timeout_s = (uint16_t)(arg[0] | arg[1] << 8);
-            const size_t n = arglen - 2 > RID_LINK_PERIPH_NAME_MAX ? RID_LINK_PERIPH_NAME_MAX : arglen - 2;
-            memcpy(name, arg + 2, n);
-        }
-        reply(op, periph_start(name[0] ? name : "Aether", timeout_s) ? RID_LINK_ST_OK : RID_LINK_ST_FAILED, NULL, 0);
+    case RID_LINK_REQ_PERIPH_START:
+        req_periph_start(op, arg, arglen);
         break;
-    }
 
     case RID_LINK_REQ_PERIPH_STOP:
         periph_stop();
@@ -529,26 +590,12 @@ static void handle_request(const uint8_t *body, size_t len)
         break;
 
     /* --- baseband capture: RID_LINK_MODE_SDR only ----------------------- */
-    case RID_LINK_REQ_SDR_CAPTURE: {
-        rid_link_sdr_req_t req;
-        rid_link_sdr_cap_t cap = {0};
-        if (!sdr_running() || !rid_link_sdr_req_decode(arg, arglen, &req)) {
-            reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
-            break;
-        }
-        const uint8_t st = sdr_capture(&req, &cap);
-        uint8_t out[RID_LINK_SDR_CAP_LEN];
-        reply(op, st, out, rid_link_sdr_cap_encode(&cap, out, sizeof out));
+    case RID_LINK_REQ_SDR_CAPTURE:
+        req_sdr_capture(op, arg, arglen);
         break;
-    }
-    case RID_LINK_REQ_SDR_READ: {
-        static uint8_t out[RID_LINK_BODY_MAX - 2];
-        const size_t n = arglen == 4 ? sdr_read((uint16_t)(arg[0] | arg[1] << 8), (uint16_t)(arg[2] | arg[3] << 8),
-                                           out, sizeof out)
-                                     : 0;
-        reply(op, n ? RID_LINK_ST_OK : RID_LINK_ST_BAD_STATE, out, n);
+    case RID_LINK_REQ_SDR_READ:
+        req_sdr_read(op, arg, arglen);
         break;
-    }
 
     default:
         ESP_LOGW(TAG, "unknown request 0x%02x", op);
