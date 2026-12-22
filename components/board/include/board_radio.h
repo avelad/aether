@@ -5,7 +5,10 @@
  * Three chips can be here: the LR2021 (V1's TFT SKU, V2, AIR), V1's SX1262
  * (the AMOLED SKU) and the CC1101 on the keyboard accessory (V1, V2). Each
  * receives FSK/GFSK packets of a fixed length after a sync word; the LR2021
- * also runs its own wM-Bus modem. What every chip was measured to do, and
+ * also runs its own wM-Bus modem. Each also hands over its demodulated level
+ * as runs (PULSES): the CC1101's GDO0 timed by the RMT, OOK or FSK; the
+ * LR2021's envelope sliced by its own CPU and the SX1262's RSSI sliced by the
+ * P4, OOK only. What every chip was measured to do, and
  * with which settings, is in docs/RADIO.md.
  *
  * One receiver at a time, driven from one task: start, then poll about every
@@ -40,7 +43,14 @@ typedef enum {
 typedef enum {
     BOARD_RADIO_RX_PACKET = 0, /* `length` raw bytes after the sync word */
     BOARD_RADIO_RX_WMBUS = 1,  /* the LR2021's wM-Bus modem */
+    BOARD_RADIO_RX_PULSES = 2, /* level runs, signed us, with the RSSI */
 } board_radio_rx_kind_t;
+
+/* PULSES: bits (1 << value) in board_radio_caps_t.pulse_mods. */
+typedef enum {
+    BOARD_RADIO_PULSE_OOK = 0,
+    BOARD_RADIO_PULSE_FSK = 1,
+} board_radio_pulse_mod_t;
 
 /* EN 13757-4 modes the LR2021's modem takes, by the chip's own numbers. */
 typedef enum {
@@ -61,6 +71,9 @@ typedef struct {
     uint16_t length;     /* bytes taken after the sync word, every time */
     /* WMBUS */
     board_radio_wmbus_mode_t wmbus_mode;
+    /* PULSES: bw_hz (0 = widest) and, for FSK, deviation_hz above; each chip
+     * takes its nearest setting. */
+    board_radio_pulse_mod_t pulse_mod;
 } board_radio_rx_cfg_t;
 
 /* What a chip takes, for os_rf to check a request against before it
@@ -82,6 +95,8 @@ typedef struct {
     bool wmbus;       /* the chip's own wM-Bus modem: T1 and C1 */
     bool pauses_mesh; /* borrowing it stops Meshtastic */
     bool on_accessory;
+    uint32_t pulse_mods;   /* 1 << board_radio_pulse_mod_t */
+    uint16_t pulse_res_us; /* the shortest run it tells apart */
 } board_radio_caps_t;
 
 /* The chips here now, in a stable order (LR2021, SX1262, CC1101); the CC1101
@@ -101,6 +116,9 @@ typedef enum {
     BOARD_RADIO_E_FAILED, /* the chip refused a command */
 } board_radio_err_t;
 
+/* PULSES: data holds len / 4 runs (int32, signed us, positive = carrier on
+ * or the upper tone) and rssi_x2 is the chip's latest RSSI as they were
+ * read; dropped counts runs the chip had no room for, since start. */
 typedef struct {
     const uint8_t *data;
     uint16_t len;
@@ -108,6 +126,7 @@ typedef struct {
     int16_t rssi_x2;  /* half-dBm; INT16_MIN when the chip gave none */
     uint8_t lqi;      /* the LR2021's margin over its detection level, 0.25 dB; 0 elsewhere */
     uint32_t crc_bad; /* WMBUS: a bit per block whose CRC failed, bit 0 first */
+    uint32_t dropped; /* PULSES */
 } board_radio_packet_t;
 
 typedef void (*board_radio_sink)(const board_radio_packet_t *p, void *ctx);
@@ -116,10 +135,13 @@ typedef void (*board_radio_sink)(const board_radio_packet_t *p, void *ctx);
  * gives up a wait for the chip. The cfg is checked by the caller. */
 board_radio_err_t board_radio_rx_start(board_radio_chip_t chip, const board_radio_rx_cfg_t *cfg,
     volatile bool *cancel);
-/* Drains the chip; each finished packet goes to `sink` before this returns. */
+/* Drains the chip; each finished packet goes to `sink` before this returns.
+ * PULSES: the runs that came since the last poll, in one or more calls. */
 board_radio_err_t board_radio_rx_poll(board_radio_chip_t chip, board_radio_sink sink, void *ctx);
 /* Stops and gives the chip back. Safe after a failed start. */
 void board_radio_rx_stop(board_radio_chip_t chip);
+/* A receiver here holds the chip: the Sub-GHz app keeps off it. */
+bool board_radio_receiving(board_radio_chip_t chip);
 
 #ifdef __cplusplus
 }

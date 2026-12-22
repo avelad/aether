@@ -76,6 +76,11 @@ static void *s_ctx;
 static int32_t *s_frame;
 static size_t s_frame_len;
 
+/* flipper_subghz_rx_start_pulses(): every run straight to on_pulse, as the
+ * RMT timed it -- no decoders and no glitch filter, whose 60 us would eat the
+ * 50 us half-bits of a 20 kbaud FSK signal. */
+static bool s_raw;
+
 /* What the chip is tuned to, so a decode can be serialised into a `.sub` that
  * says where it was heard. Set by the board when it starts us. */
 static uint32_t s_frequency;
@@ -349,6 +354,20 @@ static void rx_task(void *arg)
             next_rssi = xTaskGetTickCount() + pdMS_TO_TICKS(RSSI_PERIOD_MS);
         }
         const size_t n = flipper_subghz_rmt_rx_read(chunk, DRAIN_CHUNK, 100);
+        if (s_raw) {
+            for (size_t i = 0; i < n && s_on_pulse; i++) {
+                if (chunk[i].duration0 == 0) {
+                    s_on_pulse(-(int32_t)flipper_subghz_rmt_gap_us(), s_ctx);
+                    continue;
+                }
+                s_on_pulse(chunk[i].level0 ? (int32_t)chunk[i].duration0 : -(int32_t)chunk[i].duration0, s_ctx);
+                if (chunk[i].duration1 != 0) {
+                    s_on_pulse(chunk[i].level1 ? (int32_t)chunk[i].duration1 : -(int32_t)chunk[i].duration1,
+                        s_ctx);
+                }
+            }
+            continue;
+        }
         for (size_t i = 0; i < n && !s_stop; i++) {
             if (chunk[i].duration0 == 0) {
                 /* The synthesised end-of-transmission silence. Flush whatever
@@ -417,11 +436,42 @@ bool flipper_subghz_rx_start(
     return true;
 }
 
+bool flipper_subghz_rx_start_pulses(flipper_subghz_pulse_cb on_pulse, void *ctx)
+{
+    if (s_task || !on_pulse || !flipper_subghz_chip_is_connected()) {
+        return false;
+    }
+    s_on_decoded = NULL;
+    s_on_pulse = on_pulse;
+    s_ctx = ctx;
+    s_raw = true;
+    if (!flipper_subghz_rmt_rx_start(SUBGHZ_GDO0_GPIO)) {
+        flipper_subghz_rx_stop();
+        return false;
+    }
+    flipper_subghz_chip_rx();
+    s_rssi = -127.0f;
+    s_stop = false;
+    if (xTaskCreate(rx_task, "subghz_rx", 6144, NULL, 6, &s_task) != pdPASS) {
+        s_task = NULL;
+        flipper_subghz_rx_stop();
+        return false;
+    }
+    return true;
+}
+
 #else
 bool flipper_subghz_rx_start(
     flipper_subghz_decoded_cb on_decoded, flipper_subghz_pulse_cb on_pulse, void *ctx)
 {
     (void)on_decoded;
+    (void)on_pulse;
+    (void)ctx;
+    return false;
+}
+
+bool flipper_subghz_rx_start_pulses(flipper_subghz_pulse_cb on_pulse, void *ctx)
+{
     (void)on_pulse;
     (void)ctx;
     return false;
@@ -443,6 +493,7 @@ void flipper_subghz_rx_stop(void)
     }
 #endif
     s_external = false;
+    s_raw = false;
     decoders_free();
 
     free(s_frame);

@@ -149,7 +149,7 @@ builds and packs every app under `apps/` as CI does.
 - **Hardware is a capability.** An app that `requires` something is not on Home
   where that is absent (EXTERNAL-APPS §6). Radios on shared buses follow the
   firmware's locking rules ([AGENTS.md](../AGENTS.md), the landmines); to
-  receive packets, wM-Bus frames or the co-processor's I/Q bursts, use
+  receive packets, wM-Bus frames, OOK/FSK level runs or the co-processor's I/Q bursts, use
   `os_rf.h` ([RADIO.md](RADIO.md)), which follows them for the app.
 
 ## 6. API versions

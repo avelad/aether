@@ -5,7 +5,10 @@
  * decoder against frames put on the wire by other code: the CRC is checked
  * first against its catalogue value, the 3-of-6 coder is rtl-wmbus's
  * (mode_t_util.h) and the block layouts are its cook_pkt()s'. The IQ checks
- * against ESPECTRO §10.2's table of views and rid_link.h's codes.
+ * against ESPECTRO §10.2's table of views and rid_link.h's codes. PULSES'
+ * bursts against a Nexus-TH frame laid out from rtl_433's nexus.c (a 500 us
+ * pulse, then 1000 us for a 0 and 2000 us for a 1, a 4000 us sync gap), and
+ * the squelch, the floor's climb and the joins against hand-worked runs.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +17,7 @@
 #include "board_radio_calc.h"
 #include "os_rf_check.h"
 #include "os_rf_iq.h"
+#include "os_rf_pulses.h"
 #include "os_rf_ring.h"
 #include "os_rf_wmbus.h"
 #include "os_svc.h"
@@ -223,12 +227,12 @@ static void check_tests(void)
 
     os_rf_info_t info;
     os_rf_info_from_caps(BOARD_RADIO_LR2021, &caps, &info);
-    CHECK("info modes", info.modes == (OS_RF_PACKET | OS_RF_FRAME));
+    CHECK("info modes", info.modes == (OS_RF_PACKET | OS_RF_FRAME | OS_RF_PULSES));
     CHECK("info wmbus", info.wmbus_modes == ((1u << 1) | (1u << 5)) && info.protocols == 2u);
     board_radio_caps_of(BOARD_RADIO_CC1101, &caps);
     os_rf_info_from_caps(BOARD_RADIO_CC1101, &caps, &info);
     CHECK("cc1101 wmbus", info.wmbus_modes == ((1u << 1) | (1u << 5) | (1u << 13)) && info.protocols == 2u);
-    CHECK("cc1101 info", info.modes == (OS_RF_PACKET | OS_RF_FRAME) && info.band_count == 3 && info.on_accessory &&
+    CHECK("cc1101 info", info.modes == (OS_RF_PACKET | OS_RF_FRAME | OS_RF_PULSES) && info.band_count == 3 && info.on_accessory &&
                              !info.pauses_mesh && info.bands[1].lo_hz == 387000000u &&
                              info.os_chip == OS_CHIP_CC1101);
 }
@@ -532,12 +536,282 @@ static void iq_tests(void)
     CHECK("iq: not PACKET", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_MODE);
 }
 
+/* --- PULSES ------------------------------------------------------------------ */
+
+#define BURSTS_MAX 8
+#define BURST_RUNS 2048
+static struct {
+    int32_t runs[BURST_RUNS];
+    uint32_t n;
+    bool more;
+    float peak, noise;
+} s_bursts[BURSTS_MAX];
+static int s_burst_count;
+
+static void on_burst(const int32_t *runs, uint32_t n, bool more, float peak, float noise, int64_t t_us, void *ctx)
+{
+    (void)t_us;
+    (void)ctx;
+    if (s_burst_count < BURSTS_MAX && n <= BURST_RUNS) {
+        memcpy(s_bursts[s_burst_count].runs, runs, n * sizeof(int32_t));
+        s_bursts[s_burst_count].n = n;
+        s_bursts[s_burst_count].more = more;
+        s_bursts[s_burst_count].peak = peak;
+        s_bursts[s_burst_count].noise = noise;
+    }
+    s_burst_count++;
+}
+
+/* rtl_433's nexus.c layout: id 0xA3, battery and channel 2 (0x9), 21.4 C
+ * (0x0D6), the fixed 0xF, 58 % -- one repeat, sync gap first. */
+static uint32_t nexus(int32_t *out)
+{
+    const uint64_t bits = (0xA3ull << 28) | (0x9ull << 24) | (0x0D6ull << 12) | (0xFull << 8) | 58u;
+    uint32_t n = 0;
+    out[n++] = 500;
+    out[n++] = -4000;
+    for (int b = 35; b >= 0; b--) {
+        out[n++] = 500;
+        out[n++] = (bits >> b) & 1u ? -2000 : -1000;
+    }
+    out[n++] = 500;
+    return n;
+}
+
+static int64_t s_now;
+
+static void feed_all(os_rf_pulses_t *p, const int32_t *runs, uint32_t n, float rssi)
+{
+    for (uint32_t i = 0; i < n; i++) {
+        s_now += runs[i] < 0 ? -runs[i] : runs[i];
+        os_rf_pulses_feed(p, runs[i], rssi, s_now);
+    }
+}
+
+/* Noise as an open OOK slicer makes it: short runs, alternating. */
+static void noise(os_rf_pulses_t *p, uint32_t count, float rssi)
+{
+    for (uint32_t i = 0; i < count; i++) {
+        const int32_t r = (int32_t)(40u + (i * 37u) % 150u);
+        s_now += r;
+        os_rf_pulses_feed(p, i % 2u ? -r : r, rssi, s_now);
+    }
+}
+
+static void pulses_tests(void)
+{
+    static int32_t buf[16384];
+    os_rf_pulses_t p;
+    int32_t frame[80];
+    const uint32_t fn = nexus(frame);
+    CHECK("nexus: 75 runs", fn == 75);
+
+    /* A frame at -60 dBm out of noise at -115: one burst, the frame whole at
+     * its end, the quiet that closed it cut to the gap. */
+    s_burst_count = 0;
+    s_now = 1000;
+    os_rf_pulses_init(&p, 0, 0, 0, 0, buf, on_burst, NULL);
+    noise(&p, 2000, -115.0f);
+    CHECK("noise alone: no burst", s_burst_count == 0);
+    feed_all(&p, frame, fn, -60.0f);
+    const int32_t quiet = -20000;
+    feed_all(&p, &quiet, 1, -115.0f);
+    noise(&p, 10, -115.0f);
+    CHECK("frame: one burst", s_burst_count == 1);
+    const uint32_t n = s_bursts[0].n;
+    CHECK("frame: ends on the gap", n > fn && s_bursts[0].runs[n - 1] == -10000);
+    CHECK("frame: whole before it", n > fn && memcmp(&s_bursts[0].runs[n - 1 - fn], frame, fn * 4u) == 0);
+    /* The pre-trigger: what came before the frame, at most 128 runs, plus the
+     * noise run the squelch opened on. */
+    CHECK("frame: pre-trigger", n - 1 - fn >= 1 && n - 1 - fn <= OS_RF_PULSES_PRE + 1);
+    CHECK("frame: peak", s_bursts[0].peak == -60.0f);
+    CHECK("frame: noise", s_bursts[0].noise == -115.0f);
+    CHECK("frame: not cut", !s_bursts[0].more);
+
+    /* The LR2021 hands a long quiet over in 20 ms pieces. The pieces are one
+     * quiet: none of them reaches the pre-trigger or the burst, and no two
+     * runs of one level ever follow each other. */
+    s_burst_count = 0;
+    os_rf_pulses_init(&p, 0, 0, 0, 0, buf, on_burst, NULL);
+    noise(&p, 300, -120.0f);
+    const int32_t piece = -20000;
+    for (int i = 0; i < 40; i++) {
+        feed_all(&p, &piece, 1, -120.0f);
+    }
+    feed_all(&p, frame, fn, -44.0f);
+    for (int i = 0; i < 3; i++) {
+        feed_all(&p, &piece, 1, -120.0f);
+    }
+    feed_all(&p, frame, fn, -44.0f);
+    for (int i = 0; i < 3; i++) {
+        feed_all(&p, &piece, 1, -120.0f);
+    }
+    CHECK("pieces of quiet: two bursts", s_burst_count == 2);
+    bool alternate = true;
+    for (int k = 0; k < 2 && k < s_burst_count; k++) {
+        for (uint32_t i = 1; i < s_bursts[k].n; i++) {
+            alternate = alternate && (s_bursts[k].runs[i] < 0) != (s_bursts[k].runs[i - 1] < 0);
+        }
+    }
+    CHECK("pieces of quiet: levels alternate", alternate);
+    CHECK("pieces of quiet: the frame and the gap only",
+          s_bursts[0].n == fn + 1 && memcmp(s_bursts[0].runs, frame, fn * 4u) == 0 &&
+              s_bursts[1].n == fn + 1 && s_bursts[1].runs[fn] == -10000);
+
+    /* Under the squelch: 7 dB over the floor is noise, 8 is a burst. */
+    s_burst_count = 0;
+    os_rf_pulses_init(&p, 0, 0, 0, 0, buf, on_burst, NULL);
+    noise(&p, 200, -115.0f);
+    feed_all(&p, frame, fn, -108.0f);
+    feed_all(&p, &quiet, 1, -115.0f);
+    noise(&p, 2, -115.0f);
+    CHECK("squelch: 7 dB stays shut", s_burst_count == 0);
+    feed_all(&p, frame, fn, -107.0f);
+    feed_all(&p, &quiet, 1, -115.0f);
+    noise(&p, 2, -115.0f);
+    CHECK("squelch: 8 dB opens", s_burst_count == 1);
+
+    /* FSK: the signal never goes quiet, so the burst ends once the RSSI has
+     * been low for the gap -- 10 ms of 50 us runs after it falls. */
+    s_burst_count = 0;
+    os_rf_pulses_init(&p, 0, 0, 0, 0, buf, on_burst, NULL);
+    noise(&p, 200, -110.0f);
+    int32_t fsk[400];
+    for (int i = 0; i < 400; i++) {
+        fsk[i] = i % 2 ? -50 : 50;
+    }
+    feed_all(&p, fsk, 400, -55.0f);
+    CHECK("fsk: open while loud", s_burst_count == 0 && p.open);
+    feed_all(&p, fsk, 198, -110.0f);
+    CHECK("fsk: still open under 10 ms quiet", s_burst_count == 0);
+    feed_all(&p, fsk, 4, -110.0f);
+    CHECK("fsk: closed after 10 ms quiet", s_burst_count == 1 && !p.open);
+    noise(&p, 50, -110.0f);
+    CHECK("fsk: noise after it stays out", s_burst_count == 1);
+
+    /* A burst longer than pulse_max comes in pieces. */
+    s_burst_count = 0;
+    os_rf_pulses_init(&p, 0, 0, 0, 16, buf, on_burst, NULL);
+    noise(&p, 50, -115.0f);
+    feed_all(&p, frame, fn, -60.0f);
+    feed_all(&p, &quiet, 1, -115.0f);
+    noise(&p, 2, -115.0f);
+    CHECK("pieces: several", s_burst_count >= 5);
+    CHECK("pieces: more on all but the last", s_bursts[0].more && s_bursts[1].more && s_bursts[0].n == 16);
+    CHECK("pieces: last not more", s_burst_count <= BURSTS_MAX && !s_bursts[s_burst_count - 1].more);
+
+    /* pulse_min_us: a glitch joins the run before it, and the two runs of one
+     * level either side of it become one: +500 -30 +600 -> +1130. */
+    s_burst_count = 0;
+    os_rf_pulses_init(&p, 0, 0, 60, 0, buf, on_burst, NULL);
+    noise(&p, 4, -115.0f);
+    const int32_t glitch[] = {500, -30, 600, -1000, 500, -20000};
+    feed_all(&p, glitch, 6, -60.0f);
+    noise(&p, 2, -115.0f);
+    CHECK("glitch: one burst", s_burst_count == 1);
+    const uint32_t g = s_bursts[0].n;
+    CHECK("glitch: joined", g >= 4 && s_bursts[0].runs[g - 4] == 1130 && s_bursts[0].runs[g - 3] == -1000 &&
+                                s_bursts[0].runs[g - 2] == 500 && s_bursts[0].runs[g - 1] == -10000);
+
+    /* Without pulse_min_us every run stays, and only equal levels join. */
+    s_burst_count = 0;
+    os_rf_pulses_init(&p, 0, 0, 0, 0, buf, on_burst, NULL);
+    noise(&p, 4, -115.0f);
+    const int32_t same[] = {500, 300, -30, 600, -20000};
+    feed_all(&p, same, 5, -60.0f);
+    noise(&p, 2, -115.0f);
+    const uint32_t m = s_bursts[0].n;
+    CHECK("raw: kept", s_burst_count == 1 && m >= 4 && s_bursts[0].runs[m - 4] == 800 &&
+                           s_bursts[0].runs[m - 3] == -30 && s_bursts[0].runs[m - 2] == 600);
+
+    /* The floor climbs back: one reading of -130 then 20 s at -100. At 1 dB a
+     * second it is back at -100, so -95 does not open; a floor that only fell
+     * would sit at -130 and open on it. */
+    s_burst_count = 0;
+    os_rf_pulses_init(&p, 0, 0, 0, 0, buf, on_burst, NULL);
+    noise(&p, 2, -130.0f);
+    for (int i = 0; i < 200; i++) {
+        noise(&p, 2, -100.0f);
+        s_now += 100000;
+    }
+    CHECK("floor: back up", p.floor >= -100.5f && p.floor <= -100.0f);
+    feed_all(&p, frame, fn, -95.0f);
+    feed_all(&p, &quiet, 1, -100.0f);
+    noise(&p, 2, -100.0f);
+    CHECK("floor: 5 dB over it is noise", s_burst_count == 0);
+
+    /* A radio that stops sending runs: tick closes the burst after the gap. */
+    s_burst_count = 0;
+    os_rf_pulses_init(&p, 0, 0, 0, 0, buf, on_burst, NULL);
+    noise(&p, 20, -115.0f);
+    feed_all(&p, frame, fn, -60.0f);
+    os_rf_pulses_tick(&p, s_now + 5000);
+    CHECK("tick: not yet", s_burst_count == 0);
+    os_rf_pulses_tick(&p, s_now + 10000);
+    CHECK("tick: closed", s_burst_count == 1 && s_bursts[0].runs[s_bursts[0].n - 1] == 500);
+
+    /* The request checks. */
+    board_radio_caps_t caps;
+    os_rf_cfg_t c = {0};
+    board_radio_rx_cfg_t out;
+    uint32_t ring = 0;
+    uint32_t decode = 0;
+    c.size = sizeof c;
+    c.mode = OS_RF_PULSES;
+    c.freq_hz = 433920000u;
+    board_radio_caps_of(BOARD_RADIO_LR2021, &caps);
+    CHECK("pulses: lr2021 ook", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_OK &&
+                                    out.kind == BOARD_RADIO_RX_PULSES && out.freq_hz == 433920000u &&
+                                    ring == OS_RF_RING_DEFAULT);
+    c.pulse_mod = OS_RF_PULSE_FSK;
+    CHECK("pulses: lr2021 has no fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_MODE);
+    board_radio_caps_of(BOARD_RADIO_SX1262, &caps);
+    CHECK("pulses: sx1262 has no fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_MODE);
+    board_radio_caps_of(BOARD_RADIO_CC1101, &caps);
+    c.deviation_hz = 28560u;
+    CHECK("pulses: cc1101 fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_OK &&
+                                    out.pulse_mod == BOARD_RADIO_PULSE_FSK && out.deviation_hz == 28560u);
+    c.freq_hz = 500000000u;
+    CHECK("pulses: cc1101 between bands", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_FREQ);
+    c.freq_hz = 433920000u;
+    c.pulse_gap_us = 999u;
+    CHECK("pulses: gap under 1 ms", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_PULSE);
+    c.pulse_gap_us = 1000000u;
+    CHECK("pulses: gap of 1 s", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_OK);
+    c.pulse_squelch_db = 61;
+    CHECK("pulses: squelch past 60", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_PULSE);
+    c.pulse_squelch_db = 0;
+    c.pulse_min_us = 10001u;
+    CHECK("pulses: minimum past 10 ms", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_PULSE);
+    c.pulse_min_us = 0;
+    c.pulse_max = 15u;
+    CHECK("pulses: max under 16", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_PULSE);
+    c.pulse_max = 16384u;
+    CHECK("pulses: 16384 runs need a bigger ring", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_ARG);
+    c.ring_bytes = 128u * 1024u;
+    CHECK("pulses: and fit in 128 KiB", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_OK);
+    c.bw_hz = 812501u;
+    CHECK("pulses: a filter past the chip's", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_BW);
+
+    os_rf_info_t info;
+    board_radio_caps_of(BOARD_RADIO_CC1101, &caps);
+    os_rf_info_from_caps(BOARD_RADIO_CC1101, &caps, &info);
+    CHECK("info: cc1101 pulses", (info.modes & OS_RF_PULSES) &&
+                                     info.pulse_mods == ((1u << OS_RF_PULSE_OOK) | (1u << OS_RF_PULSE_FSK)) &&
+                                     info.pulse_res_us == 1);
+    board_radio_caps_of(BOARD_RADIO_LR2021, &caps);
+    os_rf_info_from_caps(BOARD_RADIO_LR2021, &caps, &info);
+    CHECK("info: lr2021 ook", (info.modes & OS_RF_PULSES) && info.pulse_mods == (1u << OS_RF_PULSE_OOK) &&
+                                  info.pulse_res_us == 8);
+}
+
 int main(void)
 {
     ring_tests();
     check_tests();
     wmbus_tests();
     iq_tests();
+    pulses_tests();
     if (s_fail) {
         printf("os_rf: %d failed\n", s_fail);
         return 1;

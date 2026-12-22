@@ -99,6 +99,9 @@ static bool s_running;
 /* An app's packet receiver holds the CC1101 (board_radio_cc1101_*, at the
  * end): receiving, analysing and sweeping refuse until it stops. */
 static bool s_packet;
+#if BOARD_HAS_CC1101
+static bool s_pulses; /* with s_packet: board_radio's PULSES, not its packets */
+#endif
 static uint32_t s_frequency;
 /* For the keyboard LEDs (board_subghz_activity). A held remote decodes several
  * times a second and every one of them counts: a wink per parcel is exactly
@@ -112,6 +115,14 @@ static uint8_t s_preset;
  * when there is no CC1101, so plugging the keyboard back in returns the app to
  * it on the next start. BOARD_SUBGHZ_RADIO_NONE while nothing is running. */
 static board_subghz_radio_t s_radio;
+
+/* An app's os_rf session on the LoRa chip has it (board_radio.h): receiving,
+ * analysing and sending keep off it, as they do off the CC1101's (s_packet). */
+static bool held_by_session(board_subghz_radio_t radio)
+{
+    return (radio == BOARD_SUBGHZ_RADIO_LR2021 && board_radio_receiving(BOARD_RADIO_LR2021)) ||
+           (radio == BOARD_SUBGHZ_RADIO_SX1262 && board_radio_receiving(BOARD_RADIO_SX1262));
+}
 
 static board_subghz_radio_t pick_radio(void)
 {
@@ -544,7 +555,7 @@ static bool cc1101_awake(bool awake)
 extern "C" bool board_subghz_start(uint32_t frequency_hz, uint8_t preset)
 {
     const board_subghz_radio_t radio = pick_radio();
-    if (radio == BOARD_SUBGHZ_RADIO_NONE || s_packet) {
+    if (radio == BOARD_SUBGHZ_RADIO_NONE || s_packet || held_by_session(radio)) {
         return false;
     }
     board_subghz_spectrum_stop();   /* one owner of the chip at a time */
@@ -924,7 +935,7 @@ static bool analyse_start(flipper_subghz_preset_t preset)
         return true;
     }
     const board_subghz_radio_t radio = pick_radio();
-    if (radio == BOARD_SUBGHZ_RADIO_NONE || s_packet) {
+    if (radio == BOARD_SUBGHZ_RADIO_NONE || s_packet || held_by_session(radio)) {
         return false;
     }
     board_subghz_spectrum_stop();
@@ -1471,7 +1482,7 @@ extern "C" bool board_subghz_transmit(
         return false;
     }
     const board_subghz_radio_t radio = pick_radio();
-    if (radio == BOARD_SUBGHZ_RADIO_NONE || s_packet) {
+    if (radio == BOARD_SUBGHZ_RADIO_NONE || s_packet || held_by_session(radio)) {
         return false;
     }
 
@@ -1678,9 +1689,67 @@ extern "C" void board_radio_cc1101_stop(void)
     if (!s_packet) {
         return;
     }
+    if (s_pulses) {
+        flipper_subghz_rx_stop();
+        s_pulses = false;
+    }
     s_packet = false;
     flipper_subghz_end();
     /* Sleep, never deinit: the SPI device belongs to the LILYGO driver. */
     cc1101_awake(false);
+#endif
+}
+
+/* PULSES: Flipper's preset nearest what was asked -- OOK with the 270 kHz
+ * filter or the 650, FSK at +-2.38 kHz or +-47.6 -- and its GDO0 timed raw
+ * by the RMT (flipper_subghz_rx_start_pulses), not through the decoders. */
+extern "C" board_radio_err_t board_radio_cc1101_pulses_start(const board_radio_rx_cfg_t *cfg,
+    void (*sink)(int32_t run_us, void *ctx), void *ctx)
+{
+#if BOARD_HAS_CC1101
+    if (s_running || s_analysing || s_spectrum || s_transmitting || s_packet) {
+        return BOARD_RADIO_E_BUSY;
+    }
+    flipper_subghz_preset_t preset;
+    if (cfg->pulse_mod == BOARD_RADIO_PULSE_FSK) {
+        preset = cfg->deviation_hz && cfg->deviation_hz <= 12000u ? FLIPPER_SUBGHZ_PRESET_FM238
+                                                                  : FLIPPER_SUBGHZ_PRESET_FM476;
+    } else {
+        preset = cfg->bw_hz && cfg->bw_hz <= 270000u ? FLIPPER_SUBGHZ_PRESET_OOK270
+                                                     : FLIPPER_SUBGHZ_PRESET_OOK650;
+    }
+    set_antenna(switch_for(cfg->freq_hz));
+    if (!cc1101_awake(true)) {
+        return BOARD_RADIO_E_FAILED;
+    }
+    vTaskDelay(pdMS_TO_TICKS(2)); /* SLEEP to ready, as board_subghz_start() */
+    if (!flipper_subghz_begin()) {
+        cc1101_awake(false);
+        return BOARD_RADIO_E_FAILED;
+    }
+    flipper_subghz_load_preset(preset);
+    s_frequency = flipper_subghz_set_frequency(cfg->freq_hz);
+    if (!flipper_subghz_rx_start_pulses(sink, ctx)) {
+        flipper_subghz_end();
+        cc1101_awake(false);
+        return BOARD_RADIO_E_FAILED;
+    }
+    s_pulses = true;
+    s_packet = true;
+    return BOARD_RADIO_OK;
+#else
+    (void)cfg;
+    (void)sink;
+    (void)ctx;
+    return BOARD_RADIO_E_GONE;
+#endif
+}
+
+extern "C" float board_radio_cc1101_pulses_rssi(void)
+{
+#if BOARD_HAS_CC1101
+    return s_pulses ? flipper_subghz_rssi() : -127.0f;
+#else
+    return -127.0f;
 #endif
 }

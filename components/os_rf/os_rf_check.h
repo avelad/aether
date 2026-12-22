@@ -11,6 +11,14 @@
 #define OS_RF_RING_DEFAULT (64u * 1024u)
 #define OS_RF_RING_MIN (4u * 1024u)
 #define OS_RF_RING_MAX (1024u * 1024u)
+/* PULSES: os_rf_cfg_t's limits. */
+#define OS_RF_PULSE_GAP_MIN 1000u
+#define OS_RF_PULSE_GAP_MAX 1000000u
+#define OS_RF_PULSE_SQUELCH_MAX 60u
+#define OS_RF_PULSE_MIN_MAX 10000u
+#define OS_RF_PULSE_RUNS_MIN 16u
+#define OS_RF_PULSE_RUNS_MAX 16384u
+#define OS_RF_PULSE_RUNS_DEFAULT 4096u
 /* FRAME wM-Bus without a frequency: T1 and C1 share 868.95 MHz. */
 #define OS_RF_WMBUS_HZ 868950000u
 

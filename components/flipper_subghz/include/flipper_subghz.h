@@ -96,6 +96,12 @@ float flipper_subghz_rssi(void);
 bool flipper_subghz_rx_start(
     flipper_subghz_decoded_cb on_decoded, flipper_subghz_pulse_cb on_pulse, void *ctx);
 void flipper_subghz_rx_stop(void);
+/* The chip in RX and its GDO0 timed, every run to `on_pulse` as the RMT saw it
+ * (signed us, positive = high; the end of a transmission as one long low
+ * run), with no decoder and no glitch filter -- for
+ * os_rf's PULSES, whose app decodes. The RSSI cache is kept as by
+ * flipper_subghz_rx_start(). Stop with flipper_subghz_rx_stop(). */
+bool flipper_subghz_rx_start_pulses(flipper_subghz_pulse_cb on_pulse, void *ctx);
 
 /* The same worker, fed by a radio that has no pin for the RMT to time: the
  * LR2021, whose runs board.cpp slices from its I/Q stream. The chip is not

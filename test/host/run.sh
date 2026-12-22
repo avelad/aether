@@ -46,6 +46,7 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
    -I components/board -I components/board/include -I components/os_svc/include -I "$LR20XX_INC" test/host/test_os_rf.c \
    -I components/rid_link/include \
    components/os_rf/os_rf_ring.c components/os_rf/os_rf_check.c components/os_rf/os_rf_iq.c components/os_rf/os_rf_wmbus.c \
+   components/os_rf/os_rf_pulses.c \
    components/board/board_radio_calc.c \
    -o /tmp/aether_os_rf_test
 /tmp/aether_os_rf_test

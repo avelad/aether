@@ -26,6 +26,8 @@ typedef void (*board_lora_run_sink)(int32_t run_us, void *ctx);
  * program failed to set up three times in a row: the caller's other way in. */
 typedef void (*board_lora_rx_fallback)(uint32_t frequency_hz);
 
+/* False while it is already receiving: stop that one first. The radio is
+ * borrowed on this file's task; when it cannot be, running() turns false. */
 bool board_lora_ook_rx_start(
     uint32_t frequency_hz, board_lora_run_sink sink, void *ctx, board_lora_rx_fallback fallback);
 void board_lora_ook_rx_stop(void);

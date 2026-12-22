@@ -13,7 +13,7 @@ void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *cap
     out->name = caps->name;
     /* Every radio here takes wM-Bus: the LR2021 one mode at a time on its
      * modem, the others both at once through the firmware's decoder. */
-    out->modes = OS_RF_PACKET | OS_RF_FRAME;
+    out->modes = OS_RF_PACKET | OS_RF_FRAME | (caps->pulse_mods ? (uint32_t)OS_RF_PULSES : 0u);
     out->mods = caps->mods;
     out->protocols = 1u << OS_RF_PROTO_WMBUS;
     out->wmbus_modes = (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) |
@@ -34,6 +34,8 @@ void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *cap
     out->pauses_mesh = caps->pauses_mesh;
     out->on_accessory = caps->on_accessory;
     out->os_chip = chip == BOARD_RADIO_CC1101 ? OS_CHIP_CC1101 : OS_CHIP_LORA;
+    out->pulse_mods = caps->pulse_mods;
+    out->pulse_res_us = caps->pulse_res_us;
 }
 
 static bool in_band(const board_radio_caps_t *caps, uint32_t hz)
@@ -81,6 +83,37 @@ os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, 
         out->sync_bits = 16;
         out->length = caps->packet_max;
         *decode = both ? (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) : 1u << cfg->proto_mode;
+        return OS_RF_OK;
+    }
+    if (cfg->mode == OS_RF_PULSES) {
+        if ((unsigned)cfg->pulse_mod > 31u || !(caps->pulse_mods & (1u << cfg->pulse_mod))) {
+            return OS_RF_E_MODE;
+        }
+        if (!in_band(caps, cfg->freq_hz)) {
+            return OS_RF_E_FREQ;
+        }
+        if (cfg->bw_hz > caps->bw_max) {
+            return OS_RF_E_BW;
+        }
+        if (cfg->deviation_hz > caps->deviation_max) {
+            return OS_RF_E_DEVIATION;
+        }
+        if ((cfg->pulse_gap_us && (cfg->pulse_gap_us < OS_RF_PULSE_GAP_MIN || cfg->pulse_gap_us > OS_RF_PULSE_GAP_MAX)) ||
+            cfg->pulse_squelch_db > OS_RF_PULSE_SQUELCH_MAX || cfg->pulse_min_us > OS_RF_PULSE_MIN_MAX ||
+            (cfg->pulse_max && (cfg->pulse_max < OS_RF_PULSE_RUNS_MIN || cfg->pulse_max > OS_RF_PULSE_RUNS_MAX))) {
+            return OS_RF_E_PULSE;
+        }
+        /* The longest record has to fit, with its header, or it never would. */
+        const uint32_t runs = cfg->pulse_max ? cfg->pulse_max : OS_RF_PULSE_RUNS_DEFAULT;
+        if (ring < runs * 4u + 2u * (uint32_t)sizeof(os_rf_rec_t)) {
+            return OS_RF_E_ARG;
+        }
+        out->kind = BOARD_RADIO_RX_PULSES;
+        out->freq_hz = cfg->freq_hz;
+        out->bw_hz = cfg->bw_hz;
+        out->deviation_hz = cfg->deviation_hz;
+        out->pulse_mod = (board_radio_pulse_mod_t)cfg->pulse_mod;
+        *ring_bytes = ring;
         return OS_RF_OK;
     }
     if (cfg->mode != OS_RF_PACKET) {
