@@ -22,8 +22,8 @@ extern "C" {
 #endif
 
 #define WM_FRAME_MAX   256
-#define WM_RECORDS_MAX 40
-#define WM_STATUS_MAX  128
+#define WM_RECORDS_MAX 96
+#define WM_STATUS_MAX  256
 
 typedef enum {
     WM_PLAIN,       /* readable: no encryption, or none needed */
@@ -52,6 +52,16 @@ typedef enum {
     WM_Q_YEARS,       /* years, e.g. a battery's left */
     WM_Q_DAYS,        /* days */
     WM_Q_SECONDS,     /* s */
+    WM_Q_HOURS,       /* h */
+    WM_Q_CURRENT,     /* A */
+    WM_Q_FREQUENCY,   /* Hz */
+    WM_Q_HUMIDITY,    /* % relative */
+    WM_Q_REACTIVE_ENERGY, /* varh */
+    WM_Q_APPARENT_ENERGY, /* VAh */
+    WM_Q_REACTIVE_POWER,  /* var */
+    WM_Q_APPARENT_POWER,  /* VA */
+    WM_Q_FACTOR,      /* a power factor */
+    WM_Q_COUNTER,     /* pulses or events */
     WM_Q_COUNT,
 } wm_quantity_t;
 
@@ -71,8 +81,34 @@ typedef enum {
     WM_TAG_TX_PERIOD,  /* how often the meter sends */
     WM_TAG_OPERATING,  /* how long the meter has worked */
     WM_TAG_TOTAL,      /* since the meter was installed, where the plain value is a period's */
+    WM_TAG_ON,         /* how long the meter has been on */
+    WM_TAG_ALARM,      /* alarms: how many, or the last one's date */
+    WM_TAG_REMOVED,    /* removals, the same */
+    WM_TAG_TEST,       /* tests by its button, the same */
+    WM_TAG_PERIOD,     /* used between the date before and its own, not a reading */
+    WM_TAG_INPUT,      /* at the meter's input n */
     WM_TAG_COUNT,
 } wm_tag_t;
+
+/* Which of a quantity's values it is, as many as apply. */
+enum {
+    WM_MOD_REVERSE = 0x01,    /* the other way: exported energy, water flowing back */
+    WM_MOD_NET = 0x02,        /* import less export */
+    WM_MOD_RESETTABLE = 0x04, /* a counter the user can reset */
+    WM_MOD_PARTIAL = 0x08,    /* a partial counter */
+    WM_MOD_COOLING = 0x10,    /* of cold, on a meter of both */
+    WM_MOD_AVERAGE = 0x20,
+    WM_MOD_MAX = 0x40,
+    WM_MOD_BASE = 0x80,       /* gas at base conditions */
+};
+
+/* The phase of an electricity meter's value: 1 to 3, or one of these. */
+enum {
+    WM_PHASE_N = 4, /* the neutral wire */
+    WM_PHASE_L1L2,  /* between two phases */
+    WM_PHASE_L2L3,
+    WM_PHASE_L3L1,
+};
 
 typedef struct {
     double value;       /* in the quantity's unit above */
@@ -81,7 +117,11 @@ typedef struct {
     uint8_t q;          /* wm_quantity_t */
     uint8_t function;   /* 0 instantaneous, 1 maximum, 2 minimum, 3 during error */
     uint8_t tag;        /* wm_tag_t */
-    uint8_t n;          /* WM_TAG_MONTHS_AGO, _YEARS_AGO, _MONTH: which */
+    uint8_t n;          /* WM_TAG_MONTHS_AGO, _YEARS_AGO, _MONTH, _INPUT: which */
+    uint8_t mods;       /* WM_MOD_ flags */
+    uint8_t phase;      /* 0: all, or not said */
+    uint8_t tariff;     /* 0: all, or not said */
+    uint8_t subunit;    /* 0: the meter itself */
 } wm_record_t;
 
 /* The manufacturers' layouts besides Techem's, each named for the
@@ -188,7 +228,7 @@ typedef struct {
     /* Another manufacturer's layout, when the frame is one this app reads;
      * its values are in rec[] with the records. */
     uint8_t layout;       /* wm_layout_t, WM_L_NONE when none was read */
-    char status[WM_STATUS_MAX]; /* its flags as wmbusmeters names them, "OK", or "" when it has none */
+    char status[WM_STATUS_MAX]; /* the meter's flags as wmbusmeters names them, "OK", or "" when it says none */
 
     /* Diehl's PRIOS frames carry the meter's number in a different order. */
     bool addr_own;
