@@ -342,6 +342,122 @@ static bool wmbus_shows(const char *text, int frames)
     return false;
 }
 
+/* The list's rows, first to last: each one's number and signal, read off its
+ * labels ("41711422 · T1 · ..." and "-78 dBm"). */
+static int wmbus_rows(lv_obj_t *o, unsigned long *numbers, int *signals, int n, int cap)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        n = wmbus_rows(lv_obj_get_child(o, (int32_t)i), numbers, signals, n, cap);
+    }
+    if (!lv_obj_check_type(o, &lv_label_class)) {
+        return n;
+    }
+    const char *t = lv_label_get_text(o);
+    char *end;
+    if (strspn(t, "0123456789ABCDEF") == 8 && t[8] == ' ' && n < cap) {
+        numbers[n] = strtoul(t, NULL, 16);
+        signals[n++] = 0;
+    } else if (t[0] == '-' && strtol(t, &end, 10) < 0 && !strcmp(end, " dBm") && n > 0) {
+        signals[n - 1] = (int)strtol(t, NULL, 10);
+    }
+    return n;
+}
+
+/* Presses the sheet's chip whose text starts with `kind`, before its count. */
+static bool wmbus_chip(const char *kind)
+{
+    char text[64];
+    snprintf(text, sizeof text, "%s · ", kind);
+    lv_obj_t *l = sg_contains(lv_layer_top(), text);
+    if (l) {
+        snprintf(text, sizeof text, "%s", lv_label_get_text(l));
+    }
+    const bool ok = l && sg_click(text);
+    settle(30);
+    return ok;
+}
+
+static lv_obj_t *wmbus_list(void)
+{
+    lv_obj_t *o = sg_contains(lv_screen_active(), " · T1 · ");
+    if (!o) {
+        o = sg_contains(lv_screen_active(), " · C1 · ");
+    }
+    while (o && !(lv_obj_is_scrollable(o) && lv_obj_get_scroll_dir(o) == LV_DIR_VER)) {
+        o = lv_obj_get_parent(o);
+    }
+    return o;
+}
+
+static void appload_wmbus_filter(void)
+{
+    unsigned long num[32];
+    int sig[32];
+    const int all = wmbus_rows(lv_screen_active(), num, sig, 0, 32);
+    step("wmbus: every meter has a row", all >= 9);
+
+    step("wmbus: the filter opens", sg_click("Filter") && sg_contains(lv_layer_top(), "What it measures"));
+    settle(30);
+    appload_shot("wmbus-filter");
+    step("wmbus: only heat", wmbus_chip("Heat"));
+    tap(lv_display_get_horizontal_resolution(NULL) / 2, 130, 12);
+    settle(60);
+    const int heat = wmbus_rows(lv_screen_active(), num, sig, 0, 32);
+    char count[32];
+    snprintf(count, sizeof count, " %d of %d meters", heat, all);
+    step("wmbus: the others are gone, and counted", !os_modal_is_open() && heat >= 2 && heat < all &&
+        !sg_contains(lv_screen_active(), "Water ·") && !sg_contains(lv_screen_active(), "allocator") &&
+        sg_contains(lv_screen_active(), "Heat · Techem Compact V") && wmbus_shows(count, 120));
+    appload_shot("wmbus-heat");
+    step("wmbus: a filtered row opens its meter", sg_click("Heat · Techem Compact V") && wmbus_shows("155917 kWh", 120));
+    os_view_pop();
+    settle(60);
+    step("wmbus: heat and encrypted", sg_click("Heat") && wmbus_chip("Encrypted"));
+    tap(lv_display_get_horizontal_resolution(NULL) / 2, 130, 12);
+    settle(60);
+    step("wmbus: none passes, and it says so", wmbus_shows("No meter passes the filter", 120));
+    appload_shot("wmbus-none");
+    step("wmbus: back to all", sg_click("Show all"));
+    settle(60);
+    step("wmbus: all are there", wmbus_rows(lv_screen_active(), num, sig, 0, 32) == all);
+
+    step("wmbus: by number", sg_click("Sort") && (appload_shot("wmbus-sort"), sg_click("Number")));
+    settle(60);
+    int n = wmbus_rows(lv_screen_active(), num, sig, 0, 32);
+    bool ok = n == all && !os_modal_is_open();
+    for (int i = 1; i < n; i++) {
+        ok = ok && num[i - 1] <= num[i];
+    }
+    step("wmbus: the numbers go up", ok);
+    step("wmbus: the row in its new place opens its meter",
+        sg_click("Water · Sappel Izar") && wmbus_shows("3.488 m³", 120));
+    os_view_pop();
+    settle(60);
+    step("wmbus: by signal", sg_click("By number") && sg_click("Strongest signal"));
+    settle(30);
+    n = wmbus_rows(lv_screen_active(), num, sig, 0, 32);
+    ok = n == all;
+    for (int i = 1; i < n; i++) {
+        ok = ok && sig[i - 1] >= sig[i] && sig[i] < 0;
+    }
+    step("wmbus: the strongest is first", ok);
+    appload_shot("wmbus-signal");
+    lv_obj_t *list = wmbus_list();
+    if (list) {
+        lv_obj_scroll_to_y(list, 150, LV_ANIM_OFF);
+        settle(700); /* past a second order */
+    }
+    step("wmbus: put in order again, the list stays where it was",
+        list && list == wmbus_list() && lv_obj_get_scroll_y(list) == 150);
+
+    os_app_home();
+    settle(60);
+    os_app_open("wmbus");
+    step("wmbus: opened again, the order is kept and the filter is off",
+        wmbus_shows("By signal", 3000) && sg_find(lv_screen_active(), "Filter"));
+    step("wmbus: and back as they came", sg_click("By signal") && sg_click("First heard") && wmbus_shows("Sort", 120));
+}
+
 static void appload_wmbus(void)
 {
     os_app_open("wmbus");
@@ -403,6 +519,9 @@ static void appload_wmbus(void)
         sg_click("Cooling · Kamstrup") &&
         wmbus_shows("Waiting for a full frame", 30000));
     appload_shot("wmbus-compact-waits");
+    os_view_pop();
+    settle(60);
+    appload_wmbus_filter();
     os_app_home();
     settle(60);
     step("wmbus: the chip is let go", !os_chip_foreground(OS_CHIP_LORA) ||
@@ -552,6 +671,19 @@ static int run_appload_test(void)
     game_swipe(LV_DIR_BOTTOM);
     step("landscape: swipes leave the shade closed", lv_obj_get_child_count(lv_layer_top()) == top);
     os_app_home();
+    settle(60);
+    os_app_open("wmbus");
+    step("landscape: wmbus lists its kinds", wmbus_shows("Heat cost allocator · Techem", 30000) &&
+        wmbus_shows("Smoke alarm", 30000) && wmbus_shows("Cooling", 30000));
+    step("landscape: wmbus's filter opens beside the tabs", sg_click("Filter"));
+    settle(30);
+    appload_shot("wmbus-filter-landscape");
+    step("landscape: the filter's last choice can be reached", wmbus_chip("Encrypted"));
+    appload_shot("wmbus-filter-landscape-end");
+    os_app_home();
+    settle(60);
+    step("landscape: closing wmbus leaves nothing open", !os_modal_is_open() &&
+        lv_obj_get_child_count(lv_layer_top()) == top);
     os_ui_set_rotation_mode(0);
     settle(160);
     return s_story_fail ? 1 : 0;
