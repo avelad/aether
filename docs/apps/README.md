@@ -1106,7 +1106,9 @@ Five sections, in both orientations: **Connections**, **Display & sound**,
 - **Location & maps**: GNSS, map tiles (source, cache, download).
 - **System**: power and battery (level, draw, voltage, temperature, health,
   power source), sensors (compass calibration), storage (card and internal,
-  pruning), background services, about, factory reset.
+  pruning, and whether a computer on USB must be allowed on the screen before
+  it reaches the card: [FILE-SERVICE §1](../FILE-SERVICE.md#1-access)),
+  background services, about, factory reset.
 - Every control the control centre also owns follows it live.
 - Every detail screen, including nested network and database pages, uses 32 px
   horizontal margins and 32/26/20 px typography. Content groups stack in

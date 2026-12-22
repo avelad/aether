@@ -9,6 +9,10 @@
  * when the device locks and after IDLE_MS without a request, so a cable left
  * plugged in does not keep the card open.
  *
+ * The question can be turned off (os_filesvc_set_usb_ask()): ACCESS from the
+ * cable is then granted at once on an unlocked device, and everything else
+ * above still holds.
+ *
  * TWO PORTS, ONE SESSION. The serial port and, on the device, the Bluetooth
  * peripheral's tunnel (svc_periph.h) each have a task and a parser; requests
  * are handled one at a time under s_handling, and each answer goes back
@@ -94,6 +98,7 @@ static const uint32_t BAUDS[] = {115200, 460800, 921600, 1500000, 3000000};
 #define QUIET_MS        (30 * 1000)
 #define NVS_NS          "filesvc"
 #define NVS_NEXT        "next_baud"
+#define NVS_ASK         "usb_ask"
 
 static const filesvc_port_t *s_port;     /* the serial port: the line rate is its */
 #ifdef ESP_PLATFORM
@@ -117,6 +122,8 @@ static int s_access = FILESVC_ACCESS_NONE;
 static int64_t s_last_us;
 static int64_t s_last_wake_us; /* when a request last counted as activity */
 static volatile int s_answer; /* -1 waiting, 0 no, 1 yes */
+static volatile bool s_usb_ask = true; /* Settings: ask on the screen (NVS_ASK) */
+static bool s_unasked;                 /* this access was granted without the question */
 
 /* The file being written. */
 static struct {
@@ -523,18 +530,25 @@ static void do_hello(void)
     out_bytes(json, k);
 }
 
+/* Access given without the question lasts only while the setting allows it. */
+static bool access_stands(void)
+{
+    return s_access == FILESVC_ACCESS_GRANTED && !(s_unasked && s_usb_ask);
+}
+
 static uint8_t do_access(void)
 {
     if (os_lock_is_locked()) {
         return FILESVC_E_LOCKED;
     }
-    if (s_access == FILESVC_ACCESS_GRANTED && s_owner == s_cur) {
+    if (access_stands() && s_owner == s_cur) {
         return FILESVC_OK;
     }
     /* The other port had the session: it ends here, transfer and all. */
     put_abort();
     get_close();
     s_owner = s_cur;
+    s_unasked = false;
 #ifdef ESP_PLATFORM
     if (s_cur == &BLE_PORT) {
         s_access = svc_periph_secure() ? FILESVC_ACCESS_GRANTED : FILESVC_ACCESS_NONE;
@@ -542,6 +556,12 @@ static uint8_t do_access(void)
         return s_access == FILESVC_ACCESS_GRANTED ? FILESVC_OK : FILESVC_E_DENIED;
     }
 #endif
+    if (!s_usb_ask) {
+        s_unasked = true;
+        s_access = FILESVC_ACCESS_GRANTED;
+        ESP_LOGI(TAG, "access allowed: the question is off in Settings");
+        return FILESVC_OK;
+    }
     s_answer = -1;
     s_access = FILESVC_ACCESS_ASKING;
     on_ui(ask_cb);
@@ -861,7 +881,7 @@ static uint8_t gate(void)
 {
     const int64_t now = esp_timer_get_time();
     if (s_access == FILESVC_ACCESS_GRANTED &&
-        (os_lock_is_locked() || now - s_last_us > (int64_t)IDLE_MS * 1000)) {
+        (!access_stands() || os_lock_is_locked() || now - s_last_us > (int64_t)IDLE_MS * 1000)) {
         s_access = FILESVC_ACCESS_NONE;
         put_abort();
         get_close();
@@ -1026,6 +1046,28 @@ static void ble_task(void *arg)
 }
 #endif
 
+bool os_filesvc_usb_ask(void)
+{
+    return s_usb_ask;
+}
+
+void os_filesvc_set_usb_ask(bool ask)
+{
+    s_usb_ask = ask; /* the service's task reads it at the next request */
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_i32(h, NVS_ASK, ask);
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "the USB question setting was not saved: 0x%x", (unsigned)err);
+    }
+}
+
 bool os_filesvc_transfer(os_filesvc_transfer_t *out)
 {
     /* A snapshot for a screen: the fields are words, read without the lock,
@@ -1056,6 +1098,16 @@ void os_filesvc_start(void)
     if (s_port) {
         return;
     }
+    /* Read first: Settings shows it even where there is no port to listen on. */
+    nvs_handle_t h;
+    int32_t next = 0;
+    int32_t ask = 1;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_i32(h, NVS_NEXT, &next);
+        nvs_get_i32(h, NVS_ASK, &ask);
+        nvs_close(h);
+    }
+    s_usb_ask = ask != 0;
     s_rd = big(sizeof *s_rd);
     s_wire = big(FILESVC_WIRE_MAX);
     s_out = big(OUT_MAX);
@@ -1076,12 +1128,6 @@ void os_filesvc_start(void)
     s_cur = port;
     /* A page that asked for a rate "from the next start" reopened the port,
      * which on V1 resets the board: this is that start. */
-    nvs_handle_t h;
-    int32_t next = 0;
-    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_i32(h, NVS_NEXT, &next);
-        nvs_close(h);
-    }
     if (next > 0) {
         s_next_saved = true;
         ESP_LOGI(TAG, "listening at %ld baud for this start", (long)next);

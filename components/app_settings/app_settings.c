@@ -1596,6 +1596,7 @@ static void storage_detail(lv_obj_t *root)
     uint64_t freeb = 0;
     if (!board_sd_usage(&total, &freeb)) {
         settings_info_row(c, "microSD", settings_d(D_SD_NONE));
+        settings_filesvc_section(root);
         internal_storage(root);      /* the internal half does not need a card */
         return;
     }
@@ -1674,6 +1675,7 @@ static void storage_detail(lv_obj_t *root)
         settings_group_visible(bc, false);
     }
 
+    settings_filesvc_section(root);
     internal_storage(root);
 }
 
