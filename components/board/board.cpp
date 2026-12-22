@@ -48,6 +48,8 @@ extern "C" {
 #include "esp_cache.h"
 #include "esp_memory_utils.h"
 #include "esp_vfs_fat.h"
+#include "diskio_sdmmc.h"
+#include "ff.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_video_init.h"
@@ -514,6 +516,7 @@ extern "C" const board_info_t *board_info(void)
 /* See board_screen_off(): the stream is deleted while the panel sleeps. */
 static volatile bool s_flush_busy;   /* a DPI copy is in flight */
 static bool s_stream_down;           /* DPI panel and DSI bus deleted */
+static bool s_screen_closing;        /* shutting down: no more frames */
 static bool s_screen_dark;           /* board_screen_off(true) is in force */
 
 extern "C" esp_lcd_panel_handle_t board_display_panel(void)
@@ -603,12 +606,17 @@ extern "C" bool board_sd_mounted(void)
     return s_info.sd_mounted;
 }
 
+static volatile bool s_card_closing;   /* see __wrap_esp_vfs_fat_sdcard_unmount() */
+
 extern "C" bool board_sd_poll(void)
 {
     static int64_t next_try_us = 0;
 
     auto &drv = Driver::GetInstance();
 
+    if (s_card_closing) {
+        return false;      /* shutting down: it must not come back */
+    }
     if (s_info.sd_mounted) {
         /* No card-detect line: the only cheap symptom of removal is the mount
          * point going away. */
@@ -648,8 +656,41 @@ extern "C" bool board_sd_poll(void)
     return s_info.sd_mounted;
 }
 
+/* THE CARD IS CLOSED FOR GOOD AT SHUTDOWN, NOT UNMOUNTED.
+ *
+ * Any task may be inside a file operation when the shutdown reaches the card,
+ * and esp_vfs_fat_sdcard_unmount() frees the volume's mutexes and its context
+ * under it: an assert in spinlock_acquire() or _lock_close() that cuts the
+ * shutdown short. Unmounting would save nothing either -- f_mount(NULL) writes
+ * nothing to the card.
+ *
+ * FatFs runs every operation under one mutex per volume, so taking it waits for
+ * the operation in flight, and keeping it holds the others where they are until
+ * the reset. Only then does the host go; nothing is freed. The driver calls the
+ * unmount itself (SdCard::Deinit()), hence the --wrap in CMakeLists.txt. A card
+ * pulled while running still takes ESP-IDF's path. */
+extern "C" esp_err_t __real_esp_vfs_fat_sdcard_unmount(const char *base_path, sdmmc_card_t *card);
+extern "C" esp_err_t __wrap_esp_vfs_fat_sdcard_unmount(const char *base_path, sdmmc_card_t *card)
+{
+    if (!s_card_closing) {
+        return __real_esp_vfs_fat_sdcard_unmount(base_path, card);
+    }
+    const BYTE volume = ff_diskio_get_pdrv_card(card);
+    if (volume == 0xff || !ff_mutex_take(volume)) {
+        ESP_LOGW(TAG, "microSD still busy at shutdown");
+        return ESP_OK;   /* the rail goes anyway; the host stays for its user */
+    }
+    if (card->host.flags & SDMMC_HOST_FLAG_DEINIT_ARG) {
+        card->host.deinit_p(card->host.slot);
+    } else {
+        card->host.deinit();
+    }
+    return ESP_OK;
+}
+
 extern "C" void board_sd_unmount(void)
 {
+    s_card_closing = true;
     if (!s_info.sd_mounted) {
         return;
     }
@@ -1605,7 +1646,7 @@ extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *p
 {
     /* Nothing to copy into while the stream is down: LVGL is told the frame is
      * done, and the wake redraws the whole screen anyway. */
-    if (s_stream_down) {
+    if (s_stream_down || s_screen_closing) {
         return false;
     }
     s_flush_busy = true;   /* before, or a fast completion could be overwritten */
@@ -1735,6 +1776,17 @@ static bool stream_teardown_supported(Driver &d)
     return !panel_is_hi8561(d);
 }
 
+/* The last flush may still be copying into the frame buffer; deleting the panel
+ * under it would leave LVGL waiting for a completion that never comes. A
+ * full-screen copy is a few milliseconds. */
+static bool flush_wait(void)
+{
+    for (int i = 0; s_flush_busy && i < 100; i++) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    return !s_flush_busy;
+}
+
 static void stream_stop(Driver &d)
 {
     auto mipi = d.bus().screen_mipi_bus;
@@ -1742,13 +1794,7 @@ static void stream_stop(Driver &d)
         return;
     }
 
-    /* The last flush may still be copying into the frame buffer; deleting the
-     * panel under it would leave LVGL waiting for a completion that never
-     * comes. A full-screen copy is a few milliseconds. */
-    for (int i = 0; s_flush_busy && i < 100; i++) {
-        vTaskDelay(pdMS_TO_TICKS(1));
-    }
-    if (s_flush_busy) {
+    if (!flush_wait()) {
         ESP_LOGW(TAG, "stream kept: a flush never completed");
         return;
     }
@@ -6650,6 +6696,11 @@ extern "C" bool board_prepare_power_off(void)
     }
     board_front_led_quiesce();
 #endif
+    s_card_closing = true;
+    s_screen_closing = true;
+    if (!flush_wait()) {
+        ESP_LOGW(TAG, "power off: a flush never completed");
+    }
     dw_gdma_hold_clock();
     bool ok = d.PrepareDriversForPowerOff();
 #if BOARD_IS_V2 || BOARD_IS_AIR
