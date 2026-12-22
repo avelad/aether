@@ -48,6 +48,7 @@ typedef struct {
 
     /* the run being put together: equal levels merged, short ones absorbed */
     bool pend;
+    bool pend_taken;   /* pend_run is a quiet already handed to take() */
     int32_t pend_run;
 
     /* the burst */

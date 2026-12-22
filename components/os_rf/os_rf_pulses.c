@@ -79,6 +79,11 @@ static void take(os_rf_pulses_t *p, int32_t run, float rssi, int64_t now_us)
     if (!p->open) {
         if (!loud) {
             learn_floor(p, rssi, now_us);
+            if (run < 0 && mag(run) >= p->gap_us) {
+                /* Silence: what came before it is not part of the next burst. */
+                p->pre_count = 0;
+                return;
+            }
             p->pre[p->pre_head] = run;
             p->pre_head = (p->pre_head + 1u) % OS_RF_PULSES_PRE;
             if (p->pre_count < OS_RF_PULSES_PRE) {
@@ -130,7 +135,14 @@ void os_rf_pulses_feed(os_rf_pulses_t *p, int32_t run, float rssi, int64_t now_u
         return;
     }
     p->last_us = now_us;
-    if (!p->pend) {
+    if (p->pend && p->pend_taken) {
+        /* The quiet already went out whole; more of it adds nothing. */
+        if (run < 0) {
+            return;
+        }
+        p->pend_taken = false;
+        p->pend_run = run;
+    } else if (!p->pend) {
         p->pend = true;
         p->pend_run = run;
     } else if ((run < 0) == (p->pend_run < 0) || (p->min_us && mag(run) < p->min_us)) {
@@ -143,8 +155,8 @@ void os_rf_pulses_feed(os_rf_pulses_t *p, int32_t run, float rssi, int64_t now_u
     }
     /* A quiet as long as the gap can only grow: it closes the burst now,
      * not when the next run arrives. */
-    if (p->pend && p->pend_run < 0 && mag(p->pend_run) >= p->gap_us) {
-        p->pend = false;
+    if (p->pend && !p->pend_taken && p->pend_run < 0 && mag(p->pend_run) >= p->gap_us) {
+        p->pend_taken = true;
         take(p, p->pend_run, rssi, now_us);
     }
 }
@@ -159,11 +171,12 @@ void os_rf_pulses_tick(os_rf_pulses_t *p, int64_t now_us)
 
 void os_rf_pulses_flush(os_rf_pulses_t *p)
 {
-    if (p->open && p->pend) {
+    if (p->open && p->pend && !p->pend_taken) {
         const int32_t r = p->pend_run;
         append(p, r < 0 && mag(r) > p->gap_us ? -(int32_t)p->gap_us : r, p->last_us);
     }
     p->pend = false;
+    p->pend_taken = false;
     if (p->open) {
         close_burst(p);
     }

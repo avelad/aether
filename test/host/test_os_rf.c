@@ -628,6 +628,36 @@ static void pulses_tests(void)
     CHECK("frame: noise", s_bursts[0].noise == -115.0f);
     CHECK("frame: not cut", !s_bursts[0].more);
 
+    /* The LR2021 hands a long quiet over in 20 ms pieces. The pieces are one
+     * quiet: none of them reaches the pre-trigger or the burst, and no two
+     * runs of one level ever follow each other. */
+    s_burst_count = 0;
+    os_rf_pulses_init(&p, 0, 0, 0, 0, buf, on_burst, NULL);
+    noise(&p, 300, -120.0f);
+    const int32_t piece = -20000;
+    for (int i = 0; i < 40; i++) {
+        feed_all(&p, &piece, 1, -120.0f);
+    }
+    feed_all(&p, frame, fn, -44.0f);
+    for (int i = 0; i < 3; i++) {
+        feed_all(&p, &piece, 1, -120.0f);
+    }
+    feed_all(&p, frame, fn, -44.0f);
+    for (int i = 0; i < 3; i++) {
+        feed_all(&p, &piece, 1, -120.0f);
+    }
+    CHECK("pieces of quiet: two bursts", s_burst_count == 2);
+    bool alternate = true;
+    for (int k = 0; k < 2 && k < s_burst_count; k++) {
+        for (uint32_t i = 1; i < s_bursts[k].n; i++) {
+            alternate = alternate && (s_bursts[k].runs[i] < 0) != (s_bursts[k].runs[i - 1] < 0);
+        }
+    }
+    CHECK("pieces of quiet: levels alternate", alternate);
+    CHECK("pieces of quiet: the frame and the gap only",
+          s_bursts[0].n == fn + 1 && memcmp(s_bursts[0].runs, frame, fn * 4u) == 0 &&
+              s_bursts[1].n == fn + 1 && s_bursts[1].runs[fn] == -10000);
+
     /* Under the squelch: 7 dB over the floor is noise, 8 is a burst. */
     s_burst_count = 0;
     os_rf_pulses_init(&p, 0, 0, 0, 0, buf, on_burst, NULL);

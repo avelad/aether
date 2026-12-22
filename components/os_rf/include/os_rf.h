@@ -1,5 +1,5 @@
 /*
- * os_rf -- receiving with the board's radios, for apps (API 1.4).
+ * os_rf -- receiving with the board's radios, for apps (API 1.3).
  *
  * An app opens a session on a radio, one per radio and as many radios as
  * the board has at once. It describes the signal, not the chip: a
@@ -21,7 +21,7 @@
  * co-processor does nothing else -- no Remote ID, no Bluetooth scan -- and it
  * does not open while the Wi-Fi station is on.
  *
- * PULSES (API 1.4) is the demodulated signal as the time it spends at each
+ * PULSES is the demodulated signal as the time it spends at each
  * level: OOK carrier on and off, or the FSK tone, as runs of microseconds,
  * the way rtl_433 and Flipper's .sub files take them. The firmware cuts them
  * into bursts behind a squelch and decodes nothing: the app does, for
@@ -59,7 +59,8 @@ typedef enum {
     OS_RF_FRAME = 1u << 1,
     /* Bursts of complex baseband samples (API 1.3): OS_RF_REC_IQ. */
     OS_RF_IQ = 1u << 2,
-    /* Bursts of level runs (API 1.4): OS_RF_REC_PULSES. */
+    /* Bursts of level runs: OS_RF_REC_PULSES. A firmware that lists it in
+     * os_rf_info_t.modes has it; one that does not returns OS_RF_E_MODE. */
     OS_RF_PULSES = 1u << 3,
 } os_rf_mode_t;
 
@@ -139,7 +140,7 @@ typedef struct {
     uint8_t iq_gain_max;       /* a fixed gain index 1..this, or OS_RF_IQ_GAIN_AGC */
     uint32_t iq_clock_hz;      /* the clock of os_rf_rec_t.iq_t and iq_period_ticks */
 
-    /* PULSES (API 1.4) */
+    /* PULSES */
     uint32_t pulse_mods;       /* 1 << os_rf_pulse_mod_t it takes */
     /* The shortest run it tells apart, us: shorter ones are not seen, and
      * every run is a multiple of about this. */
@@ -185,7 +186,7 @@ typedef struct {
     uint32_t iq_period_ticks;
     uint8_t iq_gain;        /* OS_RF_IQ_GAIN_AGC, or a fixed index 1..info.iq_gain_max */
 
-    /* PULSES (API 1.4). freq_hz is where the carrier is. bw_hz and
+    /* PULSES. freq_hz is where the carrier is. bw_hz and
      * deviation_hz (FSK) say what the signal needs; a radio takes the nearest
      * setting it has (docs/RADIO.md), and 0 takes its widest. */
     os_rf_pulse_mod_t pulse_mod;
@@ -292,7 +293,7 @@ typedef struct {
     uint8_t iq_gain_max;    /* mean the AGC moved during it */
     uint16_t iq_clipped;    /* samples at the converter's limit */
 
-    /* PULSES (API 1.4). rssi_x2 is the strongest reading in the burst; t_us
+    /* PULSES. rssi_x2 is the strongest reading in the burst; t_us
      * is when its first run ended. `lost` counts bursts the ring had no room
      * for, and runs the radio dropped show as pulse_dropped. */
     int16_t noise_x2;       /* the learned floor when it opened, half-dBm */

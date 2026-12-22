@@ -158,7 +158,7 @@ The API has a version, `major.minor`, in `sdk/include/aether/app.h`, and
 `sdk/api_symbols.csv` says in which version each name came (`since`).
 
 - **A minor adds names.** The table only grows, and a new name's `since` is
-  the new version. A firmware of API 1.4 opens every app built for 1.0 to 1.4.
+  the new version. A firmware of API 1.3 opens every app built for 1.0 to 1.3.
 - **A major removes or changes names.** Removing a name, or changing a
   function's signature or a structure an app sees, starts a new major at
   minor 0. A firmware opens only apps of its own major: an app built for 1.x

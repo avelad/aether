@@ -3,8 +3,10 @@
 `os_rf.h` lets an app receive with the board's sub-GHz radios -- the LoRa
 chip (LR2021 or V1's SX1262) and the keyboard accessory's CC1101 -- and with
 the co-processor's own Wi-Fi receiver. It is part of the app API from **1.2**
-(**1.3** for IQ, **1.4** for PULSES, [APPS-SDK §6](APPS-SDK.md)), and the
-built-in firmware uses the same calls. It receives only; nothing here
+(**1.3** for IQ and PULSES, [APPS-SDK §6](APPS-SDK.md)), and the
+built-in firmware uses the same calls. PULSES adds no names, so it brought no
+new version: a firmware has it when `os_rf_info()` lists `OS_RF_PULSES` in
+`modes`, and one without it refuses the mode with `OS_RF_E_MODE`. It receives only; nothing here
 transmits.
 
 Four modes:
@@ -295,9 +297,23 @@ os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_PULSES,
   modulation the radio lacks, `OS_RF_E_MODE`. The ring must hold two records
   of `pulse_max` runs (`OS_RF_E_ARG` otherwise).
 
-Measured, V1 with the LR2021, external antenna, on the same OOK receiver
-read by a recording probe (not yet through `os_rf.h`): at 433.92 MHz the floor sits at −116 to −120 dBm and a 433 MHz
-remote at −98 dBm opened a burst on every press. Host tests
+Measured through `os_rf.h` on the two V1 boards about a metre apart, each
+radio receiving a Nexus-TH frame (rtl_433's layout, ten repeats) that the
+other board transmitted five times with OOK at 433.92 MHz:
+
+| Receiver | Floor | Frame | Bursts | Decoded |
+|---|---|---|---|---|
+| LR2021, external antenna | −118 to −120 dBm | −44 dBm | 5 of 5 | 5 of 5, with `pulse_min_us` 200 |
+| CC1101 | −86 dBm | −29 dBm | 5 of 5 | 5 of 5, pulses within ±30 µs |
+| SX1262 | −110 to −117 dBm | −63 dBm | 5 of 5 | 5 of 5, pulses ~70 µs long |
+
+With nothing on the air the LR2021 opened no burst in 20 s. **The LR2021's
+slicer chatters in the gaps of a strong signal**: 16–150 µs pulses fill the
+1000 and 2000 µs gaps (bursts of 1700–2200 runs for a 743-run frame);
+`pulse_min_us` 200 folds them back and the bursts come out at 725–745 runs.
+The cause is not established: the leak of the CC1101's off level a metre
+away would do it. A transmission with a pause longer than the gap arrives
+as two bursts (the LR2021's own transmit pauses that way). Host tests
 (`test/host/test_os_rf.c`) check the assembler against a Nexus-TH frame laid
 out from rtl_433's `nexus.c` behind slicer noise, the squelch's edge, the FSK
 close, the joins, `pulse_more` and the floor's climb. The simulator sends
