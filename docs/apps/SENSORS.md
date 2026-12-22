@@ -121,7 +121,8 @@ On both V1 boards, with the app installed from the card on firmware with
 `pulses`: the keyboard's CC1101 sent, from the Sub-GHz app, the rtl_433
 recording of an Auriol LD3091 (Nexus-TH) as a RAW `.sub` at 433.92 MHz, and
 the LR2021 board listed it with rtl_433's reading of the same recording,
-24.4 °C and 53 %, both with `pulse_min_us` 200 and 100.
+24.4 °C and 53 %, both with `pulse_min_us` 200 and 100. A name with an accent,
+typed on the touch keyboard, was listed and kept when the app opened again.
 
 The minimum run is 100 µs, not RADIO §6's 200, because of the tyres: a
 minimum run merges every shorter run into the one before it, and over the
