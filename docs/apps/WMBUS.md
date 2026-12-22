@@ -25,8 +25,9 @@ mode of its last frame, how long ago, the signal in dBm and its state:
 Above the list, the radios listening, their modes and the count of meters.
 
 **A meter.** Its readings (a Techem layout's this period in large type with
-what else it sends, §4, or every OMS record with its unit, storage number and
-maximum/minimum), or what is in the way of reading them; then the message
+what else it sends, §4, or every value with its unit and what it is: the last
+period's, a past month's, an OMS record's storage number, its maximum or
+minimum), the meter's own status flags where its layout has them, or what is in the way of reading them; then the message
 counter of its encryption layer, the last signal and LQI, how many frames and
 how many with a bad CRC, the interval between frames, when it was last heard,
 the layers the frame carries (ELL, AFL with its MAC, TPL with its CI) and the
@@ -108,11 +109,40 @@ the transport layer (CI 72 long, 7A short, 78 none).
   by their model: FHKV data IV, Vario 4.1.1, Vario 4.5.1 MID and the MK
   Radio 4a behind a Techem converter.
 
+- **Other manufacturers' own layouts**, detected and read the same way
+  (`apps/wmbus/src/wm_layout.c`):
+
+  | Meter | wmbusmeters driver | Shows besides the current reading |
+  |---|---|---|
+  | Apator AT-WMBUS-08, AT-WMBUS-17-2 | `apator08`, `apator172` | — |
+  | Apator AT-WMBUS-16-2 | `apator162` | The last period and up to twelve months before it, date and time, days in service |
+  | Apator E-ITN 30, E-ITN 40 | `apatoreitn`, `apatoreitn40` | The last period, temperatures, the season's start; on the 40, fifteen months and three years |
+  | Apator NA-1 | `apatorna1` | The last stored volume, both dates |
+  | BFW 240 Radio | `bfw240radio` | The last period and eighteen months |
+  | BMETERS Hydroclima | `hydroclimav2`, `hydroclimav34` | Stored units, room and radiator temperature |
+  | BMETERS Hydrodigit | `hydrodigit` | Battery voltage, twelve months, reverse flow, leak and tampering dates |
+  | BMETERS RFM-TX1 | `rfmtx1` | Date and time |
+  | Diehl Izar (Hydrometer, Sappel) | `izarv2` | The last period, battery years, how often it sends |
+  | GWF water meters | `gwfwater` | The last period, battery years |
+  | Landis+Gyr Qheat 5.5 US | `qheat_55_us` | Its OMS records |
+  | Qundis Q caloric, Q heat, Q water | `qcaloric`, `qheatv2`, `qwaterv2` | The last period and the last month, from OMS records or the walk-by data set |
+  | Techem FM Radio 4 | `fmradio4` | The last period, both dates |
+  | Zenner Minomess, Zenner 0B | `minomess`, `zenner0b` | The last period |
+
+  Status flags show under the names wmbusmeters gives them (`LEAKAGE`,
+  `BATTERY_LOW`, …), so a reading here can be compared with one from it, or as
+  *No warnings*. The Izar and the NA-1 are scrambled with factory keys the app
+  carries; a meter with its own opens with `keys.txt`. A Qundis walk-by data
+  set can be AES-encrypted by itself inside a plain frame: without its key
+  the meter shows as Encrypted. An AT-WMBUS-16-2 frame with a field the app
+  does not know shows no value, since the ones after it cannot be placed.
+
 The crypto, the layers and the readings are host-tested
 (`test/host/test_wmbus.c`): AES against FIPS-197 and SP 800-38A, CMAC against
 RFC 4493, and the frames against the readings wmbusmeters publishes for its
 test telegrams (iPERL, Diehl, EV200, Aerius, Emerlin, every Techem model
-above, an Apator in mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under
+above, all 139 radio telegrams of the other layouts' drivers with their status
+flags, an Apator in mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under
 ELL CTR).
 
 ## 5. Keys
@@ -136,9 +166,12 @@ reloads the file and opens every meter's last frame with it.
 
 - Type a key on the device: the app API has no system keyboard.
 - Log readings to the card: the app API has no wall clock to stamp them with.
-- Read manufacturers' own layouts other than Techem's (Apator 162,
-  Kamstrup's compact frames): those are shown as frames, with their state.
-  MK Radio 3a's twelve months of history are not shown.
+- Read compact frames (CI 79, Kamstrup's), or a Diehl meter's scrambled
+  frame that is not PRIOS (CI 71, 7A): those are shown as frames, with their
+  state.
+- Show everything a layout carries: MK Radio 3a's twelve months, the monthly
+  differences of Q heat and Q water, and the NA-1's frame and historic flags
+  are left out.
 - Hear S, N or the other wM-Bus modes, or decode format B from a real meter
   (format B is decoded, not yet received from one).
 - Send anything, ever.

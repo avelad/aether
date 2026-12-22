@@ -2,9 +2,9 @@
  * A wireless M-Bus frame taken apart, without a screen: the link layer
  * (EN 13757-4), the extended link layer (ELL), the authentication and
  * fragmentation layer (AFL), the transport layer (TPL), security modes 5 and
- * 7 (EN 13757-7) and the data records (EN 13757-3). Techem's own unencrypted
- * layouts (heat meters, heat cost allocators, water meters, smoke detectors)
- * are decoded as wmbusmeters' drivers for them do. Pure C, so
+ * 7 (EN 13757-7) and the data records (EN 13757-3). Meters that send their
+ * manufacturer's own layout (Techem, Apator, Diehl, Qundis, BMETERS, GWF,
+ * Zenner, BFW) are decoded as wmbusmeters' drivers for them do. Pure C, so
  * test/host/test_wmbus.c checks it against telegrams whose values other
  * software already established.
  *
@@ -22,7 +22,8 @@ extern "C" {
 #endif
 
 #define WM_FRAME_MAX   256
-#define WM_RECORDS_MAX 16
+#define WM_RECORDS_MAX 40
+#define WM_STATUS_MAX  128
 
 typedef enum {
     WM_PLAIN,       /* readable: no encryption, or none needed */
@@ -47,16 +48,68 @@ typedef enum {
     WM_Q_HCA,         /* heat cost allocator units */
     WM_Q_DATE,        /* value = year * 10000 + month * 100 + day */
     WM_Q_DATETIME,    /* value = date, minutes in `minutes` */
+    WM_Q_VOLTAGE,     /* V */
+    WM_Q_YEARS,       /* years, e.g. a battery's left */
+    WM_Q_DAYS,        /* days */
+    WM_Q_SECONDS,     /* s */
     WM_Q_COUNT,
 } wm_quantity_t;
 
+/* What a value is, where the quantity and storage do not say it: the
+ * manufacturers' layouts carry values EN 13757-3 has no code for. */
+typedef enum {
+    WM_TAG_NONE,
+    WM_TAG_TARGET,     /* at the last billing date (a value), or that date */
+    WM_TAG_MONTHS_AGO, /* at the end of the month n months back */
+    WM_TAG_YEARS_AGO,  /* at the billing date n years back */
+    WM_TAG_MONTH,      /* in calendar month n (1 January .. 12) */
+    WM_TAG_BACKFLOW,   /* volume that flowed backwards */
+    WM_TAG_LEAK,       /* the date a leak was detected */
+    WM_TAG_TAMPER,     /* the date tampering (a broken seal, a magnet) was detected */
+    WM_TAG_SEASON,     /* the date the heating season began */
+    WM_TAG_BATTERY,    /* the battery: years left, or its voltage */
+    WM_TAG_TX_PERIOD,  /* how often the meter sends */
+    WM_TAG_OPERATING,  /* how long the meter has worked */
+    WM_TAG_TOTAL,      /* since the meter was installed, where the plain value is a period's */
+    WM_TAG_COUNT,
+} wm_tag_t;
+
 typedef struct {
-    wm_quantity_t q;
     double value;       /* in the quantity's unit above */
-    uint8_t function;   /* 0 instantaneous, 1 maximum, 2 minimum, 3 during error */
     uint32_t storage;   /* 0 now; 1 and up: earlier values, e.g. a billing date */
     uint16_t minutes;   /* WM_Q_DATETIME: hour * 60 + minute */
+    uint8_t q;          /* wm_quantity_t */
+    uint8_t function;   /* 0 instantaneous, 1 maximum, 2 minimum, 3 during error */
+    uint8_t tag;        /* wm_tag_t */
+    uint8_t n;          /* WM_TAG_MONTHS_AGO, _YEARS_AGO, _MONTH: which */
 } wm_record_t;
+
+/* The manufacturers' layouts besides Techem's, each named for the
+ * wmbusmeters driver that reads it the same way. */
+typedef enum {
+    WM_L_NONE,
+    WM_L_APATOR08,     /* Apator AT-WMBUS-08: litres x 3 */
+    WM_L_APATOR162,    /* Apator AT-WMBUS-16-2: tagged fields after DIF 0F */
+    WM_L_APATOR172,    /* Apator AT-WMBUS-17-2: m3 x 3 */
+    WM_L_EITN,         /* Apator E-ITN 30: heat cost allocator */
+    WM_L_EITN40,       /* Apator E-ITN 40: heat cost allocator with months */
+    WM_L_NA1,          /* Apator NA-1: AES, with the key or the factory one */
+    WM_L_BFW240,       /* BFW 240 Radio: heat cost allocator */
+    WM_L_FMRADIO4,     /* Techem FM Radio 4: water meter */
+    WM_L_GWF,          /* GWF water meters: status after DIF 0F */
+    WM_L_HYDROCLIMA2,  /* BMETERS Hydroclima v2: after DIF 0F */
+    WM_L_HYDROCLIMA34, /* BMETERS Hydroclima v3/v4: scrambled words */
+    WM_L_HYDRODIGIT,   /* BMETERS Hydrodigit: after DIF 0F */
+    WM_L_IZAR,         /* Diehl Izar: PRIOS, LFSR-scrambled */
+    WM_L_MINOMESS,     /* Zenner Minomess: OMS, its target in binary */
+    WM_L_QCALORIC,     /* Qundis Q caloric: walk-by data set */
+    WM_L_QHEAT,        /* Qundis Q heat: walk-by data set */
+    WM_L_QWATER,       /* Qundis Q water: walk-by data set */
+    WM_L_QHEAT55US,    /* Landis+Gyr Qheat 5.5 US: error flags after DIF 0F */
+    WM_L_RFMTX1,       /* BMETERS RFM-TX1: scrambled BCD */
+    WM_L_ZENNER0B,     /* Zenner 0B: after DIF 0F */
+    WM_L_COUNT,
+} wm_layout_t;
 
 /* Techem's own layouts (CI A0..B7), each named for the wmbusmeters driver
  * that reads it the same way (drivers/src/<driver>.xmq). */
@@ -131,6 +184,24 @@ typedef struct {
 
     /* A Techem layout, when the frame is one this app reads. */
     wm_tch_t tch;
+
+    /* Another manufacturer's layout, when the frame is one this app reads;
+     * its values are in rec[] with the records. */
+    uint8_t layout;       /* wm_layout_t, WM_L_NONE when none was read */
+    char status[WM_STATUS_MAX]; /* its flags as wmbusmeters names them, "OK", or "" when it has none */
+
+    /* Diehl's PRIOS frames carry the meter's number in a different order. */
+    bool addr_own;
+    uint16_t addr_m;
+    uint8_t addr[6];
+
+    /* What the record walk found for the layouts. */
+    size_t mfct_at, mfct_len; /* after DIF 0F: the manufacturer's data */
+    size_t wbds_at, wbds_len; /* 0D FF 5F: Qundis's walk-by data set */
+    bool has_err;             /* VIF FD 17: error flags */
+    uint32_t err;
+    bool has_eid;             /* 07 79: the enhanced identification */
+    uint8_t eid[8];
 } wm_frame_t;
 
 /* Takes the frame apart; key (16 bytes) or NULL. False when it is too short
@@ -144,7 +215,8 @@ void wm_mfct(uint16_t m, char out[4]);
 void wm_id_text(const uint8_t a[6], char out[9]);
 
 /* The meter the data is about: the TPL's address when the frame carries one
- * (a radio converter for a meter), else the link layer's. */
+ * (a radio converter for a meter), Diehl's order for a PRIOS frame, else the
+ * link layer's. */
 void wm_meter_address(const wm_frame_t *f, uint16_t *m, const uint8_t **a);
 
 /* The model, for the meters this app names by their manufacturer, version
@@ -170,6 +242,10 @@ typedef enum {
 } wm_medium_t;
 
 wm_medium_t wm_medium(uint16_t m, uint8_t type);
+
+/* The medium of the meter the frame is about: by its type, or by its model
+ * where the type says something else (Apator sends 0x03 for water). */
+wm_medium_t wm_frame_medium(const wm_frame_t *f);
 
 /* The keys file: one key a line, "<id> <32 hex digits> [label]"; '#' starts
  * a comment. Returns the keys read, at most max. */

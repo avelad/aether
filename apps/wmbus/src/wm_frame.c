@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "wm_aes.h"
+#include "wm_layout.h"
 
 #define MFCT(a, b, c) ((uint16_t)((((a) - 64) << 10) | (((b) - 64) << 5) | ((c) - 64)))
 
@@ -49,6 +50,9 @@ void wm_meter_address(const wm_frame_t *f, uint16_t *m, const uint8_t **a)
     if (f->tpl_long) {
         *m = f->tpl_m;
         *a = f->tpl_a;
+    } else if (f->addr_own) {
+        *m = f->addr_m;
+        *a = f->addr;
     } else {
         *m = f->m;
         *a = f->a;
@@ -264,11 +268,13 @@ static dib_t read_dib(const uint8_t *b, size_t *p, size_t end, uint8_t *dif, uin
 /* The value information block: VIF and VIFEs. known is false for what this
  * app does not show (plain-text units, the extension tables, manufacturer
  * VIFs). */
-static bool read_vib(const uint8_t *b, size_t *p, size_t end, uint8_t *primary, bool *known)
+static bool read_vib(const uint8_t *b, size_t *p, size_t end, uint8_t *primary, bool *known, uint8_t *first, uint8_t *ext)
 {
     uint8_t vif = b[(*p)++];
     *primary = (uint8_t)(vif & 0x7F);
     *known = true;
+    *first = vif;
+    *ext = 0;
     if (*primary == 0x7C) {
         if (*p >= end) {
             return false;
@@ -281,8 +287,13 @@ static bool read_vib(const uint8_t *b, size_t *p, size_t end, uint8_t *primary, 
         }
         *known = false;
         vif = b[(*p)++];
+        *ext = vif;
     } else if (*primary == 0x7F) {
         *known = false;
+        if ((vif & 0x80) && *p < end) {
+            vif = b[(*p)++];
+            *ext = vif;
+        }
     }
     while ((vif & 0x80) && *p < end) {
         vif = b[(*p)++]; /* VIF extensions: not shown */
@@ -296,18 +307,21 @@ static bool record_value(wm_record_t *r, uint8_t dif, uint8_t primary, int exp10
     if (r->q == WM_Q_DATE || r->q == WM_Q_DATETIME) {
         if (r->q == WM_Q_DATE && n == 2) {
             r->value = date_g(d);
-            return true;
-        }
-        if (r->q == WM_Q_DATETIME && n == 4) {
+        } else if (r->q == WM_Q_DATETIME && n == 4) {
             r->value = date_g(d + 2);
             r->minutes = (uint16_t)((d[1] & 0x1F) * 60 + (d[0] & 0x3F));
-            return true;
+        } else {
+            return false;
         }
-        return false;
+        const uint32_t v = (uint32_t)r->value;
+        return v / 100 % 100 >= 1 && v / 100 % 100 <= 12 && v % 100 >= 1; /* FF FF: no date */
     }
     double v = 0;
     if (!data_value(dif, d, n, &v)) {
         return false;
+    }
+    if ((dif & 0x0F) == 4 && v == -2147483648.0) {
+        return false; /* 80 00 00 00: no value */
     }
     if (primary >= 0x08 && primary <= 0x0F) {
         v /= 3600.0; /* J to Wh */
@@ -334,11 +348,15 @@ static bool walk_records(wm_frame_t *f)
         uint8_t function = 0;
         const dib_t dib = read_dib(b, &p, end, &dif, &storage, &function);
         if (dib != DIB_OK) {
+            if (dib == DIB_END && dif == 0x0F) {
+                f->mfct_at = p; /* the manufacturer's data, to the end */
+                f->mfct_len = end - p;
+            }
             return dib == DIB_END;
         }
-        uint8_t primary;
+        uint8_t primary, first, ext;
         bool known;
-        if (!read_vib(b, &p, end, &primary, &known)) {
+        if (!read_vib(b, &p, end, &primary, &known, &first, &ext)) {
             return false;
         }
         int n = data_len(dif);
@@ -348,9 +366,32 @@ static bool walk_records(wm_frame_t *f)
             }
             n = b[p++];
             known = false;
+            if ((first & 0x7F) == 0x7F && ext == 0x5F) {
+                f->wbds_at = p; /* Qundis's walk-by data set */
+                f->wbds_len = (size_t)n;
+            }
         }
         if (n < 0 || p + (size_t)n > end) {
             return false;
+        }
+        if (first == 0xFD && n > 0 && n <= 4 &&
+            ((ext & 0x7F) == 0x17 || (f->layout == WM_L_QCALORIC && (ext & 0x7F) == 0x73))) {
+            /* Error flags (Qundis's Q caloric sends them as FD 73). */
+            f->err = 0;
+            for (int i = n - 1; i >= 0; i--) {
+                f->err = (f->err << 8) | b[p + (size_t)i];
+            }
+            f->has_err = true;
+        }
+        if (primary == 0x79 && first == 0x79 && n == 8) {
+            memcpy(f->eid, b + p, 8); /* enhanced identification */
+            f->has_eid = true;
+        }
+        if (f->layout == WM_L_MINOMESS && dif == 0x8C && primary == 0x13 && storage == 8 && n == 4) {
+            /* Minomess marks its target BCD and sends it binary; FF FF FF FF is none. */
+            if (b[p + 3] != 0xFF) {
+                dif = 0x84;
+            }
         }
         int exp10 = 0;
         const wm_quantity_t q = known ? vif_quantity(primary, &exp10) : WM_Q_NONE;
@@ -371,51 +412,163 @@ static bool walk_records(wm_frame_t *f)
 
 static void parse_records(wm_frame_t *f)
 {
-    if (!walk_records(f)) {
-        f->records = 0;
+    if (!walk_records(f) && f->layout == WM_L_NONE) {
+        f->records = 0; /* not records at all; a meter known by its layout keeps those before the end broke off */
     }
 }
 
 /* ------------------------------------------------------------------ layers */
 
-/* ------------------------------------------------------------------ Techem */
+/* ------------------------------------------------------------------ models */
 
 /* The models, by (manufacturer, version, type) as wmbusmeters detects them
- * (drivers/src/<driver>.xmq). The ones with a layout decode below; the rest
- * send OMS records, read like any other meter's. */
+ * (drivers/src/<driver>.xmq). A Techem one with a layout decodes below, the
+ * other manufacturers' in wm_layout.c; the rest send OMS records, read like
+ * any other meter's. */
 static const struct {
     uint16_t m;
     uint8_t version, type;
-    wm_tch_model_t layout;
-    const char *name;
+    wm_tch_model_t tch;
+    const char *name;          /* NULL: the driver covers meters of several names */
+    wm_layout_t layout;
+    wm_medium_t medium;        /* WM_MEDIUM_OTHER: the type says it */
 } MODELS[] = {
-    {MFCT('T', 'C', 'H'), 0x45, 0x04, WM_TCH_COMPACT5, "Compact V"},
-    {MFCT('T', 'C', 'H'), 0x45, 0xC3, WM_TCH_COMPACT5, "Compact V"},
-    {MFCT('T', 'C', 'H'), 0x22, 0x43, WM_TCH_COMPACT5, "Compact V"},
-    {MFCT('T', 'C', 'H'), 0x45, 0x43, WM_TCH_COMPACT5, "Compact V"},
-    {MFCT('T', 'C', 'H'), 0x39, 0x43, WM_TCH_COMPACT5, "Compact V"},
-    {MFCT('T', 'C', 'H'), 0x27, 0x04, WM_TCH_VARIO451, "Vario 4.5.1"},
-    {MFCT('T', 'C', 'H'), 0x27, 0xC3, WM_TCH_VARIO451, "Vario 4.5.1"},
-    {MFCT('T', 'C', 'H'), 0x17, 0x04, WM_TCH_NONE, "Vario 4.5.1 MID"},
-    {MFCT('T', 'C', 'H'), 0x28, 0x04, WM_TCH_NONE, "Vario 4.1.1"},
-    {MFCT('T', 'C', 'H'), 0x69, 0x80, WM_TCH_FHKV3, "FHKV data III"},
-    {MFCT('T', 'C', 'H'), 0x94, 0x80, WM_TCH_FHKV3, "FHKV data III"},
-    {MFCT('T', 'C', 'H'), 0x69, 0x08, WM_TCH_NONE, "FHKV data IV"},
-    {MFCT('T', 'C', 'H'), 0x6A, 0x08, WM_TCH_NONE, "FHKV data IV"},
-    {MFCT('T', 'C', 'H'), 0x94, 0x08, WM_TCH_NONE, "FHKV data IV"},
-    {MFCT('T', 'C', 'H'), 0x74, 0x62, WM_TCH_MKRADIO3, "MK Radio 3"},
-    {MFCT('T', 'C', 'H'), 0x74, 0x72, WM_TCH_MKRADIO3, "MK Radio 3"},
-    {MFCT('T', 'C', 'H'), 0x50, 0x72, WM_TCH_MKRADIO3A, "MK Radio 3a"},
-    {MFCT('T', 'C', 'H'), 0x95, 0x62, WM_TCH_MKRADIO4, "MK Radio 4"},
-    {MFCT('T', 'C', 'H'), 0x70, 0x62, WM_TCH_MKRADIO4, "MK Radio 4"},
-    {MFCT('T', 'C', 'H'), 0x95, 0x72, WM_TCH_MKRADIO4, "MK Radio 4"},
-    {MFCT('T', 'C', 'H'), 0x70, 0x72, WM_TCH_MKRADIO4, "MK Radio 4"},
-    {MFCT('H', 'Y', 'D'), 0xFE, 0x06, WM_TCH_NONE, "MK Radio 4a"},
-    {MFCT('T', 'C', 'H'), 0x76, 0xF0, WM_TCH_TSD2, "TSD2"},
+    {MFCT('T', 'C', 'H'), 0x45, 0x04, WM_TCH_COMPACT5, "Compact V", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x45, 0xC3, WM_TCH_COMPACT5, "Compact V", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x22, 0x43, WM_TCH_COMPACT5, "Compact V", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x45, 0x43, WM_TCH_COMPACT5, "Compact V", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x39, 0x43, WM_TCH_COMPACT5, "Compact V", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x27, 0x04, WM_TCH_VARIO451, "Vario 4.5.1", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x27, 0xC3, WM_TCH_VARIO451, "Vario 4.5.1", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x17, 0x04, WM_TCH_NONE, "Vario 4.5.1 MID", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x28, 0x04, WM_TCH_NONE, "Vario 4.1.1", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x69, 0x80, WM_TCH_FHKV3, "FHKV data III", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x94, 0x80, WM_TCH_FHKV3, "FHKV data III", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x69, 0x08, WM_TCH_NONE, "FHKV data IV", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x6A, 0x08, WM_TCH_NONE, "FHKV data IV", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x94, 0x08, WM_TCH_NONE, "FHKV data IV", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x74, 0x62, WM_TCH_MKRADIO3, "MK Radio 3", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x74, 0x72, WM_TCH_MKRADIO3, "MK Radio 3", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x50, 0x72, WM_TCH_MKRADIO3A, "MK Radio 3a", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x95, 0x62, WM_TCH_MKRADIO4, "MK Radio 4", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x70, 0x62, WM_TCH_MKRADIO4, "MK Radio 4", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x95, 0x72, WM_TCH_MKRADIO4, "MK Radio 4", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x70, 0x72, WM_TCH_MKRADIO4, "MK Radio 4", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('H', 'Y', 'D'), 0xFE, 0x06, WM_TCH_NONE, "MK Radio 4a", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x76, 0xF0, WM_TCH_TSD2, "TSD2", WM_L_NONE, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'T'), 0x03, 0x03, WM_TCH_NONE, "AT-WMBUS-08", WM_L_APATOR08, WM_MEDIUM_WATER},
+    {MFCT('A', 'P', 'T'), 0x0F, 0x0F, WM_TCH_NONE, "AT-WMBUS-08", WM_L_APATOR08, WM_MEDIUM_WATER},
+    {MFCT('A', 'P', 'A'), 0x05, 0x06, WM_TCH_NONE, "AT-WMBUS-16-2", WM_L_APATOR162, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'A'), 0x05, 0x07, WM_TCH_NONE, "AT-WMBUS-16-2", WM_L_APATOR162, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'T'), 0x04, 0x11, WM_TCH_NONE, "AT-WMBUS-17-2", WM_L_APATOR172, WM_MEDIUM_WATER},
+    {MFCT('A', 'P', 'A'), 0x04, 0x08, WM_TCH_NONE, "E-ITN 30", WM_L_EITN, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'T'), 0x04, 0x08, WM_TCH_NONE, "E-ITN 30", WM_L_EITN, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'A'), 0x09, 0x08, WM_TCH_NONE, "E-ITN 40", WM_L_EITN40, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'A'), 0x0A, 0x08, WM_TCH_NONE, "E-ITN 40", WM_L_EITN40, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'A'), 0x0D, 0x08, WM_TCH_NONE, "E-ITN 40", WM_L_EITN40, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'A'), 0x0E, 0x08, WM_TCH_NONE, "E-ITN 40", WM_L_EITN40, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'T'), 0x09, 0x08, WM_TCH_NONE, "E-ITN 40", WM_L_EITN40, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'T'), 0x0A, 0x08, WM_TCH_NONE, "E-ITN 40", WM_L_EITN40, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'T'), 0x0D, 0x08, WM_TCH_NONE, "E-ITN 40", WM_L_EITN40, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'T'), 0x0E, 0x08, WM_TCH_NONE, "E-ITN 40", WM_L_EITN40, WM_MEDIUM_OTHER},
+    {MFCT('A', 'P', 'A'), 0x14, 0x07, WM_TCH_NONE, "NA-1", WM_L_NA1, WM_MEDIUM_OTHER},
+    {MFCT('B', 'F', 'W'), 0x02, 0x08, WM_TCH_NONE, "240 Radio", WM_L_BFW240, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x52, 0x62, WM_TCH_NONE, "FM Radio 4", WM_L_FMRADIO4, WM_MEDIUM_OTHER},
+    {MFCT('T', 'C', 'H'), 0x52, 0x72, WM_TCH_NONE, "FM Radio 4", WM_L_FMRADIO4, WM_MEDIUM_OTHER},
+    {MFCT('G', 'W', 'F'), 0x01, 0x0E, WM_TCH_NONE, NULL, WM_L_GWF, WM_MEDIUM_WATER},
+    {MFCT('G', 'W', 'F'), 0x3C, 0x07, WM_TCH_NONE, NULL, WM_L_GWF, WM_MEDIUM_OTHER},
+    {MFCT('B', 'M', 'P'), 0x53, 0x08, WM_TCH_NONE, "Hydroclima", WM_L_HYDROCLIMA2, WM_MEDIUM_OTHER},
+    {MFCT('B', 'M', 'P'), 0x85, 0x08, WM_TCH_NONE, "Hydroclima", WM_L_HYDROCLIMA2, WM_MEDIUM_OTHER},
+    {MFCT('B', 'M', 'P'), 0x34, 0x08, WM_TCH_NONE, "Hydroclima", WM_L_HYDROCLIMA34, WM_MEDIUM_OTHER},
+    {MFCT('B', 'M', 'T'), 0x13, 0x06, WM_TCH_NONE, "Hydrodigit", WM_L_HYDRODIGIT, WM_MEDIUM_OTHER},
+    {MFCT('B', 'M', 'T'), 0x17, 0x06, WM_TCH_NONE, "Hydrodigit", WM_L_HYDRODIGIT, WM_MEDIUM_OTHER},
+    {MFCT('B', 'M', 'T'), 0x13, 0x07, WM_TCH_NONE, "Hydrodigit", WM_L_HYDRODIGIT, WM_MEDIUM_OTHER},
+    {MFCT('B', 'M', 'T'), 0x15, 0x07, WM_TCH_NONE, "Hydrodigit", WM_L_HYDRODIGIT, WM_MEDIUM_OTHER},
+    {MFCT('B', 'M', 'T'), 0x17, 0x07, WM_TCH_NONE, "Hydrodigit", WM_L_HYDRODIGIT, WM_MEDIUM_OTHER},
+    {MFCT('H', 'Y', 'D'), 0x85, 0x07, WM_TCH_NONE, "Izar", WM_L_IZAR, WM_MEDIUM_OTHER},
+    {MFCT('H', 'Y', 'D'), 0x86, 0x07, WM_TCH_NONE, "Izar", WM_L_IZAR, WM_MEDIUM_OTHER},
+    {MFCT('D', 'M', 'E'), 0x78, 0x07, WM_TCH_NONE, "Izar", WM_L_IZAR, WM_MEDIUM_OTHER},
+    {MFCT('D', 'M', 'E'), 0x78, 0x06, WM_TCH_NONE, "Izar", WM_L_IZAR, WM_MEDIUM_OTHER},
+    {MFCT('S', 'A', 'P'), 0x00, 0x07, WM_TCH_NONE, "Izar", WM_L_IZAR, WM_MEDIUM_OTHER},
+    {MFCT('Z', 'R', 'I'), 0x00, 0x07, WM_TCH_NONE, "Minomess", WM_L_MINOMESS, WM_MEDIUM_OTHER},
+    {MFCT('Z', 'R', 'I'), 0x00, 0x16, WM_TCH_NONE, "Minomess", WM_L_MINOMESS, WM_MEDIUM_OTHER},
+    {MFCT('Z', 'R', 'I'), 0x01, 0x16, WM_TCH_NONE, "Minomess", WM_L_MINOMESS, WM_MEDIUM_OTHER},
+    {MFCT('Z', 'R', 'I'), 0x01, 0x06, WM_TCH_NONE, "Minomess", WM_L_MINOMESS, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x34, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x2C, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x33, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x35, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x35, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x34, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x36, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x3A, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x18, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('Z', 'R', 'I'), 0xFD, 0x08, WM_TCH_NONE, "Q caloric", WM_L_QCALORIC, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x23, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x3F, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x23, 0x0C, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x1A, 0x0C, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x23, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('Q', 'D', 'S'), 0x3C, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x3C, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('Q', 'D', 'S'), 0x3E, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x3E, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('Q', 'D', 'S'), 0x46, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x46, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('Q', 'D', 'S'), 0x47, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x47, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('Q', 'D', 'S'), 0x48, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x48, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('Q', 'D', 'S'), 0x3F, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('Q', 'D', 'S'), 0x48, 0x0C, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x23, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x23, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('L', 'S', 'E'), 0x3E, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x3E, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('L', 'S', 'E'), 0x46, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x46, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('L', 'S', 'E'), 0x47, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x47, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('L', 'S', 'E'), 0x48, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x48, 0x37, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_HEAT},
+    {MFCT('L', 'S', 'E'), 0x1A, 0x04, WM_TCH_NONE, "Q heat", WM_L_QHEAT, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x33, 0x37, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_WATER},
+    {MFCT('Q', 'D', 'S'), 0x33, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x35, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x35, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x35, 0x37, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_WATER},
+    {MFCT('Q', 'D', 'S'), 0x16, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x16, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x17, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x17, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x18, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x18, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x19, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x19, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x1A, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x1A, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x1D, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x1D, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x36, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('Q', 'D', 'S'), 0x36, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x19, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x1A, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x1A, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x1D, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x1D, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x33, 0x37, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_WATER},
+    {MFCT('L', 'S', 'E'), 0x35, 0x37, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_WATER},
+    {MFCT('L', 'S', 'E'), 0x36, 0x06, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('L', 'S', 'E'), 0x36, 0x07, WM_TCH_NONE, "Q water", WM_L_QWATER, WM_MEDIUM_OTHER},
+    {MFCT('L', 'U', 'G'), 0x07, 0x04, WM_TCH_NONE, "Qheat 5.5 US", WM_L_QHEAT55US, WM_MEDIUM_OTHER},
+    {MFCT('L', 'U', 'G'), 0x0A, 0x04, WM_TCH_NONE, "Qheat 5.5 US", WM_L_QHEAT55US, WM_MEDIUM_OTHER},
+    {MFCT('B', 'M', 'T'), 0x05, 0x07, WM_TCH_NONE, "RFM-TX1", WM_L_RFMTX1, WM_MEDIUM_OTHER},
+    {MFCT('Z', 'R', 'I'), 0x0B, 0x16, WM_TCH_NONE, NULL, WM_L_ZENNER0B, WM_MEDIUM_OTHER},
 };
 
 static int model_at(uint16_t m, uint8_t version, uint8_t type)
 {
+    m &= 0x7FFF; /* three letters of five bits: some meters set the top one too */
     for (size_t i = 0; i < sizeof MODELS / sizeof *MODELS; i++) {
         if (MODELS[i].m == m && MODELS[i].version == version && MODELS[i].type == type) {
             return (int)i;
@@ -429,6 +582,17 @@ const char *wm_model(uint16_t m, uint8_t version, uint8_t type)
     const int i = model_at(m, version, type);
     return i < 0 ? NULL : MODELS[i].name;
 }
+
+wm_medium_t wm_frame_medium(const wm_frame_t *f)
+{
+    uint16_t m;
+    const uint8_t *a;
+    wm_meter_address(f, &m, &a);
+    const int i = model_at(m, a[4], a[5]);
+    return i >= 0 && MODELS[i].medium != WM_MEDIUM_OTHER ? MODELS[i].medium : wm_medium(m, a[5]);
+}
+
+/* ------------------------------------------------------------------ Techem */
 
 static uint32_t le16(const uint8_t *b)
 {
@@ -793,10 +957,24 @@ bool wm_frame_parse(const uint8_t *frame, size_t n, const uint8_t *key, wm_frame
     f->data_at = p;
     f->data_len = n - p;
 
+    wm_layout_diehl_address(f);
+    uint16_t m;
+    const uint8_t *a;
+    wm_meter_address(f, &m, &a);
+    const int i = model_at(m, a[4], a[5]);
+    wm_layout_t layout = i >= 0 ? MODELS[i].layout : WM_L_NONE;
+    if (f->addr_own) {
+        layout = WM_L_IZAR; /* PRIOS, whatever the model: its first byte is checked */
+    } else if (layout == WM_L_IZAR) {
+        layout = WM_L_NONE; /* the same meter sending OMS */
+    }
+    if (wm_layout_own(layout)) {
+        wm_layout_decode(f, layout, frame, n, key);
+        return true;
+    }
     if (f->tpl_ci >= 0xA0 && f->tpl_ci <= 0xB7) {
-        const int i = model_at(f->m, f->a[4], f->a[5]);
         if (i >= 0) {
-            parse_techem(MODELS[i].layout, f->data + p, n - p, &f->tch);
+            parse_techem(MODELS[i].tch, f->data + p, n - p, &f->tch);
         }
         return true;
     }
@@ -817,7 +995,10 @@ bool wm_frame_parse(const uint8_t *frame, size_t n, const uint8_t *key, wm_frame
         return true;
     }
     if (f->tpl_ci == 0x72 || f->tpl_ci == 0x7A || f->tpl_ci == 0x78) {
+        f->layout = (uint8_t)layout; /* the walk treats some of their records apart */
         parse_records(f);
+        f->layout = WM_L_NONE;
+        wm_layout_decode(f, layout, frame, n, key);
     }
     return true;
 }
