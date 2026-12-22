@@ -465,6 +465,59 @@ static void wait_for_packet(void)
     s_waits++;
 }
 
+/* An observation, to whoever listens for them. */
+static void obs_dispatch(const rid_link_hdr_t *hdr, const uint8_t *rxbody)
+{
+    if (!s_on_obs) {
+        return;
+    }
+    coproc_obs_t o = {.kind = hdr->type};
+    bool ok = false;
+    switch (hdr->type) {
+    case RID_LINK_MSG_BLE_OBS:
+        ok = rid_link_ble_obs_decode(rxbody, hdr->len, &o.ble);
+        break;
+    case RID_LINK_MSG_WIFI_OBS:
+        ok = rid_link_wifi_obs_decode(rxbody, hdr->len, &o.wifi);
+        break;
+    case RID_LINK_MSG_ODID:
+        ok = rid_link_odid_decode(rxbody, hdr->len, &o.odid);
+        break;
+    case RID_LINK_MSG_GATT:
+        ok = rid_link_gatt_decode(rxbody, hdr->len, &o.gatt);
+        break;
+    default:
+        break;
+    }
+    if (ok) {
+        s_on_obs(&o);
+    }
+}
+
+/* A reply: the answer to op, or to something else. */
+static pump_t rsp_dispatch(const rid_link_hdr_t *hdr, const uint8_t *rxbody, uint8_t op, uint8_t *status,
+    uint8_t *out, size_t *outlen)
+{
+    if (op == NO_OP || hdr->len < 2) {
+        return PUMP_DRY;
+    }
+    if (rxbody[0] != op) {
+        return PUMP_DRY;      /* an answer to something else */
+    }
+    if (status) {
+        *status = rxbody[1];
+    }
+    if (out && outlen) {
+        const size_t extra = hdr->len - 2;
+        if (extra > *outlen) {
+            return PUMP_FAILED;
+        }
+        memcpy(out, rxbody + 2, extra);
+        *outlen = extra;
+    }
+    return PUMP_ANSWERED;
+}
+
 /* Routes one frame from the co-processor. PUMP_DRY: not the answer awaited, keep reading. */
 static pump_t frame_dispatch(const rid_link_hdr_t *hdr, const uint8_t *rxbody, uint8_t op, uint8_t *status,
     uint8_t *out, size_t *outlen)
@@ -488,49 +541,12 @@ static pump_t frame_dispatch(const rid_link_hdr_t *hdr, const uint8_t *rxbody, u
         ESP_LOGI(TAG, "c6| %.*s", (int)hdr->len, rxbody);
         return PUMP_DRY;
 
-    case RID_LINK_MSG_BLE_OBS: {
-        if (!s_on_obs) {
-            return PUMP_DRY;
-        }
-        coproc_obs_t o = {.kind = RID_LINK_MSG_BLE_OBS};
-        if (rid_link_ble_obs_decode(rxbody, hdr->len, &o.ble)) {
-            s_on_obs(&o);
-        }
+    case RID_LINK_MSG_BLE_OBS:
+    case RID_LINK_MSG_WIFI_OBS:
+    case RID_LINK_MSG_ODID:
+    case RID_LINK_MSG_GATT:
+        obs_dispatch(hdr, rxbody);
         return PUMP_DRY;
-    }
-
-    case RID_LINK_MSG_WIFI_OBS: {
-        if (!s_on_obs) {
-            return PUMP_DRY;
-        }
-        coproc_obs_t o = {.kind = RID_LINK_MSG_WIFI_OBS};
-        if (rid_link_wifi_obs_decode(rxbody, hdr->len, &o.wifi)) {
-            s_on_obs(&o);
-        }
-        return PUMP_DRY;
-    }
-
-    case RID_LINK_MSG_ODID: {
-        if (!s_on_obs) {
-            return PUMP_DRY;
-        }
-        coproc_obs_t o = {.kind = RID_LINK_MSG_ODID};
-        if (rid_link_odid_decode(rxbody, hdr->len, &o.odid)) {
-            s_on_obs(&o);
-        }
-        return PUMP_DRY;
-    }
-
-    case RID_LINK_MSG_GATT: {
-        if (!s_on_obs) {
-            return PUMP_DRY;
-        }
-        coproc_obs_t o = {.kind = RID_LINK_MSG_GATT};
-        if (rid_link_gatt_decode(rxbody, hdr->len, &o.gatt)) {
-            s_on_obs(&o);
-        }
-        return PUMP_DRY;
-    }
 
     case RID_LINK_MSG_ETH:
         /* Straight through. No table, no copy, no queue of our own:
@@ -573,24 +589,7 @@ static pump_t frame_dispatch(const rid_link_hdr_t *hdr, const uint8_t *rxbody, u
         return PUMP_DRY;
 
     case RID_LINK_MSG_RSP:
-        if (op == NO_OP || hdr->len < 2) {
-            return PUMP_DRY;
-        }
-        if (rxbody[0] != op) {
-            return PUMP_DRY;      /* an answer to something else */
-        }
-        if (status) {
-            *status = rxbody[1];
-        }
-        if (out && outlen) {
-            const size_t extra = hdr->len - 2;
-            if (extra > *outlen) {
-                return PUMP_FAILED;
-            }
-            memcpy(out, rxbody + 2, extra);
-            *outlen = extra;
-        }
-        return PUMP_ANSWERED;
+        return rsp_dispatch(hdr, rxbody, op, status, out, outlen);
 
     default:
         return PUMP_DRY;
