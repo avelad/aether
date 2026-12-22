@@ -264,6 +264,21 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I $SN \
    -o /tmp/aether_sensors_test -lm
 /tmp/aether_sensors_test
 
+# The Cell Scanner's receiver against invented cells: a transmitter written
+# from the specifications, on a co-processor with virtual time. Each section is
+# a process of its own, so they run at once.
+CL=apps/cells/src
+cc -std=gnu11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined -fno-sanitize-recover=all \
+   -I test/host -I test/host/cells_stubs -I components/os_rf/include \
+   -I components/os_appload/include -I $CL \
+   test/host/test_cells.c test/host/cells_air.c $CL/cl_sync.c $CL/cl_lte.c $CL/cl_nr.c \
+   $CL/cl_code.c $CL/cl_dsp.c $CL/cl_tables.c $CL/cl_rrc.c -o /tmp/aether_cells_test -lm
+cells_pids=
+for t in garbage empty weak deaf clock lte25 lte50 lte100 nr scan; do
+   /tmp/aether_cells_test $t & cells_pids="$cells_pids $!"
+done
+for p in $cells_pids; do wait "$p"; done
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \

@@ -1,0 +1,1275 @@
+/*
+ * Cell Scanner — the 4G and 5G cells around you and what they broadcast
+ * (docs/apps/CELLS.md). An external app: built from apps/cells/ and loaded
+ * from the microSD (docs/apps/EXTERNAL-APPS.md).
+ *
+ * cl_air.c receives on a task of its own; this file only draws the state it
+ * copies out and asks for the next thing. A screen is laid out again when
+ * what it shows changes, and the figures that move are set in place.
+ */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "aether/app.h"
+#include "aether_font.h"
+#include "cl_air.h"
+#include "cl_plan.h"
+#include "esp_timer.h"
+#include "lvgl.h"
+#include "os_i18n.h"
+#include "os_metrics.h"
+
+#include "cells_i18n_T.inc"
+
+static const char *T(int id)
+{
+    const char *s = T_STR[os_i18n_lang()][id];
+    return s ? s : T_STR[OS_LANG_EN][id];
+}
+
+#define C_CARD   0x161b22
+#define C_BTN    0x26303b
+#define C_LINE   0x3a4654
+#define C_TEXT   0xe6edf3
+#define C_DIM    0x9da7b3
+#define C_ACCENT 0x3fb6e8
+#define C_DARK   0x04141c
+#define C_GOOD   0x31d35a
+#define C_WARN   0xffb020
+#define C_BLACK  0x000000
+
+static uint32_t tech_colour(int tech)
+{
+    return tech == 5 ? 0x9a8cff : tech == 4 ? 0x3fb6e8 : tech == 3 ? 0xffb020 : 0xb8c0ca;
+}
+
+typedef enum {
+    V_LIST,
+    V_CELL,
+    V_MAP,
+    V_SPECTRUM
+} view_t;
+
+static lv_obj_t *s_root;
+static lv_timer_t *s_tick;
+static cl_state_t s;
+static uint32_t s_gen_seen, s_signature;
+static bool s_pending, s_wide;
+static view_t s_view;
+static int s_filter; /* 0 for all, or the generation */
+static int s_cell;
+static int s_band;
+static int s_pick = -1; /* the map's node, or the spectrum's cell */
+static bool s_asked;    /* the open cell's reading has been asked for */
+static lv_obj_t *s_status, *s_graph, *s_level;
+/* A list screen's parts, kept while it is the same screen: its scroller stays,
+ * so what changes under it does not move it. */
+static lv_obj_t *s_head, *s_scroll, *s_body, *s_foot;
+static bool s_fresh; /* another screen, or another part of this one */
+static int s_shown_w;
+static lv_point_precise_t s_points[CL_SPEC_MAX];
+static int s_graph_w, s_graph_h;
+
+/* -------------------------------------------------------------- formatting */
+
+/* kHz as MHz with the decimals it needs. */
+static void fmt_mhz(uint32_t khz, char *out, size_t cap)
+{
+    const unsigned whole = khz / 1000, rest = khz % 1000;
+    const char mark = os_i18n_lang() == OS_LANG_EN ? '.' : ',';
+    if (!rest) {
+        snprintf(out, cap, "%u", whole);
+    } else if (rest % 100 == 0) {
+        snprintf(out, cap, "%u%c%u", whole, mark, rest / 100);
+    } else {
+        snprintf(out, cap, "%u%c%02u", whole, mark, (rest + 5) / 10 > 99 ? 99 : (rest + 5) / 10);
+    }
+}
+static void fmt_operator(const cl_cell_t *c, int which, char *out, size_t cap)
+{
+    if (which < c->info.plmn_count) {
+        const cl_plmn_t *p = &c->info.plmn[which];
+        cl_operator(p->mcc, p->mnc, p->mnc_digits, out, cap);
+    } else {
+        snprintf(out, cap, "%s", T(T_UNNAMED));
+    }
+}
+/* "a" or "a · b", in place. */
+static void add(char *out, size_t cap, const char *more)
+{
+    const size_t n = strlen(out);
+    snprintf(out + n, cap - n, "%s%s", n ? " · " : "", more);
+}
+static int band_of(const cl_cell_t *c)
+{
+    return c->info.band ? c->info.band : cl_band_of(c->khz, c->nr);
+}
+/* The receiver's levels run from about 15 dB, where a cell is just found, to
+ * 50 next to one. */
+static int level_pct(float level)
+{
+    const int p = (int)((level - 15) * 100 / 35);
+    return p < 4 ? 4 : p > 100 ? 100 : p;
+}
+
+/* ----------------------------------------------------------------- widgets */
+
+static lv_obj_t *box(lv_obj_t *parent, uint32_t bg, int radius)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_set_style_bg_color(o, lv_color_hex(bg), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(o, radius, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(o, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(o, false);
+    lv_obj_set_clickable(o, false);
+    return o;
+}
+static lv_obj_t *text(lv_obj_t *parent, const char *t, const lv_font_t *font, uint32_t colour)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_label_set_text(l, t);
+    return l;
+}
+static lv_obj_t *wrap_text(lv_obj_t *parent, const char *t, const lv_font_t *font, uint32_t colour)
+{
+    lv_obj_t *l = text(parent, t, font, colour);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    return l;
+}
+static lv_obj_t *flex(lv_obj_t *parent, lv_flex_flow_t flow, int gap)
+{
+    lv_obj_t *o = box(parent, C_BLACK, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_width(o, lv_pct(100));
+    lv_obj_set_height(o, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(o, flow);
+    lv_obj_set_style_pad_row(o, gap, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(o, gap, LV_PART_MAIN);
+    return o;
+}
+static lv_obj_t *card(lv_obj_t *parent)
+{
+    lv_obj_t *c = box(parent, C_CARD, 16);
+    lv_obj_set_width(c, lv_pct(100));
+    lv_obj_set_height(c, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(c, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(c, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    return c;
+}
+
+typedef enum {
+    A_FILTER,
+    A_SCAN,
+    A_STOP,
+    A_ALL,
+    A_SPECTRUM,
+    A_CELL,
+    A_AGAIN,
+    A_MAP,
+    A_PICK,
+    A_BAND,
+    A_MEASURE
+} action_t;
+#define ACT(a, v) ((void *)(uintptr_t)(((uintptr_t)(a) << 24) | (uintptr_t)(v)))
+static void act_cb(lv_event_t *e);
+
+static lv_obj_t *press(lv_obj_t *parent, uint32_t bg, int radius, action_t a, int v)
+{
+    lv_obj_t *b = lv_button_create(parent);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, radius, LV_PART_MAIN);
+    lv_obj_add_event_cb(b, act_cb, LV_EVENT_CLICKED, ACT(a, v));
+    return b;
+}
+static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bool active)
+{
+    lv_obj_t *c = press(parent, active ? C_ACCENT : C_BTN, OS_CHIP_H / 2, a, v);
+    lv_obj_set_style_min_height(c, OS_CHIP_H, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(c, 20, LV_PART_MAIN);
+    lv_obj_set_ext_click_area(c, OS_CHIP_EXT);
+    lv_obj_center(text(c, label, &aether_font_26, active ? C_DARK : C_TEXT));
+    return c;
+}
+static lv_obj_t *chips(lv_obj_t *parent)
+{
+    lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW_WRAP, OS_CHIP_GAP - 8);
+    lv_obj_set_style_pad_ver(r, OS_CHIP_EXT, LV_PART_MAIN);
+    return r;
+}
+/* One of a row's buttons, as wide as the others. */
+static void button(lv_obj_t *row, const char *label, action_t a, int v, bool main)
+{
+    lv_obj_t *b = press(row, main ? C_ACCENT : C_BTN, 16, a, v);
+    lv_obj_set_height(b, OS_ROW_MIN);
+    lv_obj_set_style_pad_hor(b, 8, LV_PART_MAIN);
+    lv_obj_set_width(b, 0);
+    lv_obj_set_flex_grow(b, 1);
+    lv_obj_t *l = text(b, label, &aether_font_26, main ? C_DARK : C_TEXT);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_center(l);
+}
+static lv_obj_t *buttons(lv_obj_t *parent)
+{
+    lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW, OS_TOUCH_GAP);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    return r;
+}
+static void pair(lv_obj_t *parent, const char *k, const char *v, uint32_t colour)
+{
+    lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW, 16);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    text(r, k, &aether_font_20, C_DIM);
+    lv_obj_t *l = text(r, v, &aether_font_26, colour);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_set_flex_grow(l, 1);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+}
+static void tag(lv_obj_t *parent, int tech, bool filled)
+{
+    char t[4];
+    snprintf(t, sizeof t, "%dG", tech);
+    lv_obj_t *b = box(parent, filled ? tech_colour(tech) : C_CARD, 12);
+    lv_obj_set_size(b, 60, 48);
+    if (!filled) {
+        lv_obj_set_style_border_width(b, 2, LV_PART_MAIN);
+        lv_obj_set_style_border_color(b, lv_color_hex(tech_colour(tech)), LV_PART_MAIN);
+    }
+    lv_obj_center(text(b, t, &aether_font_26, filled ? C_DARK : tech_colour(tech)));
+}
+
+/* ------------------------------------------------------------------- texts */
+
+static int seconds(void)
+{
+    const int64_t d = (esp_timer_get_time() - s.since_us) / 1000000;
+    return d < 0 ? 0 : (int)d;
+}
+static const char *error_text(void)
+{
+    return s.err == CL_WIFI_ON     ? T(T_WIFI_ON)
+           : s.err == CL_NO_RADIO  ? T(T_NO_RADIO)
+           : s.err == CL_NO_MEMORY ? T(T_NO_MEMORY)
+                                   : T(T_RADIO_FAILED);
+}
+static int percent(void)
+{
+    return s.steps ? s.step * 100 / s.steps : 0;
+}
+static int operators(void)
+{
+    int n = 0;
+    for (int i = 0; i < s.count; i++) {
+        bool first = s.cells[i].info.plmn_count > 0;
+        for (int j = 0; j < i && first; j++) {
+            const cl_info_t *a = &s.cells[i].info, *b = &s.cells[j].info;
+            first = !b->plmn_count || a->plmn[0].mcc != b->plmn[0].mcc || a->plmn[0].mnc != b->plmn[0].mnc;
+        }
+        n += first;
+    }
+    return n;
+}
+/* What the task is at; the line under each screen's title. */
+static void status_text(char *out, size_t cap)
+{
+    out[0] = '\0';
+    if (s.err != CL_OK) {
+        snprintf(out, cap, "%s", error_text());
+    } else if (s.job == CL_SCAN) {
+        snprintf(out, cap, T(s.naming ? T_NAMING : T_SEARCHING), percent());
+    } else if (s.job == CL_SPECTRUM) {
+        snprintf(out, cap, T(T_MEASURING), percent());
+    } else if (s_view == V_CELL && s.job == CL_READ && s.cell == s_cell) {
+        if (s.step) {
+            snprintf(out, cap, T(T_READING), s.step + 1 > s.steps ? s.steps : s.step + 1, s.steps, seconds());
+        } else {
+            snprintf(out, cap, T(T_TUNING), seconds());
+        }
+    } else if (s.job == CL_READ && s.all) {
+        snprintf(out, cap, T(T_READING_ALL), s.all_done + 1, s.all_count);
+    } else if (s_view == V_LIST && s.count) {
+        const int n = operators();
+        if (n) {
+            snprintf(out, cap, T(T_TOTALS), s.count, n);
+        } else {
+            snprintf(out, cap, T(T_COUNT_CELLS), s.count);
+        }
+    }
+}
+
+/* -------------------------------------------------------------------- list */
+
+static void cell_row(lv_obj_t *list, int i)
+{
+    const cl_cell_t *c = &s.cells[i];
+    const int tech = c->nr ? 5 : 4;
+    char line[160] = "", t[64];
+    lv_obj_t *row = press(list, C_CARD, 16, A_CELL, i);
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, 20, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    tag(row, tech, true);
+
+    lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+    lv_obj_set_width(mid, 0);
+    lv_obj_set_flex_grow(mid, 1);
+    uint32_t centre, width;
+    const bool span = cl_cell_span(c, &centre, &width);
+    fmt_mhz(span ? centre : c->khz, t, sizeof t);
+    snprintf(line, sizeof line, "%s MHz", t);
+    text(mid, line, &aether_font_26, C_TEXT);
+    line[0] = '\0';
+    if (span) {
+        fmt_mhz(width, t, sizeof t);
+        const size_t n = strlen(t);
+        snprintf(t + n, sizeof t - n, " MHz");
+        add(line, sizeof line, t);
+    }
+    for (int k = 1; k < c->info.plmn_count; k++) {
+        char name[32];
+        fmt_operator(c, k, name, sizeof name);
+        snprintf(t, sizeof t, T(T_WITH), name);
+        add(line, sizeof line, t);
+    }
+    if (c->nr && c->info.sib1) {
+        add(line, sizeof line, T(T_SA));
+    }
+    if (!c->nr && c->info.plmn_count && c->info.plmn[0].five_g) {
+        add(line, sizeof line, T(T_OFFERS_5G));
+    }
+    if (c->weak) {
+        add(line, sizeof line, T(T_WEAK));
+    }
+    if (!line[0]) {
+        snprintf(line, sizeof line, "PCI %u", c->pci);
+    }
+    wrap_text(mid, line, &aether_font_20, C_DIM);
+
+    lv_obj_t *rail = box(row, C_BTN, 6);
+    lv_obj_set_size(rail, 96, 12);
+    lv_obj_t *fill = box(rail, tech_colour(tech), 6);
+    lv_obj_set_size(fill, 96 * level_pct(c->level) / 100, 12);
+}
+
+/* 2G and 3G: what the cells that were read announce, once each. */
+static int announced(lv_obj_t *list, int tech)
+{
+    int shown = 0;
+    for (int i = 0; i < s.count; i++) {
+        for (int k = 0; k < s.cells[i].info.nb_count; k++) {
+            const cl_nb_t *x = &s.cells[i].info.nb[k];
+            bool again = x->tech != tech;
+            for (int j = 0; j < i && !again; j++) {
+                for (int m = 0; m < s.cells[j].info.nb_count && !again; m++) {
+                    const cl_nb_t *y = &s.cells[j].info.nb[m];
+                    again = y->tech == tech && y->khz == x->khz && y->khz_top == x->khz_top;
+                }
+            }
+            if (again) {
+                continue;
+            }
+            char a[24], b[24], name[32], line[64], sub[128];
+            lv_obj_t *row = card(list);
+            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_all(row, 20, LV_PART_MAIN);
+            lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
+            tag(row, tech, false);
+            lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+            lv_obj_set_width(mid, 0);
+            lv_obj_set_flex_grow(mid, 1);
+            fmt_mhz(x->khz, a, sizeof a);
+            fmt_mhz(x->khz_top, b, sizeof b);
+            if (x->khz == x->khz_top) {
+                snprintf(line, sizeof line, "%s MHz", a);
+            } else {
+                snprintf(line, sizeof line, "%s–%s MHz", a, b);
+            }
+            wrap_text(mid, line, &aether_font_26, C_TEXT);
+            fmt_operator(&s.cells[i], 0, name, sizeof name);
+            snprintf(sub, sizeof sub, T(T_BY), name);
+            if (tech == 2) {
+                snprintf(line, sizeof line, T(x->channels == 1 ? T_CHANNELS_ONE : T_CHANNELS), x->channels);
+                add(sub, sizeof sub, line);
+            }
+            wrap_text(mid, sub, &aether_font_20, C_DIM);
+            shown++;
+        }
+    }
+    return shown;
+}
+
+static void build_list(lv_obj_t *list)
+{
+    if (!s.count) {
+        lv_obj_t *c = card(list);
+        if (s.scanned && s.job != CL_SCAN) {
+            wrap_text(c, T(T_NONE_FOUND), &aether_font_26, C_TEXT);
+        } else {
+            wrap_text(c, T(T_EMPTY), &aether_font_32, C_TEXT);
+        }
+        wrap_text(c, T(T_EMPTY_SUB), &aether_font_20, C_DIM);
+        return;
+    }
+    if (s_filter == 2 || s_filter == 3) {
+        wrap_text(list, T(T_OLD_TECH), &aether_font_20, C_DIM);
+        if (!announced(list, s_filter)) {
+            wrap_text(card(list), T(T_NONE_HERE), &aether_font_26, C_TEXT);
+        }
+        return;
+    }
+    /* By operator, in the order they were found; those not read yet last. */
+    bool done[CL_CELLS_MAX] = {false};
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < s.count; i++) {
+            const cl_info_t *a = &s.cells[i].info;
+            if (done[i] || (a->plmn_count > 0) != (pass == 0)) {
+                continue;
+            }
+            bool head = false;
+            for (int j = i; j < s.count; j++) {
+                const cl_info_t *b = &s.cells[j].info;
+                if (done[j] || (b->plmn_count > 0) != (pass == 0) ||
+                    (pass == 0 && (a->plmn[0].mcc != b->plmn[0].mcc || a->plmn[0].mnc != b->plmn[0].mnc))) {
+                    continue;
+                }
+                done[j] = true;
+                if (s_filter && s_filter != (s.cells[j].nr ? 5 : 4)) {
+                    continue;
+                }
+                if (!head) {
+                    char name[40];
+                    fmt_operator(&s.cells[i], 0, name, sizeof name);
+                    lv_obj_t *l = text(list, name, &aether_font_26, C_TEXT);
+                    lv_obj_set_style_pad_top(l, 8, LV_PART_MAIN);
+                    head = true;
+                }
+                cell_row(list, j);
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------- one cell's */
+
+static bool has_graph(void)
+{
+    return s.cell == s_cell && s.history_count > 1;
+}
+static void graph_points(void)
+{
+    /* The last minute, a level a second; at least 12 dB tall. */
+    float lo = 99, hi = -99;
+    int n = 0;
+    for (int i = 0; i < s.history_count; i++) {
+        const float v = s.history[i];
+        if (v > CL_LEVEL_NONE) {
+            lo = v < lo ? v : lo;
+            hi = v > hi ? v : hi;
+        }
+    }
+    const float mid = (hi + lo) / 2, half = hi - lo > 12 ? (hi - lo) / 2 : 6;
+    for (int i = 0; i < s.history_count; i++) {
+        const float v = s.history[i] > CL_LEVEL_NONE ? s.history[i] : mid - half;
+        s_points[n].x =
+            (lv_value_precise_t)((CL_HISTORY - s.history_count + i) * (s_graph_w - 4) / (CL_HISTORY - 1) + 2);
+        s_points[n++].y = (lv_value_precise_t)(s_graph_h - 4 -
+                                               (int)((v - mid + half) / (2 * half) * (float)(s_graph_h - 8)));
+    }
+    if (n < 2) {
+        s_points[0].x = s_points[1].x = 0;
+        s_points[0].y = s_points[1].y = (lv_value_precise_t)(s_graph_h - 4);
+        n = 2;
+    }
+    lv_line_set_points(s_graph, s_points, (uint32_t)n);
+}
+static void level_text(char *out, size_t cap)
+{
+    const cl_cell_t *c = &s.cells[s_cell];
+    if (s.job == CL_WATCH && s.history_count && s.history[s.history_count - 1] <= CL_LEVEL_NONE) {
+        snprintf(out, cap, "%s", T(T_NO_SIGNAL));
+    } else {
+        snprintf(out, cap, "%d %%", level_pct(c->level));
+    }
+}
+
+static void neighbours_line(const cl_cell_t *c, lv_obj_t *parent)
+{
+    char line[96] = "";
+    for (int tech = 5; tech >= 2; tech--) {
+        int n = 0;
+        for (int i = 0; i < c->info.nb_count; i++) {
+            const cl_nb_t *x = &c->info.nb[i];
+            n += x->tech == tech && !x->same ? tech == 2 ? x->channels : 1 : 0;
+        }
+        if (n) {
+            char a[32], b[40];
+            snprintf(a, sizeof a,
+                T(tech == 2  ? n == 1 ? T_CHANNELS_ONE : T_CHANNELS
+                    : n == 1 ? T_FREQS_ONE
+                             : T_FREQS),
+                n);
+            snprintf(b, sizeof b, "%dG: %s", tech, a);
+            pair(parent, line[0] ? "" : T(T_NEIGHBOURS), b, tech_colour(tech));
+            line[0] = 1;
+        }
+    }
+}
+
+static void build_cell(lv_obj_t *list)
+{
+    const cl_cell_t *c = &s.cells[s_cell];
+    const cl_info_t *o = &c->info;
+    char v[96], a[24], b[24];
+    const bool reading = s.job == CL_READ && s.cell == s_cell;
+    if ((s.job == CL_SCAN || (s.job == CL_READ && s.all)) && !c->complete) {
+        wrap_text(list, T(T_WAITING), &aether_font_20, C_DIM);
+    }
+    if (c->weak && !reading) {
+        lv_obj_t *w = card(list);
+        text(w, T(T_TOO_WEAK), &aether_font_26, C_WARN);
+        wrap_text(w, T(T_TOO_WEAK_SUB), &aether_font_20, C_DIM);
+    } else if (c->unread) {
+        wrap_text(card(list), T(T_UNREADABLE), &aether_font_20, C_DIM);
+    }
+    lv_obj_t *cols = flex(list, s_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
+    lv_obj_t *left = card(cols), *right = card(cols);
+    if (s_wide) {
+        lv_obj_set_flex_grow(left, 2);
+        lv_obj_set_flex_grow(right, 3);
+        lv_obj_set_width(left, 0);
+        lv_obj_set_width(right, 0);
+    }
+
+    lv_obj_t *head = flex(left, LV_FLEX_FLOW_ROW, 16);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    text(head, T(T_SIGNAL), &aether_font_20, C_DIM);
+    level_text(v, sizeof v);
+    s_level = text(head, v, &aether_font_26, C_TEXT);
+    lv_obj_update_layout(cols);
+    s_graph_w = lv_obj_get_width(left) - 48;
+    s_graph_h = 140;
+    if (has_graph() && s_graph_w > 32) {
+        lv_obj_t *frame = box(left, C_BLACK, 8);
+        lv_obj_set_size(frame, s_graph_w, s_graph_h);
+        s_graph = lv_line_create(frame);
+        lv_obj_set_style_line_width(s_graph, 4, LV_PART_MAIN);
+        lv_obj_set_style_line_color(s_graph, lv_color_hex(tech_colour(c->nr ? 5 : 4)), LV_PART_MAIN);
+        graph_points();
+    }
+    wrap_text(left, T(T_SIGNAL_SUB), &aether_font_20, C_DIM);
+
+    if (o->sib1) {
+        wrap_text(right, T(T_CONFIRMED), &aether_font_20, C_GOOD);
+    }
+    uint32_t centre, width;
+    const bool span = cl_cell_span(c, &centre, &width);
+    fmt_mhz(span ? centre : c->khz, a, sizeof a);
+    snprintf(v, sizeof v, "%s MHz", a);
+    pair(right, T(T_FREQ), v, C_TEXT);
+    if (band_of(c)) {
+        snprintf(v, sizeof v, c->nr ? "n%d" : "%d", band_of(c));
+        pair(right, T(T_BAND), v, C_TEXT);
+    }
+    if (span) {
+        fmt_mhz(width, a, sizeof a);
+        snprintf(v, sizeof v, "%s MHz", a);
+        pair(right, T(T_WIDTH), v, C_TEXT);
+        fmt_mhz(centre - width / 2, a, sizeof a);
+        fmt_mhz(centre + width / 2, b, sizeof b);
+        snprintf(v, sizeof v, "%s–%s", a, b);
+        pair(right, T(T_RANGE), v, C_TEXT);
+    }
+    for (int i = 0; i < o->plmn_count; i++) {
+        char name[32];
+        cl_network(o->plmn[i].mcc, o->plmn[i].mnc, o->plmn[i].mnc_digits, a, sizeof a);
+        fmt_operator(c, i, name, sizeof name);
+        snprintf(v, sizeof v, strcmp(a, name) ? "%s (%s)" : "%s", a, name);
+        pair(right, i ? "" : T(T_NETWORK), v, C_TEXT);
+    }
+    if (o->has_tac) {
+        snprintf(v, sizeof v, "%lu", (unsigned long)o->tac);
+        pair(right, T(T_AREA), v, C_TEXT);
+    }
+    if (o->sib1) {
+        if (c->nr) {
+            snprintf(v, sizeof v, "%llu", (unsigned long long)o->cell_id);
+        } else {
+            /* The base station and its sector. */
+            snprintf(
+                v, sizeof v, "%lu-%lu", (unsigned long)(o->cell_id >> 8), (unsigned long)(o->cell_id & 255));
+        }
+        pair(right, T(T_CELL), v, C_TEXT);
+    }
+    snprintf(v, sizeof v, "%u", c->pci);
+    pair(right, T(T_PCI), v, C_TEXT);
+    if (o->sib1 && c->nr) {
+        pair(right, T(T_MODE), T(T_SA), C_TEXT);
+    }
+    if (!c->nr && o->sibs & 1u << 2) {
+        pair(right, T(T_FIVE_G), T(o->plmn[0].five_g ? T_YES : T_NO), C_TEXT);
+    }
+    if (o->sib1 && !c->nr) {
+        pair(right, T(T_ACCESS), T(o->barred ? T_BARRED : T_OPEN), o->barred ? C_WARN : C_TEXT);
+    }
+    if (o->has_power) {
+        snprintf(v, sizeof v, "%d dBm", o->ref_power);
+        pair(right, T(T_POWER), v, C_TEXT);
+    }
+    if (!c->nr && c->ports) {
+        snprintf(v, sizeof v, "%u", c->ports);
+        pair(right, T(T_ANTENNAS), v, C_TEXT);
+    }
+    neighbours_line(c, right);
+}
+
+/* --------------------------------------------------------------------- map */
+
+#define NODES_MAX 12
+
+/* The cell received here on a neighbour's frequency, or -1. */
+static int received(const cl_nb_t *x)
+{
+    for (int i = 0; i < s.count; i++) {
+        const cl_cell_t *c = &s.cells[i];
+        if (x->tech != (c->nr ? 5 : 4)) {
+            continue;
+        }
+        const uint32_t d = c->khz > x->khz ? c->khz - x->khz : x->khz - c->khz;
+        if (d <= 100) {
+            return i;
+        }
+    }
+    return -1;
+}
+/* The cell's neighbours in the order they go round: by generation. */
+static int map_nodes(const cl_cell_t *c, uint8_t *order)
+{
+    int n = 0;
+    for (int tech = 5; tech >= 2; tech--) {
+        for (int i = 0; i < c->info.nb_count && n < NODES_MAX; i++) {
+            if (c->info.nb[i].tech == tech) {
+                order[n++] = (uint8_t)i;
+            }
+        }
+    }
+    return n;
+}
+static void node_text(const cl_cell_t *c, const cl_nb_t *x, char *out, size_t cap)
+{
+    char a[24], b[24];
+    if (x->same) {
+        char list[64] = "";
+        for (int i = 0; i < x->pci_count; i++) {
+            const size_t n = strlen(list);
+            snprintf(list + n, sizeof list - n, "%s%u", n ? ", " : "", x->pci[i]);
+        }
+        snprintf(out, cap, T(T_SAME_FREQ), x->pci_count, list);
+        return;
+    }
+    (void)c;
+    fmt_mhz(x->khz, a, sizeof a);
+    if (x->khz != x->khz_top) {
+        fmt_mhz(x->khz_top, b, sizeof b);
+        snprintf(out, cap, "%dG · %s–%s MHz", x->tech, a, b);
+    } else {
+        snprintf(out, cap, "%dG · %s MHz", x->tech, a);
+    }
+    if (x->tech == 2) {
+        snprintf(b, sizeof b, T(x->channels == 1 ? T_CHANNELS_ONE : T_CHANNELS), x->channels);
+        add(out, cap, b);
+    } else if (x->band) {
+        snprintf(b, sizeof b, "%s %s%u", T(T_BAND), x->tech == 5 ? "n" : "", x->band);
+        add(out, cap, b);
+    }
+    const int r = received(x);
+    if (r >= 0) {
+        char name[32];
+        fmt_operator(&s.cells[r], 0, name, sizeof name);
+        if (s.cells[r].info.plmn_count) {
+            add(out, cap, name);
+        }
+    }
+    add(out, cap, T(r >= 0 ? T_RECEIVED : T_ANNOUNCED));
+}
+
+#define ROUND 180 /* steps the ellipse is measured in */
+
+static void build_map(lv_obj_t *page, int w)
+{
+    const cl_cell_t *c = &s.cells[s_cell];
+    static lv_point_precise_t ray[NODES_MAX][2];
+    uint8_t order[NODES_MAX];
+    const int n = map_nodes(c, order);
+    char t[192], a[24];
+    if (!n) {
+        wrap_text(card(page), T(T_MAP_EMPTY), &aether_font_26, C_TEXT);
+        return;
+    }
+    lv_obj_t *row = flex(page, s_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
+    lv_obj_set_flex_grow(row, 1);
+    lv_obj_t *area = box(row, C_BLACK, 0), *side = flex(row, LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
+    lv_obj_update_layout(page);
+    int h = lv_obj_get_height(row);
+    if (s_wide) {
+        lv_obj_set_width(side, 0);
+        lv_obj_set_flex_grow(side, 1);
+        w = w * 3 / 5;
+    } else {
+        h = h - 220 < w + 160 ? h - 220 : w + 160;
+    }
+    lv_obj_set_size(area, w, h);
+    lv_obj_set_style_bg_opa(area, LV_OPA_TRANSP, LV_PART_MAIN);
+    /* Round an ellipse as large as fits, the same way along it apart. */
+    const int size = 88, cx = w / 2, cy = h / 2, rx = (w - size) / 2 - 2, ry = (h - size) / 2 - 2;
+    int px[NODES_MAX], py[NODES_MAX];
+    float at[ROUND + 1];
+    at[0] = 0;
+    for (int i = 0; i < ROUND; i++) {
+        const float ang = 6.2831853f * ((float)i + 0.5f) / ROUND;
+        at[i + 1] = at[i] + sqrtf((float)(rx * rx) * cosf(ang) * cosf(ang) +
+                                  (float)(ry * ry) * sinf(ang) * sinf(ang));
+    }
+    for (int i = 0, k = 0; i < n; i++) {
+        while (k < ROUND && at[k + 1] <= at[ROUND] * (float)i / (float)n) {
+            k++;
+        }
+        const float ang = 6.2831853f * (float)k / ROUND;
+        px[i] = cx + (int)((float)rx * sinf(ang));
+        py[i] = cy - (int)((float)ry * cosf(ang));
+        ray[i][0].x = (lv_value_precise_t)cx;
+        ray[i][0].y = (lv_value_precise_t)cy;
+        ray[i][1].x = (lv_value_precise_t)px[i];
+        ray[i][1].y = (lv_value_precise_t)py[i];
+        lv_obj_t *l = lv_line_create(area);
+        lv_obj_set_style_line_width(l, 2, LV_PART_MAIN);
+        lv_obj_set_style_line_color(l, lv_color_hex(C_LINE), LV_PART_MAIN);
+        lv_line_set_points(l, ray[i], 2);
+    }
+    for (int i = 0; i < n; i++) {
+        const cl_nb_t *x = &c->info.nb[order[i]];
+        const bool here = x->same || received(x) >= 0;
+        const uint32_t colour = tech_colour(x->tech);
+        lv_obj_t *b = press(area, here ? colour : C_CARD, size / 2, A_PICK, i);
+        lv_obj_set_size(b, size, size);
+        lv_obj_set_pos(b, px[i] - size / 2, py[i] - size / 2);
+        lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
+        lv_obj_set_style_border_width(b, s_pick == i ? 6 : 3, LV_PART_MAIN);
+        lv_obj_set_style_border_color(b, lv_color_hex(s_pick == i ? C_TEXT : colour), LV_PART_MAIN);
+        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_row(b, 0, LV_PART_MAIN);
+        snprintf(a, sizeof a, "%dG", x->tech);
+        text(b, a, &aether_font_26, here ? C_DARK : colour);
+        if (x->same) {
+            snprintf(a, sizeof a, "×%u", x->pci_count);
+        } else if (x->tech == 2) {
+            snprintf(a, sizeof a, "%u", x->band);
+        } else {
+            snprintf(a, sizeof a, "%s%u", x->tech == 5 ? "n" : "B", x->band);
+        }
+        text(b, a, &aether_font_20, here ? C_DARK : C_TEXT);
+    }
+    lv_obj_t *me = box(area, tech_colour(c->nr ? 5 : 4), 20);
+    fmt_mhz(c->khz, a, sizeof a);
+    lv_obj_set_size(me, 176, 100);
+    lv_obj_set_pos(me, cx - 88, cy - 50);
+    lv_obj_set_flex_flow(me, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(me, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    fmt_operator(c, 0, t, 32);
+    lv_obj_t *l = text(me, t, &aether_font_26, C_DARK);
+    lv_obj_set_width(l, 164);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    text(me, a, &aether_font_20, C_DARK);
+
+    if (s_pick >= 0 && s_pick < n) {
+        node_text(c, &c->info.nb[order[s_pick]], t, sizeof t);
+        wrap_text(card(side), t, &aether_font_26, C_TEXT);
+    }
+    wrap_text(side, T(T_MAP_SUB), &aether_font_20, C_DIM);
+}
+
+/* ---------------------------------------------------------------- spectrum */
+
+static void spectrum_info(lv_obj_t *row, bool any)
+{
+    char t[160], a[24], b[24];
+    if (s_pick < 0 || s_pick >= s.count) {
+        lv_obj_t *l = text(row, T(any ? T_SPEC_SUB : T_SPEC_NONE), &aether_font_20, C_DIM);
+        lv_obj_set_flex_grow(l, 1);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        return;
+    }
+    const cl_cell_t *c = &s.cells[s_pick];
+    uint32_t centre, width;
+    tag(row, c->nr ? 5 : 4, true);
+    lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+    lv_obj_set_width(mid, 0);
+    lv_obj_set_flex_grow(mid, 1);
+    fmt_operator(c, 0, t, sizeof t);
+    text(mid, t, &aether_font_26, C_TEXT);
+    if (cl_cell_span(c, &centre, &width)) {
+        fmt_mhz(centre - width / 2, a, sizeof a);
+        fmt_mhz(centre + width / 2, b, sizeof b);
+        snprintf(t, sizeof t, "%s–%s MHz", a, b);
+    } else {
+        fmt_mhz(c->khz, a, sizeof a);
+        snprintf(t, sizeof t, "%s MHz", a);
+    }
+    text(mid, t, &aether_font_20, C_DIM);
+    lv_obj_t *open = chip(row, T(T_OPEN_CELL), A_CELL, s_pick, false);
+    lv_obj_set_style_min_height(open, OS_TOUCH_FLOOR, LV_PART_MAIN);
+}
+static void footer(lv_obj_t *page);
+
+/* The band's cells and trace, in a frame already laid out; true if any cell. */
+static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
+{
+    const cl_band_t *band = &CL_BAND[s_band];
+    const int span = (int)(band->hi_khz - band->lo_khz), n = span / CL_SPEC_KHZ, base = tall - 48;
+    char t[16];
+    float lo = 999, hi = -999;
+    for (int i = 0; i < n; i++) {
+        lo = s.spec[s_band][i] < lo ? s.spec[s_band][i] : lo;
+        hi = s.spec[s_band][i] > hi ? s.spec[s_band][i] : hi;
+    }
+    hi = hi < lo + 15 ? lo + 15 : hi;
+    int shown = 0;
+    for (int i = 0; i < s.count; i++) {
+        const cl_cell_t *c = &s.cells[i];
+        uint32_t centre, width;
+        if (!cl_cell_span(c, &centre, &width)) {
+            /* The least each can be: the signals it was found by. */
+            centre = c->khz;
+            width = c->nr ? 3600 : 1400;
+        }
+        if (centre < band->lo_khz || centre > band->hi_khz) {
+            continue;
+        }
+        int from = ((int)(centre - width / 2) - (int)band->lo_khz) * w / span,
+            to = ((int)(centre + width / 2) - (int)band->lo_khz) * w / span;
+        from = from < 0 ? 0 : from;
+        to = to > w ? w : to;
+        lv_obj_t *k = press(frame, tech_colour(c->nr ? 5 : 4), 6, A_PICK, i);
+        lv_obj_set_style_bg_opa(k, s_pick == i ? LV_OPA_60 : LV_OPA_30, LV_PART_MAIN);
+        lv_obj_set_pos(k, from, 16);
+        lv_obj_set_size(k, to - from < 8 ? 8 : to - from, base - 16);
+        lv_obj_set_style_pad_all(k, 0, LV_PART_MAIN);
+        lv_obj_set_ext_click_area(k, 12);
+        shown++;
+    }
+    for (int i = 0; i < n; i++) {
+        s_points[i].x = (lv_value_precise_t)(i * (w - 4) / (n - 1) + 2);
+        s_points[i].y =
+            (lv_value_precise_t)(base - 4 - (int)((s.spec[s_band][i] - lo) / (hi - lo) * (float)(base - 40)));
+    }
+    lv_obj_t *l = lv_line_create(frame);
+    lv_obj_set_style_line_width(l, 3, LV_PART_MAIN);
+    lv_obj_set_style_line_color(l, lv_color_hex(C_TEXT), LV_PART_MAIN);
+    lv_line_set_points(l, s_points, (uint32_t)n);
+    const int step = span > 60000 ? 20000 : 10000;
+    for (int khz = ((int)band->lo_khz + step - 1) / step * step; khz <= (int)band->hi_khz; khz += step) {
+        snprintf(t, sizeof t, "%d", khz / 1000);
+        lv_obj_t *m = text(frame, t, &aether_font_20, C_DIM);
+        const int x = (khz - (int)band->lo_khz) * w / span - 32;
+        lv_obj_set_width(m, 64);
+        lv_obj_set_style_text_align(m, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_pos(m, x < 0 ? 0 : x > w - 64 ? w - 64 : x, tall - 36);
+    }
+    return shown > 0;
+}
+
+static void build_spectrum(lv_obj_t *page, int w)
+{
+    lv_obj_t *frame = s.spec_ok[s_band] ? box(page, C_CARD, 12) : card(page);
+    if (!s.spec_ok[s_band]) {
+        wrap_text(frame, T(T_NOT_MEASURED), &aether_font_26, C_TEXT);
+    } else if (s_wide) {
+        lv_obj_set_width(frame, w);
+        lv_obj_set_flex_grow(frame, 1);
+    } else {
+        lv_obj_set_size(frame, w, 520);
+    }
+    lv_obj_t *info = NULL;
+    if (s.spec_ok[s_band]) {
+        info = flex(page, LV_FLEX_FLOW_ROW, OS_TOUCH_GAP);
+        lv_obj_set_flex_align(info, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_min_height(info, OS_ROW_MIN, LV_PART_MAIN);
+    }
+    if (!s_wide || !info) {
+        lv_obj_t *gap = box(page, C_BLACK, 0);
+        lv_obj_set_style_bg_opa(gap, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_flex_grow(gap, 1);
+        footer(page);
+    }
+    if (!info) {
+        return;
+    }
+    lv_obj_update_layout(page);
+    spectrum_info(info, draw_spectrum(frame, w, lv_obj_get_height(frame)));
+    if (s_wide) {
+        /* The button beside it: the height is the trace's. */
+        lv_obj_t *side = box(info, C_BLACK, 0);
+        lv_obj_set_size(side, 300, OS_ROW_MIN);
+        footer(side);
+    }
+}
+
+/* ------------------------------------------------------------------ render */
+
+/* Everything a screen's layout depends on: when it changes, it is rebuilt. */
+static uint32_t signature(void)
+{
+    uint32_t h = 2166136261u;
+#define MIX(v) h = (h ^ (uint32_t)(v)) * 16777619u
+    MIX(s.job);
+    MIX(s.err);
+    MIX(s.count);
+    MIX(s.scanned);
+    MIX(s_view == V_CELL && s.job == CL_READ && s.cell == s_cell);
+    MIX(s_view == V_CELL && has_graph());
+    for (int i = 0; i < s.count; i++) {
+        const cl_cell_t *c = &s.cells[i];
+        MIX(c->khz);
+        MIX(c->nrb);
+        MIX(c->weak | c->unread << 1 | c->complete << 2 | c->info.sib1 << 3);
+        MIX(c->info.sibs);
+        MIX(c->info.nb_count);
+    }
+    for (int i = 0; i < CL_BANDS; i++) {
+        MIX(s.spec_ok[i]);
+    }
+    return h;
+#undef MIX
+}
+
+static bool busy(void)
+{
+    return s.job == CL_SCAN || s.job == CL_SPECTRUM || (s.job == CL_READ && s.all);
+}
+static void footer(lv_obj_t *page)
+{
+    lv_obj_t *r = buttons(page);
+    switch (s_view) {
+    case V_LIST:
+        if (busy()) {
+            button(r, T(T_STOP), A_STOP, 0, false);
+        } else {
+            button(r, T(T_SEARCH), A_SCAN, 0, true);
+        }
+        if (s.count) {
+            if (!busy()) {
+                button(r, T(T_READ_ALL), A_ALL, 0, false);
+            }
+            button(r, T(T_SPECTRUM), A_SPECTRUM, 0, false);
+        }
+        break;
+    case V_CELL:
+        if (!busy()) {
+            button(r, T(T_AGAIN), A_AGAIN, 0, s.cells[s_cell].weak);
+        }
+        if (s.cells[s_cell].info.nb_count) {
+            button(r, T(T_MAP), A_MAP, 0, !s.cells[s_cell].weak);
+        }
+        break;
+    case V_SPECTRUM:
+        if (busy()) {
+            button(r, T(T_STOP), A_STOP, 0, false);
+        } else {
+            button(r, T(s.spec_ok[s_band] ? T_MEASURE : T_MEASURE_FIRST), A_MEASURE, 0, !s.spec_ok[s_band]);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void head(lv_obj_t *page)
+{
+    char t[64];
+    if (s_view == V_LIST || s_view == V_SPECTRUM) {
+        const bool list = s_view == V_LIST;
+        static const uint8_t F[5] = {0, 2, 3, 4, 5};
+        lv_obj_t *r = chips(page);
+        lv_obj_set_style_pad_ver(r, 4, LV_PART_MAIN);
+        lv_obj_set_hidden(r, list && !s.count);
+        for (int i = 0; i < (list ? 5 : CL_BANDS); i++) {
+            if (list) {
+                snprintf(t, sizeof t, "%dG", F[i]);
+                chip(r, F[i] ? t : T(T_ALL), A_FILTER, F[i], s_filter == F[i]);
+            } else {
+                snprintf(t, sizeof t, "%u", CL_BAND[i].name);
+                chip(r, t, A_BAND, i, s_band == i);
+            }
+        }
+        return;
+    }
+    const cl_cell_t *c = &s.cells[s_cell];
+    lv_obj_t *r = flex(page, LV_FLEX_FLOW_ROW, 16);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    tag(r, c->nr ? 5 : 4, true);
+    fmt_operator(c, 0, t, sizeof t);
+    lv_obj_t *l = text(r, t, &aether_font_32, C_TEXT);
+    lv_obj_set_flex_grow(l, 1);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+}
+static void status(lv_obj_t *page)
+{
+    char t[256];
+    status_text(t, sizeof t);
+    s_status = wrap_text(page, t, &aether_font_20, s.err != CL_OK ? C_WARN : C_DIM);
+    lv_obj_set_hidden(s_status, !t[0]);
+}
+
+static void render(void)
+{
+    s_pending = false;
+    if (!s_root) {
+        return;
+    }
+    if ((s_view == V_CELL || s_view == V_MAP) && s_cell >= s.count) {
+        s_view = V_LIST;
+        s_fresh = true;
+    }
+    s_signature = signature();
+    s_status = s_graph = s_level = NULL;
+    lv_obj_set_scrollable(s_root, false);
+    lv_obj_update_layout(s_root);
+    const int w = lv_obj_get_width(s_root), h = lv_obj_get_height(s_root);
+    const bool list = s_view == V_LIST || s_view == V_CELL;
+    s_wide = w > h;
+    if (s_fresh || !list || !s_scroll || w != s_shown_w) {
+        lv_obj_clean(s_root);
+        s_head = s_scroll = s_body = s_foot = NULL;
+        lv_obj_t *page = flex(s_root, LV_FLEX_FLOW_COLUMN, 12);
+        lv_obj_set_height(page, lv_pct(100));
+        lv_obj_set_style_pad_hor(page, 32, LV_PART_MAIN);
+        lv_obj_set_style_pad_top(page, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_bottom(page, 20, LV_PART_MAIN);
+        s_fresh = false;
+        s_shown_w = w;
+        s_head = flex(page, LV_FLEX_FLOW_COLUMN, 12);
+        if (!list) {
+            head(s_head);
+            status(s_head);
+            lv_obj_update_layout(page);
+            const int inner = lv_obj_get_width(s_head);
+            if (s_view == V_MAP) {
+                build_map(page, inner);
+            } else {
+                build_spectrum(page, inner);
+            }
+            return;
+        }
+        s_scroll = flex(page, LV_FLEX_FLOW_COLUMN, 0);
+        lv_obj_set_clickable(s_scroll, true);
+        lv_obj_set_scrollable(s_scroll, true);
+        lv_obj_set_scroll_dir(s_scroll, LV_DIR_VER);
+        lv_obj_set_flex_grow(s_scroll, 1);
+        s_foot = flex(page, LV_FLEX_FLOW_COLUMN, 0);
+    }
+    lv_obj_clean(s_head);
+    lv_obj_clean(s_foot);
+    head(s_head);
+    status(s_head);
+    lv_obj_t *old = s_body;
+    s_body = flex(s_scroll, LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
+    if (s_view == V_LIST) {
+        build_list(s_body);
+    } else {
+        build_cell(s_body);
+    }
+    if (old) {
+        lv_obj_delete(old);
+    }
+    footer(s_foot);
+}
+
+static void render_async(void *arg)
+{
+    (void)arg;
+    render();
+}
+static void request_render(void)
+{
+    if (!s_pending) {
+        s_pending = true;
+        lv_async_call(render_async, NULL);
+    }
+}
+
+static void tick_cb(lv_timer_t *t)
+{
+    (void)t;
+    const uint32_t gen = cl_air_gen();
+    const bool news = gen != s_gen_seen;
+    if (news) {
+        s_gen_seen = gen;
+        cl_air_copy(&s);
+    }
+    /* An open cell reads itself, once whatever was running has ended. */
+    if (s_view == V_CELL && !s_asked && s.job == CL_IDLE && s.err == CL_OK) {
+        s_asked = true;
+        cl_air_open(s_cell, false);
+        return;
+    }
+    if (news && signature() != s_signature) {
+        request_render();
+        return;
+    }
+    if (s_status && !s_pending) {
+        char l[256];
+        status_text(l, sizeof l);
+        lv_label_set_text(s_status, l);
+        lv_obj_set_hidden(s_status, !l[0]);
+        if (s_graph && news && s_view == V_CELL) {
+            graph_points();
+            level_text(l, sizeof l);
+            lv_label_set_text(s_level, l);
+        }
+    }
+}
+
+/* ----------------------------------------------------------------- actions */
+
+static void act_cb(lv_event_t *e)
+{
+    const uintptr_t c = (uintptr_t)lv_event_get_user_data(e);
+    const int v = (int)(c & 0xffffff);
+    switch ((action_t)(c >> 24)) {
+    case A_FILTER:
+        s_filter = v;
+        s_fresh = true;
+        break;
+    case A_SCAN:
+        cl_air_scan();
+        break;
+    case A_STOP:
+        cl_air_idle();
+        break;
+    case A_ALL:
+        cl_air_read_all();
+        break;
+    case A_SPECTRUM:
+        s_view = V_SPECTRUM;
+        s_fresh = true;
+        s_pick = -1;
+        break;
+    case A_CELL:
+        s_view = V_CELL;
+        s_cell = v;
+        s_fresh = true;
+        s_pick = -1;
+        s_asked = false;
+        break;
+    case A_AGAIN:
+        s_asked = true;
+        cl_air_open(s_cell, true);
+        break;
+    case A_MAP:
+        s_view = V_MAP;
+        s_fresh = true;
+        s_pick = -1;
+        break;
+    case A_PICK:
+        s_pick = v;
+        break;
+    case A_BAND:
+        s_band = v;
+        s_pick = -1;
+        break;
+    case A_MEASURE:
+        s_pick = -1;
+        cl_air_spectrum(s_band);
+        break;
+    }
+    cl_air_copy(&s);
+    request_render();
+}
+
+/* --------------------------------------------------------------- lifecycle */
+
+static void on_resize(lv_event_t *e)
+{
+    (void)e;
+    request_render();
+}
+static void on_create(lv_obj_t *root)
+{
+    s_root = root;
+    s_pending = false;
+    s_view = V_LIST;
+    s_filter = s_cell = s_band = 0;
+    s_pick = -1;
+    s_asked = false;
+    s_fresh = true;
+    cl_air_start();
+    s_gen_seen = cl_air_gen();
+    cl_air_copy(&s);
+    for (int i = CL_BANDS - 1; i >= 0; i--) {
+        if (s.spec_ok[i] && i != 1) {
+            s_band = i;
+        }
+    }
+    render();
+    lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
+    s_tick = lv_timer_create(tick_cb, 250, NULL);
+}
+static void on_destroy(void)
+{
+    if (s_tick) {
+        lv_timer_delete(s_tick);
+        s_tick = NULL;
+    }
+    if (s_pending) {
+        lv_async_call_cancel(render_async, NULL);
+        s_pending = false;
+    }
+    cl_air_stop();
+    s_root = s_scroll = NULL;
+}
+static bool on_back(void)
+{
+    if (s_view == V_LIST) {
+        return false;
+    }
+    if (s_view == V_MAP) {
+        s_view = V_CELL;
+    } else {
+        s_view = V_LIST;
+        /* A search or a round of readings goes on; one cell's ends with its screen. */
+        if (s.job == CL_WATCH || (s.job == CL_READ && !s.all)) {
+            cl_air_idle();
+        }
+    }
+    s_pick = -1;
+    s_fresh = true;
+    request_render();
+    return true;
+}
+
+/* Its name, icon and colour are in apps/cells/manifest.json. */
+static const aether_app_t APP = {
+    .api = AETHER_API,
+    .on_create = on_create,
+    .on_destroy = on_destroy,
+    .on_back = on_back,
+};
+AETHER_APP(APP) // NOLINT(bugprone-casting-through-void): the SDK's entry macro; C has no reinterpret_cast

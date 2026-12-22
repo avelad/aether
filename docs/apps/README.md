@@ -62,9 +62,10 @@ of board, radio and accessory carries is the table in the
 | 27 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
 | 28 | [wM-Bus](#wm-bus) | microSD (an external app); a radio with wM-Bus |
 | 29 | [Sensors](#sensors) | microSD (an external app); a radio with level runs |
-| 30 | [Updates](#updates) | — |
-| 31 | [Settings](#settings) | — |
-| 32 | [Power](#power) | — |
+| 30 | [Cell Scanner](#cell-scanner) | microSD (an external app); V1 |
+| 31 | [Updates](#updates) | — |
+| 32 | [Settings](#settings) | — |
+| 33 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -1026,6 +1027,36 @@ it listens.
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**
 [SENSORS.md](SENSORS.md).
+
+## Cell Scanner
+
+The 4G and 5G cells around you between 1850 and 2700 MHz, as an external app,
+from what each one broadcasts. It only listens.
+
+**What it does**
+- Lists the cells by operator with their frequency, width, who shares them and
+  their signal.
+- Reads a cell on opening it: band, networks, tracking area, cell number,
+  physical code, access, whether it offers 5G, reference power and neighbours;
+  then follows its signal with a graph of the last minute.
+- Draws a cell's neighbours, 2G to 5G, telling those received here from those
+  only announced.
+- Shows the spectrum of each band with the cells over it.
+
+**What it does not do**
+- Receive 2G, 3G, or anything below 1850 or above 2700 MHz: those appear only
+  as neighbours.
+- Read TDD cells, or 5G with 30 kHz synchronisation signals.
+- Place cells on a map: they do not broadcast where they are.
+- Read paging, follow phones, join a network or send anything.
+
+**Needs** the card and a T-Display-P4 V1, whose ESP32-C6 is the receiver
+(`iq`), with the Wi-Fi connection off. Meshtastic, Bluetooth and the Wi-Fi
+scans pause while it receives.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[CELLS.md](CELLS.md).
 
 ## Store
 
