@@ -1431,8 +1431,11 @@ static void gb(uint64_t bytes, char *out, size_t n)
     double g = (double)bytes / (1024.0 * 1024.0 * 1024.0);
     if (g >= 1.0) {
         snprintf(out, n, "%.1f GB", g);
-    } else {
+    } else if (bytes >= UINT64_C(1024) * 1024u) {
         snprintf(out, n, "%.0f MB", (double)bytes / (1024.0 * 1024.0));
+    } else {
+        /* The internal partition is 320 KiB: in megabytes it reads "0 MB". */
+        os_storage_format_bytes((size_t)bytes, out, n);
     }
 }
 
