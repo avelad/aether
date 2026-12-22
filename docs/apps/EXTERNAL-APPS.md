@@ -187,15 +187,20 @@ import only the names in `sdk/api_symbols.csv`. That table is the contract:
 build time and refuses a table that is out of order, repeats a name, or names a
 `since` newer than `AETHER_API_MAJOR.MINOR`.
 
-The API is **1.2**, 296 names: LVGL, the C library subset an app needs,
+The API is **1.4**, 300 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, its data files (§11), NVS under its own id,
 `os_notify_post`, the wake lock, the board queries behind §6, receiving with
-the radios and the compiler's arithmetic helpers. 1.1 added
+the radios, text entry and the compiler's arithmetic helpers. 1.1 added
 `os_appdata_write`, `_read`, `_remove` and `_path`,
 `lv_obj_set_gesture_bubble` (a board an app swipes on must keep the shade's
 gesture, APP-PATTERN §4) and `aether_display_48`. 1.2 added `os_rf.h`:
 `os_rf_count`, `_info`, `_open`, `_tune`, `_read`, `_stats` and `_close`,
-packets and wM-Bus frames from the sub-GHz radios ([RADIO.md](../RADIO.md)). A minor version
+packets and wM-Bus frames from the sub-GHz radios ([RADIO.md](../RADIO.md)).
+1.3 added `os_rf_iq_at`, the co-processor's timed I/Q bursts. 1.4 added
+`os_input.h`: `os_input_bind`, `_bind_multiline`, `_bind_number`,
+`_set_autocap`, `_focus` and `_hide`, with `lv_textarea_set_one_line`,
+`_set_max_length` and `_set_placeholder_text`, so an app's field takes text
+from the touch keyboard and the accessory ([APPS-SDK §3](../APPS-SDK.md)). A minor version
 adds names; a major one may remove or change them. The rules, and the CI check
 that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
 
@@ -312,6 +317,11 @@ outlives its screen resolve to wrappers that record it (`appload_track.c`):
 - wake locks;
 - an open `os_rf.h` session.
 
+A field bound with `os_input.h` needs no wrapper: os_input drops a binding
+when its textarea is deleted, and closes the keyboard if that field was being
+edited. Clearing the app's screen deletes its fields, so nothing of the app is
+left bound when its code is unloaded.
+
 **NVS is the app's id only.** `nvs_open` from an app opens the namespace
 named exactly as its id and refuses every other, so an app cannot read or
 overwrite the firmware's (`wifi`, `appload`, a service's). An id longer than
@@ -363,8 +373,8 @@ and the published apps in `apps/`, each for its manifest's API, into a
 scratch card:
 
 - **probe** leaks one of everything it can, writes and reads its data file,
-  tries a name outside its directory, and opens its own NVS namespace and the
-  firmware's;
+  tries a name outside its directory, opens its own NVS namespace and the
+  firmware's, and binds a name field it leaves bound when it closes;
 - **missing** imports a name outside the API;
 - **newer** asks for API 1.9;
 - **older** is built for API 0.9, an older major;
@@ -385,6 +395,10 @@ It then checks, on both panels and in both orientations:
 
 - registration, icon, name and language;
 - that the probe's leaked timer and top-layer object are gone after it closes;
+- that the probe's name field opens the keyboard with capitals, takes text
+  from touch and the accessory, which the app reads back, and that closing
+  the app with the field focused closes the keyboard and leaves it bound to
+  nothing, and a new field types when the app opens again;
 - that the signed package opens, with the icon from inside it, and its leaks
   are released;
 - each refusal screen, the two signature ones included;

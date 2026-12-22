@@ -410,6 +410,70 @@ static void appload_wmbus(void)
     step("wmbus: no timer of its own left", appload_app_timers() == 0);
 }
 
+/* --- text input --------------------------------------------------------- */
+
+/* The first textarea under o. */
+static lv_obj_t *appload_textarea(lv_obj_t *o)
+{
+    if (lv_obj_check_type(o, &lv_textarea_class)) {
+        return o;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *ta = appload_textarea(lv_obj_get_child(o, i));
+        if (ta) {
+            return ta;
+        }
+    }
+    return NULL;
+}
+
+/* The probe binds its name field through os_input.h with capitalization on:
+ * a tap opens the shared keyboard, touch and the accessory type into it, the
+ * app reads the text back, and closing the app with the field still bound
+ * and focused leaves the keyboard closed and pointing at nothing. */
+static void appload_text_input(void)
+{
+    os_app_open("probe");
+    settle(60);
+    lv_obj_t *ta = appload_textarea(lv_screen_active());
+    lv_obj_t *kb = input_test_keyboard(lv_layer_top());
+    step("probe: a name field, and the keyboard closed", ta && kb && lv_obj_is_hidden(kb));
+    if (!ta || !kb) {
+        return;
+    }
+    appload_tap(ta);
+    step("probe: a tap on its field opens the keyboard on it",
+        !lv_obj_is_hidden(kb) && lv_keyboard_get_textarea(kb) == ta);
+    step("probe: an empty name starts with capitals",
+        lv_keyboard_get_mode(kb) == LV_KEYBOARD_MODE_TEXT_UPPER);
+    step("probe: touch types a capital, then lowercase",
+        input_case_key("K") && input_case_key("i") && !strcmp(lv_textarea_get_text(ta), "Ki"));
+    setenv("AETHER_KEYBOARD", "1", 1);
+    input_case_physical("tchen");
+    unsetenv("AETHER_KEYBOARD");
+    settle(30);
+    step("probe: the accessory types into the same field", !strcmp(lv_textarea_get_text(ta), "Kitchen"));
+    step("probe: the app reads what was typed", sg_find(lv_screen_active(), "Name: Kitchen") != NULL);
+    appload_shot("probe-typing");
+
+    os_app_home();
+    settle(60);
+    step("probe: closing it with the field focused closes the keyboard", lv_obj_is_hidden(kb));
+    step("probe: and the keyboard holds no field of a closed app", lv_keyboard_get_textarea(kb) == NULL);
+
+    /* Opened again, a fresh field binds and types as the first did. */
+    os_app_open("probe");
+    settle(60);
+    ta = appload_textarea(lv_screen_active());
+    appload_tap(ta);
+    step("probe: opened again, its new field types", ta && lv_textarea_get_text(ta)[0] == '\0' &&
+                                                      input_case_key("O") && input_case_key("k") &&
+                                                      sg_find(lv_screen_active(), "Name: Ok") != NULL);
+    os_app_home();
+    settle(60);
+    step("probe: closed again, the keyboard is free", lv_keyboard_get_textarea(kb) == NULL);
+}
+
 static int run_appload_test(void)
 {
     for (int i = 0; i < 3000 && !os_app_count(); i++) {
@@ -476,6 +540,7 @@ static int run_appload_test(void)
     step("probe opens a second time from scratch", sg_find(lv_screen_active(), "Probe app") != NULL);
     os_app_home();
     settle(60);
+    appload_text_input();
 
     os_app_open("missing");
     settle(60);
