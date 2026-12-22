@@ -9,6 +9,8 @@
   "T_BAD_KEY_SUB": "La clé de keys.txt pour ce compteur donne de mauvais octets de contrôle. Vérifiez le numéro et les 32 chiffres.",
   "T_CC_LISTENS": "Le CC1101 écoute : T1 et C1 à la fois",
   "T_CC_LISTENS_SUB": "Depuis le clavier. Meshtastic continue.",
+  "T_COMPACT": "En attente d'une trame complète",
+  "T_COMPACT_SUB": "Ce compteur envoie ses valeurs sans dire ce qu'elles sont, sauf de temps en temps dans une trame complète. Ses relevés s'affichent dès qu'une est reçue.",
   "T_CRC_BAD_BLOCKS": "blocs au CRC erroné",
   "T_CRC_OK": "CRC correct",
   "T_DAMAGED": "Seulement des trames altérées jusqu'ici",

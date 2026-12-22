@@ -22,6 +22,7 @@ extern "C" {
 #endif
 
 #define WM_FRAME_MAX   256
+#define WM_DATA_MAX    512 /* a frame, or a compact one with its headers put back */
 #define WM_RECORDS_MAX 96
 #define WM_STATUS_MAX  256
 
@@ -201,7 +202,7 @@ typedef struct {
     uint8_t afl_mac[16];
 
     /* Transport layer. */
-    uint8_t tpl_ci;       /* 0x72 long, 0x7A short, 0x78 none, 0xA0..0xB7 manufacturer's */
+    uint8_t tpl_ci;       /* 0x72 long, 0x7A short, 0x78 none (compact: 0x73, 0x7B, 0x79), 0xA0..0xB7 manufacturer's */
     size_t tpl_at;        /* where the TPL CI is in the frame */
     bool tpl_long;        /* carries the meter's own address */
     uint16_t tpl_m;
@@ -217,7 +218,9 @@ typedef struct {
     bool mac_ok;          /* mode 7: the AFL MAC matched under the key */
     size_t data_at;       /* the application data, in data[] */
     size_t data_len;
-    uint8_t data[WM_FRAME_MAX]; /* the frame, decrypted where it could be */
+    size_t enc_end;       /* where plain records follow the encrypted ones, 0: nowhere */
+    uint8_t data[WM_DATA_MAX]; /* the frame, decrypted where it could be */
+    bool compact_unread;  /* a compact frame, and the headers of its records are not known yet */
 
     int records;
     wm_record_t rec[WM_RECORDS_MAX];

@@ -9,6 +9,8 @@
   "T_BAD_KEY_SUB": "The key in keys.txt for this meter gives the wrong check bytes. Check the number and the 32 digits.",
   "T_CC_LISTENS": "The CC1101 listens: T1 and C1 at once",
   "T_CC_LISTENS_SUB": "From the keyboard. Meshtastic carries on.",
+  "T_COMPACT": "Waiting for a full frame",
+  "T_COMPACT_SUB": "This meter sends its values without saying what each one is, except in a full frame now and then. Its readings show once one is heard.",
   "T_CRC_BAD_BLOCKS": "blocks with a bad CRC",
   "T_CRC_OK": "CRC good",
   "T_DAMAGED": "Only damaged frames so far",

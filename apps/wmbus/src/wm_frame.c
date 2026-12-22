@@ -11,22 +11,11 @@
 #include <string.h>
 
 #include "wm_aes.h"
+#include "wm_compact.h"
 #include "wm_layout.h"
 #include "wm_records.h"
 
 #define MFCT(a, b, c) ((uint16_t)((((a) - 64) << 10) | (((b) - 64) << 5) | ((c) - 64)))
-
-static uint16_t crc16(const uint8_t *b, size_t n)
-{
-    uint16_t crc = 0;
-    for (size_t i = 0; i < n; i++) {
-        crc ^= (uint16_t)(b[i] << 8);
-        for (int k = 0; k < 8; k++) {
-            crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x3D65) : (uint16_t)(crc << 1);
-        }
-    }
-    return (uint16_t)~crc;
-}
 
 void wm_mfct(uint16_t m, char out[4])
 {
@@ -426,7 +415,7 @@ static bool ell_crc_ok(const wm_frame_t *f, size_t sn_at, size_t n)
 {
     const size_t crc_at = sn_at + 4;
     const uint16_t want = (uint16_t)(f->data[crc_at] | (f->data[crc_at + 1] << 8));
-    return crc16(f->data + crc_at + 2, n - crc_at - 2) == want;
+    return wm_crc16(f->data + crc_at + 2, n - crc_at - 2) == want;
 }
 
 /* The ELL's AES-CTR over everything after its session number; the payload
@@ -534,7 +523,7 @@ static size_t parse_tpl(wm_frame_t *f, size_t p, size_t n, bool *stop)
     f->tpl_ci = f->data[p];
     f->tpl_at = p;
     p++;
-    if (f->tpl_ci == 0x72) {
+    if (f->tpl_ci == 0x72 || f->tpl_ci == 0x73) {
         if (p + 8 > n) {
             *stop = true;
             return n;
@@ -545,8 +534,8 @@ static size_t parse_tpl(wm_frame_t *f, size_t p, size_t n, bool *stop)
         f->tpl_a[4] = f->data[p + 6];
         f->tpl_a[5] = f->data[p + 7];
         p += 8;
-    } else if (f->tpl_ci != 0x7A) {
-        return p; /* 0x78: no header; the manufacturer's CIs: their own layout */
+    } else if (f->tpl_ci != 0x7A && f->tpl_ci != 0x7B) {
+        return p; /* 0x78, 0x79: no header; the manufacturer's CIs: their own layout */
     }
     if (p + 4 > n) {
         *stop = true;
@@ -617,7 +606,7 @@ static void decrypt_tpl(wm_frame_t *f, const uint8_t *frame, size_t p, size_t n,
     wm_aes_cbc_decrypt(&aes, iv, f->data + p, f->data + p, bytes);
     if (f->data[p] == 0x2F && f->data[p + 1] == 0x2F) {
         f->sec = WM_DECRYPTED;
-        f->data_len = bytes; /* what follows the encrypted part is not data */
+        f->enc_end = bytes < n - p ? p + bytes : 0;
     } else if (bytes > 16 && f->data[p + bytes - 1] == 0x2F && f->data[p + bytes - 2] == 0x2F) {
         /* Sanxing's meters fill the check bytes with something else: the
          * filler at the end tells as much. */
@@ -707,7 +696,12 @@ bool wm_frame_parse(const uint8_t *frame, size_t n, const uint8_t *key, wm_frame
         f->sec = WM_UNSUPPORTED;
         return true;
     }
-    if (f->tpl_ci == 0x72 || f->tpl_ci == 0x7A || f->tpl_ci == 0x78) {
+    const bool compact = f->tpl_ci == 0x73 || f->tpl_ci == 0x7B || f->tpl_ci == 0x79;
+    if (compact && !wm_compact_expand(f)) {
+        f->compact_unread = true;
+        return true;
+    }
+    if (compact || f->tpl_ci == 0x72 || f->tpl_ci == 0x7A || f->tpl_ci == 0x78) {
         f->layout = (uint8_t)layout; /* the walk treats some of their records apart */
         /* A converter this app knows, whatever the meter behind it; then the meter. */
         int driver = i >= 0 ? WM_DRIVER_NONE : wm_oms_driver(f->m, f->a[4], f->a[5], NULL, NULL);

@@ -19,7 +19,7 @@ mode of its last frame, how long ago, the signal in dBm and its state:
 | Encrypted | AES, and no key for it in `keys.txt` |
 | Key OK | Decrypted with the key from `keys.txt` |
 | Wrong key | A key is there for it, and the frame's check fails with it |
-| Unknown | Plain, in a layout this app does not read |
+| Unknown | Plain, in a layout this app does not read, or a compact frame waiting for its full one |
 | Damaged | Every frame so far had a block whose CRC failed: who sent it is known, its readings are not |
 
 Above the list, the radios listening, their modes and the count of meters.
@@ -78,7 +78,8 @@ On V1, with the meters of a block of flats 20 to 30 m away through walls:
 The frame from its C field, as `os_rf` hands it over: link layer (manufacturer
 and number), the extended link layer (CI 8C–8F, with its AES-CTR), the
 authentication and fragmentation layer (CI 90: message counter and CMAC) and
-the transport layer (CI 72 long, 7A short, 78 none).
+the transport layer (CI 72 long, 7A short, 78 none, and 73, 7B, 79 for the
+same of a compact frame).
 
 - **AES mode 5** (CBC, IV from the address and access number) and **mode 7**
   (CBC with a zero IV, keys derived by CMAC from the message counter, KDF 1,
@@ -99,6 +100,15 @@ the transport layer (CI 72 long, 7A short, 78 none).
   request's "no data" field is a manufacturer's own layout, and then no value
   is shown rather than numbers that only look like readings; a meter known by
   its model keeps the values before that point.
+- **Compact frames** (CI 73, 79, 7B; Kamstrup's, Engelmann's and others'),
+  which carry the values without the headers that say what each is, only the
+  headers' signature. The app puts the headers back
+  (`apps/wmbus/src/wm_compact.c`): from the 20 sets wmbusmeters' drivers list
+  (`wm_formats.inc`, generated with the tables below), or from the full
+  frames heard since the app was started, the last 32 kinds. The full frame's
+  CRC, which the compact one carries, has to match, so a wrong set shows
+  nothing. Until its full frame comes, a meter says it waits for one; a meter
+  with a reading keeps it.
 - **The meters wmbusmeters knows that send OMS records**: 110 of its drivers.
   `tools/gen-wmbus-drivers.py` writes `apps/wmbus/src/wm_drivers.inc` from
   their sources: which manufacturer, version and type each model has, the
@@ -158,8 +168,8 @@ The crypto, the layers and the readings are host-tested
 (`test/host/test_wmbus.c`): AES against FIPS-197 and SP 800-38A, CMAC against
 RFC 4493, and the frames against the readings wmbusmeters publishes for its
 test telegrams (iPERL, Diehl, EV200, Aerius, Emerlin, every Techem model
-above, all 139 radio telegrams of the other layouts' drivers and 270 of the OMS
-drivers' with their status flags, an Apator in mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under
+above, all 139 radio telegrams of the other layouts' drivers and 288 of the OMS
+drivers', 18 of them compact, with their status flags, an Apator in mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under
 ELL CTR).
 
 ## 5. Keys
@@ -183,9 +193,7 @@ reloads the file and opens every meter's last frame with it.
 
 - Type a key on the device: the app API has no system keyboard.
 - Log readings to the card: the app API has no wall clock to stamp them with.
-- Read compact frames (CI 73, 79, 7B; Kamstrup's and others'), whose records'
-  headers come in another frame, or a Diehl alarm frame (CI 71): those are
-  shown as frames, with their state.
+- Read a Diehl alarm frame (CI 71): it is shown as a frame, with its state.
 - Open security modes other than 5 and 7 and Diehl's (the DES modes 2 and 3
   among them).
 - Show what wmbusmeters computes from other values (an EM24's apparent

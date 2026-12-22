@@ -9,6 +9,8 @@
   "T_BAD_KEY_SUB": "Der Schlüssel in keys.txt für diesen Zähler ergibt falsche Prüfbytes. Nummer und die 32 Ziffern prüfen.",
   "T_CC_LISTENS": "Der CC1101 hört: T1 und C1 zugleich",
   "T_CC_LISTENS_SUB": "Über die Tastatur. Meshtastic läuft weiter.",
+  "T_COMPACT": "Wartet auf ein volles Telegramm",
+  "T_COMPACT_SUB": "Dieser Zähler sendet seine Werte ohne Angabe, was sie sind, außer ab und zu in einem vollen Telegramm. Sobald eines empfangen wird, erscheinen die Werte.",
   "T_CRC_BAD_BLOCKS": "Blöcke mit falscher CRC",
   "T_CRC_OK": "CRC gut",
   "T_DAMAGED": "Bisher nur fehlerhafte Telegramme",
