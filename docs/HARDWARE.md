@@ -842,6 +842,21 @@ Local changes to a submodule are kept as patches in
   because the panel and its reset line are on the XL9535, which a P4 reset does
   not touch. With `board_prepare_power_off()` first — screen deinitialised, reset
   held low — **47 of 47** restarts come up.
+- **The DW-GDMA stays clocked through the shutdown, on every board.** Deleting
+  the DPI panel deletes the DW-GDMA channel that feeds it, and ESP-IDF 5.5.5's
+  `channel_destroy()` gates the block's clock before it frees the channel's
+  interrupt. On V1 that interrupt shares its line with JPEG, every DMA2D channel
+  (so the PPA), I2C1 and LP_I2C; one of them firing in between makes
+  `shared_intr_isr()` read `0x50081030` unclocked, a load access fault that cuts
+  the shutdown short and turns a power-off into a restart.
+  `board_prepare_power_off()` therefore holds a second, idle channel
+  (`dw_gdma_hold_clock()`) and never gives it back: a reset or deep sleep always
+  follows, and `esp_restart()` aborts the block's channels when it finds the
+  clock on. Measured on V1 with that window stretched to 50 ms and the PPA
+  busy: **7 of 7** restarts panic without the second channel, **0 of 7** with it.
+  Unstretched, neither panicked in 38 restarts each, so that run gives no
+  natural rate. V1 also enters deep sleep and wakes on the timer with the
+  channel held (2 of 2); V2 and the AIR are unmeasured.
 
 **API notes worth knowing.**
 

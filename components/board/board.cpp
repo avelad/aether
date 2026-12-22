@@ -38,6 +38,7 @@ extern "C" {
 #include "esp_timer.h"
 #include "esp_sleep.h"
 #include "esp_ota_ops.h"
+#include "esp_private/dw_gdma.h"
 #include "driver/jpeg_decode.h"
 #include "driver/jpeg_encode.h"
 #include "esp_heap_caps.h"
@@ -6593,6 +6594,39 @@ extern "C" bool board_imu_sleep(bool sleep)
     return ok;
 }
 
+/* KEEP THE DW-GDMA CLOCKED WHILE THE PANEL IS DELETED.
+ *
+ * The DPI panel streams its framebuffer through a DW-GDMA channel, normally
+ * the only one. ESP-IDF 5.5.5's channel_destroy() (esp_hw_support/dma/dw_gdma.c)
+ * releases the group first -- which gates the block's bus clock when the last
+ * channel goes -- and frees the channel's interrupt after. That interrupt is
+ * shared, so any other source on its line that fires in between makes
+ * shared_intr_isr() read the DW-GDMA status register with the clock off: a load
+ * access fault that cuts the shutdown short. A second channel keeps the group,
+ * and so the clock, alive. It never transfers and has no interrupt of its own.
+ *
+ * It is never given back: every caller goes on to a reset or to deep sleep, and
+ * deleting it would only move the gating to a later point. With the clock on,
+ * esp_restart() aborts the block's channels itself. */
+static void dw_gdma_hold_clock(void)
+{
+    static dw_gdma_channel_handle_t s_hold = nullptr;
+    if (s_hold != nullptr) {
+        return;
+    }
+    dw_gdma_channel_alloc_config_t cfg = {};
+    cfg.src.role = DW_GDMA_ROLE_MEM;
+    cfg.src.num_outstanding_requests = 1;
+    cfg.dst.role = DW_GDMA_ROLE_MEM;
+    cfg.dst.num_outstanding_requests = 1;
+    cfg.flow_controller = DW_GDMA_FLOW_CTRL_SELF;
+    const esp_err_t err = dw_gdma_new_channel(&cfg, &s_hold);
+    if (err != ESP_OK) {
+        /* Shutting down without it is what matters more. */
+        ESP_LOGW(TAG, "power off: DW-GDMA clock not held (%s)", esp_err_to_name(err));
+    }
+}
+
 extern "C" bool board_prepare_power_off(void)
 {
     /* PrepareDriversForPowerOff() deinitialises the backlight, touch, screen, haptics, codec, IMU, GNSS and radio, cuts the
@@ -6614,6 +6648,7 @@ extern "C" bool board_prepare_power_off(void)
     }
     board_front_led_quiesce();
 #endif
+    dw_gdma_hold_clock();
     bool ok = d.PrepareDriversForPowerOff();
 #if BOARD_IS_V2 || BOARD_IS_AIR
     /* THE 3V3 RAIL IS OURS TO CUT, and it has to be cut last. DeinitPower()
