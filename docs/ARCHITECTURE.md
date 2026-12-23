@@ -405,7 +405,7 @@ reboot. The user's toggles map to modes like this:
 | Wi-Fi | a station, associable |
 | Bluetooth | a BLE observer |
 | Wi-Fi + Bluetooth | a station and an observer, sharing the antenna through the coexistence scheduler |
-| airplane mode, or nothing on | the rail is off |
+| airplane mode, or nothing on | the rail is off, except while an I/Q session or a 2.4 GHz sweep runs |
 
 **The one exclusion is the Wi-Fi MAC**: a survey hops channels and an
 association holds one, so Remote ID and the Wi-Fi station exclude each other.

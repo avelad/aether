@@ -182,7 +182,18 @@ co-processor rail follows the preference. Measured on V1:
   the rail under a running link would produce SDIO timeouts and a station status
   still saying *connected*.
 - **A boot in airplane mode does not power the C6**: the update sync waits until
-  a co-processor radio is switched on (`os_update_radio_on()`).
+  a co-processor radio is switched on (`os_update_radio_on()`), or until an I/Q
+  session or a 2.4 GHz sweep powers the chip with every radio off: that waits
+  for the sync first (`os_update_before_coproc()`), so an app never meets the
+  image of a previous system.
+- **The link's DMA buffers are taken at boot** (`coproc_init()`), whether or not
+  a radio is on. With an app from the card open, the largest free DMA block on
+  V1 is 6 KB and the receive buffer is 8 KB: asked for only then, every request
+  fails on a link that came up.
+- **The link shares its SDMMC controller with the microSD**, and
+  `sdmmc_host_deinit_slot()` counts slots without checking which one it is
+  given. `coproc_stop()` may run twice in a row, so it gives its slot up once
+  per start; a second time would shut the controller down under the card.
 - Switching Wi-Fi off alone (Bluetooth still on) drops the station, and the
   receiver comes back with the BLE ear only.
 

@@ -89,8 +89,14 @@ the last, so it arrives meanwhile.
 **The clock.** Two crystals disagree by a few parts per million, which at
 2.6 GHz is more than a 5G subcarrier's tolerance. Strong cells give the error
 away, since theirs is far smaller. One burst's reading of it is off by up to
-3 ppm, so the median of the last nine counts; it is kept with the search. A first search that
-finds nothing repeats itself with a wider range. What the co-processor's clock
+3 ppm, so the median of the last nine counts; it is kept with the search.
+The search reaches some 3 ppm to either side, and a board can be further off
+than that (one V1 measures -3.6 ppm, another -1), so the first one starts by
+looking for the clock: one burst at each window says which are the strongest,
+and up to four of those are searched over ±20 kHz until a clear cell or two
+give the error. The kept clock may be another board's, on a card that moved: a
+search that finds nothing with it looks for the clock again and repeats itself
+once. What the co-processor's clock
 reads now is reckoned from every burst's arrival; one that took longer over
 the link moves it only a little, or every later request would be for a time
 gone. A burst that is lost is asked for again.
@@ -158,5 +164,5 @@ time samples it with noise, a clock 1.9 ppm off and the real one's limits:
 requests taken only between bursts, bursts that arrive 110 ms late, sessions
 that never start. The search's second task runs there as a thread. It covers a
 search over several cells, readings of 5, 10 and 20 MHz 4G cells and of a 5G
-one, a cell too weak to read, an empty band, wrong readings of the clock and
-random messages, under the address and undefined-behaviour sanitizers.
+one, a cell too weak to read, an empty band, wrong readings of the clock, clocks 9 ppm off
+either way, one kept from another board, and random messages, under the address and undefined-behaviour sanitizers.

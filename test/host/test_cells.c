@@ -16,7 +16,7 @@
 /* The receiver itself: the test calls the parts its task would. */
 #include "cl_air.c"
 
-#define FAST 1.9e-6 /* the fake's clock and tuning */
+static double s_fast = 1.9e-6; /* the fake's clock and tuning */
 
 /* ---- the fake co-processor ---- */
 
@@ -57,7 +57,7 @@ void vTaskDelay(uint32_t ticks)
 }
 static double ticks_at(int64_t us)
 {
-    return (double)us * 16.0 * (1 + FAST);
+    return (double)us * 16.0 * (1 + s_fast);
 }
 static void radio_task(void)
 {
@@ -73,7 +73,7 @@ static void radio_task(void)
         }
         const double at = s_timed ? s_due : now;
         static unsigned taken;
-        s_task = (int64_t)(at / 16 / (1 + FAST)) + READOUT + (++taken % 29 == 5 ? HICCUP : 0);
+        s_task = (int64_t)(at / 16 / (1 + s_fast)) + READOUT + (++taken % 29 == 5 ? HICCUP : 0);
         s_slot[s_used].tick = at;
         s_slot[s_used].ready = s_task;
         s_slot[s_used].freq = s_freq;
@@ -182,7 +182,7 @@ bool os_rf_read(os_rf_session_t *s, os_rf_rec_t *r, void *buf, size_t cap, uint3
     for (int i = 0; i < s_cells; i++) {
         const double half = s_rate / 2 + (s_cell[i].nr ? 0.0 : s_cell[i].nrb * 90e3);
         if (fabs(s_cell[i].hz - freq) < half) {
-            air_add(&s_cell[i], x, CL_BURST, (int)(s_rate / 1000000), freq, t, FAST);
+            air_add(&s_cell[i], x, CL_BURST, (int)(s_rate / 1000000), freq, t, s_fast);
         }
     }
     for (int i = 0; i < 2 * CL_BURST; i++) {
@@ -512,6 +512,21 @@ static void test_scan(void)
     cl_air_start();
     assert(s_st.scanned && s_st.count == count && fabsf(s_ppm + 1.9f) < 0.4f);
 }
+/* A crystal further off than the search reaches: found first, and quickly.
+ * Kept from another board, `kept`, it is found again. */
+static void test_drift(double fast, float kept)
+{
+    s_fast = fast;
+    s_ppm = kept;
+    s_ppm_known = kept != 0;
+    lte_cell(277, 2115.0, 50, 2, 1.2f, 1, 1);
+    lte_cell(400, 1865.0, 25, 4, 1.5f, 1, 3);
+    scan();
+    assert(s_st.err == CL_OK && s_st.scanned && s_st.count == 2);
+    assert(fabs(s_ppm + fast * 1e6) < 0.6);
+    check_lte(get(false, 277), 50, 2, 1);
+    check_lte(get(false, 400), 25, 4, 1);
+}
 static void test_lte(int nrb, int ports)
 {
     lte_cell(150 + nrb, 1865.0, nrb, ports, 1.5f, 7, 3);
@@ -556,7 +571,7 @@ static void test_nr(void)
 static void test_empty(void)
 {
     float floor_db = 99;
-    assert(window(0, 1865000, false, &floor_db) && window(0, 1875000, true, &floor_db) && s_st.count == 0);
+    assert(window(0, 1865000, &floor_db) && window(0, 1875000, &floor_db) && s_st.count == 0);
 }
 /* A cell that is gone, or too far, is said to be weak and not made up. */
 static void test_weak(void)
@@ -632,5 +647,8 @@ int main(int argc, char **argv)
     SECTION("lte100", test_lte(100, 4))
     SECTION("nr", test_nr())
     SECTION("scan", test_scan())
+    SECTION("slow", test_drift(-9e-6, 0))
+    SECTION("fast", test_drift(9e-6, 0))
+    SECTION("moved", test_drift(4e-6, 5))
     return 0;
 }

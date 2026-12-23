@@ -644,9 +644,11 @@ static void mark_valid(void)
 }
 
 /* The sync found no radio allowed to power the co-processor and left it. */
-static bool s_sync_deferred;
+static volatile bool s_sync_deferred;
+/* Somebody is about to power it all the same (os_update_before_coproc()). */
+static volatile bool s_sync_wanted;
 
-static void sync_body(void)
+static void sync_run(void)
 {
     mark_valid();
 
@@ -664,9 +666,12 @@ static void sync_body(void)
      * -- airplane mode above all -- the rail is cut, and asking the chip what it
      * runs means powering it. MEASURED on V1: every boot in airplane mode
      * brought the C6 up for two seconds to answer this question. The sync waits
-     * for the first radio instead (os_update_radio_on), and "after_sys" is left
-     * set so a combined install still says "2 of 2" when it gets there. */
-    if (!os_radio_any(OS_RADIO_C6)) {
+     * for the first radio (os_update_radio_on) or the first I/Q session
+     * (os_update_before_coproc), and "after_sys" is left set so a combined
+     * install still says "2 of 2" when it gets there. */
+    const bool wanted = s_sync_wanted;
+    s_sync_wanted = false;
+    if (!wanted && !os_radio_any(OS_RADIO_C6)) {
         ESP_LOGI(TAG, "no co-processor radio on; sync deferred until one is");
         s_sync_deferred = true;
         end(OS_UPD_IDLE, OS_UPD_OK);
@@ -894,6 +899,15 @@ void os_update_init(const uint8_t *carried, size_t len)
     s_carried_len = len;
 }
 
+static void sync_body(void)
+{
+    sync_run();
+    /* Powered for this alone: the rail goes back off with the link in hand. */
+    if (s_borrowed && !os_radio_any(OS_RADIO_C6)) {
+        coproc_stop();
+    }
+}
+
 void os_update_boot(void)
 {
     s_phase = OS_UPD_IDLE;
@@ -914,6 +928,30 @@ void os_update_radio_on(void)
         return;
     }
     ensure_tick();
+}
+
+void os_update_poll(void)
+{
+    if (!s_sync_wanted) {
+        return;
+    }
+    if (s_sync_deferred) {
+        os_update_radio_on();
+    } else if (!s_worker) {
+        s_sync_wanted = false; /* a radio came on first and it has run */
+    }
+}
+
+void os_update_before_coproc(const volatile bool *stop)
+{
+    if (s_sync_deferred) {
+        s_sync_wanted = true;
+    }
+    /* `s_worker` too: a session that gave up mid-update and came back must
+     * not take the link from under it. */
+    while ((s_sync_wanted || (s_worker && s_op == OS_UPD_OP_SYNC)) && !*stop) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
 }
 
 bool os_update_probe(void)

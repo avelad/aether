@@ -963,7 +963,7 @@ static void found_put(void)
 /* 10 MHz around khz. A 4G cell shows every 5 ms and a 5G one every 20: the
  * bursts walk through both. A quiet window is searched for 4G only once: a 5G
  * carrier with nobody on it is as quiet as an empty one between its blocks. */
-static bool window(int band, uint32_t khz, bool wide, float *floor_db)
+static bool window(int band, uint32_t khz, float *floor_db)
 {
     enum {
         ROUND = 7,
@@ -984,7 +984,7 @@ static bool window(int band, uint32_t khz, bool wide, float *floor_db)
         aim((i + 1) * (int32_t)PSS_STEP, 2);
         cl_hit_t hits[CL_HITS_MAX];
         const float ppm = s_ppm;
-        const unsigned what = (i < lte ? CL_4G : 0u) | CL_5G | (wide ? CL_WIDE : 0u);
+        const unsigned what = (i < lte ? CL_4G : 0u) | CL_5G;
         const int k = cl_sync_search(s_iq, khz * 1e3, ppm, what, hits);
         cl_sync_spectrum(NULL, s_spec, 64);
         for (int j = 0; j < k; j++) {
@@ -1055,13 +1055,87 @@ static int windows(int band)
 {
     return (int)((CL_BAND[band].hi_khz - CL_BAND[band].lo_khz) / 10000);
 }
-static void scan(void)
+/* THE CLOCK, BEFORE THE FIRST SEARCH. A crystal more than some 3 ppm off, which
+ * is within what it is sold for, puts every cell outside the search's reach.
+ * The strongest windows are searched wider until a clear cell or two give the
+ * error away. One look at each window says which those are. False: the radio
+ * stopped. Nothing clear anywhere leaves the clock as it was. */
+static bool clock_find(void)
+{
+    enum {
+        WINDOWS = 32,
+        TRIES = 4,
+        LOOKS = 27, /* as many as a window's search */
+        ENOUGH = 3
+    };
+    uint32_t at[WINDOWS];
+    float level[WINDOWS];
+    int n = 0;
+    for (int b = 0; b < CL_BANDS; b++) {
+        for (int w = 0; w < windows(b) && n < WINDOWS; w++, n++) {
+            at[n] = CL_BAND[b].lo_khz + 5000 + 10000 * (uint32_t)w;
+            if (!tune(at[n], 16) || !burst(0, 1)) {
+                return false;
+            }
+            memset(s_spec, 0, sizeof s_spec);
+            cl_sync_spectrum(s_iq, s_spec, 64);
+            level[n] = 0;
+            for (int i = 13; i < 51; i++) {
+                level[n] += i >= 30 && i <= 33 ? 0 : s_spec[i]; /* the converter's own offset */
+            }
+        }
+    }
+    s_ppm_n = 0;
+    for (int t = 0; t < TRIES && !s_ppm_n; t++) {
+        int top = 0;
+        for (int i = 1; i < n; i++) {
+            top = level[i] > level[top] ? i : top;
+        }
+        level[top] = -1;
+        if (!tune(at[top], 16)) {
+            return false;
+        }
+        aim(0, 2);
+        for (int i = 0; i < LOOKS && s_ppm_n < ENOUGH; i++) {
+            if (!fetch()) {
+                return false;
+            }
+            aim((i + 1) * (int32_t)PSS_STEP, 2);
+            cl_hit_t hits[CL_HITS_MAX];
+            const int k = cl_sync_search(s_iq, at[top] * 1e3, 0, CL_4G | CL_5G | CL_WIDE, hits);
+            for (int j = 0; j < k; j++) {
+                clock_seen(&hits[j], at[top] * 1e3, 0);
+            }
+        }
+    }
+    return true;
+}
+
+/* Every window of every band once. False when the app or the radio went. */
+static bool sweep(int total, float *floor_db)
 {
     /* 1900 first: in most of the world nothing answers phones there, which
      * shows how quiet an empty window is. */
     static const uint8_t ORDER[CL_BANDS] = {1, 0, 2, 3};
-    int total = 0;
     int done = 0;
+    for (int b = 0; b < CL_BANDS; b++) {
+        const int band = ORDER[b];
+        for (int w = 0; w < windows(band); w++) {
+            step(done++, total);
+            if (!window(band, CL_BAND[band].lo_khz + 5000 + 10000 * (uint32_t)w, floor_db)) {
+                return false;
+            }
+        }
+        hold();
+        s_st.spec_ok[band] = true;
+        release(true);
+    }
+    return true;
+}
+
+static void scan(void)
+{
+    int total = 0;
     float floor_db = 99;
     for (int b = 0; b < CL_BANDS; b++) {
         total += windows(b);
@@ -1072,23 +1146,25 @@ static void scan(void)
     s_st.naming = false;
     s_st.since_us = esp_timer_get_time();
     release(true);
-    /* Nothing at all, on a board never used: perhaps its clock is far off. */
-    for (int wide = 0; wide < 2; wide++) {
-        done = 0;
-        for (int b = 0; b < CL_BANDS; b++) {
-            const int band = ORDER[b];
-            for (int w = 0; w < windows(band); w++) {
-                step(done++, total);
-                if (!window(band, CL_BAND[band].lo_khz + 5000 + 10000 * (uint32_t)w, wide, &floor_db)) {
-                    return;
-                }
-            }
-            hold();
-            s_st.spec_ok[band] = true;
-            release(true);
+    /* The kept clock may be another board's, on a card that moved: finding
+     * nothing with it, look for this one's and search once more. */
+    bool sought = !s_ppm_known;
+    if (sought && !clock_find()) {
+        return;
+    }
+    for (;;) {
+        if (!sweep(total, &floor_db)) {
+            return;
         }
-        if (s_st.count || s_ppm_known) {
+        if (s_st.count || sought) {
             break;
+        }
+        sought = true;
+        if (!clock_find()) {
+            return;
+        }
+        if (!s_ppm_n) {
+            break; /* no cell clear enough: the same search would find the same */
         }
     }
     hold();
@@ -1097,7 +1173,7 @@ static void scan(void)
     release(true);
     save();
     /* Whose each one is: first those this rate shows whole, then the wide ones. */
-    done = 0;
+    int done = 0;
     for (int i = 0; i < s_st.count; i++) {
         cl_cell_t *c = &s_st.cells[i];
         step(i, 2 * s_st.count);

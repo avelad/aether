@@ -43,6 +43,7 @@
 #include "os_rf_pulses.h"
 #include "os_rf_ring.h"
 #include "os_rf_wmbus.h"
+#include "os_update.h"
 #include "svc_sdr.h"
 
 static const char *TAG = "os_rf";
@@ -511,7 +512,8 @@ static os_rf_err_t iq_once(os_rf_session_t *s, iq_run_t *r)
 static void iq_task(void *arg)
 {
     os_rf_session_t *s = (os_rf_session_t *)arg;
-    os_rf_err_t e = iq_enter(s);
+    os_update_before_coproc(&s->stop);
+    os_rf_err_t e = s->stop ? OS_RF_OK : iq_enter(s);
     if (e == OS_RF_OK) {
         started(s);
         iq_run_t r = {.req = s->plan.req};

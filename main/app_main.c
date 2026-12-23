@@ -238,6 +238,7 @@ void app_main(void)
     extern const uint8_t coproc_image_start[] asm("_binary_coproc_image_bin_start");
     extern const uint8_t coproc_image_end[] asm("_binary_coproc_image_bin_end");
     os_update_init(coproc_image_start, (size_t)(coproc_image_end - coproc_image_start));
+    coproc_init();  /* its link's buffers, before the shell fragments DMA memory */
 
     os_store_init();
     vendor_db_init();   /* names a vendor when the tables are on the card */
