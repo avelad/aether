@@ -510,16 +510,18 @@ give_back:
     }
     /* REMOTE ID GETS ITS RADIO BACK. svc_scan puts the co-processor into
      * RID_SCAN itself when it takes the link again -- it is the side that knows
-     * which ears the toggles ask for -- so this only has to let go. */
-    svc_scan_link_return();
-    /* UNLESS NOBODY WILL. With no radio left that wants the receiver -- the
+     * which ears the toggles ask for -- so this only has to let go.
+     *
+     * UNLESS NOBODY WILL. With no radio left that wants the receiver -- the
      * Wi-Fi toggle and airplane mode both end here -- the last one off the
-     * link is the one that powers the co-processor down; os_update's give_link
-     * does the same. Otherwise the chip stayed powered and enumerated with
-     * nobody reading it. */
+     * link is the one that powers the co-processor down. Otherwise the chip
+     * stays powered and enumerated with nobody reading it. Before the link is
+     * returned: whoever is waiting for it (svc_sdr) starts the chip at once,
+     * and this must not then stop it. */
     if (!svc_scan_running()) {
         coproc_stop();
     }
+    svc_scan_link_return();
 
 done:
     s_task = NULL;
