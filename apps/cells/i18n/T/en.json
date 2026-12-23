@@ -52,6 +52,8 @@
   "T_SAME_FREQ": "Same frequency · %d cells (PCI %s)",
   "T_SEARCH": "Search",
   "T_SEARCHING": "Searching · %d %%",
+  "T_SEEKING": "Looking for cells",
+  "T_SEEKING_SUB": "It takes about five minutes",
   "T_SIGNAL": "Signal, last minute",
   "T_SIGNAL_SUB": "Relative: it compares places and moments, it is not dBm.",
   "T_SPECTRUM": "Spectrum",

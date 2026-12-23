@@ -18,7 +18,9 @@ follows no phone.
 5G, frequency, width, who shares it (*with DIGI*), whether it is standalone 5G
 or offers 5G, and its signal. The chips show one generation. 2G and 3G cannot
 be received (§2): their chips list the ones that 4G cells announce as
-neighbours, and by whom. *Search* looks for cells and names each one it finds;
+neighbours, and by whom. *Search* looks for cells and names each one it finds:
+until there is a first cell its progress is in the middle of the screen, and
+then in the line above the list;
 *Read all* reads each one whole; *Spectrum* opens the bands. The last search is
 kept on the card and is there when the app opens again; the app never starts
 one by itself.
@@ -41,6 +43,8 @@ technologies, not directions: a cell does not broadcast where it is.
 **Spectrum.** The level of 1850–1880, 1930–2000, 2110–2200 or 2620–2690 MHz
 from the last search, with each cell over what it occupies. A tap names it and
 opens it; *Measure again* takes only that band.
+
+The screen stays on while the app is open, searching or not.
 
 The signal is relative: it compares places and moments with a fixed receiver
 gain, and is not dBm.

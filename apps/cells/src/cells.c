@@ -20,6 +20,7 @@
 #include "lvgl.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_power.h"
 
 #include "cells_i18n_T.inc"
 
@@ -39,6 +40,7 @@ static const char *T(int id)
 #define C_GOOD   0x31d35a
 #define C_WARN   0xffb020
 #define C_BLACK  0x000000
+#define RING     248 /* the search's progress, before the first cell */
 
 static uint32_t tech_colour(int tech)
 {
@@ -297,12 +299,19 @@ static int operators(void)
     }
     return n;
 }
+/* A search that has found nothing yet: the list shows its progress instead. */
+static bool seeking(void)
+{
+    return s_view == V_LIST && s.job == CL_SCAN && !s.count;
+}
 /* What the task is at; the line under each screen's title. */
 static void status_text(char *out, size_t cap)
 {
     out[0] = '\0';
     if (s.err != CL_OK) {
         snprintf(out, cap, "%s", error_text());
+    } else if (seeking()) {
+        snprintf(out, cap, "%d %%", percent());
     } else if (s.job == CL_SCAN) {
         snprintf(out, cap, T(s.naming ? T_NAMING : T_SEARCHING), percent());
     } else if (s.job == CL_SPECTRUM) {
@@ -438,11 +447,43 @@ static int announced(lv_obj_t *list, int tech)
     return shown;
 }
 
+/* The search's progress in the middle of the list, until there is a first cell.
+ * The figure is s_status, so it moves as the line it stands for does. */
+static void build_seeking(lv_obj_t *list)
+{
+    lv_obj_set_height(list, lv_pct(100));
+    lv_obj_set_flex_flow(list, s_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(list, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(list, 32, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(list, 48, LV_PART_MAIN);
+    lv_obj_t *ring = lv_spinner_create(list);
+    lv_obj_set_size(ring, RING, RING);
+    lv_obj_set_clickable(ring, false);
+    lv_obj_set_style_arc_width(ring, 16, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(ring, 16, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(ring, lv_color_hex(C_BTN), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(ring, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
+    char t[16];
+    status_text(t, sizeof t);
+    s_status = text(ring, t, &aether_font_32, C_TEXT);
+    lv_obj_center(s_status);
+    lv_obj_t *words = flex(list, LV_FLEX_FLOW_COLUMN, 8);
+    lv_obj_set_width(words, s_wide ? LV_SIZE_CONTENT : lv_pct(100));
+    const lv_flex_align_t side = s_wide ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER;
+    lv_obj_set_flex_align(words, LV_FLEX_ALIGN_START, side, side);
+    text(words, T(T_SEEKING), &aether_font_32, C_TEXT);
+    text(words, T(T_SEEKING_SUB), &aether_font_20, C_DIM);
+}
+
 static void build_list(lv_obj_t *list)
 {
+    if (seeking()) {
+        build_seeking(list);
+        return;
+    }
     if (!s.count) {
         lv_obj_t *c = card(list);
-        if (s.scanned && s.job != CL_SCAN) {
+        if (s.scanned) {
             wrap_text(c, T(T_NONE_FOUND), &aether_font_26, C_TEXT);
         } else {
             wrap_text(c, T(T_EMPTY), &aether_font_32, C_TEXT);
@@ -1097,6 +1138,9 @@ static void head(lv_obj_t *page)
 }
 static void status(lv_obj_t *page)
 {
+    if (seeking()) {
+        return; /* the list says it */
+    }
     char t[256];
     status_text(t, sizeof t);
     s_status = wrap_text(page, t, &aether_font_20, s.err != CL_OK ? C_WARN : C_DIM);
@@ -1286,6 +1330,7 @@ static void on_create(lv_obj_t *root)
     s_pick = -1;
     s_asked = false;
     s_fresh = true;
+    os_power_wake_lock(); /* a search takes minutes, and so does watching a signal */
     cl_air_start();
     s_gen_seen = cl_air_gen();
     cl_air_copy(&s);
@@ -1309,6 +1354,7 @@ static void on_destroy(void)
         s_pending = false;
     }
     cl_air_stop();
+    os_power_wake_unlock();
     s_root = s_scroll = NULL;
 }
 static bool on_back(void)
