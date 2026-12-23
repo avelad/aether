@@ -19,6 +19,9 @@
 #define OS_RF_PULSE_RUNS_MIN 16u
 #define OS_RF_PULSE_RUNS_MAX 16384u
 #define OS_RF_PULSE_RUNS_DEFAULT 4096u
+/* LORA: os_rf_cfg_t's zeroes. */
+#define OS_RF_LORA_BW_DEFAULT 125000u
+#define OS_RF_LORA_PREAMBLE_DEFAULT 8u
 /* FRAME wM-Bus without a frequency: T1 and C1 share 868.95 MHz. */
 #define OS_RF_WMBUS_HZ 868950000u
 

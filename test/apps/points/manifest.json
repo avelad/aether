@@ -1,0 +1,11 @@
+{
+  "id": "points",
+  "version": "1.0.0",
+  "api": "1.5",
+  "name": {"en": "Points", "es": "Puntos"},
+  "description": {"en": "Tests the position, the points on Maps and LoRa receive."},
+  "color": "#ff8a65",
+  "category": "utilities",
+  "requires": [],
+  "uses": ["gps", "of-the-future"]
+}

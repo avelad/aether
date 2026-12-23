@@ -4,12 +4,13 @@ set(APPLOAD_SDK "${CMAKE_CURRENT_LIST_DIR}/../../sdk")
 set(APPLOAD_API_INC "${CMAKE_CURRENT_BINARY_DIR}/appload_api.inc")
 idf_component_register(
     SRCS "os_appload.c" "appload_manifest.c" "appload_caps.c" "appload_track.c" "appload_api.c" "appload_data.c"
+         "appload_location.c" "appload_map.c" "appload_mapfile.c"
          "appload_elf.c" "appload_exec.c"
     INCLUDE_DIRS "include" "${APPLOAD_SDK}/include"
     PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}"
     REQUIRES lvgl__lvgl
     PRIV_REQUIRES aeapp assets board esp_mm esp_psram image_decode nvs_flash os_core os_empty os_i18n os_input os_modal
-                  os_notify os_power os_rf os_storage os_ui espressif__elf_loader
+                  os_notify os_power os_rf os_storage os_ui svc_gnss espressif__elf_loader
 )
 add_custom_command(OUTPUT "${APPLOAD_API_INC}"
     COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/apps/gen-api-table.py" "${APPLOAD_SDK}/api_symbols.csv"

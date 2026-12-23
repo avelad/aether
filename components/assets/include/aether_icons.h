@@ -116,6 +116,10 @@ extern const lv_font_t aether_icons_20;
 #define AETHER_SYM_KEY_OFF       "\xEE\xAE\x84"  /* key_off U+EB84 */
 #define AETHER_SYM_DOWN          "\xEE\x97\x9B"  /* arrow_downward U+E5DB */
 #define AETHER_SYM_STORE         "\xEE\xA8\x92"  /* storefront U+EA12 */
+#define AETHER_SYM_CAR           "\xEE\xBF\xB7"  /* directions_car U+EFF7 */
+#define AETHER_SYM_BOAT          "\xEE\xBF\xB5"  /* directions_boat U+EFF5 */
+#define AETHER_SYM_CLOUD         "\xEF\x85\x9C"  /* cloud U+F15C */
+#define AETHER_SYM_FLAG          "\xEF\x83\x86"  /* flag U+F0C6 */
 
 #ifdef __cplusplus
 }

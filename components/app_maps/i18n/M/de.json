@@ -1,4 +1,5 @@
 {
+  "M_APP_HEARD": "Gehört %s",
   "M_ATTRIB": "© OpenStreetMap",
   "M_CHOOSE": "Element auswählen",
   "M_DECLARED_HEIGHT": "Gemeldete Höhe",
@@ -27,6 +28,7 @@
   "M_SEEN_UNKNOWN": "Letzter Kontakt unbekannt",
   "M_TRACK_FMT": "Spur: %d Punkte",
   "M_VIEW_AIR": "Fluggerät ansehen",
+  "M_VIEW_APP": "In %s ansehen",
   "M_VIEW_NODE": "Knoten ansehen",
   "M_WITH_POSITION": "%u mit Position",
   "M_WP_ACTIVE": "%u aktiv",

@@ -3,13 +3,13 @@
 `os_rf.h` lets an app receive with the board's sub-GHz radios -- the LoRa
 chip (LR2021 or V1's SX1262) and the keyboard accessory's CC1101 -- and with
 the co-processor's own Wi-Fi receiver. It is part of the app API from **1.2**
-(**1.3** for IQ and PULSES, [APPS-SDK §6](APPS-SDK.md)), and the
+(**1.3** for IQ and PULSES, **1.5** for LORA, [APPS-SDK §6](APPS-SDK.md)), and the
 built-in firmware uses the same calls. PULSES adds no names, so it brought no
 new version: a firmware has it when `os_rf_info()` lists `OS_RF_PULSES` in
 `modes`, and one without it refuses the mode with `OS_RF_E_MODE`. It receives only; nothing here
 transmits.
 
-Four modes:
+Five modes:
 
 - **PACKET**: FSK or GFSK at a bitrate, deviation and sync word the app
   chooses, a fixed number of bytes after the sync word. The app gets the raw
@@ -24,6 +24,8 @@ Four modes:
 - **IQ**: bursts of raw complex baseband from V1's ESP32-C6, 1850–2700 MHz,
   at 80, 40 or 16 MS/s, up to 16 384 samples a burst, at once or at times on
   the co-processor's clock (§5). The app does its own signal processing.
+- **LORA**: LoRa packets with a header, on a frequency, bandwidth, sync word
+  and polarity the app chooses, on up to four spreading factors at once (§7).
 
 The layers: `components/os_rf` (sessions, the ring, validation, the wM-Bus
 decoder, the PULSES burst assembler) over `components/board/board_radio*` (one receiver per chip). The
@@ -77,7 +79,7 @@ while (os_rf_read(s, &rec, buf, sizeof buf, 1000)) { ... }
 - **`os_rf_tune()`** moves an open session to another frequency in the same
   band (a stop and restart, with a new `STARTED`).
 - **Validation names the problem**: `OS_RF_E_FREQ`, `_BITRATE`,
-  `_DEVIATION`, `_BW`, `_SYNC`, `_LENGTH`, `_PROTO` or `_MODE`, against the
+  `_DEVIATION`, `_BW`, `_SYNC`, `_LENGTH`, `_PROTO`, `_SF` or `_MODE`, against the
   limits `os_rf_info()` gives for that radio.
 - **The structures carry their size.** An app sets `.size`; a firmware with a
   longer structure fills only what the app knows.
@@ -87,13 +89,13 @@ while (os_rf_read(s, &rec, buf, sizeof buf, 1000)) { ... }
 
 An app that needs a radio says so in its manifest: `radio` (a radio with
 PACKET: any sub-GHz one), `wmbus` (a radio with the wM-Bus FRAME mode, which
-all of those have), `pulses` (a radio with PULSES) or `iq` (the co-processor's bursts) (EXTERNAL-APPS §6).
+all of those have), `pulses` (a radio with PULSES), `lora` (a LoRa chip, which has LORA) or `iq` (the co-processor's bursts) (EXTERNAL-APPS §6).
 
 ## 2. The radios
 
 | | LR2021 | SX1262 (V1) | CC1101 (keyboard) |
 |---|---|---|---|
-| Modes | PACKET, FRAME (wM-Bus T1 or C1), PULSES | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES |
+| Modes | PACKET, FRAME (wM-Bus T1 or C1), PULSES, LORA | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES, LORA | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES |
 | Bands | 150–960 MHz | 150–960 MHz | 300–348, 387–464, 779–928 MHz |
 | Modulation | FSK, GFSK BT 0.5, BT 1.0 | FSK, GFSK BT 0.5, BT 1.0 | FSK, GFSK BT 0.5 |
 | Bitrate | 600–300 000 | 600–300 000 | 600–250 000 |
@@ -101,6 +103,7 @@ all of those have), `pulses` (a radio with PULSES) or `iq` (the co-processor's b
 | Sync word | 1–8 bytes | 1–8 bytes | 2 bytes |
 | Bitrate tolerance (`bitrate_tol_ppm`) | 0: must match | ±2 % | −2 … +4 % |
 | PULSES | OOK, 8 µs | OOK, ~83 µs | OOK and FSK, 1 µs |
+| LORA spreading factors at once | 4 | 1 | – |
 | Pauses Meshtastic | yes | yes | no |
 
 **The receive filter**, when the app gives none, is 1.5 × Carson
@@ -318,3 +321,57 @@ as two bursts (the LR2021's own transmit pauses that way). Host tests
 out from rtl_433's `nexus.c` behind slicer noise, the squelch's edge, the FSK
 close, the joins, `pulse_more` and the floor's climb. The simulator sends
 that Nexus frame at −60 dBm every `AETHER_SIM_RF_MS` (4 s) amid noise.
+
+## 7. LORA: packets of other LoRa networks
+
+```c
+os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_LORA,
+                   .freq_hz = 869525000,             /* LoRaWAN's RX2 in Europe */
+                   .bw_hz = 125000,
+                   .sync = {0x34}, .sync_bits = 8,   /* LoRaWAN's; 0x12 is LoRa-APRS's */
+                   .lora_sfs = 0xF << 9,             /* SF9 to SF12 */
+                   .lora_invert_iq = 1};             /* what a gateway sends */
+```
+
+Each `OS_RF_REC_LORA` record is one packet's payload with its spreading
+factor, RSSI and SNR. `rssi_x2` is the signal's own strength, below the
+noise's when the SNR is negative. A packet whose header or CRC failed is only
+counted (`os_rf_stats_t.bad`). LoRaWAN downlinks carry no CRC, so an app that
+hears them checks what it can of the content.
+
+- **Spreading factors.** `info.lora_sf_count` says how many the chip hears at
+  once: four on the LR2021, one on the SX1262, where an app takes turns. On
+  the LR2021 the lowest one asked for is the main detector and the others are
+  its side detectors, which the chip allows no more than four above it, at
+  most three factors at 500 kHz and two there from SF10 up; anything else is
+  `OS_RF_E_SF`.
+- **Low data rate optimisation** follows the standard rule, a symbol
+  longer than 16 ms (SF11 and SF12 at 125 kHz), per spreading factor.
+- **Implicit-header packets are not heard**: length and coding rate come from
+  the header.
+- **The LR2021 cannot always say the coding rate or whether there was a
+  CRC.** Its packet status ORs both fields over every packet received since
+  the chip was reset: with an SX1262 sending 4/5, 4/6, 4/7 and 4/8 in turn it
+  reads 1, 3, 3, 7, and the CRC bit stays set on packets sent without one.
+  Clearing the statistics, going to standby, and setting the packet or
+  modulation parameters again do not empty it, and neither does closing and
+  opening the session. So `lora_cr` is 0 (not known) unless the value can only
+  be one rate, and `lora_crc` is 0 (none) or 2 (not known), never 1. The
+  packets themselves are not affected: a bad CRC is still reported as such.
+  The SX1262 reports both for each packet.
+
+Measured on two V1 boards indoors, each with an external antenna, through
+`os_rf.h`:
+
+| What | LR2021 | SX1262 |
+|---|---|---|
+| The other board's packets at 433.6 MHz | SF9 to SF12, four at once, bytes as sent | SF12, bytes as sent |
+| LoRa-APRS at 433.775 MHz, SF12 | real stations, −120 to −121 dBm, SNR −13.5 to −14.75 dB | real stations, −126 to −127 dBm, SNR −9 to −10 dB |
+| 869.525 MHz inverted, sync word 0x34 | 32 and 44 bytes at −114 dBm | 15 to 48 bytes, −110 to −125 dBm |
+| After closing | Meshtastic has the chip back | the same |
+
+Host tests (`test/host/test_board_radio_calc.c`, `test/host/test_os_rf.c`)
+check the validation per chip, the side detectors' limits, the low data rate
+rule and the status decoding against the values read on the board. The
+simulator sends LoRaWAN-shaped downlinks across the factors asked for, one in
+seven with a bad CRC.

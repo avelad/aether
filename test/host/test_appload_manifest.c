@@ -44,6 +44,7 @@ int main(void)
     check("no French name: empty", m.name[OS_LANG_FR][0] == '\0');
     check("one description string is English", !strcmp(m.desc[OS_LANG_EN], "Talk on PMR446."));
     check("color, either case", m.color == 0x8957e5u);
+    check("uses nothing unless it says so", m.uses_count == 0);
     check("two requirements", m.requires_count == 2 && !strcmp(m.requires[0], "lr2021") &&
                                   !strcmp(m.requires[1], "mic"));
 
@@ -52,6 +53,12 @@ int main(void)
     check("a surrogate pair is one 4-byte character",
           parses("{\"id\":\"a\",\"api\":\"1.0\",\"name\":\"\\ud83d\\ude00\"}", &m) &&
               !strcmp(m.name[OS_LANG_EN], "\xf0\x9f\x98\x80"));
+
+    check("what it uses, known here or not",
+          parses("{\"id\":\"a\",\"api\":\"1.5\",\"name\":\"A\",\"uses\":[\"gps\",\"later\"]}", &m) && m.uses_count == 2 &&
+              !strcmp(m.uses[0], "gps") && !strcmp(m.uses[1], "later") && m.requires_count == 0);
+    check("refused: uses that is not a list",
+          !parses("{\"id\":\"a\",\"api\":\"1.5\",\"name\":\"A\",\"uses\":\"gps\"}", &m));
 
     check("refused: no api", !parses("{\"id\":\"a\",\"name\":\"A\"}", &m));
     check("refused: api with one number", !parses("{\"id\":\"a\",\"api\":\"1\",\"name\":\"A\"}", &m));

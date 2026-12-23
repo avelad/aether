@@ -27,6 +27,8 @@ typedef struct {
     uint32_t color;                                /* 0xRRGGBB, 0 = default */
     char requires[APPLOAD_CAPS_MAX][16];           /* os_caps names, all needed */
     int requires_count;
+    char uses[APPLOAD_CAPS_MAX][16];               /* os_caps names it does without */
+    int uses_count;
 } appload_manifest_t;
 
 /* Parses `json` (NUL-terminated) into `m`. On failure returns false and puts
@@ -78,6 +80,8 @@ void appload_track_end(appload_leftovers_t *out);
 
 /* The id of the card app whose code is loaded, or NULL. */
 const char *appload_running_id(void);
+/* Whether its manifest names `cap`, in requires or in uses. */
+bool appload_running_uses(const char *cap);
 
 /* --- export table (generated from sdk/api_symbols.csv) -------------------- */
 

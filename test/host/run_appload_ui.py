@@ -6,19 +6,23 @@ a block, a file and a top-layer object, and checks its data file and NVS),
 missing (imports a name outside the API), newer (asks for API 1.9), older,
 crasher, 2048 (played by swipes), the cheat sheets, Walkie (its NVS settings
 moved to the card) and wM-Bus (the simulated meters, on the LR2021), built
-from apps/ -- and three packages: signed
+from apps/, points (test/apps/points: the position, points on Maps, which the
+second run finds after the restart, and LoRa) -- and three packages: signed
 (by a key the simulator is told to trust), tampered (one byte of its code
 changed after signing) and stranger (signed by a key it does not trust). A second run leaves the "opening" mark for
 crasher with a panic reset reason, as a crash while opening it would, and
-checks safe mode. Both panels; --shots writes the screens."""
+checks safe mode. Both panels; --shots writes the screens, --points runs only
+that app's steps."""
 from pathlib import Path
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/apps'))
 import aeapp  # noqa: E402
@@ -26,6 +30,7 @@ import aeapp  # noqa: E402
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument('--shots', type=Path)
+parser.add_argument('--points', action='store_true', help='only the position, Maps and LoRa steps')
 args = parser.parse_args()
 
 subprocess.run(['cmake', '-S', 'sim', '-B', 'sim/build', '-DCMAKE_BUILD_TYPE=Debug'], cwd=root, check=True)
@@ -35,7 +40,10 @@ manifest = json.loads((probe / 'manifest.json').read_text())
 apps = {'probe': ([], 'Probe', '1.4'), 'missing': (['-D', 'PROBE_MISSING'], 'Missing', '1.4'),
         'newer': ([], 'Newer', '1.9'), 'older': ([], 'Older', '0.9'), 'crasher': ([], 'Crasher', '1.4')}
 
-for panel in ('tft', 'amoled'):
+printing = threading.Lock()
+
+
+def run(panel):
     with tempfile.TemporaryDirectory(prefix='aether-appload-') as temporary:
         folder = Path(temporary)
         card = folder / 'sd'
@@ -48,6 +56,14 @@ for panel in ('tft', 'amoled'):
             m = dict(manifest, id=app, api=api, name={'en': name, 'es': 'Sonda' if app == 'probe' else name})
             (d / 'manifest.json').write_text(json.dumps(m))
             shutil.copy(probe / 'icon.png', d / 'icon.png')
+        # API 1.5's test app: position, points on Maps, LoRa.
+        points = root / 'test/apps/points'
+        d = card / 'apps/points'
+        d.mkdir(parents=True)
+        subprocess.run([sys.executable, str(root / 'tools/apps/build-app.py'), 'sim/build', str(d / 'app.so'),
+                        str(points / 'points.c')], cwd=root, check=True)
+        for f in ('manifest.json', 'icon.png'):
+            shutil.copy(points / f, d / f)
         # The published apps: their own sources, strings, manifests and APIs.
         for app in ('2048', 'cheatsheets', 'walkie', 'wmbus'):
             d = card / 'apps' / app
@@ -79,11 +95,22 @@ for panel in ('tft', 'amoled'):
                        AETHER_SIM_STORE=str(folder / 'store'),
                        AETHER_SIM_APP_KEYS=aeapp.secret_to_public(trusted).hex())
             env.pop('AETHER_SIM_RESET_REASON', None)
+            if args.points:
+                env['AETHER_APPLOAD_POINTS'] = '1'
             if safe:
                 env['AETHER_SIM_RESET_REASON'] = 'panic'
             if args.shots:
                 shots = args.shots.resolve() / panel
                 shots.mkdir(parents=True, exist_ok=True)
                 env['AETHER_APPLOAD_SHOTS'] = str(shots)
-            subprocess.run([str(root / 'sim/build/aether_sim'), '--test-appload', '--panel', panel],
-                           cwd=folder, env=env, check=True)
+            ran = subprocess.run([str(root / 'sim/build/aether_sim'), '--test-appload', '--panel', panel],
+                                 cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            with printing:
+                sys.stdout.buffer.write(ran.stdout)
+                sys.stdout.flush()
+            ran.check_returncode()
+
+
+# Each panel has its own card and process, so they run at the same time.
+with ThreadPoolExecutor() as pool:
+    list(pool.map(run, ('tft', 'amoled')))

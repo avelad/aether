@@ -1,5 +1,5 @@
 /*
- * os_rf -- receiving with the board's radios, for apps (API 1.3).
+ * os_rf -- receiving with the board's radios, for apps (API 1.5).
  *
  * An app opens a session on a radio, one per radio and as many radios as
  * the board has at once. It describes the signal, not the chip: a
@@ -26,6 +26,11 @@
  * the way rtl_433 and Flipper's .sub files take them. The firmware cuts them
  * into bursts behind a squelch and decodes nothing: the app does, for
  * weather stations, tyre sensors or anything else that keys a carrier.
+ *
+ * LORA (API 1.5) is whole LoRa packets: a sync word, a bandwidth and one or
+ * more spreading factors (four at once on the LR2021, one on the SX1262).
+ * The radio undoes the modulation and checks the CRC of a packet that has
+ * one; what the bytes mean -- LoRaWAN, LoRa-APRS -- is the app's.
  *
  * Receive only. Every struct starts with `size`, which the caller sets to
  * sizeof the struct it was built with: a later API can add fields at the end.
@@ -62,6 +67,8 @@ typedef enum {
     /* Bursts of level runs: OS_RF_REC_PULSES. A firmware that lists it in
      * os_rf_info_t.modes has it; one that does not returns OS_RF_E_MODE. */
     OS_RF_PULSES = 1u << 3,
+    /* LoRa packets (API 1.5): OS_RF_REC_LORA. */
+    OS_RF_LORA = 1u << 4,
 } os_rf_mode_t;
 
 /* PULSES: what the levels are. Bits (1 << value) in os_rf_info_t.pulse_mods. */
@@ -97,6 +104,7 @@ typedef struct {
 
 #define OS_RF_BANDS_MAX 4
 #define OS_RF_IQ_RATES_MAX 4
+#define OS_RF_LORA_BWS_MAX 10
 /* os_rf_cfg_t.iq_gain: the receiver's own AGC, which settles on whatever is
  * strongest in each burst. */
 #define OS_RF_IQ_GAIN_AGC 0
@@ -145,6 +153,12 @@ typedef struct {
     /* The shortest run it tells apart, us: shorter ones are not seen, and
      * every run is a multiple of about this. */
     uint16_t pulse_res_us;
+
+    /* LORA (API 1.5) */
+    uint16_t lora_sfs;         /* the spreading factors it has, 1 << SF */
+    uint8_t lora_sf_count;     /* how many of them it hears at once */
+    uint8_t lora_bw_count;
+    uint32_t lora_bw_hz[OS_RF_LORA_BWS_MAX];
 } os_rf_info_t;
 
 /* The radios here now, in a stable order; the CC1101 only while the keyboard
@@ -202,6 +216,17 @@ typedef struct {
     /* Runs in one record, 16..16384; 0 = 4096. A longer burst goes on in the
      * next record (os_rf_rec_t.pulse_more). */
     uint16_t pulse_max;
+
+    /* LORA (API 1.5). bw_hz is the bandwidth, one of info.lora_bw_hz (0 =
+     * 125 kHz), and sync[0] the sync word, with sync_bits 8: 0x34 is
+     * LoRaWAN's, 0x12 the private one LoRa-APRS uses. The coding rate is
+     * read from each packet's header; packets without a header (implicit
+     * mode) are not heard. */
+    uint16_t lora_sfs;      /* 1 << SF for each to hear: at most
+                             * info.lora_sf_count, no more than 4 apart; at
+                             * 500 kHz at most 3, or 2 from SF10 up */
+    uint16_t lora_preamble; /* the transmitter's, in symbols; 0 = 8 */
+    uint8_t lora_invert_iq; /* 1: what a LoRaWAN gateway sends */
 } os_rf_cfg_t;
 
 typedef enum {
@@ -223,6 +248,7 @@ typedef enum {
     OS_RF_E_SAMPLES,     /* IQ: 0, past info.iq_samples_max, or more than the ring holds */
     OS_RF_E_GAIN,        /* IQ: past info.iq_gain_max */
     OS_RF_E_PULSE,       /* PULSES: a gap, squelch, minimum or count out of range */
+    OS_RF_E_SF,          /* LORA: none, not on this radio, or too many or too far apart at once */
 } os_rf_err_t;
 
 typedef struct os_rf_session os_rf_session_t;
@@ -268,6 +294,10 @@ typedef enum {
      * signal's first edges arrive before its strength is read) and ends with
      * the quiet that closed it, at most pulse_gap_us. */
     OS_RF_REC_PULSES = 4,
+    /* LORA: a packet's payload, whose CRC was good or that had none
+     * (lora_crc). Those whose header or CRC failed are only counted
+     * (os_rf_stats_t.bad). */
+    OS_RF_REC_LORA = 5,
     OS_RF_REC_STARTED = 16, /* no payload: the radio is receiving at freq_hz */
     OS_RF_REC_STOPPED = 17, /* no payload: it stopped; status is an os_rf_err_t */
 } os_rf_rec_type_t;
@@ -299,6 +329,16 @@ typedef struct {
     int16_t noise_x2;       /* the learned floor when it opened, half-dBm */
     uint8_t pulse_more;     /* 1: the burst goes on in the next record */
     uint32_t pulse_dropped; /* runs the radio could not hand over in time, this session */
+
+    /* LORA (API 1.5). rssi_x2 is the signal's own strength, which is below
+     * the noise when the SNR is negative; t_us is when the packet ended. */
+    int8_t snr_x4;          /* quarter-dB */
+    uint8_t lora_sf;        /* the spreading factor it came in */
+    uint8_t lora_cr;        /* 5..8: coding rate 4/5..4/8; 0: not known */
+    /* 0: it had no CRC; 1: it had one, and it was good; 2: not known which.
+     * The LR2021 keeps both this and the coding rate from one packet to the
+     * next, so once it has received several kinds it can no longer say. */
+    uint8_t lora_crc;
 } os_rf_rec_t;
 
 /* The next record: its header in *rec and up to cap bytes of its payload in
@@ -313,6 +353,7 @@ typedef struct {
     uint32_t lost;          /* dropped because the app did not read in time */
     uint32_t restarts;      /* the radio was set up again (os_rf_tune) */
     uint32_t ring_peak;     /* most bytes waiting at once */
+    uint32_t bad;           /* LORA (API 1.5): packets whose header or CRC failed */
 } os_rf_stats_t;
 
 void os_rf_stats(os_rf_session_t *s, os_rf_stats_t *st);

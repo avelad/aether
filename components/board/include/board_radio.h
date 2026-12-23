@@ -8,8 +8,9 @@
  * also runs its own wM-Bus modem. Each also hands over its demodulated level
  * as runs (PULSES): the CC1101's GDO0 timed by the RMT, OOK or FSK; the
  * LR2021's envelope sliced by its own CPU and the SX1262's RSSI sliced by the
- * P4, OOK only. What every chip was measured to do, and
- * with which settings, is in docs/RADIO.md.
+ * P4, OOK only. The two LoRa chips also receive LoRa packets (LORA), the
+ * LR2021 on up to four spreading factors at once. What every chip was
+ * measured to do, and with which settings, is in docs/RADIO.md.
  *
  * One receiver at a time, driven from one task: start, then poll about every
  * millisecond (each poll drains the chip's FIFO, which is 64 bytes on the
@@ -44,6 +45,7 @@ typedef enum {
     BOARD_RADIO_RX_PACKET = 0, /* `length` raw bytes after the sync word */
     BOARD_RADIO_RX_WMBUS = 1,  /* the LR2021's wM-Bus modem */
     BOARD_RADIO_RX_PULSES = 2, /* level runs, signed us, with the RSSI */
+    BOARD_RADIO_RX_LORA = 3,   /* LoRa packets with an explicit header */
 } board_radio_rx_kind_t;
 
 /* PULSES: bits (1 << value) in board_radio_caps_t.pulse_mods. */
@@ -74,12 +76,18 @@ typedef struct {
     /* PULSES: bw_hz (0 = widest) and, for FSK, deviation_hz above; each chip
      * takes its nearest setting. */
     board_radio_pulse_mod_t pulse_mod;
+    /* LORA: bw_hz above is the bandwidth, one of the caps' lora_bw_hz, and
+     * sync[0] the sync word. */
+    uint16_t lora_sfs;      /* 1 << spreading factor, for each one to hear */
+    uint16_t lora_preamble; /* symbols */
+    bool lora_invert_iq;
 } board_radio_rx_cfg_t;
 
 /* What a chip takes, for os_rf to check a request against before it
  * reaches the chip. Bands and bitrates are the datasheets'; packet_max and
  * bitrate_tol_ppm are what was measured (docs/RADIO.md). */
 #define BOARD_RADIO_BANDS_MAX 4
+#define BOARD_RADIO_LORA_BWS_MAX 10
 
 typedef struct {
     const char *name;
@@ -97,6 +105,11 @@ typedef struct {
     bool on_accessory;
     uint32_t pulse_mods;   /* 1 << board_radio_pulse_mod_t */
     uint16_t pulse_res_us; /* the shortest run it tells apart */
+    /* LORA; lora_sfs is 0 on a chip without it. */
+    uint16_t lora_sfs;     /* 1 << spreading factor */
+    uint8_t lora_sf_count; /* how many of them at once */
+    uint8_t lora_bw_count;
+    uint32_t lora_bw_hz[BOARD_RADIO_LORA_BWS_MAX];
 } board_radio_caps_t;
 
 /* The chips here now, in a stable order (LR2021, SX1262, CC1101); the CC1101
@@ -108,6 +121,10 @@ bool board_radio_caps(board_radio_chip_t chip, board_radio_caps_t *out);
 /* The receive filter for `bw_hz` = 0: 1.5 times Carson's bandwidth, and at
  * least 14 kHz more than it, for crystal offsets on narrow signals. */
 uint32_t board_radio_auto_bw(uint32_t bitrate, uint32_t deviation_hz);
+/* LORA: can the chip hear these spreading factors (1 << SF) at once? They must fit its count; on the LR2021 the
+ * lowest and the highest are at most 4 apart, and from 500 kHz up it takes
+ * three, or two when the lowest is SF10 or more (its driver's rules). */
+bool board_radio_lora_sfs_ok(const board_radio_caps_t *caps, uint16_t mask, uint32_t bw_hz);
 
 typedef enum {
     BOARD_RADIO_OK = 0,
@@ -127,6 +144,14 @@ typedef struct {
     uint8_t lqi;      /* the LR2021's margin over its detection level, 0.25 dB; 0 elsewhere */
     uint32_t crc_bad; /* WMBUS: a bit per block whose CRC failed, bit 0 first */
     uint32_t dropped; /* PULSES */
+    /* LORA. rssi_x2 is the signal's own strength, below the noise's when the
+     * SNR is negative. */
+    int8_t snr_x4;    /* quarter-dB */
+    uint8_t lora_sf;
+    uint8_t lora_cr;  /* 5..8: the 4/x the header says; 0 when the chip cannot tell */
+    uint8_t lora_crc; /* 0: the packet had no CRC; 1: it had one, good; 2: the chip cannot tell which */
+    /* LORA: a packet whose header or CRC failed. No data then. */
+    bool lora_bad;
 } board_radio_packet_t;
 
 typedef void (*board_radio_sink)(const board_radio_packet_t *p, void *ctx);

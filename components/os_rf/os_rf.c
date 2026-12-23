@@ -214,6 +214,18 @@ static void on_burst(const int32_t *runs, uint32_t n, bool more, float rssi_peak
     put(s, &rec, runs, n * (uint32_t)sizeof(int32_t));
 }
 
+static uint16_t rec_type(board_radio_rx_kind_t kind)
+{
+    switch (kind) {
+    case BOARD_RADIO_RX_WMBUS:
+        return OS_RF_REC_FRAME;
+    case BOARD_RADIO_RX_LORA:
+        return OS_RF_REC_LORA;
+    default:
+        return OS_RF_REC_PACKET;
+    }
+}
+
 static void on_packet(const board_radio_packet_t *p, void *ctx)
 {
     os_rf_session_t *s = (os_rf_session_t *)ctx;
@@ -227,13 +239,23 @@ static void on_packet(const board_radio_packet_t *p, void *ctx)
         }
         return;
     }
+    if (p->lora_bad) {
+        RING_LOCK(s);
+        s->stats.bad++;
+        RING_UNLOCK(s);
+        return;
+    }
     os_rf_rec_t rec = {0};
-    rec.type = s->cfg.kind == BOARD_RADIO_RX_WMBUS ? OS_RF_REC_FRAME : OS_RF_REC_PACKET;
+    rec.type = rec_type(s->cfg.kind);
     rec.t_us = p->t_us;
     rec.freq_hz = s->freq_hz;
     rec.rssi_x2 = p->rssi_x2;
     rec.lqi = p->lqi;
     rec.crc_bad = p->crc_bad;
+    rec.snr_x4 = p->snr_x4;
+    rec.lora_sf = p->lora_sf;
+    rec.lora_cr = p->lora_cr;
+    rec.lora_crc = p->lora_crc;
     if (rec.type == OS_RF_REC_FRAME) {
         rec.proto_mode = s->proto_mode;
     }

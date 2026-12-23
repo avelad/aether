@@ -227,7 +227,7 @@ static void check_tests(void)
 
     os_rf_info_t info;
     os_rf_info_from_caps(BOARD_RADIO_LR2021, &caps, &info);
-    CHECK("info modes", info.modes == (OS_RF_PACKET | OS_RF_FRAME | OS_RF_PULSES));
+    CHECK("info modes", info.modes == (OS_RF_PACKET | OS_RF_FRAME | OS_RF_PULSES | OS_RF_LORA));
     CHECK("info wmbus", info.wmbus_modes == ((1u << 1) | (1u << 5)) && info.protocols == 2u);
     board_radio_caps_of(BOARD_RADIO_CC1101, &caps);
     os_rf_info_from_caps(BOARD_RADIO_CC1101, &caps, &info);
@@ -805,6 +805,84 @@ static void pulses_tests(void)
                                   info.pulse_res_us == 8);
 }
 
+static os_rf_cfg_t lora(uint32_t hz, uint32_t bw, uint16_t sfs)
+{
+    os_rf_cfg_t c;
+    memset(&c, 0, sizeof c);
+    c.size = sizeof c;
+    c.mode = OS_RF_LORA;
+    c.freq_hz = hz;
+    c.bw_hz = bw;
+    c.sync[0] = 0x34;
+    c.sync_bits = 8;
+    c.lora_sfs = sfs;
+    return c;
+}
+
+#define SF(n) (1u << (n))
+
+static void lora_tests(void)
+{
+    board_radio_caps_t caps;
+    os_rf_info_t info;
+    board_radio_caps_of(BOARD_RADIO_LR2021, &caps);
+    os_rf_info_from_caps(BOARD_RADIO_LR2021, &caps, &info);
+    CHECK("lora lr2021 info", (info.modes & OS_RF_LORA) && info.lora_sf_count == 4 && info.lora_bw_count == 6 &&
+                                  info.lora_bw_hz[3] == 125000u && info.lora_sfs == 0x1FE0u);
+
+    /* LoRaWAN's RX2: SF9 to SF12 at once, inverted. */
+    os_rf_cfg_t c = lora(869525000u, 0, SF(9) | SF(10) | SF(11) | SF(12));
+    c.lora_invert_iq = 1;
+    board_radio_rx_cfg_t out;
+    uint32_t ring = 0;
+    uint32_t decode = 0;
+    CHECK("lora rx2 lr2021", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_OK);
+    CHECK("lora defaults", out.kind == BOARD_RADIO_RX_LORA && out.bw_hz == 125000u && out.lora_preamble == 8 &&
+                               out.sync[0] == 0x34 && out.lora_invert_iq && out.lora_sfs == c.lora_sfs && !decode);
+    CHECK("lora four on sx1262", check(BOARD_RADIO_SX1262, &c) == OS_RF_E_SF);
+    CHECK("lora on cc1101", check(BOARD_RADIO_CC1101, &c) == OS_RF_E_MODE);
+
+    c = lora(433775000u, 125000u, SF(12));
+    CHECK("aprs sx1262", check(BOARD_RADIO_SX1262, &c) == OS_RF_OK);
+    CHECK("aprs lr2021", check(BOARD_RADIO_LR2021, &c) == OS_RF_OK);
+    c.sync_bits = 16;
+    CHECK("lora two-byte sync", check(BOARD_RADIO_LR2021, &c) == OS_RF_E_SYNC);
+    c = lora(2450000000u, 125000u, SF(12));
+    CHECK("lora 2.4 GHz", check(BOARD_RADIO_LR2021, &c) == OS_RF_E_FREQ);
+    c = lora(433775000u, 100000u, SF(12));
+    CHECK("lora odd bandwidth", check(BOARD_RADIO_LR2021, &c) == OS_RF_E_BW);
+    c.bw_hz = 20830u;
+    CHECK("lora 20.8k sx1262", check(BOARD_RADIO_SX1262, &c) == OS_RF_OK);
+    CHECK("lora 20.8k lr2021", check(BOARD_RADIO_LR2021, &c) == OS_RF_E_BW);
+
+    /* The LR2021 driver's rules for its side detectors. */
+    const struct {
+        const char *name;
+        uint32_t bw;
+        uint16_t sfs;
+        os_rf_err_t want;
+    } sf[] = {
+        {"none", 125000u, 0, OS_RF_E_SF},
+        {"sf4", 125000u, SF(4), OS_RF_E_SF},
+        {"sf13", 125000u, SF(13), OS_RF_E_SF},
+        {"five", 125000u, SF(7) | SF(8) | SF(9) | SF(10) | SF(11), OS_RF_E_SF},
+        {"4 apart", 125000u, SF(7) | SF(11), OS_RF_OK},
+        {"5 apart", 125000u, SF(7) | SF(12), OS_RF_E_SF},
+        {"500k three", 500000u, SF(7) | SF(8) | SF(9), OS_RF_OK},
+        {"500k four", 500000u, SF(7) | SF(8) | SF(9) | SF(10), OS_RF_E_SF},
+        {"500k sf10 two", 500000u, SF(10) | SF(11), OS_RF_OK},
+        {"500k sf10 three", 500000u, SF(10) | SF(11) | SF(12), OS_RF_E_SF},
+    };
+    for (size_t i = 0; i < sizeof sf / sizeof sf[0]; i++) {
+        c = lora(868100000u, sf[i].bw, sf[i].sfs);
+        CHECK(sf[i].name, check(BOARD_RADIO_LR2021, &c) == sf[i].want);
+    }
+
+    /* An app built against 1.4's shorter cfg asks for no spreading factor. */
+    c = lora(868100000u, 125000u, 0);
+    CHECK("lora zero-extended", check(BOARD_RADIO_LR2021, &c) == OS_RF_E_SF);
+}
+
 int main(void)
 {
     ring_tests();
@@ -812,6 +890,7 @@ int main(void)
     wmbus_tests();
     iq_tests();
     pulses_tests();
+    lora_tests();
     if (s_fail) {
         printf("os_rf: %d failed\n", s_fail);
         return 1;
