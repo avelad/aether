@@ -398,6 +398,7 @@ scratch card:
 - **cheatsheets**, as published;
 - **walkie**, with settings an older Walkie left in NVS;
 - **wmbus**, on the simulated LR2021 and its meters;
+- **lorawan**, on the simulated LR2021 and its LoRaWAN frames;
 - **points** (`test/apps/points`, never published), which uses the position,
   puts points on Maps and listens to LoRa; `--points` runs its steps alone;
 
@@ -432,6 +433,9 @@ It then checks, on both panels and in both orientations:
 - that wM-Bus holds the LoRa chip while it listens, lists the simulated
   meters with their states, opens one to its readings, and lets the chip go
   and leaves no timer when it closes;
+- that LoRaWAN holds the LoRa chip while it listens, lists the simulated
+  devices with their networks, tells a doubtful frame from the rest, changes
+  to the devices' channels when asked and keeps that choice;
 - that Points opens with the location off and says so, gets the position once
   it is on, and leaves no hold on the receiver when it closes without stopping
   it; that its points are drawn on Maps with their row in Layers, the card's

@@ -1,0 +1,21 @@
+{
+  "id": "lorawan",
+  "version": "0.1.0",
+  "api": "1.5",
+  "name": {
+    "en": "LoRaWAN"
+  },
+  "description": {
+    "en": "The LoRaWAN sensors and networks around you on 868 MHz: who talks, how often and how strong. Listens only.",
+    "es": "Los sensores y redes LoRaWAN a tu alrededor en 868 MHz: quién habla, cada cuánto y con qué señal. Solo escucha.",
+    "fr": "Les capteurs et réseaux LoRaWAN autour de vous en 868 MHz : qui parle, à quel rythme, quel signal. Écoute seule.",
+    "de": "LoRaWAN-Sensoren und -Netze in Ihrer Nähe auf 868 MHz: wer funkt, wie oft und wie stark. Hört nur zu.",
+    "it": "I sensori e le reti LoRaWAN intorno a te sugli 868 MHz: chi parla, ogni quanto, con che segnale. Ascolta e basta.",
+    "pt": "Os sensores e redes LoRaWAN à sua volta em 868 MHz: quem fala, com que frequência e que sinal. Só escuta."
+  },
+  "color": "#2dd4bf",
+  "category": "radio",
+  "requires": [
+    "lora"
+  ]
+}

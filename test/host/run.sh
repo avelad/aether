@@ -256,6 +256,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/wmbus
    apps/wmbus/src/wm_records.c apps/wmbus/src/wm_status.c apps/wmbus/src/wm_compact.c -o /tmp/aether_wmbus_test -lm
 /tmp/aether_wmbus_test
 
+# LoRaWAN app: frames, commands, address prefixes and intervals against
+# lora-packet's and brocaar/lorawan's published vectors, and the radio's turns.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/lorawan/src \
+   test/host/test_lorawan.c apps/lorawan/src/lw_frame.c apps/lorawan/src/lw_turn.c -o /tmp/aether_lorawan_test
+/tmp/aether_lorawan_test
+
 # The Sensors app's decoders: rtl_433_tests recordings of 33 weather station
 # and tyre sensor models, with the values rtl_433 reads from them. The
 # sn_vendor_* units are Flipper's code verbatim (libraries/): its warnings

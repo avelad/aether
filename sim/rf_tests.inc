@@ -123,8 +123,9 @@ static int run_rf_test(void)
     bool whole = true;
     for (int n = 0; n < 12 && rf_test_next(s, &rec, buf, sizeof buf, 1000); n++) {
         heard |= (uint16_t)(1u << rec.lora_sf);
-        whole = whole && rec.type == OS_RF_REC_LORA && rec.bytes > 11 && buf[0] == 0x60 && rec.lora_cr == 5 &&
-                rec.lora_crc == 0 && rec.rssi_x2 < 0;
+        /* One of the simulated frames is a downlink with reserved bits set. */
+        whole = whole && rec.type == OS_RF_REC_LORA && rec.bytes > 11 && (buf[0] == 0x60 || buf[0] == 0xA3) &&
+                rec.lora_cr == 5 && rec.lora_crc == 0 && rec.rssi_x2 < 0;
     }
     step("downlinks come whole, without a CRC", whole);
     step("in every spreading factor asked for", heard == l.lora_sfs);
