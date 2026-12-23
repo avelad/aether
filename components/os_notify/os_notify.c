@@ -39,6 +39,7 @@ static char s_open_app[OS_NOTE_ID_LEN];
 
 /* Remove one stored notification, keeping the ring compact. */
 static void drop_note(const char *app_id, const char *title);
+static void banner_close(void);
 
 EXT_RAM_BSS_ATTR static note_t s_notes[OS_NOTE_MAX];
 static int s_count;   /* stored, capped at OS_NOTE_MAX */
@@ -89,6 +90,7 @@ static void (*s_header_builder)(lv_obj_t *parent);
 static lv_obj_t *s_shade;
 static lv_obj_t *s_banner;
 static lv_timer_t *s_banner_timer;
+static uint32_t s_banner_id; /* the stored entry it announces; 0 = none */
 static char s_banner_app[OS_NOTE_ID_LEN];
 static char s_banner_title[OS_NOTE_TITLE_LEN];
 static int s_banner_secs = -1;      /* -1 = not loaded yet */
@@ -121,6 +123,11 @@ uint32_t os_notify_revision(void)
 static void remove_index(int index)
 {
     const int removed = (s_head - 1 - index + OS_NOTE_MAX) % OS_NOTE_MAX;
+    /* The banner goes with its entry: left up, it covers the app and offers a
+     * tap that has nothing to open. */
+    if (s_banner_id && s_notes[removed].id == s_banner_id) {
+        banner_close();
+    }
     if (s_notes[removed].unread) {
         s_unread--;
     }
@@ -339,6 +346,7 @@ static void banner_close(void)
         lv_obj_delete(s_banner);
         s_banner = NULL;
     }
+    s_banner_id = 0;
     s_banner_app[0] = '\0';
     s_banner_title[0] = '\0';
 }
@@ -423,6 +431,7 @@ static void banner_show(const note_t *n)
     const void *icon_img = (s_provider && s_provider->icon_img) ? s_provider->icon_img(n->app_id) : NULL;
     uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
     const char *appnm = (s_provider && s_provider->name) ? s_provider->name(n->app_id) : n->app_id;
+    s_banner_id = n->id;
     strlcpy(s_banner_app, n->app_id, sizeof s_banner_app);
     strlcpy(s_banner_title, n->title, sizeof s_banner_title);
 

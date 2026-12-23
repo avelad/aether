@@ -398,6 +398,13 @@ static int run_lock_test(void)
         banner_title && os_notify_count() == notes_before && os_notify_unread() == 0);
     step("status indicator disappears after opening the last notification",
         unread_dot && lv_obj_is_hidden(unread_dot));
+    os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "Banner other", "Keep", "other");
+    os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "Banner drop", "Withdraw me", "drop");
+    os_notify_drop_ref("lock-test-a", "other");
+    step("dropping another notification keeps the banner",
+        find_by_text(lv_layer_top(), "Banner drop") != NULL);
+    os_notify_drop_ref("lock-test-a", "drop");
+    step("dropping a notification closes its banner", !find_by_text(lv_layer_top(), "Banner drop"));
     lock_test_clear();
     os_notify_post_ref("lock-test-a", OS_NOTE_INFO, "Read card", "", "read");
     os_notify_open_shade();
