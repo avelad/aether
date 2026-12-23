@@ -39,7 +39,8 @@ export AETHER_PANEL=tft
 # in Music's cover art, then the same thing in the Gallery viewer -- and the
 # only symptom either time was a simulator that had to be killed by hand. The
 # suite has no business inheriting that: 60 s is a dozen times the slowest
-# scenario here, so anything past it is hung, not slow.
+# scenario here, so anything past it is hung, not slow. The suites that walk
+# every page (settings, clocks, maps) take minutes and set their own limit.
 SIM_TIMEOUT=${SIM_TIMEOUT:-60}
 
 run_sim() {                                  # prints output, returns 124 if hung
@@ -56,7 +57,12 @@ run_sim() {                                  # prints output, returns 124 if hun
   wait $p; rc=$?
   kill $w 2>/dev/null; wait $w 2>/dev/null
   cat "$out"; rm -f "$out"
-  [ $rc -eq 137 ] && return 124
+  # To stderr: callers capture stdout and show only the lines they grep for, so
+  # a killed suite would otherwise count as a failure and never say why.
+  if [ $rc -eq 137 ]; then
+    echo "  HUNG $2 — killed after ${SIM_TIMEOUT}s" >&2
+    return 124
+  fi
   return $rc
 }
 
@@ -234,7 +240,7 @@ cp "$ROOT/test/ui/maps-nvs.txt" "$SETTINGS_OUT/sim_nvs.txt"
 for settings_panel in tft amoled; do
   settings_log=$(cd "$SETTINGS_OUT" && AETHER_PANEL="$settings_panel" \
     AETHER_SIM_SD="$SETTINGS_OUT/sdcard" AETHER_SCAN_FEED=/nonexistent-settings-test \
-    run_sim "$SIM" --test-settings)
+    SIM_TIMEOUT=240 run_sim "$SIM" --test-settings)
   settings_rc=$?
   echo "$settings_log" | grep -E '^  |^settings:'
   [ "$settings_rc" -eq 0 ] || fail=$((fail+1))
@@ -282,7 +288,7 @@ if [ -d "$ROOT/sim/sdcard/maps" ]; then
   cp -R "$ROOT/sim/sdcard/maps" "$MAP_OUT/sdcard/"
 fi
 maps_log=$(cd "$MAP_OUT" && AETHER_SIM_SD="$MAP_OUT/sdcard" \
-  AETHER_SCAN_FEED=/nonexistent-maps-test run_sim "$SIM" --test-maps)
+  AETHER_SCAN_FEED=/nonexistent-maps-test SIM_TIMEOUT=240 run_sim "$SIM" --test-maps)
 maps_rc=$?
 echo "$maps_log" | grep -E '^  |^maps:'
 [ "$maps_rc" -eq 0 ] || fail=$((fail+1))

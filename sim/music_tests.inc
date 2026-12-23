@@ -470,6 +470,10 @@ static int run_music_test(void)
             os_ui_sim_touch(x, y + 200, false);
             gallery_wait(150);
         }
+        /* Nothing here scrolls, so a drag LVGL reads as fast enough is the
+         * screen's downward swipe and opens the shade over the taps below. */
+        os_notify_close_shade();
+        gallery_wait(150);
         gallery_check("a vertical drag in a short list cannot start a song", os_view_depth() == 1);
         gallery_check("WAV without APIC can play", gallery_pointer_label("04-no-cover.wav"));
         gallery_wait(300);

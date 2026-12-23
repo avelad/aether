@@ -213,11 +213,14 @@ static int run_launcher_test(void)
     step("Spanish catalogue fits one page vertically", lv_obj_get_child_count(launcher_test_pager()) == 1);
     os_ui_set_rotation_mode(90);
     settle(80);
-    /* Landscape holds 24 tiles (8 x 3). Onboard NFC makes AIR's visible
-     * catalogue 25; V1/V2 without the accessory still have 24. */
-    const int landscape_pages = board_info()->target == BOARD_TARGET_T_DISPLAY_P4_AIR ? 2 : 1;
+    /* Landscape holds 24 tiles (8 x 3). */
+    int tiles = 0;
+    for (int i = 0; i < os_app_count(); ++i) {
+        const os_app_t *a = os_app_at(i);
+        tiles += strcmp(a->id, "launcher") != 0 && os_app_hardware_present(a);
+    }
     step("Spanish catalogue follows landscape page capacity",
-        lv_obj_get_child_count(launcher_test_pager()) == landscape_pages);
+        (int)lv_obj_get_child_count(launcher_test_pager()) == (tiles + 23) / 24);
     os_ui_set_rotation_mode(0);
     settle(80);
     lv_obj_t *map = launcher_test_tile("maps"), *compass = launcher_test_tile("compass");
@@ -360,7 +363,12 @@ static int run_launcher_test(void)
     int ex = scroll_area.x1 + lv_area_get_width(&scroll_area) / 5;
     int sy = (scroll_area.y1 + scroll_area.y2) / 2;
     os_ui_sim_touch(sx, sy, true);
-    settle(15);
+    /* This press is on a tile: keep it short in LVGL's time too, or a slow
+     * host turns it into the long press that starts a reorder. */
+    const uint32_t pressed = lv_tick_get();
+    for (int i = 0; i < 15 && lv_tick_elaps(pressed) < TAP_HOLD_MAX_MS; ++i) {
+        settle(1);
+    }
     for (int i = 1; i <= 24; ++i) {
         os_ui_sim_touch(sx + (ex - sx) * i / 24, sy, true);
         settle(3);
@@ -370,17 +378,23 @@ static int run_launcher_test(void)
     pager = launcher_test_pager();
     step("real horizontal swipe reaches second page",
         lv_obj_get_scroll_x(pager) >= lv_obj_get_width(pager) / 2 && !strcmp(os_app_current(), "launcher"));
-    /* And back again from EMPTY space. The last page is mostly gap, and a
-     * press there must land in the pager, not on Home's root -- or nothing
-     * scrolls and the drag becomes the shell's back gesture instead. */
+    /* And back again from EMPTY space. Only the last page has a gap below its
+     * tiles, and a press there must land in the pager, not on Home's root --
+     * or nothing scrolls and the drag becomes the shell's back gesture
+     * instead. A press on a tile is no substitute: held long enough, as a slow
+     * host does, it starts a reorder. */
     {
         lv_obj_t *lp = lv_obj_get_child(pager, -1);
+        lv_obj_scroll_to_view(lp, LV_ANIM_OFF);
+        settle(60);
+        const int32_t from = lv_obj_get_scroll_x(pager);
         lv_area_t tail;
         lv_obj_get_coords(lv_obj_get_child(lp, -1), &tail);
         int gy = tail.y2 + 40;
         if (gy > scroll_area.y2 - 20) {
             gy = scroll_area.y2 - 20;
         }
+        step("the last page has empty space below its tiles", gy > tail.y2);
         os_ui_sim_touch(ex, gy, true);
         settle(15);
         for (int i = 1; i <= 24; ++i) {
@@ -390,8 +404,17 @@ static int run_launcher_test(void)
         os_ui_sim_touch(sx, gy, false);
         settle(300);
         pager = launcher_test_pager();
-        step("swipe back starting in a page's empty space returns to page one",
-            lv_obj_get_scroll_x(pager) == 0 && !strcmp(os_app_current(), "launcher"));
+        /* Which earlier page is the fling's momentum to decide; it must rest
+         * squarely on one. */
+        lv_obj_get_coords(pager, &scroll_area);
+        bool on_page = false;
+        for (int32_t p = 0; p < (int32_t)lv_obj_get_child_count(pager) - 1; ++p) {
+            lv_area_t page;
+            lv_obj_get_coords(lv_obj_get_child(pager, p), &page);
+            on_page |= LV_ABS(page.x1 - scroll_area.x1) <= 2;
+        }
+        step("swipe back starting in a page's empty space returns to an earlier page",
+            on_page && lv_obj_get_scroll_x(pager) < from && !strcmp(os_app_current(), "launcher"));
         lv_obj_scroll_to_view(lv_obj_get_child(pager, 1), LV_ANIM_OFF);
         settle(60);
     }

@@ -28,13 +28,14 @@ shade-portrait      | -         | launcher | --tap 270,14,500 | showing=launcher
 shade-landscape     | -         | launcher | --landscape --tap 584,14,500 | showing=launcher depth=1 compare=3
 
 # --- aircraft: needs a feed, because a real transmitter is out of reach -----
-# six minutes in eight
-rid-two             | two       | remoteid | --tap 300,950,1800 | showing=remoteid depth=1 aircraft=2 compare=8
-rid-detail          | two       | remoteid | --tap 300,950,1800 --tap 270,320,400 | showing=remoteid depth=2 aircraft=2 compare=25
-rid-rotating-addr   | rotate    | remoteid | --tap 300,950,1800 | showing=remoteid depth=1 aircraft=1 compare=8
-rid-malformed       | malformed | remoteid | | showing=remoteid depth=1 aircraft=0 compare=3
-rid-two-landscape   | two       | remoteid | --landscape --tap 800,490,1800 | showing=remoteid depth=1 aircraft=2 compare=8
-rid-empty-landscape | malformed | remoteid | --landscape | showing=remoteid depth=1 aircraft=0 compare=3
+# Remote ID is one of Traffic's sources, and the one it opens on. The first tap
+# lands on empty screen: it only gives the feed 1.8 s to play.
+rid-two             | two       | traffic  | --tap 300,1000,1800 | showing=traffic depth=1 aircraft=2 compare=8
+rid-detail          | two       | traffic  | --tap 300,1000,1800 --tap 270,400,400 | showing=traffic depth=2 aircraft=2 compare=8
+rid-rotating-addr   | rotate    | traffic  | --tap 300,1000,1800 | showing=traffic depth=1 aircraft=1 compare=8
+rid-malformed       | malformed | traffic  | | showing=traffic depth=1 aircraft=0 compare=3
+rid-two-landscape   | two       | traffic  | --landscape --tap 800,500,1800 | showing=traffic depth=1 aircraft=2 compare=8
+rid-empty-landscape | malformed | traffic  | --landscape | showing=traffic depth=1 aircraft=0 compare=3
 
 # --- lock: touch-only layout and notification privacy ----------------------
 lock-notes          | -         | lock | --lock-notes | compare=3
