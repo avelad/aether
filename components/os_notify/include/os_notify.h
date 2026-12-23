@@ -139,7 +139,8 @@ void os_notify_reflow_shade(void);
  * because a stack of banners covers the app you are trying to use.
  *
  * Tap opens the app and dismisses; a leftward swipe just dismisses; otherwise it
- * goes on its own after os_notify_banner_seconds().
+ * goes on its own after os_notify_banner_seconds(), or at once when its
+ * notification is dropped.
  */
 int os_notify_banner_seconds(void);        /* 0 disables banners entirely */
 void os_notify_set_banner_seconds(int s);   /* persisted */

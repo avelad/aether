@@ -2177,6 +2177,7 @@ static int run_mesh_ui_test(void)
                 stale_notice |= !strcmp(note.app_id, "meshtastic") && !strcmp(note.ref, "c1");
             }
             step("deleted channel notices disappear", !stale_notice);
+            step("deleted channel banner closes", !find_by_text(lv_layer_top(), "Delete this notice"));
             os_app_home();
             os_app_open("meshtastic");
             settle(100);
@@ -2203,11 +2204,12 @@ static int run_mesh_ui_test(void)
                                                        !strcmp(cfg.channels[1].name, "Local") &&
                                                        cfg.channels[1].psk_len == 32);
             /* Free the fixture slot for the independent invitation vector. */
-            mesh_ui_click("Local");
-            mesh_ui_click("Local");
-            mesh_ui_click(M_STR[lang][M_CH_REMOVE]);
+            step("new channel information opens", mesh_ui_click("Local") && mesh_ui_click("Local"));
+            step("new channel offers removal", mesh_ui_click(M_STR[lang][M_CH_REMOVE]));
             snprintf(remove, sizeof remove, M_STR[lang][M_CH_REMOVE_NAMED], "Local");
-            mesh_ui_click(remove);
+            step("new channel removal confirms", mesh_ui_click(remove));
+            mesh_config_load(&cfg);
+            step("new channel frees its slot", !cfg.channels[1].enabled);
             step("add channel reopens", mesh_ui_click(N_STR[lang][N_ADD]));
             step("join opens entry", mesh_ui_click(N_STR[lang][N_CHAN_LINK]));
             mesh_ui_click(N_STR[lang][N_CHAN_LINK]);
