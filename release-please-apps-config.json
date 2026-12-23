@@ -64,6 +64,17 @@
         }
       ]
     },
+    "apps/aprs": {
+      "component": "app-aprs",
+      "initial-version": "0.1.0",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "manifest.json",
+          "jsonpath": "$.version"
+        }
+      ]
+    },
     "apps/cells": {
       "component": "app-cells",
       "initial-version": "0.1.0",

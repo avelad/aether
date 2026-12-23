@@ -1,0 +1,24 @@
+{
+  "id": "aprs",
+  "version": "0.1.0",
+  "api": "1.5",
+  "name": {
+    "en": "APRS"
+  },
+  "description": {
+    "en": "The amateur radio stations and voice repeaters that LoRa-APRS announces around you, in a list and on Maps. Listens only.",
+    "es": "Las estaciones de radioaficionados y los repetidores de voz que LoRa-APRS anuncia a tu alrededor, en lista y en Mapas. Solo escucha.",
+    "fr": "Les stations radioamateurs et les relais vocaux que LoRa-APRS annonce autour de vous, en liste et sur Cartes. Écoute seule.",
+    "de": "Amateurfunkstationen und Sprachrelais, die LoRa-APRS in deiner Nähe meldet, als Liste und in Karten. Hört nur zu.",
+    "it": "Le stazioni di radioamatori e i ripetitori vocali che LoRa-APRS annuncia intorno a te, in elenco e su Mappe. Ascolta e basta.",
+    "pt": "As estações de radioamadores e os repetidores de voz que o LoRa-APRS anuncia à tua volta, em lista e nos Mapas. Só escuta."
+  },
+  "color": "#ff8a65",
+  "category": "radio",
+  "requires": [
+    "lora"
+  ],
+  "uses": [
+    "gps"
+  ]
+}
