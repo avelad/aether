@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.5.0](https://github.com/avelad/aether/compare/aether-v1.4.0...aether-v1.5.0) (2026-12-23)
+
+
+### Features
+
+* **cells:** add the cell scanner external app ([#66](https://github.com/avelad/aether/issues/66)) ([50e75d4](https://github.com/avelad/aether/commit/50e75d4ae0f6e2ab2c19ebabd6121ec1704c3065))
+* **cells:** show a search's progress in the middle until the first cell ([#78](https://github.com/avelad/aether/issues/78)) ([163e5a1](https://github.com/avelad/aether/commit/163e5a145cee3d9bba54b484139f67ae0cabdc68))
+* **settings:** choose whether USB access to the microSD asks first ([#61](https://github.com/avelad/aether/issues/61)) ([1583c66](https://github.com/avelad/aether/commit/1583c66ac7ab74b0860487b2636e4d04d26009e1))
+* **update:** install Aether from the web page with progress on the screen ([#63](https://github.com/avelad/aether/issues/63)) ([0f28c32](https://github.com/avelad/aether/commit/0f28c32ca17bf1dadff588465d80af731ff2290e))
+
+
+### Bug fixes
+
+* **board:** keep DW-GDMA clocked while the panel shuts down ([#64](https://github.com/avelad/aether/issues/64)) ([a0954b0](https://github.com/avelad/aether/commit/a0954b097d2d8f51ed161688f47e8b3d9c5aa12e))
+* **board:** let the cache sync finish before restarting ([#65](https://github.com/avelad/aether/issues/65)) ([836b802](https://github.com/avelad/aether/commit/836b802fad349f1f2991da10ba73d942df16e24b))
+* **board:** notice a pulled microSD and take it out safely ([#69](https://github.com/avelad/aether/issues/69)) ([e8ea408](https://github.com/avelad/aether/commit/e8ea408af0da9b94cc2e7f27d1e21765afd1f604))
+* **board:** shut down safely while tasks use the card and the screen ([#67](https://github.com/avelad/aether/issues/67)) ([c91de68](https://github.com/avelad/aether/commit/c91de689d92633afb63e8333bb6b7613771ac5ae))
+* **cells:** find cells with every radio off and a crystal far off ([#76](https://github.com/avelad/aether/issues/76)) ([27f4d8b](https://github.com/avelad/aether/commit/27f4d8b2340600dc35bb991464cb354a77ea9c0c))
+* **notify:** close the banner when its notification is dropped ([#77](https://github.com/avelad/aether/issues/77)) ([ce909a0](https://github.com/avelad/aether/commit/ce909a0b00a5151f7854e0df619b892ce44b3537))
+* **settings:** be visible over Bluetooth only while it is on ([#62](https://github.com/avelad/aether/issues/62)) ([bd9cdc0](https://github.com/avelad/aether/commit/bd9cdc0d1afbe44c116640ea0db124c70b13563b))
+* **settings:** show the internal storage size in kB ([#59](https://github.com/avelad/aether/issues/59)) ([fdd5ebb](https://github.com/avelad/aether/commit/fdd5ebbeb47790b5919b1ed45da4f8010f63ca59))
+* **update:** keep the latest release one that devices can update from ([#71](https://github.com/avelad/aether/issues/71)) ([6932753](https://github.com/avelad/aether/commit/6932753a926fafa0bfe614b74233dade79b4f83d))
+
 ## [1.4.0](https://github.com/avelad/aether/compare/aether-v1.3.0...aether-v1.4.0) (2026-12-22)
 
 
