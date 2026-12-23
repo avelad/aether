@@ -65,7 +65,7 @@ def run(panel):
         for f in ('manifest.json', 'icon.png'):
             shutil.copy(points / f, d / f)
         # The published apps: their own sources, strings, manifests and APIs.
-        for app in ('2048', 'cheatsheets', 'walkie', 'wmbus'):
+        for app in ('2048', 'cheatsheets', 'lorawan', 'walkie', 'wmbus'):
             d = card / 'apps' / app
             d.mkdir(parents=True)
             api = json.loads((root / 'apps' / app / 'manifest.json').read_text())['api']

@@ -63,9 +63,10 @@ of board, radio and accessory carries is the table in the
 | 28 | [wM-Bus](#wm-bus) | microSD (an external app); a radio with wM-Bus |
 | 29 | [Sensors](#sensors) | microSD (an external app); a radio with level runs |
 | 30 | [Cell Scanner](#cell-scanner) | microSD (an external app); V1 |
-| 31 | [Updates](#updates) | — |
-| 32 | [Settings](#settings) | — |
-| 33 | [Power](#power) | — |
+| 31 | [LoRaWAN](#lorawan) | microSD (an external app); a LoRa radio |
+| 32 | [Updates](#updates) | — |
+| 33 | [Settings](#settings) | — |
+| 34 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -1061,6 +1062,34 @@ scans pause while it receives.
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**
 [CELLS.md](CELLS.md).
+
+## LoRaWAN
+
+The LoRaWAN devices and networks around you on Europe's 868 MHz band, as an
+external app. It only listens.
+
+**What it does**
+- Lists every address heard with its network, spreading factor, signal and
+  whether it was the network replying or the device sending, and the devices
+  asking to join.
+- Shows a device's counter, interval, port, how many encrypted bytes, its last
+  signals and the network's orders sent in clear.
+- Listens to the networks' replies (869.525 MHz), to the devices (868.1, 868.3
+  and 868.5 MHz in turns) or to both in turns, and marks what does not look
+  like LoRaWAN as doubtful.
+
+**What it does not do**
+- Decrypt anything, check who a frame is from, or say which gateway sent it:
+  frames do not carry it.
+- Hear other channels of a network, or other regions' bands.
+- Keep the devices heard after it closes, or send anything.
+
+**Needs** the card and a LoRa radio (`lora`). Meshtastic pauses while it
+listens. An external antenna by a window makes the difference.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[LORAWAN.md](LORAWAN.md).
 
 ## Store
 

@@ -323,14 +323,15 @@ static const char *const SIM_APRS[] = {
 /* From the MHDR on; the MICs are made up. */
 static const char *const SIM_LW_DOWN[] = {
     "602B1A012680B404029C41E70D52A836110B7F20C34D9E015A6C11", /* 26011A2B, port 2 */
-    "60714C04E0A220 19000306 5DC27A90",                       /* E0044C71, FOpts */
-    "6005903B00850007 020C03 0350FF01 11223344",              /* 003B9005, LinkCheckAns, LinkADRReq */
+    "60714C04E0A31900 06 0801 5DC27A90",                      /* E0044C71, DevStatusReq, RXTimingSetupReq */
+    "6005903B00880007 020C03 0350FF0001 11223344",            /* 003B9005, LinkCheckAns, LinkADRReq */
     "60905E01268011000199AABBCCDDEE01020304",                 /* 26015E90 */
+    "A308E2197C41F088550A1B2C3D4E5F",                         /* reserved bits set: noise, or not LoRaWAN */
 };
 static const char *const SIM_LW_UP[] = {
     "40D0770B26802A010A6F13B8C49920E1447A3355",               /* 260B77D0, port 10 */
     "000100000000C0FEFF039FC0FFFEC0FEFF4D2AA1B2C3D4",         /* a join request */
-    "40905E012682100002 02 AABBCCDD 55667788",                /* 26015E90, LinkCheckReq */
+    "40905E0126811000 02 02 AABBCCDD 55667788",               /* 26015E90, LinkCheckReq */
 };
 
 static uint16_t hex_bytes(const char *hex, uint8_t *out)

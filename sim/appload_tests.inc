@@ -529,6 +529,95 @@ static void appload_wmbus(void)
                                           strcmp(os_chip_foreground(OS_CHIP_LORA), "wmbus") != 0);
     step("wmbus: no timer of its own left", appload_app_timers() == 0);
 }
+/* LoRaWAN, built from apps/lorawan, on the LR2021 and radio_sim.c's frames:
+ * the networks' replies first, then the devices, which it is told to listen
+ * to. */
+static void appload_lorawan_devices(void)
+{
+    step("lorawan: what to listen to", sg_click("Replies " LV_SYMBOL_DOWN) &&
+        sg_contains(lv_layer_top(), "869.525 MHz") && sg_contains(lv_layer_top(), "868.1, 868.3 and 868.5 MHz"));
+    settle(30);
+    appload_shot("lorawan-what");
+    step("lorawan: the devices", sg_click("What devices send") && sg_click("Close"));
+    settle(30);
+    step("lorawan: on their first channel",
+        !os_modal_is_open() && wmbus_shows("868.1 MHz · SF7 to SF10", 300));
+    step("lorawan: a device sends", wmbus_shows("26 0B 77 D0", 3000));
+    step("lorawan: a device asks to join", wmbus_shows("Device joining", 3000) &&
+        sg_contains(lv_screen_active(), "DevEUI …9F 03"));
+    appload_shot("lorawan-devices");
+    step("lorawan: the join's identifiers", sg_click("Device joining") &&
+        wmbus_shows("FF FE C0 FE FF C0 9F 03", 120) && sg_contains(lv_screen_active(), "FF FE C0 00 00 00 00 01"));
+    os_view_pop();
+    settle(60);
+    step("lorawan: one heard both ways", sg_click("26 01 5E 90") && wmbus_shows("Last reply", 3000) &&
+        wmbus_shows("Last sending", 3000) && sg_contains(lv_screen_active(), "LinkCheckReq"));
+    appload_shot("lorawan-both");
+    os_view_pop();
+    settle(60);
+
+    step("lorawan: only the joins", sg_click("Filter") && wmbus_chip("Joins") && sg_click("Close"));
+    settle(60);
+    step("lorawan: the others are gone, and counted", !os_modal_is_open() &&
+        !sg_find(lv_screen_active(), "26 01 1A 2B") && wmbus_shows("1 of 7 devices", 120));
+    step("lorawan: of one network, none", sg_click("Joins") && wmbus_chip("Netmore") && sg_click("Close"));
+    settle(60);
+    step("lorawan: and it says so", wmbus_shows("No device passes the filter", 120) && sg_click("Show all"));
+    settle(60);
+    step("lorawan: by address", sg_click("Sort") && sg_click("Address"));
+    settle(60);
+    lv_obj_t *first = sg_find(lv_screen_active(), "00 3B 90 05");
+    lv_obj_t *last = sg_find(lv_screen_active(), "E0 04 4C 71");
+    lv_area_t a = {0};
+    lv_area_t b = {0};
+    if (first && last) {
+        lv_obj_get_coords(first, &a);
+        lv_obj_get_coords(last, &b);
+    }
+    step("lorawan: the addresses go up", first && last && a.y1 < b.y1);
+}
+static void appload_lorawan(void)
+{
+    setenv("AETHER_SIM_RF_MS", "150", 1);
+    os_app_open("lorawan");
+    settle(60);
+    step("lorawan opens", !strcmp(os_app_current(), "lorawan"));
+    step("lorawan: the LR2021 listens and holds the chip",
+        wmbus_shows("LR2021 · 869.525 MHz · SF9 to SF12", 300) && os_chip_foreground(OS_CHIP_LORA) &&
+            !strcmp(os_chip_foreground(OS_CHIP_LORA), "lorawan"));
+    step("lorawan: a device the network answers, and whose network", wmbus_shows("26 01 1A 2B", 3000) &&
+        wmbus_shows("The Things Network · ", 120) && wmbus_shows("Netmore · ", 3000) &&
+        wmbus_shows("Private network · ", 3000));
+    step("lorawan: what is not a sound frame is doubtful",
+        wmbus_shows("7C 19 E2 08", 3000) && sg_contains(lv_screen_active(), "Doubtful"));
+    appload_shot("lorawan");
+    step("lorawan: a device opens", sg_click("00 3B 90 05") && wmbus_shows("Last reply", 120));
+    step("lorawan: the network's orders", sg_contains(lv_screen_active(), "3 gateways, margin 12 dB") &&
+        sg_contains(lv_screen_active(), "Switch to SF7, 16 dBm") && sg_find(lv_screen_active(), "1792"));
+    appload_shot("lorawan-device");
+    os_view_pop();
+    settle(60);
+    step("lorawan: the frames", sg_click("Frames") && wmbus_shows("60 05 90 3B 00 88 00 07 02 0C 03", 3000) &&
+        wmbus_shows("no CRC", 3000));
+    appload_shot("lorawan-frames");
+    step("lorawan: back to the devices", sg_click("Devices"));
+    settle(60);
+    appload_lorawan_devices();
+
+    os_app_home();
+    settle(60);
+    step("lorawan: the chip is let go", !os_chip_foreground(OS_CHIP_LORA) ||
+                                            strcmp(os_chip_foreground(OS_CHIP_LORA), "lorawan") != 0);
+    step("lorawan: no timer of its own left", appload_app_timers() == 0);
+    setenv("AETHER_SIM_RF_MS", "600000", 1);
+    os_app_open("lorawan");
+    step("lorawan: opened again, what it listens to and the order are kept, and no device is",
+        wmbus_shows("868.1 MHz", 300) && sg_find(lv_screen_active(), "Sendings " LV_SYMBOL_DOWN) &&
+            !sg_find(lv_screen_active(), "00 3B 90 05"));
+    os_app_home();
+    settle(60);
+    unsetenv("AETHER_SIM_RF_MS");
+}
 
 /* --- text input --------------------------------------------------------- */
 
@@ -796,7 +885,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("thirteen apps registered from the card", os_appload_count() == 13);
+    step("fourteen apps registered from the card", os_appload_count() == 14);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -898,6 +987,7 @@ static int run_appload_test(void)
     appload_store();
     appload_walkie();
     appload_wmbus();
+    appload_lorawan();
     appload_points(top);
 
     os_ui_set_rotation_mode(90);
