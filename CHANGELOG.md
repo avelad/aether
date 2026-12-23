@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.7.0](https://github.com/avelad/aether/compare/aether-v1.6.0...aether-v1.7.0) (2026-12-23)
+
+
+### Features
+
+* **aprs:** add the APRS receiver external app ([#90](https://github.com/avelad/aether/issues/90)) ([2640015](https://github.com/avelad/aether/commit/2640015bf0dfe7c164033ad2f08535ba0860cab4))
+* **cheatsheets:** pin the column headings while a table scrolls ([#89](https://github.com/avelad/aether/issues/89)) ([83cafdb](https://github.com/avelad/aether/commit/83cafdb8cd7d1b57706f609123cc5b18e84facce))
+* **drones:** add the DJI drone detector app, and API 1.6 ([#86](https://github.com/avelad/aether/issues/86)) ([36fa05f](https://github.com/avelad/aether/commit/36fa05f583e1c5c3d2196e6a8d9c97e8aa7d4a43))
+* **lorawan:** add the LoRaWAN monitor external app ([#84](https://github.com/avelad/aether/issues/84)) ([efc2c8d](https://github.com/avelad/aether/commit/efc2c8d0025ecaaeb7bd1243b0215890e0c8cca8))
+
+
+### Bug fixes
+
+* **launcher:** cap Home at 4x7 upright and page the rest ([#85](https://github.com/avelad/aether/issues/85)) ([b9b2e0d](https://github.com/avelad/aether/commit/b9b2e0d63d0f250fb8e956bf0f8a7fd3b902659c))
+* **radio:** keep SPI transfers alive when DMA memory runs out ([#93](https://github.com/avelad/aether/issues/93)) ([1e2bce2](https://github.com/avelad/aether/commit/1e2bce29440790649a43dbbdca585b681cfecccf))
+
 ## [1.6.0](https://github.com/avelad/aether/compare/aether-v1.5.0...aether-v1.6.0) (2026-12-23)
 
 
