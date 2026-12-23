@@ -11,11 +11,12 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--sim', type=Path, default=ROOT / 'sim/build/aether_sim')
 parser.add_argument('--shots', type=Path, help='Keep BMP snapshots in this directory')
+parser.add_argument('--panel', choices=('tft', 'amoled'), help='Run one panel only')
 args = parser.parse_args()
 sim = args.sim.resolve()
 if not sim.is_file():
     parser.error('Build the simulator first: cmake --build sim/build -j8')
-for panel in ('tft', 'amoled'):
+for panel in ((args.panel,) if args.panel else ('tft', 'amoled')):
     with tempfile.TemporaryDirectory(prefix=f'aether-launcher-{panel}-') as folder:
         work = Path(folder)
         (work / 'sdcard').mkdir()
