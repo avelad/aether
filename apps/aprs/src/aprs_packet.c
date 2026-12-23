@@ -884,7 +884,7 @@ bool aprs_parse(const uint8_t *raw, size_t len, aprs_packet_t *out)
     }
     const char *info;
     size_t n;
-    char dest[APRS_CALL_LEN];
+    char dest[APRS_CALL_LEN] = "";
     if (!header((const char *)raw + 3, len - 3, out->from, dest, out->relay, &info, &n)) {
         return false;
     }
