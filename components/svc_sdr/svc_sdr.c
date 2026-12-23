@@ -49,7 +49,7 @@ static volatile svc_sdr_state_t s_state;
 static volatile bool s_stop;
 static volatile bool s_task;
 
-static uint32_t s_freqs[BOARD_SPECTRUM_STEPS_MAX];
+EXT_RAM_BSS_ATTR static uint32_t s_freqs[BOARD_SPECTRUM_STEPS_MAX];
 static uint16_t s_n;
 static view_def_t s_view;
 static uint8_t s_gain;
@@ -58,11 +58,11 @@ static uint8_t s_row_sweeps;
 static uint32_t s_hop[MAX_HOPS];
 static uint16_t s_hops;
 
-static spec_acc_t s_acc;
+EXT_RAM_BSS_ATTR static spec_acc_t s_acc;
 EXT_RAM_BSS_ATTR static int8_t s_rows[SPEC_ROWS * SPEC_STEPS_MAX];
 EXT_RAM_BSS_ATTR static int16_t s_iq[2 * RID_LINK_SDR_SAMPLES_MAX];
 EXT_RAM_BSS_ATTR static float s_psd[SDR_DSP_NFFT];
-static float s_db[BOARD_SPECTRUM_STEPS_MAX];
+EXT_RAM_BSS_ATTR static float s_db[BOARD_SPECTRUM_STEPS_MAX];
 static bool s_filled[BOARD_SPECTRUM_STEPS_MAX];
 static uint16_t s_rate_x10, s_step_us;
 static svc_sdr_info_t s_info;

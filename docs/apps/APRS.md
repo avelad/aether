@@ -125,13 +125,9 @@ same time:
 
 With no satellites indoors, the distances were only seen in the simulator.
 
-On the SX1262 board the firmware stopped once, 14 s after the app opened, and
-started again. Its SPI driver found no internal DMA memory for a transfer of a
-few bytes and read through a null pointer (`setup_priv_desc()` of ESP-IDF,
-from `sx_poll()`). That board has about 8.5 KB of that memory free on Home,
-and has been down to 1.5 KB, before any app opens; with this one open, 7.6 KB,
-and 1 to 3 KB less for an instant while it saves. Any app that receives with
-the SX1262 is exposed to it.
+Saving takes 1 to 3 KB of internal DMA memory for an instant. The radio does
+not depend on what is left: its transfers have a reserve of their own
+([ENGINEERING-NOTES.md](../ENGINEERING-NOTES.md)).
 
 ## 7. Tests
 

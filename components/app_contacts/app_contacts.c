@@ -378,12 +378,12 @@ static void show_list(void);
 
 /* --- the editor ----------------------------------------------------------- */
 
-static vcard_t s_edit;          /* what is being edited, before it is kept */
+EXT_RAM_BSS_ATTR static vcard_t s_edit;          /* what is being edited, before it is kept */
 static bool s_edit_is_new;
 /* A contact read from a code, waiting for the app to open on it. The editor
  * says where it came from, warns when it is somebody already in the book, and
  * a save lands on the new contact rather than on the list. */
-static vcard_t s_pending;
+EXT_RAM_BSS_ATTR static vcard_t s_pending;
 static bool s_pending_set;
 static bool s_from_code;
 static int s_dup = -1;       /* who in the book it matches, or -1 */

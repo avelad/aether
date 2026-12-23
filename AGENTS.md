@@ -277,6 +277,11 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   **Never lower `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL`** to get past it (it is LILYGO's
   measured figure for SDIO DMA + crypto); move cold tables out with
   `main/aether_extram.lf` instead.
+- **ESP-IDF allocates a DMA bounce buffer on nearly every SPI transfer, and
+  panics when it cannot** (`uninstall_priv_desc()` copies from NULL). Radio
+  transfers are safe because `components/radio_bus/radio_spi.c` serves them from
+  a reserve: reach a radio only through `spi_device_polling_transmit()` (what
+  `HardwareSpi` uses), never `spi_device_transmit()` or a queue.
 - **Old and new co-processors must both speak `rid_link`.** A P4 carrying a new C6/C5
   image still has to talk to the old one long enough to push it; a link change that
   only the new side understands is a dead link mid-update.
