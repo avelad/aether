@@ -177,7 +177,9 @@ static void operate(files_job_t *job, files_result_t *result)
 /* The worker's stack is in PSRAM, and a task whose stack is there must never
  * reach the flash: ESP-IDF turns the cache off for a flash operation and
  * asserts that the stack is in internal RAM. /store is littlefs on the flash,
- * so this worker serves the card and nothing else. */
+ * so this worker serves the card and nothing else. Listings and previews are
+ * checked here; an operation carries no `path`, and operate() checks each of
+ * its sources and targets with file_ops_card_path() instead. */
 static bool on_card(const char *path)
 {
     const size_t n = sizeof OS_SD_ROOT - 1;
@@ -208,7 +210,7 @@ static void worker(void *arg)
             strlcpy(result.path, job->path, sizeof result.path);
             if (stale(job)) {
                 result.error = ECANCELED;
-            } else if (!on_card(job->path)) {
+            } else if (job->kind != FILES_OPERATION && !on_card(job->path)) {
                 result.error = EACCES;
             } else if (!board_sd_mounted()) {
                 result.error = ENODEV;
