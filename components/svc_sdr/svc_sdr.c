@@ -10,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "os_svc.h"
 #include "os_update.h"
 #include "rid_link.h"
 #include "sdr_dsp.h"
@@ -18,7 +19,6 @@
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #include "coproc.h"
-#include "os_svc.h"
 #include "svc_scan.h"
 #endif
 
@@ -185,6 +185,12 @@ static bool s_borrowed;
  * not. The long mode is the first MODE_SET after a power cycle (rid_link.h). */
 static svc_sdr_state_t enter_mode(bool long_mode)
 {
+    /* The Wi-Fi switch is off by now (svc_sdr_iq_claim, svc_sdr_start), but its
+     * station takes up to about a second to leave, and the link it holds
+     * until then is not one to borrow: it would go with the station. */
+    for (int waited = 0; svc_scan_link_lent() && waited < 5000; waited += 20) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
     s_borrowed = svc_scan_link_borrow(5000);
     if (!s_borrowed) {
         return SVC_SDR_FAILED;
@@ -520,11 +526,9 @@ bool svc_sdr_iq_claim(void)
     if (!svc_sdr_supported() || s_task || s_iq_held) {
         return false;
     }
-#ifdef ESP_PLATFORM
     if (os_radio_on(OS_RADIO_WIFI)) {
         return false;
     }
-#endif
     s_iq_held = true;
     return true;
 }

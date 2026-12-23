@@ -128,6 +128,11 @@ static bool launcher_test_geometry(int rotation)
                 ok &= rows == 3;
             }
         }
+        /* Upright every page but the last is a full 4 x 7, and none has more. */
+        if (rotation == 0 || rotation == 180) {
+            const int left = expected - (int)p * 28;
+            ok &= (int)lv_obj_get_child_count(page) == LV_MIN(left, 28) && rows <= 7;
+        }
     }
     printf("launcher: lang=%d rotation=%d apps=%d pages=%u\n", os_i18n_lang(), rotation, seen,
         (unsigned)lv_obj_get_child_count(pager));
@@ -321,7 +326,41 @@ static int run_launcher_test(void)
     settle(80);
     step("reset restores shipped order and preserves background",
         lv_obj_get_index(launcher_test_tile("maps")) == 0 && app_launcher_bg() == 0x14243a);
-    for (int i = 0; i < LAUNCHER_EXTRA; ++i) {
+    /* Filling the 4 x 7 page and installing one more adds a page by itself. */
+    int extra = 0;
+    for (; tiles + extra <= 28 && extra < LAUNCHER_EXTRA; ++extra) {
+        const int before = tiles + extra;
+        snprintf(launcher_extra_ids[extra], sizeof launcher_extra_ids[extra], "home-extra-%d", extra);
+        launcher_extra[extra] =
+            (os_app_t){.id = launcher_extra_ids[extra], .name = launcher_extra_name, .icon = LV_SYMBOL_PLUS};
+        os_app_register(&launcher_extra[extra]);
+        os_app_reload();
+        settle(80);
+        step("a new app opens a second page only when the first is full",
+            (int)lv_obj_get_child_count(launcher_test_pager()) == (before < 28 ? 1 : 2) &&
+                launcher_test_geometry(0));
+    }
+    if (extra > 0) {
+        lv_obj_t *grown = launcher_test_pager();
+        lv_obj_t *second = lv_obj_get_child(grown, 1);
+        step("the app past the 28th is alone at the top of page two",
+            second && lv_obj_get_child_count(second) == 1 &&
+                lv_obj_get_y(lv_obj_get_child(second, 0)) ==
+                    lv_obj_get_y(lv_obj_get_child(lv_obj_get_child(grown, 0), 0)));
+        if (getenv("AETHER_HOME_SHOTS")) {
+            char file[512];
+            for (int p = 0; p < 2; ++p) {
+                lv_obj_scroll_to_view(lv_obj_get_child(grown, p), LV_ANIM_OFF);
+                settle(60);
+                snprintf(file, sizeof file, "%s/home-%s-installed-page%d.bmp", getenv("AETHER_HOME_SHOTS"),
+                    getenv("AETHER_PANEL") ? getenv("AETHER_PANEL") : "panel", p + 1);
+                lv_obj_invalidate(lv_screen_active());
+                lv_refr_now(NULL);
+                step("installed snapshot written", os_ui_sim_screenshot(file));
+            }
+        }
+    }
+    for (int i = extra; i < LAUNCHER_EXTRA; ++i) {
         snprintf(launcher_extra_ids[i], sizeof launcher_extra_ids[i], "home-extra-%d", i);
         launcher_extra[i] =
             (os_app_t){.id = launcher_extra_ids[i], .name = launcher_extra_name, .icon = LV_SYMBOL_PLUS};

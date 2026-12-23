@@ -188,7 +188,7 @@ import only the names in `sdk/api_symbols.csv`. That table is the contract:
 build time and refuses a table that is out of order, repeats a name, or names a
 `since` newer than `AETHER_API_MAJOR.MINOR`.
 
-The API is **1.5**, 309 names: LVGL, the C library subset an app needs,
+The API is **1.6**, 311 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, its data files (§11), NVS under its own id,
 `os_notify_post`, the wake lock, the board queries behind §6, receiving with
 the radios, text entry, the position, points on Maps, the clock and the
@@ -206,7 +206,8 @@ from the touch keyboard and the accessory ([APPS-SDK §3](../APPS-SDK.md)). 1.5
 added LoRa receive to `os_rf.h`, with no new name (RADIO §7), and
 `os_location.h` (`os_location_start`, `_stop`, `_get`), `os_map.h`
 (`os_map_put`, `_open`, `_opened`, §12) and `os_time.h` (`os_time_now`,
-`_is_set`, `_stamp`). A minor version
+`_is_set`, `_stamp`). 1.6 added `os_rf_wifi_on` and `os_rf_wifi_off` for the
+radio that IQ and the Wi-Fi share (RADIO §5). A minor version
 adds names; a major one may remove or change them. The rules, and the CI check
 that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
 

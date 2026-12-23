@@ -589,6 +589,14 @@ bool svc_scan_link_borrow(uint32_t timeout_ms)
     return true;
 }
 
+bool svc_scan_link_lent(void)
+{
+    portENTER_CRITICAL(&s_lend_lock);
+    const bool lent = s_lends > 0;
+    portEXIT_CRITICAL(&s_lend_lock);
+    return lent;
+}
+
 void svc_scan_link_return(void)
 {
     portENTER_CRITICAL(&s_lend_lock);
@@ -767,6 +775,10 @@ bool svc_scan_link_borrow(uint32_t timeout_ms)
 {
     (void)timeout_ms;
     return true;
+}
+bool svc_scan_link_lent(void)
+{
+    return false;
 }
 void svc_scan_link_return(void)
 {

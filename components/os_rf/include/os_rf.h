@@ -1,5 +1,5 @@
 /*
- * os_rf -- receiving with the board's radios, for apps (API 1.5).
+ * os_rf -- receiving with the board's radios, for apps (API 1.6).
  *
  * An app opens a session on a radio, one per radio and as many radios as
  * the board has at once. It describes the signal, not the chip: a
@@ -19,7 +19,7 @@
  * raw complex baseband, at once or at times on the co-processor's clock, for
  * an app to do its own signal processing. While an IQ session is open the
  * co-processor does nothing else -- no Remote ID, no Bluetooth scan -- and it
- * does not open while the Wi-Fi station is on.
+ * does not open while the Wi-Fi station is on (os_rf_wifi_off()).
  *
  * PULSES is the demodulated signal as the time it spends at each
  * level: OOK carrier on and off, or the FSK tone, as runs of microseconds,
@@ -269,6 +269,14 @@ os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t freq_hz);
  * about 25-45 ms to read out, so bursts closer together than that are lost
  * too. OS_RF_E_MODE on a session that is not IQ. */
 os_rf_err_t os_rf_iq_at(os_rf_session_t *s, uint32_t iq_t);
+/* IQ (API 1.6): the Wi-Fi connection is on, so an IQ session does not open
+ * (OS_RF_E_BUSY). */
+bool os_rf_wifi_on(void);
+/* IQ (API 1.6): the Wi-Fi switch, off, for a button that says so: it is the
+ * person's own setting, it ends what the network was being used for, and only
+ * they turn it on again. A session can be opened at once and waits for the
+ * station to leave, about a second. From the LVGL task. */
+void os_rf_wifi_off(void);
 /* Stops, gives the radio back and frees the ring; records not read are lost.
  * Waits for the radio task, a few milliseconds. NULL is ignored. */
 void os_rf_close(os_rf_session_t *s);

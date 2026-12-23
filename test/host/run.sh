@@ -290,6 +290,19 @@ for t in garbage empty weak deaf clock lte25 lte50 lte100 nr scan slow fast move
 done
 for p in $cells_pids; do wait "$p"; done
 
+# The Drone Detector's receiver against invented drones: a transmitter written
+# from the published description, on a co-processor with virtual time.
+DR=apps/drones/src
+cc -std=gnu11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined -fno-sanitize-recover=all \
+   -I test/host -I test/host/cells_stubs -I components/os_rf/include -I $DR \
+   test/host/test_drones.c test/host/drones_air.c $DR/dr_rx.c $DR/dr_code.c $DR/dr_dsp.c \
+   $DR/dr_msg.c $DR/dr_track.c -o /tmp/aether_drones_test -lm
+drones_pids=
+for t in code frames noise messages new old takeoff several session slow; do
+   /tmp/aether_drones_test $t & drones_pids="$drones_pids $!"
+done
+for p in $drones_pids; do wait "$p"; done
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \

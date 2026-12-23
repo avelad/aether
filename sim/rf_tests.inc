@@ -275,6 +275,12 @@ static int run_rf_test(void)
     step("PACKET is not its mode", os_rf_open(idx, &bad, &s) == OS_RF_E_MODE);
 
     static int16_t iq[2 * 16384];
+    const bool wifi_was = os_radio_on(OS_RADIO_WIFI);
+    os_radio_set(OS_RADIO_WIFI, true);
+    step("no IQ session while the Wi-Fi is on",
+        os_rf_wifi_on() && os_rf_open(idx, &q, &s) == OS_RF_E_BUSY && !s);
+    os_rf_wifi_off();
+    step("os_rf_wifi_off turns the switch off", !os_radio_on(OS_RADIO_WIFI) && !os_rf_wifi_on());
     step("an IQ session opens", os_rf_open(idx, &q, &s) == OS_RF_OK && s);
     step("a second is refused", os_rf_open(idx, &q, &t) == OS_RF_E_BUSY);
     step("and so is the sweep while it is open", !svc_sdr_start((const uint32_t[]){2400000000u}, 1,
@@ -349,6 +355,7 @@ static int run_rf_test(void)
     step("and the next burst says how many", iq_lost > 0);
     os_rf_stats(s, &iq_st);
     os_rf_close(s);
+    os_radio_set(OS_RADIO_WIFI, wifi_was);
     step("the sweep may start again", svc_sdr_start((const uint32_t[]){2400000000u}, 1, SVC_SDR_VIEW_10, 60, 1));
     svc_sdr_stop();
 

@@ -3,7 +3,8 @@
 `os_rf.h` lets an app receive with the board's sub-GHz radios -- the LoRa
 chip (LR2021 or V1's SX1262) and the keyboard accessory's CC1101 -- and with
 the co-processor's own Wi-Fi receiver. It is part of the app API from **1.2**
-(**1.3** for IQ and PULSES, **1.5** for LORA, [APPS-SDK §6](APPS-SDK.md)), and the
+(**1.3** for IQ and PULSES, **1.5** for LORA, **1.6** for `os_rf_wifi_off()`,
+[APPS-SDK §6](APPS-SDK.md)), and the
 built-in firmware uses the same calls. PULSES adds no names, so it brought no
 new version: a firmware has it when `os_rf_info()` lists `OS_RF_PULSES` in
 `modes`, and one without it refuses the mode with `OS_RF_E_MODE`. It receives only; nothing here
@@ -238,7 +239,10 @@ os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_IQ,
 - **While a session is open the co-processor does nothing else**: no
   Remote ID, no Bluetooth scan, and Espectro's co-processor source cannot
   start. It does not open (`OS_RF_E_BUSY`) while the Wi-Fi station is on or
-  the sweep runs. A co-processor pinned to an image without the long mode
+  the sweep runs. An app that finds `os_rf_wifi_on()` can offer a button that
+  calls `os_rf_wifi_off()` (API 1.6): it is the system's Wi-Fi switch, so it
+  stays off until the person turns it on again. The session may be opened right
+  after; it waits for the station to leave the link. A co-processor pinned to an image without the long mode
   stops the session with `OS_RF_E_SAMPLES` (more than 4092) or `_MODE` (a
   period).
 - **The ring holds bursts**: four by default, `ring_bytes` / (4 ×
