@@ -150,6 +150,13 @@ static void area_fit(const mesh_wp_t *w)
         west = w->box_only ? w->box.west / 1e7 : fmin(west, w->box.west / 1e7);
         east = w->box_only ? w->box.east / 1e7 : fmax(east, w->box.east / 1e7);
     }
+    bounds_fit(south, north, west, east, 18);
+}
+
+/* Centres and zooms, no closer than max_zoom, so that a box fits in the part
+ * of the map the card leaves free. */
+static void bounds_fit(double south, double north, double west, double east, int max_zoom)
+{
     s_lat = fmax(-85.0511, fmin(85.0511, (south + north) / 2));
     s_lon = remainder((west + east) / 2, 360);
     lv_area_t space = {
@@ -170,7 +177,7 @@ static void area_fit(const mesh_wp_t *w)
     }
     const int width = lv_area_get_width(&visible);
     const int height = lv_area_get_height(&visible);
-    for (int zoom = 18; zoom >= 1; zoom--) {
+    for (int zoom = max_zoom; zoom >= 1; zoom--) {
         const double dx = (east - west) / 360 * (1 << zoom) * TILE_PX;
         const double dy =
             fabs(lat_to_tiley(fmin(85.0511, north), zoom) - lat_to_tiley(fmax(-85.0511, south), zoom)) *

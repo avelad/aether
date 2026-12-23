@@ -98,6 +98,9 @@ void svc_gnss_set_enabled(bool on);
 
 /* Apps hold the receiver while they need a fix. */
 void svc_gnss_acquire(void);
+#ifdef AETHER_SIM
+int svc_gnss_sim_holds(void); /* for tests: how many hold it now */
+#endif
 void svc_gnss_release(void);
 
 /* Receiver configuration, persisted and re-applied on every power-up. */

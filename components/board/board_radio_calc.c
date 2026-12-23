@@ -22,7 +22,12 @@
  * or FSK. The LR2021 slices its OOK envelope on its own CPU at 125 kS/s (8 us
  * a sample); the SX1262 has no OOK demodulator and its envelope is its RSSI,
  * read by the P4 every ~83 us (board_sx1262_ook.cpp). Neither has a pin with
- * an FSK bit on it, so they take OOK only. */
+ * an FSK bit on it, so they take OOK only.
+ *
+ * LORA: SF5 to SF12 on both chips. The LR2021 has a main detector and three
+ * side ones on the same bandwidth. The bandwidths are the ones the two chips
+ * share, and the SX1262's narrower four. */
+#define LORA_SFS 0x1FE0u /* SF5..SF12 */
 static const board_radio_caps_t kLr2021 = {
     .name = "LR2021",
     .band_count = 1,
@@ -42,6 +47,10 @@ static const board_radio_caps_t kLr2021 = {
     .on_accessory = false,
     .pulse_mods = (1u << BOARD_RADIO_PULSE_OOK),
     .pulse_res_us = 8u,
+    .lora_sfs = LORA_SFS,
+    .lora_sf_count = 4u,
+    .lora_bw_count = 6u,
+    .lora_bw_hz = {31250u, 41670u, 62500u, 125000u, 250000u, 500000u},
 };
 
 static const board_radio_caps_t kSx1262 = {
@@ -63,6 +72,10 @@ static const board_radio_caps_t kSx1262 = {
     .on_accessory = false,
     .pulse_mods = (1u << BOARD_RADIO_PULSE_OOK),
     .pulse_res_us = 83u,
+    .lora_sfs = LORA_SFS,
+    .lora_sf_count = 1u,
+    .lora_bw_count = 10u,
+    .lora_bw_hz = {7810u, 10420u, 15630u, 20830u, 31250u, 41670u, 62500u, 125000u, 250000u, 500000u},
 };
 
 /* The CC1101's sync word is 16 bits (its 32-bit mode is the same word twice)
@@ -118,6 +131,52 @@ uint32_t board_radio_auto_bw(uint32_t bitrate, uint32_t deviation_hz)
     const uint64_t floor = carson + 14000u;
     const uint64_t bw = wide > floor ? wide : floor;
     return bw > UINT32_MAX ? UINT32_MAX : (uint32_t)bw;
+}
+
+/* --- LoRa -------------------------------------------------------------------- */
+
+bool board_radio_lora_ldro(uint8_t sf, uint32_t bw_hz)
+{
+    return bw_hz && ((uint64_t)1000000u << sf) / bw_hz > 16000u;
+}
+
+size_t board_radio_lora_sf_list(uint16_t mask, uint8_t out[8])
+{
+    size_t n = 0;
+    for (uint8_t sf = 0; sf < 16 && n < 8; sf++) {
+        if (mask & (1u << sf)) {
+            out[n++] = sf;
+        }
+    }
+    return n;
+}
+
+bool board_radio_lora_sfs_ok(const board_radio_caps_t *caps, uint16_t mask, uint32_t bw_hz)
+{
+    uint8_t sfs[8];
+    const size_t n = board_radio_lora_sf_list(mask, sfs);
+    if (n == 0 || (mask & ~(unsigned)caps->lora_sfs) || n > caps->lora_sf_count) {
+        return false;
+    }
+    if (n > 1 && sfs[n - 1] - sfs[0] > 4) {
+        return false;
+    }
+    return bw_hz < 500000u || n <= (sfs[0] >= 10 ? 2u : 3u);
+}
+
+uint8_t board_radio_lora_detector_sf(const uint8_t *sfs, size_t count, uint8_t detector)
+{
+    for (size_t i = 0; i < count; i++) {
+        if (detector & (1u << i)) {
+            return sfs[i];
+        }
+    }
+    return 0;
+}
+
+uint8_t board_radio_lora_lr_cr(uint8_t cr)
+{
+    return cr == 1u || cr == 2u || cr == 4u ? (uint8_t)(4u + cr) : 0u;
 }
 
 /* --- LR2021 ------------------------------------------------------------------ */

@@ -57,6 +57,11 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
    -I components/os_i18n/include -I sdk/include -I test/host/appload_stubs test/host/test_appload_manifest.c \
    components/os_appload/appload_manifest.c -o /tmp/aether_appload_manifest_test
 /tmp/aether_appload_manifest_test
+# An app's points on Maps: the file's bytes, damaged files, foreign text.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_appload \
+   -I components/os_appload/include test/host/test_appload_mapfile.c components/os_appload/appload_mapfile.c \
+   -lm -o /tmp/aether_appload_mapfile_test
+/tmp/aether_appload_mapfile_test
 # The file service's framing: COBS and CRC-32 reference vectors, the path rule.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_filesvc \
    test/host/test_filesvc_proto.c components/os_filesvc/filesvc_proto.c -o /tmp/aether_filesvc_proto_test

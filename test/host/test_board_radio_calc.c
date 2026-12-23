@@ -131,6 +131,29 @@ int main(void)
     CHECK_EQ("caps cc1101", board_radio_caps_of(BOARD_RADIO_CC1101, &caps), 1);
     CHECK_EQ("cc1101 sync", caps.sync_bits_max, 16);
 
+    /* LoRa. LDRO as Semtech's drivers have it: SF11 and SF12 at 125 kHz,
+     * SF12 at 250 kHz, none at 500 kHz. */
+    CHECK_EQ("ldro sf10 125k", board_radio_lora_ldro(10, 125000), 0);
+    CHECK_EQ("ldro sf11 125k", board_radio_lora_ldro(11, 125000), 1);
+    CHECK_EQ("ldro sf12 125k", board_radio_lora_ldro(12, 125000), 1);
+    CHECK_EQ("ldro sf11 250k", board_radio_lora_ldro(11, 250000), 0);
+    CHECK_EQ("ldro sf12 250k", board_radio_lora_ldro(12, 250000), 1);
+    CHECK_EQ("ldro sf12 500k", board_radio_lora_ldro(12, 500000), 0);
+    uint8_t sfs[8];
+    CHECK_EQ("sf list", board_radio_lora_sf_list((1u << 12) | (1u << 9) | (1u << 10), sfs), 3);
+    CHECK_EQ("sf list lowest first", sfs[0] == 9 && sfs[1] == 10 && sfs[2] == 12, 1);
+    /* The bits the LR2021 gave on air: 1 the main detector, 2, 4 and 8 the
+     * side ones. */
+    CHECK_EQ("detector main", board_radio_lora_detector_sf(sfs, 3, 0x01), 9);
+    CHECK_EQ("detector side 2", board_radio_lora_detector_sf(sfs, 3, 0x04), 12);
+    CHECK_EQ("detector none", board_radio_lora_detector_sf(sfs, 3, 0x08), 0);
+    /* Read on the board from an SX1262 sending 4/5, 4/6, 4/7, 4/8 in turn:
+     * the status said 1, 3, 3, 7. */
+    CHECK_EQ("rate 4/5", board_radio_lora_lr_cr(1), 5);
+    CHECK_EQ("rate 4/6 after 4/5", board_radio_lora_lr_cr(3), 0);
+    CHECK_EQ("rate after all", board_radio_lora_lr_cr(7), 0);
+    CHECK_EQ("rate 4/8 alone", board_radio_lora_lr_cr(4), 8);
+
     if (s_fail) {
         printf("board_radio_calc: %d failed\n", s_fail);
         return 1;

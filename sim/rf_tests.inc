@@ -111,6 +111,29 @@ static int run_rf_test(void)
     os_rf_close(s);
     unsetenv("AETHER_SIM_RF_MS");
 
+    /* LORA (API 1.5): LoRaWAN's RX2 as its gateways send it, on four
+     * spreading factors at once. */
+    setenv("AETHER_SIM_RF_MS", "30", 1);
+    step("the LR2021 does LoRa, four spreading factors at once",
+        rf_test_find(OS_RF_CHIP_LR2021, &idx, &info) && (info.modes & OS_RF_LORA) && info.lora_sf_count == 4);
+    os_rf_cfg_t l = {.size = sizeof l, .mode = OS_RF_LORA, .freq_hz = 869525000u, .sync = {0x34}, .sync_bits = 8,
+                     .lora_sfs = 0xFu << 9, .lora_invert_iq = 1};
+    step("a LoRa session opens", os_rf_open(idx, &l, &s) == OS_RF_OK && s);
+    uint16_t heard = 0;
+    bool whole = true;
+    for (int n = 0; n < 12 && rf_test_next(s, &rec, buf, sizeof buf, 1000); n++) {
+        heard |= (uint16_t)(1u << rec.lora_sf);
+        whole = whole && rec.type == OS_RF_REC_LORA && rec.bytes > 11 && buf[0] == 0x60 && rec.lora_cr == 5 &&
+                rec.lora_crc == 0 && rec.rssi_x2 < 0;
+    }
+    step("downlinks come whole, without a CRC", whole);
+    step("in every spreading factor asked for", heard == l.lora_sfs);
+    os_rf_stats_t ls = {.size = sizeof ls};
+    os_rf_stats(s, &ls);
+    step("a packet with a bad CRC is counted, not handed over", ls.bad > 0);
+    os_rf_close(s);
+    unsetenv("AETHER_SIM_RF_MS");
+
     /* V1's SX1262 with the keyboard's CC1101: two radios, a session on each
      * at once, wM-Bus decoded by the firmware on both. */
     setenv("AETHER_SIM_LORA", "sx1262", 1);
@@ -118,6 +141,7 @@ static int run_rf_test(void)
     int cc = -1;
     os_rf_info_t cc_info;
     step("the SX1262 is listed", rf_test_find(OS_RF_CHIP_SX1262, &idx, &info));
+    step("four spreading factors at once are too many for it", os_rf_open(idx, &l, &s) == OS_RF_E_SF && !s);
     step("and the CC1101", rf_test_find(OS_RF_CHIP_CC1101, &cc, &cc_info));
     step("both take T1 and C1 at once",
         (info.modes & OS_RF_FRAME) && (info.wmbus_modes & (1u << OS_RF_WMBUS_T1C1)) &&

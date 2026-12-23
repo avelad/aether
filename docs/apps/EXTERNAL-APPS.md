@@ -73,6 +73,7 @@ the tile shows the microSD symbol.
 | `color` | no | Tile colour, `"#rrggbb"` |
 | `category` | no | The store's shelf: one id from `sdk/categories.txt` (`games`, `utilities`, `radio`, `nfc`, `infrared`, `media`). The list grows by adding ids and never renames one; `pack` refuses an id not in it, and a store that does not know an id shows it as it is |
 | `requires` | no | Capabilities, all needed (§6); at most 8 |
+| `uses` | no | Capabilities the app does more with but opens without (§6, API 1.5); at most 8 |
 
 Unknown keys are skipped, so a newer manifest still reads. The reader is
 `appload_manifest.c` (no allocation, UTF-8 from `\u` escapes, surrogate pairs
@@ -187,10 +188,11 @@ import only the names in `sdk/api_symbols.csv`. That table is the contract:
 build time and refuses a table that is out of order, repeats a name, or names a
 `since` newer than `AETHER_API_MAJOR.MINOR`.
 
-The API is **1.4**, 300 names: LVGL, the C library subset an app needs,
+The API is **1.5**, 309 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, its data files (§11), NVS under its own id,
 `os_notify_post`, the wake lock, the board queries behind §6, receiving with
-the radios, text entry and the compiler's arithmetic helpers. 1.1 added
+the radios, text entry, the position, points on Maps, the clock and the
+compiler's arithmetic helpers. 1.1 added
 `os_appdata_write`, `_read`, `_remove` and `_path`,
 `lv_obj_set_gesture_bubble` (a board an app swipes on must keep the shade's
 gesture, APP-PATTERN §4) and `aether_display_48`. 1.2 added `os_rf.h`:
@@ -200,7 +202,11 @@ packets and wM-Bus frames from the sub-GHz radios ([RADIO.md](../RADIO.md)).
 `os_input.h`: `os_input_bind`, `_bind_multiline`, `_bind_number`,
 `_set_autocap`, `_focus` and `_hide`, with `lv_textarea_set_one_line`,
 `_set_max_length` and `_set_placeholder_text`, so an app's field takes text
-from the touch keyboard and the accessory ([APPS-SDK §3](../APPS-SDK.md)). A minor version
+from the touch keyboard and the accessory ([APPS-SDK §3](../APPS-SDK.md)). 1.5
+added LoRa receive to `os_rf.h`, with no new name (RADIO §7), and
+`os_location.h` (`os_location_start`, `_stop`, `_get`), `os_map.h`
+(`os_map_put`, `_open`, `_opened`, §12) and `os_time.h` (`os_time_now`,
+`_is_set`, `_stamp`). A minor version
 adds names; a major one may remove or change them. The rules, and the CI check
 that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
 
@@ -268,6 +274,11 @@ firmware does not know hides the app too, rather than letting it open on
 hardware nobody checked. `gps` and `internet` also set the tile's `needs_gps`
 and `needs_internet`, so it dims instead of vanishing while they are off.
 
+`uses` names what an app does more with and opens without: nothing is hidden or
+dimmed, and a name this firmware does not know is ignored. `gps` there sets
+`wants_gps`. Either list lets the app call `os_location_start()`, which refuses
+an app that names `gps` in neither.
+
 The shell reads them too (`os_appload_requires()`): Settings › Antennas lists,
 beside the built-in apps, every installed app that requires `lr2021`, `walkie`
 or `fft`, or `lora`, `radio`, `wmbus` or `pulses` on a board whose LoRa chip is the
@@ -316,7 +327,8 @@ outlives its screen resolve to wrappers that record it (`appload_track.c`):
 - objects created on the top and system layers;
 - open files and NVS handles;
 - wake locks;
-- an open `os_rf.h` session.
+- an open `os_rf.h` session;
+- the hold on the position (`os_location.h`).
 
 A field bound with `os_input.h` needs no wrapper: os_input drops a binding
 when its textarea is deleted, and closes the keyboard if that field was being
@@ -385,6 +397,8 @@ scratch card:
 - **cheatsheets**, as published;
 - **walkie**, with settings an older Walkie left in NVS;
 - **wmbus**, on the simulated LR2021 and its meters;
+- **points** (`test/apps/points`, never published), which uses the position,
+  puts points on Maps and listens to LoRa; `--points` runs its steps alone;
 
 and three packages of the probe:
 
@@ -416,7 +430,13 @@ It then checks, on both panels and in both orientations:
   resumes when it opens again;
 - that wM-Bus holds the LoRa chip while it listens, lists the simulated
   meters with their states, opens one to its readings, and lets the chip go
-  and leaves no timer when it closes.
+  and leaves no timer when it closes;
+- that Points opens with the location off and says so, gets the position once
+  it is on, and leaves no hold on the receiver when it closes without stopping
+  it; that its points are drawn on Maps with their row in Layers, the card's
+  text and its button back to the app; that 512 points draw, text that is not
+  UTF-8 is drawn as `?`, hiding the layer and an empty `os_map_put` take it off;
+  and that after a restart the layer is there with the app never opened.
 
 ## 10. Measured (V1)
 
@@ -428,6 +448,8 @@ It then checks, on both panels and in both orientations:
 | After repeated opens | Timer and task counts back to the baseline |
 | Crash while opening | A store to address 0: the board restarted, the app came back paused, and its screen offered Open anyway |
 | Walkie (47.5 KB ELF, 49.5 KB package) | Loaded in 78–82 ms; receives on the LR2021 with Meshtastic paused; three opens and closes left the internal heap unchanged and nothing to release |
+| `os_map_put()`, on the V1 with the LR2021 and the one with the SX1262 | 512 points in 88 and 96 ms, on the LVGL task |
+| An app's layer after a restart, app not opened | In Layers with its 5 points and their age; the point's card and its button back to the app |
 | Signed package (3.8 KB) | Loaded in 4 ms after its signature check; the tampered and the untrusted package each refused with its screen |
 
 ## 11. An app's data
@@ -472,3 +494,27 @@ format). The Store's uninstall offers to delete the data too, unchecked by
 default, and Settings → Storage counts the directory under App data. The web
 page's Apps tab removes only the app (its package, or its development
 directory); Files shows `appdata/` like any other directory.
+
+## 12. An app's points on Maps
+
+`os_map_put()` writes the app's layer to `/sdcard/appdata/<id>/.map` and Maps
+reads the layers of every installed app when it opens (`os_map_layers.h`), so
+nothing is held in memory between the two and a restart changes nothing. The
+name starts with a dot, which `os_appdata.h` refuses, so an app cannot write it
+by hand.
+
+- **The file** starts with `"AEMP"` and a version. The reader
+  (`appload_mapfile.c`) checks every length and coordinate and leaves the layer
+  out if one is wrong; text is cleaned to valid UTF-8 on the way in, so bytes
+  from the air cannot reach the font code.
+  `test/host/test_appload_mapfile.c` runs it on hand-laid files, every
+  truncation of one and text with broken sequences.
+- **The layer goes** with the app's data when that is deleted, and off the map
+  while the app is not on the card.
+- **Opening Maps closes the app.** `os_map_open()` returns first and the
+  firmware switches on the next LVGL pass: the app's code is unloaded, so it
+  cannot be on the stack. Back in Maps opens the app again, and so does the
+  card's button, which leaves the point's id for `os_map_opened()`.
+- **Drawing.** From zoom 9 a point is its symbol with its name; one that would
+  cover another symbol is a dot, and below that zoom all are. The point the
+  card is about is always whole and on top.

@@ -35,6 +35,7 @@
 #include "os_i18n.h"
 #include "os_notify.h"
 #include "os_appdata.h"
+#include "os_location.h"
 #include "os_storage.h"
 
 #include "aeapp.h"
@@ -413,6 +414,7 @@ static void proxy_destroy(void)
         if (s_run.root) {
             lv_obj_clean(s_run.root);
         }
+        os_location_stop();
         appload_leftovers_t left;
         appload_track_end(&left);
         if (left.tasks || left.timers || left.asyncs || left.objects || left.files || left.queues ||
@@ -633,7 +635,7 @@ static bool slots_grow(void)
 static void slot_caps(slot_t *s)
 {
     s->unknown_cap = false;
-    s->app.needs_gps = s->app.needs_internet = false;
+    s->app.needs_gps = s->app.wants_gps = s->app.needs_internet = false;
     for (int k = 0; k < s->m.requires_count; k++) {
         const char *cap = s->m.requires[k];
         if (!appload_cap_known(cap)) {
@@ -642,6 +644,10 @@ static void slot_caps(slot_t *s)
         }
         s->app.needs_gps |= strcmp(cap, "gps") == 0;
         s->app.needs_internet |= strcmp(cap, "internet") == 0;
+    }
+    /* A name this firmware does not know is nothing the app cannot do without. */
+    for (int k = 0; k < s->m.uses_count; k++) {
+        s->app.wants_gps |= !s->app.needs_gps && strcmp(s->m.uses[k], "gps") == 0;
     }
 }
 
@@ -944,6 +950,22 @@ bool os_appload_remove(const char *id)
 const char *appload_running_id(void)
 {
     return s_run.slot && s_run.app ? s_run.slot->m.id : NULL;
+}
+
+bool appload_running_uses(const char *cap)
+{
+    const slot_t *s = s_run.app ? s_run.slot : NULL;
+    for (int k = 0; s && k < s->m.requires_count; k++) {
+        if (strcmp(s->m.requires[k], cap) == 0) {
+            return true;
+        }
+    }
+    for (int k = 0; s && k < s->m.uses_count; k++) {
+        if (strcmp(s->m.uses[k], cap) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* The running app's path for `name`, or -1. */

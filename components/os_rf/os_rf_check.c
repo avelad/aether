@@ -13,7 +13,8 @@ void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *cap
     out->name = caps->name;
     /* Every radio here takes wM-Bus: the LR2021 one mode at a time on its
      * modem, the others both at once through the firmware's decoder. */
-    out->modes = OS_RF_PACKET | OS_RF_FRAME | (caps->pulse_mods ? (uint32_t)OS_RF_PULSES : 0u);
+    out->modes = OS_RF_PACKET | OS_RF_FRAME | (caps->pulse_mods ? (uint32_t)OS_RF_PULSES : 0u) |
+                 (caps->lora_sfs ? (uint32_t)OS_RF_LORA : 0u);
     out->mods = caps->mods;
     out->protocols = 1u << OS_RF_PROTO_WMBUS;
     out->wmbus_modes = (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) |
@@ -36,6 +37,12 @@ void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *cap
     out->os_chip = chip == BOARD_RADIO_CC1101 ? OS_CHIP_CC1101 : OS_CHIP_LORA;
     out->pulse_mods = caps->pulse_mods;
     out->pulse_res_us = caps->pulse_res_us;
+    out->lora_sfs = caps->lora_sfs;
+    out->lora_sf_count = caps->lora_sf_count;
+    out->lora_bw_count = caps->lora_bw_count;
+    for (uint8_t i = 0; i < caps->lora_bw_count && i < OS_RF_LORA_BWS_MAX; i++) {
+        out->lora_bw_hz[i] = caps->lora_bw_hz[i];
+    }
 }
 
 static bool in_band(const board_radio_caps_t *caps, uint32_t hz)
@@ -114,6 +121,40 @@ static os_rf_err_t check_pulses(
     return OS_RF_OK;
 }
 
+static os_rf_err_t check_lora(
+    const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out)
+{
+    if (!caps->lora_sfs) {
+        return OS_RF_E_MODE;
+    }
+    if (!in_band(caps, cfg->freq_hz)) {
+        return OS_RF_E_FREQ;
+    }
+    const uint32_t bw = cfg->bw_hz ? cfg->bw_hz : OS_RF_LORA_BW_DEFAULT;
+    bool bw_ok = false;
+    for (uint8_t i = 0; i < caps->lora_bw_count; i++) {
+        bw_ok = bw_ok || caps->lora_bw_hz[i] == bw;
+    }
+    if (!bw_ok) {
+        return OS_RF_E_BW;
+    }
+    if (!board_radio_lora_sfs_ok(caps, cfg->lora_sfs, bw)) {
+        return OS_RF_E_SF;
+    }
+    if (cfg->sync_bits != 8u) {
+        return OS_RF_E_SYNC;
+    }
+    out->kind = BOARD_RADIO_RX_LORA;
+    out->freq_hz = cfg->freq_hz;
+    out->bw_hz = bw;
+    out->sync[0] = cfg->sync[0];
+    out->sync_bits = 8;
+    out->lora_sfs = cfg->lora_sfs;
+    out->lora_preamble = cfg->lora_preamble ? cfg->lora_preamble : OS_RF_LORA_PREAMBLE_DEFAULT;
+    out->lora_invert_iq = cfg->lora_invert_iq != 0;
+    return OS_RF_OK;
+}
+
 static os_rf_err_t check_packet(
     const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out)
 {
@@ -167,6 +208,8 @@ os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, 
         e = check_pulses(caps, cfg, ring, out);
     } else if (cfg->mode == OS_RF_PACKET) {
         e = check_packet(caps, cfg, out);
+    } else if (cfg->mode == OS_RF_LORA) {
+        e = check_lora(caps, cfg, out);
     }
     if (e == OS_RF_OK) {
         *ring_bytes = ring;

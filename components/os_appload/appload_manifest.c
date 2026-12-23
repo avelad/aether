@@ -10,7 +10,9 @@
  *       "color": "#2f9e44",                   optional tile accent
  *       "category": "radio",                  the store's shelf (sdk/categories.txt);
  *                                             the store's, not read here
- *       "requires": ["walkie", "audio"]       optional os_caps names, all needed
+ *       "requires": ["walkie", "audio"],      optional os_caps names, all needed
+ *       "uses": ["gps"]                       optional, what it does more with:
+ *                                             it opens without them (API 1.5)
  *     }
  *
  * Keys this firmware does not know are skipped, so a newer manifest still
@@ -305,24 +307,25 @@ static bool member_color(rd_t *r, appload_manifest_t *m)
     return true;
 }
 
-static bool member_requires(rd_t *r, appload_manifest_t *m)
+/* A list of capability names: requires or uses. */
+static bool member_caps(rd_t *r, char (*caps)[sizeof((appload_manifest_t *)0)->requires[0]], int *count)
 {
     if (!eat(r, '[')) {
-        return fail(r, "requires must be a list");
+        return fail(r, "requires and uses must be lists");
     }
     if (eat(r, ']')) {
         return true;
     }
     do {
-        if (m->requires_count >= APPLOAD_CAPS_MAX) {
-            return fail(r, "too many requirements");
+        if (*count >= APPLOAD_CAPS_MAX) {
+            return fail(r, "too many capabilities");
         }
-        if (!string(r, m->requires[m->requires_count], sizeof m->requires[0])) {
+        if (!string(r, caps[*count], sizeof caps[0])) {
             return false;
         }
-        m->requires_count++;
+        (*count)++;
     } while (eat(r, ','));
-    return eat(r, ']') || fail(r, "unterminated requires");
+    return eat(r, ']') || fail(r, "unterminated list");
 }
 
 static bool member(rd_t *r, appload_manifest_t *m, bool *have_api)
@@ -354,7 +357,10 @@ static bool member(rd_t *r, appload_manifest_t *m, bool *have_api)
         return member_color(r, m);
     }
     if (strcmp(key, "requires") == 0) {
-        return member_requires(r, m);
+        return member_caps(r, m->requires, &m->requires_count);
+    }
+    if (strcmp(key, "uses") == 0) {
+        return member_caps(r, m->uses, &m->uses_count);
     }
     return value_skip(r, 1);
 }

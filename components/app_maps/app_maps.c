@@ -37,8 +37,10 @@
 #include "os_air_marker.h"
 #include "os_core.h"
 #include "os_haptic.h"
+#include "os_map_layers.h"
 #include "os_i18n.h"
 #include "os_power.h"
+#include "os_time.h"
 #include "os_ui.h"
 #include "svc_gnss.h"
 #include "aether_font.h"
@@ -602,6 +604,8 @@ static void (*s_detail_handler)(const char *key);
 static void (*s_adsb_handler)(uint32_t icao);
 static void (*s_air_handler)(uint8_t proto, uint32_t addr);
 static bool adsb_key(const char *key, uint32_t *icao);
+static bool app_key_is(const char *key);
+static bool app_detail_open(void);
 static const adsb_aircraft_t *adsb_focus(const char *key);
 static const svc_air_aircraft_t *air_focus(const char *key);
 
@@ -611,6 +615,7 @@ static const svc_air_aircraft_t *air_focus(const char *key);
  * the same arithmetic, free to drift from the one that put the dot there. */
 /* Remote ID keys by UAS ID; ADS-B by "adsb:" and the ICAO address, so one
  * string says which table to look in. */
+#define APP_CHOICES_MAX 40 /* app points in the list of what is under a finger */
 #define HIT_MAX  (RID_MAX + ADSB_MAX + SVC_AIR_MAX)
 #define ADSB_KEY "adsb:"
 #define AIR_KEY  "air:"   /* air:<svc_air_proto_t>:<address> */
@@ -688,6 +693,7 @@ static void pick_layout(void);
 static void pick_begin(double lat, double lon);
 static void pick_update(void);
 static void area_fit(const mesh_wp_t *w);
+static void bounds_fit(double south, double north, double west, double east, int max_zoom);
 static void place_geo_at(double lat, double lon, int32_t sx, int32_t sy);
 
 static void pick_finish(bool accepted);
@@ -708,7 +714,7 @@ EXT_RAM_BSS_ATTR static struct {
     uint32_t node;
     uint32_t wp;
     char id[ODID_ID_SIZE + 1];
-} s_choices[MESH_NODES_MAX + HIT_MAX + MESH_WPS_MAX];
+} s_choices[MESH_NODES_MAX + HIT_MAX + MESH_WPS_MAX + APP_CHOICES_MAX];
 typedef struct {
     bool valid, restoring;
     double lat, lon;
@@ -1036,6 +1042,10 @@ static void detail_cb(lv_event_t *e)
         if (s_mesh_handler) {
             s_mesh_handler(s_focus_node);
         }
+        return;
+    }
+    if (app_key_is(s_focus_id)) {
+        (void)app_detail_open();
         return;
     }
     uint32_t icao;
@@ -1560,6 +1570,8 @@ static void card_update_air(const svc_air_aircraft_t *a)
     lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_AIR));
 }
 
+#include "maps_apps.inc"
+
 static void card_update(void)
 {
     if (!s_card) {
@@ -1577,6 +1589,10 @@ static void card_update(void)
     }
     if (s_focus_node != 0) {
         card_update_node();
+        return;
+    }
+    if (app_key_is(s_focus_id)) {
+        card_update_app();
         return;
     }
     uint32_t adsb_icao;
@@ -2418,6 +2434,10 @@ static void reveal_selection(void)
         }
         lat = node->lat / 1e7;
         lon = node->lon / 1e7;
+    } else if (app_focus(s_focus_id, NULL)) {
+        const os_map_point_t *point = app_focus(s_focus_id, NULL);
+        lat = point->lat;
+        lon = point->lon;
     } else if (adsb_focus(s_focus_id)) {
         const adsb_aircraft_t *ac = adsb_focus(s_focus_id);
         if (!ac->has_pos) {
@@ -2582,6 +2602,9 @@ static void present_geometry(void)
      * has to be invalidated by the same function that moved them. */
     if (s_air) {
         lv_obj_invalidate(s_air);
+    }
+    if (s_apps) {
+        lv_obj_invalidate(s_apps);
     }
     if (s_mesh) {
         lv_obj_invalidate(s_mesh);
@@ -3280,6 +3303,13 @@ static bool hit_near(const lv_point_t *p)
             return true;
         }
     }
+    for (size_t i = 0; i < s_phit_n; i++) {
+        const int32_t dx = p->x - s_phit[i].x;
+        const int32_t dy = p->y - s_phit[i].y;
+        if (dx * dx + dy * dy <= reach * reach) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -3380,6 +3410,10 @@ static void choice_add(int index, uint32_t node, const char *key, uint32_t wp)
     } else if (node) {
         snprintf(text, sizeof text, "%s · !%08x", mesh_nodedb_name(mesh_nodedb_find(node), name, sizeof name),
             (unsigned)node);
+    } else if (key && app_focus(key, NULL)) {
+        const os_map_layer_t *l = NULL;
+        const os_map_point_t *p = app_focus(key, &l);
+        snprintf(text, sizeof text, "%s \xC2\xB7 %s", p->name[0] ? p->name : p->id, l->name);
     } else if (key && adsb_focus(key)) {
         char nm[16];
         adsb_name(adsb_focus(key), nm, sizeof nm);
@@ -3419,6 +3453,9 @@ static size_t touch_candidates(const lv_point_t *p, int32_t reach)
     for (size_t i = 0; i < s_nhit_n; i++) {
         candidates += touch_d2(p, s_nhit[i].x, s_nhit[i].y) <= reach * reach;
     }
+    for (size_t i = 0; i < s_phit_n; i++) {
+        candidates += touch_d2(p, s_phit[i].x, s_phit[i].y) <= reach * reach;
+    }
     return candidates;
 }
 
@@ -3454,6 +3491,16 @@ static void choice_open(const lv_point_t *p, int32_t reach)
     for (size_t i = 0; i < s_nhit_n; i++) {
         if (touch_d2(p, s_nhit[i].x, s_nhit[i].y) <= reach * reach) {
             choice_add(index++, s_nhit[i].num, NULL, 0);
+        }
+    }
+    int points = 0;
+    for (size_t i = 0; i < s_phit_n && points < APP_CHOICES_MAX; i++) {
+        if (touch_d2(p, s_phit[i].x, s_phit[i].y) <= reach * reach) {
+            const os_map_layer_t *l = &s_app_layers[s_phit[i].layer];
+            char key[sizeof s_focus_id];
+            app_key(l, &l->points[s_phit[i].point], key, sizeof key);
+            choice_add(index++, 0, key, 0);
+            points++;
         }
     }
     card_hide();
@@ -3503,6 +3550,18 @@ static nearest_t nearest_waypoint(const lv_point_t *p, int32_t reach)
     return n;
 }
 
+static nearest_t nearest_point(const lv_point_t *p, int32_t reach)
+{
+    nearest_t n = {0, reach * reach + 1};
+    for (size_t i = 0; i < s_phit_n; i++) {
+        const int32_t d2 = touch_d2(p, s_phit[i].x, s_phit[i].y);
+        if (d2 < n.d2) {
+            n = (nearest_t){i, d2};
+        }
+    }
+    return n;
+}
+
 static void tap_cb(lv_event_t *e)
 {
     (void)e;
@@ -3518,7 +3577,7 @@ static void tap_cb(lv_event_t *e)
         return;          /* that was a pan, not a tap */
     }
     lv_indev_t *indev = lv_indev_active();
-    if (!indev || (s_hit_n == 0 && s_nhit_n == 0 && s_whit_n == 0)) {
+    if (!indev || (s_hit_n == 0 && s_nhit_n == 0 && s_whit_n == 0 && s_phit_n == 0)) {
         return;
     }
     lv_point_t p;
@@ -3541,8 +3600,10 @@ static void tap_cb(lv_event_t *e)
     /* And waypoints, on the same distance. A tie goes to the pin: it is the
      * larger thing and the one drawn on top. */
     const nearest_t wbest = nearest_waypoint(&p, reach);
+    const nearest_t pbest = nearest_point(&p, reach);
 
-    if (best.d2 > reach * reach && nbest.d2 > reach * reach && wbest.d2 > reach * reach) {
+    if (best.d2 > reach * reach && nbest.d2 > reach * reach && wbest.d2 > reach * reach &&
+        pbest.d2 > reach * reach) {
         /* Empty map: that IS how you put the card away, the way it works on
          * every other map. A pan cannot reach here -- s_drag_px stopped it
          * above -- so this is a deliberate tap on nothing. */
@@ -3552,7 +3613,12 @@ static void tap_cb(lv_event_t *e)
         return;
     }
 
-    if (wbest.d2 <= nbest.d2 && wbest.d2 <= best.d2) {
+    if (pbest.d2 < wbest.d2 && pbest.d2 < nbest.d2 && pbest.d2 < best.d2) {
+        const os_map_layer_t *l = &s_app_layers[s_phit[pbest.index].layer];
+        app_key(l, &l->points[s_phit[pbest.index].point], s_focus_id, sizeof s_focus_id);
+        s_focus_node = 0;
+        s_focus_wp = 0;
+    } else if (wbest.d2 <= nbest.d2 && wbest.d2 <= best.d2) {
         s_focus_wp = s_whit[wbest.index].id;
         s_focus_node = 0;
         s_focus_id[0] = '\0';
@@ -4016,6 +4082,7 @@ static void layer_counts_paint(void)
             air_count++;
         }
     }
+    app_counts_paint();
     svc_air_poll();
     const svc_air_table_t *nt = svc_air_table();
     for (size_t i = 0; nt && i < nt->n; i++) {
@@ -4273,18 +4340,36 @@ static void pick_layout(void)
 
 /* --- the layers sheet --- */
 
-static void layer_toggle_cb(lv_event_t *e)
+static void layer_switch_set(lv_event_t *e, bool on)
 {
-    bool *flag = (bool *)lv_event_get_user_data(e);
-    *flag = !*flag;
     lv_obj_t *sw = lv_obj_get_child(lv_event_get_target(e), -1);
-    if (*flag) {
+    if (on) {
         lv_obj_add_state(sw, LV_STATE_CHECKED);
     } else {
         lv_obj_remove_state(sw, LV_STATE_CHECKED);
     }
+}
+
+static void app_layer_toggle_cb(lv_event_t *e)
+{
+    const os_map_layer_t *l = &s_app_layers[(intptr_t)lv_event_get_user_data(e)];
+    const bool on = !app_shown(l);
+    app_show(l, on);
+    layer_switch_set(e, on);
+    const os_map_layer_t *of = NULL;
+    if (!on && app_focus(s_focus_id, &of) && of == l) {
+        card_forget();
+    }
+    lv_obj_invalidate(s_apps);
+}
+
+static void layer_toggle_cb(lv_event_t *e)
+{
+    bool *flag = (bool *)lv_event_get_user_data(e);
+    *flag = !*flag;
+    layer_switch_set(e, *flag);
     if (!*flag && ((flag == &s_show_mesh && s_focus_node) || (flag == &s_show_wp && s_focus_wp) ||
-                      (flag == &s_show_air && s_focus_id[0]))) {
+                      (flag == &s_show_air && s_focus_id[0] && !app_key_is(s_focus_id)))) {
         card_forget();
     }
     /* Only the drawing changes. Nothing here touches a radio or a service --
@@ -4316,12 +4401,14 @@ static void layers_cb(lv_event_t *e)
     help_sync(s_help_busy);
 }
 
-static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot, bool on, bool *flag)
+/* Returns the second line, for the caller to fill. */
+static lv_obj_t *layer_row(
+    lv_obj_t *parent, const char *label, uint32_t dot, bool on, lv_event_cb_t toggle, void *user, bool last)
 {
     lv_obj_t *row = lv_obj_create(parent);
     lv_obj_set_size(row, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_clickable(row, true);
-    lv_obj_add_event_cb(row, layer_toggle_cb, LV_EVENT_CLICKED, flag);
+    lv_obj_add_event_cb(row, toggle, LV_EVENT_CLICKED, user);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
@@ -4355,13 +4442,6 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot, bool on
     lv_obj_set_style_text_font(count, &aether_font_20, 0);
     lv_obj_set_style_text_color(count, lv_color_hex(0xaab6c4), 0);
     lv_label_set_text_fmt(count, T(M_WITH_POSITION), 0u);
-    if (flag == &s_show_air) {
-        s_layer_air_count = count;
-    } else if (flag == &s_show_wp) {
-        s_layer_wp_count = count;
-    } else {
-        s_layer_mesh_count = count;
-    }
 
     lv_obj_t *sw = lv_switch_create(row);
     if (on) {
@@ -4369,11 +4449,12 @@ static void layer_row(lv_obj_t *parent, const char *label, uint32_t dot, bool on
     }
     lv_obj_set_clickable(sw, false);
     lv_obj_set_size(sw, 64, 36);
-    if (flag != &s_show_wp) {
+    if (!last) {
         lv_obj_set_style_border_width(row, 1, 0);
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_color(row, lv_color_hex(0x2b323b), 0);
     }
+    return count;
 }
 
 static void build_layers_sheet(void)
@@ -4424,9 +4505,19 @@ static void build_layers_sheet(void)
     lv_obj_set_style_text_font(icon, &aether_icons_28, 0);
     lv_label_set_text(icon, AETHER_SYM_CLOSE);
     lv_obj_center(icon);
-    layer_row(s_layers, T(M_LYR_AIR), 0x0a84ff, s_show_air, &s_show_air);
-    layer_row(s_layers, T(M_LYR_MESH), 0x2f9e44, s_show_mesh, &s_show_mesh);
-    layer_row(s_layers, T(M_LYR_WP), WP_PURPLE, s_show_wp, &s_show_wp);
+    s_layer_air_count =
+        layer_row(s_layers, T(M_LYR_AIR), 0x0a84ff, s_show_air, layer_toggle_cb, &s_show_air, false);
+    s_layer_mesh_count =
+        layer_row(s_layers, T(M_LYR_MESH), 0x2f9e44, s_show_mesh, layer_toggle_cb, &s_show_mesh, false);
+    s_layer_wp_count = layer_row(
+        s_layers, T(M_LYR_WP), WP_PURPLE, s_show_wp, layer_toggle_cb, &s_show_wp, s_app_layer_n == 0);
+    s_app_counts = s_app_layer_n ? lv_malloc(s_app_layer_n * sizeof(lv_obj_t *)) : NULL;
+    for (size_t i = 0; s_app_counts && i < s_app_layer_n; i++) {
+        const os_map_layer_t *l = &s_app_layers[i];
+        s_app_counts[i] = layer_row(s_layers, l->name, l->color, app_shown(l), app_layer_toggle_cb,
+            (void *)(intptr_t)i, i + 1 == s_app_layer_n);
+    }
+    app_counts_paint();
 }
 
 static void map_layout(lv_event_t *e)
@@ -4516,6 +4607,7 @@ static void on_create(lv_obj_t *root)
 {
     svc_gnss_acquire();
     svc_tiles_set_handoff(true);
+    const bool fit_app = apps_open();
     const bool restoring = s_return.restoring;
     if (s_return.restoring) {
         s_lat = s_return.lat;
@@ -4682,6 +4774,14 @@ static void on_create(lv_obj_t *root)
         nvs_close(nvs);
     }
 
+    /* What apps from the card put on the map. */
+    s_apps = lv_obj_create(s_stage);
+    lv_obj_remove_style_all(s_apps);
+    lv_obj_set_size(s_apps, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_clickable(s_apps, false);
+    lv_obj_set_scrollable(s_apps, false);
+    lv_obj_add_event_cb(s_apps, draw_apps, LV_EVENT_DRAW_MAIN, NULL);
+
     /* The mesh layer, above the tiles and below the controls. Its own canvas
      * rather than a branch inside draw_aircraft(): two layers that share a
      * draw callback share a redraw, and a mesh node moving would repaint every
@@ -4785,6 +4885,9 @@ static void on_create(lv_obj_t *root)
             area_fit(w);
         }
     }
+    if (fit_app) {
+        apps_fit();
+    }
     draw();
 }
 
@@ -4828,6 +4931,7 @@ static void on_destroy(void)
     s_plus = s_minus = s_layer_btn = s_gps_scrim = s_gpssheet = s_gpschip = NULL;
     s_choice = NULL;
     s_layer_air_count = s_layer_mesh_count = s_layer_wp_count = NULL;
+    apps_close();
     /* The hit lists point at nothing now, and a focus kept across a close would
      * pop the card up over the next map the moment it was built. */
     s_hit_n = s_nhit_n = s_whit_n = 0;
@@ -4863,6 +4967,11 @@ static bool on_back(void)
         pick_finish(false);
         return true;
     }
+    if (s_from_app[0]) {
+        char app[sizeof s_from_app];
+        snprintf(app, sizeof app, "%s", s_from_app);
+        return os_map_layers_open_app(app, NULL);
+    }
     return false;
 }
 
@@ -4891,6 +5000,15 @@ void app_maps_register(void)
 #ifdef AETHER_SIM
 /* What the last frame drew and hit-tested, for the simulator's tests: the hit
  * list is the only place the projection has already been done. */
+size_t app_maps_sim_app_hits(int32_t *x, int32_t *y, const char **id, size_t cap)
+{
+    for (size_t i = 0; i < s_phit_n && i < cap; i++) {
+        x[i] = s_phit[i].x;
+        y[i] = s_phit[i].y;
+        id[i] = s_app_layers[s_phit[i].layer].points[s_phit[i].point].id;
+    }
+    return s_phit_n;
+}
 size_t app_maps_sim_wp_hits(int32_t *x, int32_t *y, uint32_t *id, size_t cap)
 {
     for (size_t i = 0; i < s_whit_n && i < cap; i++) {

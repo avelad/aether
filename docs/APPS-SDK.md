@@ -66,7 +66,9 @@ An app may call only the names in `sdk/api_symbols.csv`: LVGL, the C library
 subset an app needs, FreeRTOS tasks, queues and delays, its data files, NVS
 under its own id, notifications, the wake lock, the board queries behind
 the capabilities, text entry (`os_input.h`), and receiving with the sub-GHz
-radios and the co-processor's raw bursts (`os_rf.h`). The build fails on any
+radios and the co-processor's raw bursts (`os_rf.h`), the board's position
+(`os_location.h`), points on Maps (`os_map.h`) and the clock (`os_time.h`).
+The build fails on any
 other name, and says which.
 
 Two apps in `apps/` show the whole of it: `2048` is the small one — a game
@@ -114,6 +116,45 @@ passwords, addresses, keys and search queries; a multiline field has it on
 and no OK key, so its app calls `os_input_hide()` when the person is done
 ([APP-PATTERN §Text input and focus](APP-PATTERN.md)). A field needs no
 unbinding: deleting it, or closing the app, releases it.
+
+**Where the board is** comes from `os_location.h` (API 1.5). The manifest names
+`gps`: in `requires` when the app is nothing without a position, or in `uses`
+when it only does more with one and must open with the location off
+([EXTERNAL-APPS §6](apps/EXTERNAL-APPS.md)):
+
+```c
+#include "os_location.h"
+
+os_location_start();                                  /* in on_create */
+...
+os_location_t at = {.size = sizeof at};
+if (os_location_get(&at)) {                           /* at most once a second */
+    show(at.lat, at.lon, at.accuracy_m);
+} else if (at.state == OS_LOCATION_OFF) { ... }       /* or SEARCHING, STOPPED */
+```
+
+The receiver is a battery draw: call `os_location_stop()` when the screen no
+longer needs it. Closing the app releases it.
+
+**Places go on Maps** with `os_map.h` (API 1.5). The app gives up to 512 points
+and Maps shows them as a layer with the app's name and colour:
+
+```c
+#include "os_map.h"
+
+os_map_put(points, n, sizeof points[0]);   /* the whole layer, written to the card */
+os_map_open("N0CALL-7");                   /* on that point; NULL = on all of them */
+```
+
+The tapped point's card has a button back to the app, which reads the point's
+id with `os_map_opened()` in `on_create`. The app is closed while Maps is open,
+so the layer is what the last `os_map_put()` left: give each point the time it
+was `heard` and Maps says how old it is. It survives a restart without the app
+being opened ([EXTERNAL-APPS §12](apps/EXTERNAL-APPS.md)).
+
+**The clock** is `os_time_now()` (Unix time) with `os_time_stamp()` to write it
+in the user's format. Ask `os_time_is_set()` first: a board that has had neither
+network nor GPS has no date, and times kept on the card would be wrong.
 
 It is written the way a built-in app is, so the firmware's rules apply:
 
@@ -173,8 +214,8 @@ builds and packs every app under `apps/` as CI does.
 - **Hardware is a capability.** An app that `requires` something is not on Home
   where that is absent (EXTERNAL-APPS §6). Radios on shared buses follow the
   firmware's locking rules ([AGENTS.md](../AGENTS.md), the landmines); to
-  receive packets, wM-Bus frames, OOK/FSK level runs or the co-processor's I/Q bursts, use
-  `os_rf.h` ([RADIO.md](RADIO.md)), which follows them for the app.
+  receive packets, LoRa, wM-Bus frames, OOK/FSK level runs or the co-processor's I/Q
+  bursts, use `os_rf.h` ([RADIO.md](RADIO.md)), which follows them for the app.
 
 ## 6. API versions
 
@@ -182,7 +223,7 @@ The API has a version, `major.minor`, in `sdk/include/aether/app.h`, and
 `sdk/api_symbols.csv` says in which version each name came (`since`).
 
 - **A minor adds names.** The table only grows, and a new name's `since` is
-  the new version. A firmware of API 1.4 opens every app built for 1.0 to 1.4.
+  the new version. A firmware of API 1.5 opens every app built for 1.0 to 1.5.
 - **A major removes or changes names.** Removing a name, or changing a
   function's signature or a structure an app sees, starts a new major at
   minor 0. A firmware opens only apps of its own major: an app built for 1.x

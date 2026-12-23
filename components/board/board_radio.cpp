@@ -14,6 +14,11 @@
  * in board_subghz.cpp. They run at once from two tasks; every SPI access
  * takes the shared bus's lock.
  *
+ * LORA packets come whole at RX_DONE on both chips. The LR2021's main detector
+ * takes the lowest spreading factor asked for and its side detectors the
+ * others, higher ones; setting the modulation clears them, so Meshtastic's
+ * own configuration leaves none behind.
+ *
  * PULSES are not this file's commands: the chip's own receiver for the
  * Sub-GHz app makes the runs on its task (board_lora_subghz.h,
  * board_sx1262_ook.h, flipper_subghz's RMT worker for the CC1101), and they
@@ -37,6 +42,7 @@
 #include "lr20xx_radio_common.h"
 #include "lr20xx_radio_fifo.h"
 #include "lr20xx_radio_fsk.h"
+#include "lr20xx_radio_lora.h"
 #include "lr20xx_radio_wm_bus.h"
 #include "lr20xx_system.h"
 #include "sdkconfig.h"
@@ -59,6 +65,8 @@ static board_radio_rx_kind_t s_kind;
 static uint16_t s_len;
 static uint16_t s_got;
 static int64_t s_first_us;
+static uint8_t s_sfs[8]; /* LORA: the spreading factors, the main detector's first */
+static size_t s_sf_count;
 static board_radio_chip_t s_lora; /* the LoRa chip receiving, or NONE */
 
 /* The CC1101's, filled by board_subghz.cpp. */
@@ -135,6 +143,70 @@ static lr20xx_radio_fsk_pulse_shape_t lr_shape(board_radio_mod_t mod)
     }
 }
 
+static lr20xx_radio_lora_bw_t lr_lora_bw(uint32_t hz)
+{
+    switch (hz) {
+    case 31250u:
+        return LR20XX_RADIO_LORA_BW_31;
+    case 41670u:
+        return LR20XX_RADIO_LORA_BW_41;
+    case 62500u:
+        return LR20XX_RADIO_LORA_BW_62;
+    case 250000u:
+        return LR20XX_RADIO_LORA_BW_250;
+    case 500000u:
+        return LR20XX_RADIO_LORA_BW_500;
+    default:
+        return LR20XX_RADIO_LORA_BW_125;
+    }
+}
+
+/* Lock held. The modulation first: it clears the side detectors. */
+static bool lr_lora_params(usp_cpp_bus_driver::Lr20xx &r, const board_radio_rx_cfg_t *cfg)
+{
+    const auto ppm = [cfg](uint8_t sf) {
+        return board_radio_lora_ldro(sf, cfg->bw_hz) ? LR20XX_RADIO_LORA_PPM_1_4 : LR20XX_RADIO_LORA_NO_PPM;
+    };
+    const auto iq = cfg->lora_invert_iq ? LR20XX_RADIO_LORA_IQ_INVERTED : LR20XX_RADIO_LORA_IQ_STANDARD;
+    lr20xx_radio_lora_mod_params_t m = {};
+    m.sf = (lr20xx_radio_lora_sf_t)s_sfs[0];
+    m.bw = lr_lora_bw(cfg->bw_hz);
+    m.cr = LR20XX_RADIO_LORA_CR_4_5; /* the header says each packet's */
+    m.ppm = ppm(s_sfs[0]);
+    lr20xx_radio_lora_pkt_params_t p = {};
+    p.preamble_len_in_symb = cfg->lora_preamble;
+    p.pkt_mode = LR20XX_RADIO_LORA_PKT_EXPLICIT;
+    p.pld_len_in_bytes = 255;
+    p.crc = LR20XX_RADIO_LORA_CRC_ENABLED;
+    p.iq = iq;
+    lr20xx_radio_lora_side_detector_cfg_t side[3] = {};
+    uint8_t sync[3] = {};
+    const uint8_t sides = (uint8_t)(s_sf_count - 1u);
+    for (uint8_t i = 0; i < sides; i++) {
+        side[i].sf = (lr20xx_radio_lora_sf_t)s_sfs[i + 1];
+        side[i].ppm = ppm(s_sfs[i + 1]);
+        side[i].iq = iq;
+        sync[i] = cfg->sync[0];
+    }
+    return LR_OK(r.Invoke(lr20xx_radio_lora_set_modulation_params, &m)) &&
+           LR_OK(r.Invoke(lr20xx_radio_lora_set_packet_params, &p)) &&
+           LR_OK(r.Invoke(lr20xx_radio_lora_set_syncword, cfg->sync[0])) &&
+           (sides == 0 || (LR_OK(r.Invoke(lr20xx_radio_lora_configure_side_detectors, side, sides)) &&
+                              LR_OK(r.Invoke(lr20xx_radio_lora_set_side_detector_syncwords, sync, sides))));
+}
+
+static lr20xx_radio_common_pkt_type_t lr_pkt_type(board_radio_rx_kind_t kind)
+{
+    switch (kind) {
+    case BOARD_RADIO_RX_WMBUS:
+        return LR20XX_RADIO_COMMON_PKT_TYPE_WM_BUS;
+    case BOARD_RADIO_RX_LORA:
+        return LR20XX_RADIO_COMMON_PKT_TYPE_LORA;
+    default:
+        return LR20XX_RADIO_COMMON_PKT_TYPE_FSK;
+    }
+}
+
 /* Lock held. The common part, then the packet type's own parameters. */
 static bool lr_setup(usp_cpp_bus_driver::Lr20xx &r, const board_radio_rx_cfg_t *cfg)
 {
@@ -143,8 +215,7 @@ static bool lr_setup(usp_cpp_bus_driver::Lr20xx &r, const board_radio_rx_cfg_t *
     r.Invoke(lr20xx_system_clear_errors);
     bool ok = LR_OK(r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC)) &&
               LR_OK(r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE)) &&
-              LR_OK(r.Invoke(lr20xx_radio_common_set_pkt_type,
-                  wmbus ? LR20XX_RADIO_COMMON_PKT_TYPE_WM_BUS : LR20XX_RADIO_COMMON_PKT_TYPE_FSK)) &&
+              LR_OK(r.Invoke(lr20xx_radio_common_set_pkt_type, lr_pkt_type(cfg->kind))) &&
               LR_OK(r.Invoke(lr20xx_radio_common_set_rx_path, LR20XX_RADIO_COMMON_RX_PATH_LF,
                   LR20XX_RADIO_COMMON_RX_PATH_BOOST_MODE_7)) &&
               LR_OK(r.Invoke(lr20xx_radio_common_calibrate_front_end_helper, &cal, (uint8_t)1)) &&
@@ -161,6 +232,8 @@ static bool lr_setup(usp_cpp_bus_driver::Lr20xx &r, const board_radio_rx_cfg_t *
         p.preamble_len = 48;
         p.preamble_len_detect = 0xFF;
         ok = LR_OK(r.Invoke(lr20xx_radio_wm_bus_set_params, &p));
+    } else if (ok && cfg->kind == BOARD_RADIO_RX_LORA) {
+        ok = lr_lora_params(r, cfg);
     } else if (ok) {
         lr20xx_radio_fsk_mod_params_t m = {};
         m.bitrate_unit = LR20XX_RADIO_FSK_MOD_PARAMS_BR_IN_BPS;
@@ -304,17 +377,60 @@ static bool lr_poll_wmbus(usp_cpp_bus_driver::Lr20xx &r, board_radio_packet_t *o
     return true;
 }
 
+/* Lock held. A packet, or its failed header or CRC, at the chip's flags. */
+static bool lr_poll_lora(usp_cpp_bus_driver::Lr20xx &r, board_radio_packet_t *out)
+{
+    constexpr uint32_t kBad =
+        LR20XX_SYSTEM_IRQ_CRC_ERROR | LR20XX_SYSTEM_IRQ_LEN_ERROR | LR20XX_SYSTEM_IRQ_LORA_HEADER_ERROR;
+    uint32_t irq = 0;
+    if (!lr_irq(r, &irq)) {
+        return false;
+    }
+    if (!(irq & (LR20XX_SYSTEM_IRQ_RX_DONE | kBad))) {
+        return true;
+    }
+    out->t_us = esp_timer_get_time();
+    lr20xx_radio_lora_packet_status_t ps = {};
+    const bool got = !(irq & kBad) && LR_OK(r.Invoke(lr20xx_radio_lora_get_packet_status, &ps)) &&
+                     ps.packet_length_bytes &&
+                     LR_OK(r.Invoke(lr20xx_radio_fifo_read_rx, s_pk, (uint16_t)ps.packet_length_bytes));
+    r.Invoke(lr20xx_radio_fifo_clear_rx);
+    if (!got) {
+        out->lora_bad = true;
+        return true;
+    }
+    out->data = s_pk;
+    out->len = ps.packet_length_bytes;
+    out->rssi_x2 = (int16_t)(ps.rssi_signal_pkt_in_dbm * 2 - ps.rssi_signal_pkt_half_dbm_count);
+    out->snr_x4 = ps.snr_pkt_raw;
+    out->lora_sf = board_radio_lora_detector_sf(s_sfs, s_sf_count, ps.detector);
+    out->lora_cr = board_radio_lora_lr_cr((uint8_t)ps.cr);
+    out->lora_crc = ps.crc == LR20XX_RADIO_LORA_CRC_ENABLED ? 2u : 0u;
+    return true;
+}
+
 static board_radio_err_t lr_poll(board_radio_sink sink, void *ctx)
 {
     board_radio_packet_t p = {};
     board_lora_lend_lock();
     auto &r = *board_lora_lend_chip();
-    const bool ok = s_kind == BOARD_RADIO_RX_WMBUS ? lr_poll_wmbus(r, &p) : lr_poll_packet(r, &p);
+    bool ok;
+    switch (s_kind) {
+    case BOARD_RADIO_RX_WMBUS:
+        ok = lr_poll_wmbus(r, &p);
+        break;
+    case BOARD_RADIO_RX_LORA:
+        ok = lr_poll_lora(r, &p);
+        break;
+    default:
+        ok = lr_poll_packet(r, &p);
+        break;
+    }
     board_lora_lend_unlock();
     if (!ok) {
         return BOARD_RADIO_E_FAILED;
     }
-    if (p.data) {
+    if (p.data || p.lora_bad) {
         sink(&p, ctx);
     }
     return BOARD_RADIO_OK;
@@ -339,8 +455,72 @@ static const void *sx_context(void)
     return chip ? chip->context() : nullptr;
 }
 
+/* Image calibration over 10 MHz around the carrier (datasheet §9.2.1). */
+static bool sx_cal_img(const void *c, uint32_t freq_hz)
+{
+    const uint16_t mhz = (uint16_t)(freq_hz / 1000000u);
+    return SX_OK(sx126x_cal_img_in_mhz(c, (uint16_t)(mhz - 5u), (uint16_t)(mhz + 5u)));
+}
+
+/* Into receive until told otherwise, the flags readable and on no pin. */
+static bool sx_listen(const void *c)
+{
+    return SX_OK(sx126x_set_buffer_base_address(c, 0, 0)) &&
+           SX_OK(sx126x_set_dio_irq_params(c, SX126X_IRQ_ALL, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE)) &&
+           SX_OK(sx126x_cfg_rx_boosted(c, true)) && SX_OK(sx126x_clear_irq_status(c, SX126X_IRQ_ALL)) &&
+           SX_OK(sx126x_set_rx_with_timeout_in_rtc_step(c, SX126X_RX_CONTINUOUS));
+}
+
+static sx126x_lora_bw_t sx_lora_bw(uint32_t hz)
+{
+    static const struct {
+        uint32_t hz;
+        sx126x_lora_bw_t bw;
+    } kBw[] = {
+        {7810u, SX126X_LORA_BW_007},
+        {10420u, SX126X_LORA_BW_010},
+        {15630u, SX126X_LORA_BW_015},
+        {20830u, SX126X_LORA_BW_020},
+        {31250u, SX126X_LORA_BW_031},
+        {41670u, SX126X_LORA_BW_041},
+        {62500u, SX126X_LORA_BW_062},
+        {250000u, SX126X_LORA_BW_250},
+        {500000u, SX126X_LORA_BW_500},
+    };
+    for (const auto &b : kBw) {
+        if (b.hz == hz) {
+            return b.bw;
+        }
+    }
+    return SX126X_LORA_BW_125;
+}
+
+static bool sx_setup_lora(const void *c, const board_radio_rx_cfg_t *cfg)
+{
+    sx126x_mod_params_lora_t m = {};
+    m.sf = (sx126x_lora_sf_t)s_sfs[0];
+    m.bw = sx_lora_bw(cfg->bw_hz);
+    m.cr = SX126X_LORA_CR_4_5; /* the header says each packet's */
+    m.ldro = board_radio_lora_ldro(s_sfs[0], cfg->bw_hz) ? 1u : 0u;
+    sx126x_pkt_params_lora_t p = {};
+    p.preamble_len_in_symb = cfg->lora_preamble;
+    p.header_type = SX126X_LORA_PKT_EXPLICIT;
+    p.pld_len_in_bytes = 255;
+    p.crc_is_on = true;
+    p.invert_iq_is_on = cfg->lora_invert_iq;
+    return SX_OK(sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC)) &&
+           SX_OK(sx126x_set_dio_irq_params(c, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE)) &&
+           SX_OK(sx126x_set_pkt_type(c, SX126X_PKT_TYPE_LORA)) && sx_cal_img(c, cfg->freq_hz) &&
+           SX_OK(sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC)) && SX_OK(sx126x_set_rf_freq(c, cfg->freq_hz)) &&
+           SX_OK(sx126x_set_lora_mod_params(c, &m)) && SX_OK(sx126x_set_lora_pkt_params(c, &p)) &&
+           SX_OK(sx126x_set_lora_sync_word(c, cfg->sync[0])) && sx_listen(c);
+}
+
 static bool sx_setup(const void *c, const board_radio_rx_cfg_t *cfg)
 {
+    if (cfg->kind == BOARD_RADIO_RX_LORA) {
+        return sx_setup_lora(c, cfg);
+    }
     uint8_t bw = SX126X_GFSK_BW_234300;
     sx126x_get_gfsk_bw_param(cfg->bw_hz ? cfg->bw_hz : board_radio_auto_bw(cfg->bitrate, cfg->deviation_hz), &bw);
     sx126x_mod_params_gfsk_t m = {};
@@ -367,19 +547,12 @@ static bool sx_setup(const void *c, const board_radio_rx_cfg_t *cfg)
     p.pld_len_in_bytes = (uint8_t)cfg->length;
     p.crc_type = SX126X_GFSK_CRC_OFF;
     p.dc_free = SX126X_GFSK_DC_FREE_OFF;
-    /* Image calibration over 10 MHz around the carrier (datasheet §9.2.1). */
-    const uint16_t mhz = (uint16_t)(cfg->freq_hz / 1000000u);
     return SX_OK(sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC)) &&
            SX_OK(sx126x_set_dio_irq_params(c, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE)) &&
-           SX_OK(sx126x_set_pkt_type(c, SX126X_PKT_TYPE_GFSK)) &&
-           SX_OK(sx126x_cal_img_in_mhz(c, (uint16_t)(mhz - 5u), (uint16_t)(mhz + 5u))) &&
+           SX_OK(sx126x_set_pkt_type(c, SX126X_PKT_TYPE_GFSK)) && sx_cal_img(c, cfg->freq_hz) &&
            SX_OK(sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC)) && SX_OK(sx126x_set_rf_freq(c, cfg->freq_hz)) &&
            SX_OK(sx126x_set_gfsk_mod_params(c, &m)) && SX_OK(sx126x_set_gfsk_pkt_params(c, &p)) &&
-           SX_OK(sx126x_set_gfsk_sync_word(c, cfg->sync, (uint8_t)(cfg->sync_bits / 8u))) &&
-           SX_OK(sx126x_set_buffer_base_address(c, 0, 0)) &&
-           SX_OK(sx126x_set_dio_irq_params(c, SX126X_IRQ_ALL, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE)) &&
-           SX_OK(sx126x_cfg_rx_boosted(c, true)) && SX_OK(sx126x_clear_irq_status(c, SX126X_IRQ_ALL)) &&
-           SX_OK(sx126x_set_rx_with_timeout_in_rtc_step(c, SX126X_RX_CONTINUOUS));
+           SX_OK(sx126x_set_gfsk_sync_word(c, cfg->sync, (uint8_t)(cfg->sync_bits / 8u))) && sx_listen(c);
 }
 
 static board_radio_err_t sx_start(const board_radio_rx_cfg_t *cfg, volatile bool *cancel)
@@ -399,6 +572,36 @@ static board_radio_err_t sx_start(const board_radio_rx_cfg_t *cfg, volatile bool
     return BOARD_RADIO_OK;
 }
 
+/* Lock held. RX_DONE comes with CRC_ERROR when the CRC failed; a failed
+ * header comes alone. */
+static void sx_take_lora(const void *c, sx126x_irq_mask_t f, board_radio_packet_t *p)
+{
+    constexpr sx126x_irq_mask_t kBad = SX126X_IRQ_CRC_ERROR | SX126X_IRQ_HEADER_ERROR;
+    if (!(f & (SX126X_IRQ_RX_DONE | kBad))) {
+        return;
+    }
+    p->t_us = esp_timer_get_time();
+    sx126x_rx_buffer_status_t st = {};
+    sx126x_pkt_status_lora_t ps = {};
+    sx126x_lora_cr_t cr = SX126X_LORA_CR_4_5;
+    bool crc = false;
+    const bool got = !(f & kBad) && SX_OK(sx126x_get_rx_buffer_status(c, &st)) && st.pld_len_in_bytes &&
+                     SX_OK(sx126x_get_lora_pkt_status(c, &ps)) &&
+                     SX_OK(sx126x_get_lora_params_from_header(c, &cr, &crc)) &&
+                     SX_OK(sx126x_read_buffer(c, st.buffer_start_pointer, s_pk, st.pld_len_in_bytes));
+    if (!got) {
+        p->lora_bad = true;
+        return;
+    }
+    p->data = s_pk;
+    p->len = st.pld_len_in_bytes;
+    p->rssi_x2 = (int16_t)(ps.signal_rssi_pkt_in_dbm * 2);
+    p->snr_x4 = (int8_t)(ps.snr_pkt_in_db * 4);
+    p->lora_sf = s_sfs[0];
+    p->lora_cr = (uint8_t)(4u + cr);
+    p->lora_crc = crc ? 1u : 0u;
+}
+
 static board_radio_err_t sx_poll(board_radio_sink sink, void *ctx)
 {
     const void *c = sx_context();
@@ -412,7 +615,9 @@ static board_radio_err_t sx_poll(board_radio_sink sink, void *ctx)
         board_lora_lend_unlock();
         return BOARD_RADIO_E_FAILED;
     }
-    if (f & SX126X_IRQ_RX_DONE) {
+    if (s_kind == BOARD_RADIO_RX_LORA) {
+        sx_take_lora(c, f, &p);
+    } else if (f & SX126X_IRQ_RX_DONE) {
         sx126x_rx_buffer_status_t st = {};
         sx126x_pkt_status_gfsk_t ps = {};
         const bool got = SX_OK(sx126x_get_rx_buffer_status(c, &st)) && SX_OK(sx126x_get_gfsk_pkt_status(c, &ps)) &&
@@ -428,7 +633,7 @@ static board_radio_err_t sx_poll(board_radio_sink sink, void *ctx)
         sx126x_clear_irq_status(c, f);
     }
     board_lora_lend_unlock();
-    if (p.data) {
+    if (p.data || p.lora_bad) {
         sink(&p, ctx);
     }
     return BOARD_RADIO_OK;
@@ -545,6 +750,7 @@ board_radio_err_t board_radio_rx_start(board_radio_chip_t chip, const board_radi
         s_kind = cfg->kind;
         s_len = cfg->length;
         s_got = 0;
+        s_sf_count = board_radio_lora_sf_list(cfg->lora_sfs, s_sfs);
     } else {
         s_cc_kind = cfg->kind;
     }

@@ -19,6 +19,12 @@
  * that). Any other PACKET hears `length` pseudo-random bytes every three
  * seconds (AETHER_SIM_RF_MS sets another period) -- what a short sync word
  * catches out of noise, which the boards do too (docs/RADIO.md).
+ *
+ * LORA hears made-up packets every three seconds, by its sync word: 0x12 on
+ * 70 cm, LoRa-APRS stations around Madrid under N0CALL and a voice repeater
+ * announced by a third party; 0x34, LoRaWAN -- a network's replies with the
+ * IQ inverted, devices' uplinks and a join without. Every seventh fails its
+ * CRC. The spreading factor is each of those asked for in turn.
  */
 #include <limits.h>
 #include <stdlib.h>
@@ -302,6 +308,81 @@ static void pulses_poll(sim_rx_t *r, int64_t now, board_radio_sink sink, void *c
     r->next_us = now + (ms ? atoi(ms) : 4000) * 1000LL;
 }
 
+/* Position, status, weather, object and telemetry as APRS 1.0.1 writes them. */
+static const char *const SIM_APRS[] = {
+    "N0CALL-7>APLRT1,N0CALL-10*:!4025.87N/00340.29W>210/026/A=002188En ruta, QRV 145.500",
+    "N0CALL-10>APLRG1,WIDE1-1:=4026.20N/00343.70W#LoRa digi Batt=4.12V",
+    "N0CALL-13>APLRW1,WIDE1-1:!4025.00N/00341.00W_220/004g005t047r000p000P000h50b10132",
+    "N0CALL-10>APLRG1,N0CALL-10*:}N0CALL-3>APDG01,TCPIP,N0CALL-10*:;REP-DEMO *230824z4026.10ND00342.00WaRNG0001/A=000010 "
+    "70cm Voice (D-Star) 438.20000MHz -7.6000MHz",
+    "N0CALL-9>APLRT1,WIDE1-1:!4024.40N/00342.60W[A pie",
+    "N0CALL-10>APLRG1:;145.600-R*230824z4027.00N/00346.00Wr145.600MHz T088 -060 R40k",
+    "N0CALL-9>APLRT1,WIDE1-1:>Escuchando en el parque",
+};
+
+/* From the MHDR on; the MICs are made up. */
+static const char *const SIM_LW_DOWN[] = {
+    "602B1A012680B404029C41E70D52A836110B7F20C34D9E015A6C11", /* 26011A2B, port 2 */
+    "60714C04E0A220 19000306 5DC27A90",                       /* E0044C71, FOpts */
+    "6005903B00850007 020C03 0350FF01 11223344",              /* 003B9005, LinkCheckAns, LinkADRReq */
+    "60905E01268011000199AABBCCDDEE01020304",                 /* 26015E90 */
+};
+static const char *const SIM_LW_UP[] = {
+    "40D0770B26802A010A6F13B8C49920E1447A3355",               /* 260B77D0, port 10 */
+    "000100000000C0FEFF039FC0FFFEC0FEFF4D2AA1B2C3D4",         /* a join request */
+    "40905E012682100002 02 AABBCCDD 55667788",                /* 26015E90, LinkCheckReq */
+};
+
+static uint16_t hex_bytes(const char *hex, uint8_t *out)
+{
+    uint16_t n = 0;
+    for (const char *p = hex; p[0] && p[1];) {
+        if (nibble(p[0]) < 0) {
+            p++;
+            continue;
+        }
+        out[n++] = (uint8_t)(nibble(p[0]) << 4 | nibble(p[1]));
+        p += 2;
+    }
+    return n;
+}
+
+static void lora_packet(sim_rx_t *r, board_radio_packet_t *p)
+{
+    uint8_t sfs[8];
+    const size_t k = board_radio_lora_sf_list(r->cfg.lora_sfs, sfs);
+    const uint32_t seq = r->seq;
+    p->lora_sf = sfs[seq % k];
+    p->lora_cr = 5;
+    p->snr_x4 = (int8_t)(20 - (int)(seq % 16u) * 5);
+    p->rssi_x2 = (int16_t)(-2 * (100 + (int)(seq % 25u)));
+    p->lora_crc = !r->cfg.lora_invert_iq;
+    if (seq % 7u == 6u) {
+        p->lora_bad = true;
+        p->data = NULL;
+        return;
+    }
+    if (r->cfg.sync[0] == 0x12) {
+        const char *t = SIM_APRS[seq % (sizeof SIM_APRS / sizeof SIM_APRS[0])];
+        r->buf[0] = '<';
+        r->buf[1] = 0xFF;
+        r->buf[2] = 0x01;
+        const size_t n = strlen(t);
+        memcpy(r->buf + 3, t, n);
+        p->len = (uint16_t)(n + 3);
+    } else if (r->cfg.lora_invert_iq) {
+        p->len = hex_bytes(SIM_LW_DOWN[seq % (sizeof SIM_LW_DOWN / sizeof SIM_LW_DOWN[0])], r->buf);
+    } else {
+        p->len = hex_bytes(SIM_LW_UP[seq % (sizeof SIM_LW_UP / sizeof SIM_LW_UP[0])], r->buf);
+    }
+}
+
+static int64_t sim_period_us(int def_ms)
+{
+    const char *ms = getenv("AETHER_SIM_RF_MS");
+    return (ms ? atoi(ms) : def_ms) * 1000LL;
+}
+
 bool board_radio_receiving(board_radio_chip_t chip)
 {
     return (unsigned)chip < 4 && s_rx[chip].on;
@@ -360,6 +441,9 @@ board_radio_err_t board_radio_rx_poll(board_radio_chip_t chip, board_radio_sink 
         }
         p.len = r->cfg.length;
         r->next_us = now + 2000000;
+    } else if (r->cfg.kind == BOARD_RADIO_RX_LORA) {
+        lora_packet(r, &p);
+        r->next_us = now + sim_period_us(3000);
     } else {
         uint32_t x = 0x9E3779B9u * (r->seq + 1u);
         for (uint16_t i = 0; i < r->cfg.length; i++) {
@@ -371,8 +455,7 @@ board_radio_err_t board_radio_rx_poll(board_radio_chip_t chip, board_radio_sink 
         p.len = r->cfg.length;
         p.rssi_x2 = -190;
         p.lqi = 0;
-        const char *ms = getenv("AETHER_SIM_RF_MS");
-        r->next_us = now + (ms ? atoi(ms) : 3000) * 1000LL;
+        r->next_us = now + sim_period_us(3000);
     }
     r->seq++;
     sink(&p, ctx);

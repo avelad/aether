@@ -114,6 +114,13 @@ void svc_gnss_set_enabled(bool on)
 
 /* --- holds --- */
 
+#ifdef AETHER_SIM
+int svc_gnss_sim_holds(void)
+{
+    return s_holds;
+}
+#endif
+
 void svc_gnss_acquire(void)
 {
     s_holds++;

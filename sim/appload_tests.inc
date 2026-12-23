@@ -19,6 +19,7 @@
 
 #include "aether/app.h"
 #include "os_appdata.h"
+#include "os_map.h"
 
 /* The API this system offers, as the refusals print it. */
 #define APPLOAD_STR2(x) #x
@@ -567,6 +568,9 @@ static void appload_text_input(void)
         lv_keyboard_get_mode(kb) == LV_KEYBOARD_MODE_TEXT_UPPER);
     step("probe: touch types a capital, then lowercase",
         input_case_key("K") && input_case_key("i") && !strcmp(lv_textarea_get_text(ta), "Ki"));
+    /* The accessory turns the screen when the shell notices it, which on a
+     * busy host is before the typing ends: the rest of the test is portrait. */
+    os_ui_set_keyboard_landscape(false);
     setenv("AETHER_KEYBOARD", "1", 1);
     input_case_physical("tchen");
     unsetenv("AETHER_KEYBOARD");
@@ -593,6 +597,174 @@ static void appload_text_input(void)
     step("probe: closed again, the keyboard is free", lv_keyboard_get_textarea(kb) == NULL);
 }
 
+/* --- API 1.5: position, points on Maps, LoRa -------------------------------- */
+
+/* Where Maps drew the point `id`, from its hit list. */
+static bool points_at(const char *id, int32_t *x, int32_t *y)
+{
+    static int32_t xs[2 * OS_MAP_POINTS_MAX];
+    static int32_t ys[2 * OS_MAP_POINTS_MAX];
+    static const char *ids[2 * OS_MAP_POINTS_MAX];
+    const size_t n = app_maps_sim_app_hits(xs, ys, ids, 2 * OS_MAP_POINTS_MAX);
+    for (size_t i = 0; i < n && i < 2 * OS_MAP_POINTS_MAX; i++) {
+        if (!strcmp(ids[i], id)) {
+            *x = xs[i];
+            *y = ys[i];
+            return true;
+        }
+    }
+    return false;
+}
+
+static size_t points_drawn(void)
+{
+    int32_t x;
+    int32_t y;
+    const char *id;
+    return app_maps_sim_app_hits(&x, &y, &id, 1);
+}
+
+/* A button of Points: scrolled to first, the screen is longer than landscape. */
+static bool points_press(const char *text)
+{
+    lv_obj_t *o = sg_find(lv_screen_active(), text);
+    if (!o) {
+        return false;
+    }
+    lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
+    settle(10);
+    appload_tap(o);
+    settle(60);
+    return true;
+}
+
+static bool points_shows(const char *text)
+{
+    lv_obj_t *o = sg_contains(lv_screen_active(), text);
+    return o && !lv_obj_is_hidden(o);
+}
+
+/* The way out and back: Back on Maps returns to the app that opened it. */
+static void appload_points_map(void)
+{
+    step("points: opens Maps on one point", points_press("Map: one") && !strcmp(os_app_current(), "maps"));
+    settle(120);
+    int32_t ax = 0;
+    int32_t ay = 0;
+    int32_t bx = 0;
+    int32_t by = 0;
+    step("points: its layer is drawn", points_at("N0CALL-7", &ax, &ay) && points_at("N0CALL-10", &bx, &by));
+    /* Web Mercator: a turn of longitude is the whole width of the world. */
+    const double want = (0.0125 + 0.0130) / 360.0 * app_maps_sim_world();
+    step("points: they are as far apart as their longitudes", fabs((ax - bx) - want) < 2.0);
+    step("points: the card has the point", points_shows("N0CALL-7") && points_shows("Car") &&
+                                               points_shows("Heard 4 min ago \xC2\xB7 via N0CALL-10") &&
+                                               points_shows("-121 dBm \xC2\xB7 48 km/h"));
+    step("points: its button names the app", points_shows("View in Points"));
+    step("points: the card gives the distance and direction from here", points_shows(" km ") && points_shows("NE"));
+    appload_shot("points-card");
+    os_view_pop();
+    settle(60);
+    step("points: Back returns to the app", !strcmp(os_app_current(), "points"));
+
+    step("points: opens Maps on all of them", points_press("Map: all") && !strcmp(os_app_current(), "maps"));
+    settle(120);
+    int32_t x;
+    int32_t y;
+    static const char *const ALL[] = {"N0CALL-7", "N0CALL-9", "N0CALL-10", "N0CALL-13", "REP-DEMO"};
+    bool inside = true;
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) {
+        inside = inside && points_at(ALL[i], &x, &y) && x > 0 && y > 0 &&
+                 x < lv_display_get_horizontal_resolution(NULL) && y < lv_display_get_vertical_resolution(NULL);
+    }
+    step("points: all are in view", inside && points_drawn() == 5);
+    step("points: one without a position is not on the map", !points_at("NOWHERE", &x, &y));
+    appload_shot("points-all");
+    step("points: another is chosen with a tap", points_at("N0CALL-9", &bx, &by));
+    tap(bx, by, 30);
+    settle(30);
+    step("points: text that is not UTF-8 is drawn as '?'", points_shows("Hola ?!"));
+    step("points: with no time heard, none is claimed", !points_shows("Heard "));
+    step("points: the card's button opens the app on that point", points_press("View in Points") &&
+        !strcmp(os_app_current(), "points") && sg_find(lv_screen_active(), "Opened: N0CALL-9"));
+    step("points: and the app can go back to it on the map", points_press("Map: all") && points_drawn() == 5);
+    step("points: the Layers sheet opens", points_press(LV_SYMBOL_LIST));
+    step("points: with the app's row, its count and its age",
+        points_shows("Points") && points_shows("5 with position \xC2\xB7 1 min ago"));
+    appload_shot("points-layers");
+    step("points: the row switches the layer off", points_press("Points") && points_drawn() == 0);
+    os_view_pop(); /* the sheet */
+    settle(30);
+    os_view_pop();
+    settle(60);
+    step("points: Back on Maps returns to the app", !strcmp(os_app_current(), "points") &&
+        sg_find(lv_screen_active(), "Opened: no"));
+    os_app_open("maps");
+    settle(120);
+    step("points: a layer switched off stays off", points_drawn() == 0);
+    os_view_pop();
+    settle(60);
+    step("points: Back goes Home when no app opened Maps", !strcmp(os_app_current(), "launcher"));
+}
+
+static void appload_points(uint32_t top)
+{
+    const bool gnss_was = svc_gnss_enabled();
+    const int holds = svc_gnss_sim_holds();
+    svc_gnss_set_enabled(false);
+    os_app_open("points");
+    settle(120);
+    step("points: opens with the location off", sg_find(lv_screen_active(), "Opened: no") != NULL);
+    step("points: and says so", points_shows("Position: off"));
+    step("points: Maps does not open without a layer's app asking", points_drawn() == 0);
+    svc_gnss_set_enabled(true);
+    board_sim_gnss_fix(false);
+    bool ok = false;
+    for (int i = 0; i < 600 && !ok; i++) {
+        settle(1);
+        ok = points_shows("Position: searching");
+    }
+    step("points: searching until there is a fix", ok);
+    board_sim_gnss_fix(true);
+    ok = false;
+    for (int i = 0; i < 1200 && !ok; i++) {
+        settle(1);
+        ok = points_shows(" m") && !points_shows("Position: searching");
+    }
+    step("points: then the position and its accuracy", ok);
+    step("points: LoRa opens and receives", points_press("Listen"));
+    ok = false;
+    for (int i = 0; i < 6000 && !ok; i++) {
+        settle(1);
+        ok = points_shows("last SF12");
+    }
+    step("points: a LoRa packet at SF12", ok);
+    step("points: five of six are kept, the one with no position is not", points_press("Put a few") &&
+        points_shows("Put: 5"));
+    appload_shot("points");
+    appload_points_map();
+
+    os_app_open("points");
+    settle(60);
+    step("points: a full layer is kept", points_press("Put many") && points_shows("Put: 512"));
+    step("points: and shown", points_press("Map: all"));
+    settle(120);
+    step("points: every point is drawn", points_drawn() == OS_MAP_POINTS_MAX);
+    appload_shot("points-many");
+    os_view_pop();
+    settle(60);
+    step("points: none left once it puts none", points_press("Put none") && points_shows("Put: 0") &&
+        points_press("Map: all") && points_drawn() == 0);
+    os_view_pop();
+    settle(60);
+    step("points: a few again, for after the restart", points_press("Put a few") && points_shows("Put: 5"));
+    os_app_home();
+    settle(60);
+    step("points: nothing of it is left", appload_app_timers() == 0 && lv_obj_get_child_count(lv_layer_top()) == top);
+    step("points: the position it did not stop is let go", svc_gnss_sim_holds() == holds);
+    svc_gnss_set_enabled(gnss_was);
+}
+
 static int run_appload_test(void)
 {
     for (int i = 0; i < 3000 && !os_app_count(); i++) {
@@ -615,10 +787,16 @@ static int run_appload_test(void)
         step("crasher no longer paused", !os_appload_paused("crasher"));
         os_app_home();
         settle(60);
+        /* The first run put them; this one has not opened the app. */
+        os_app_open("maps");
+        settle(120);
+        step("points: the layer survives a restart", points_drawn() == 5);
+        os_app_home();
+        settle(60);
         return s_story_fail ? 1 : 0;
     }
 
-    step("twelve apps registered from the card", os_appload_count() == 12);
+    step("thirteen apps registered from the card", os_appload_count() == 13);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -632,6 +810,10 @@ static int run_appload_test(void)
     appload_shot("home");
 
     const uint32_t top = lv_obj_get_child_count(lv_layer_top());
+    if (getenv("AETHER_APPLOAD_POINTS")) {
+        appload_points(top);
+        return s_story_fail ? 1 : 0;
+    }
     os_app_open("probe");
     settle(60);
     step("probe opens", !strcmp(os_app_current(), "probe"));
@@ -716,6 +898,7 @@ static int run_appload_test(void)
     appload_store();
     appload_walkie();
     appload_wmbus();
+    appload_points(top);
 
     os_ui_set_rotation_mode(90);
     settle(160);

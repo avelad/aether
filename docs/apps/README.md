@@ -128,7 +128,11 @@ drawn on top of it.
   or long-press.
 - Layers, each switchable: **air traffic** (Remote ID with track, operator and
   take-off point; ADS-B with its trail; ADS-L and FANET from the LR2021),
-  **Meshtastic nodes** (up to 2,048) and **waypoints**.
+  **Meshtastic nodes** (up to 2,048), **waypoints**, and one more for each app
+  from the card that gave Maps its points
+  ([EXTERNAL-APPS §12](EXTERNAL-APPS.md)). That one shows what the app last
+  knew, and its row says how many points and how old the newest is; a point's
+  card has a button to the app, and Back returns to it when the app opened Maps.
 - Aircraft silhouettes show the reported type. Colour shows the traffic source
   or, for ADS-B, the altitude band. A generic ring marks an unclassified target.
   Each silhouette has a white rim inside a soft dark halo, so it stays legible

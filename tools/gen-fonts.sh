@@ -178,6 +178,11 @@ GLYPHS=(
     "arrow_downward:e5db:DOWN"
     # The Store app: storefront, read from the .codepoints file.
     "storefront:ea12:STORE"
+    # Points an app puts on Maps (os_map.h): what a station moves in or is.
+    "directions_car:eff7:CAR"
+    "directions_boat:eff5:BOAT"
+    "cloud:f15c:CLOUD"
+    "flag:f0c6:FLAG"
 )
 
 # --- calculator keypad -----------------------------------------------------
