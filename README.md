@@ -95,6 +95,7 @@ Settings** and **Power**. The rest depend on which radios are fitted:
 | [NFC](docs/apps/README.md#nfc) | — | ✅ | — | ✅ | — | ● | ● onboard |
 | [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ✅ | ✅ | ● | ● | ● |
 | [wM-Bus](docs/apps/README.md#wm-bus) meters | ✅ SX1262 | ✅ CC1101 + SX1262 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
+| [LoRaWAN](docs/apps/README.md#lorawan) monitor | ✅ SX1262 | ✅ SX1262 | ✅ LR2021 | ✅ LR2021 | ● LR2021 | ● LR2021 | ● LR2021 |
 | [Infrared](docs/apps/README.md#infrared) | — | — | — | — | — | — | ● |
 | Sound in [Music](docs/apps/README.md#music), [Recorder](docs/apps/README.md#recorder), alarms | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
 
