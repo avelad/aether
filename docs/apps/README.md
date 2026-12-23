@@ -65,9 +65,10 @@ of board, radio and accessory carries is the table in the
 | 30 | [Cell Scanner](#cell-scanner) | microSD (an external app); V1 |
 | 31 | [LoRaWAN](#lorawan) | microSD (an external app); a LoRa radio |
 | 32 | [Drone Detector](#drone-detector) | microSD (an external app); V1 |
-| 33 | [Updates](#updates) | — |
-| 34 | [Settings](#settings) | — |
-| 35 | [Power](#power) | — |
+| 33 | [APRS](#aprs) | microSD (an external app); a LoRa radio |
+| 34 | [Updates](#updates) | — |
+| 35 | [Settings](#settings) | — |
+| 36 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -1121,6 +1122,35 @@ Bluetooth and the Wi-Fi scans pause while it listens.
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**
 [DRONES.md](DRONES.md).
+
+## APRS
+
+The amateur radio stations, weather stations and voice repeaters that
+LoRa-APRS announces around you, as an external app. It only listens.
+
+**What it does**
+- Lists every station heard, with what it is, its distance and direction, its
+  signal, and whether it came straight or through a digipeater.
+- Lists the voice repeaters announced, with the frequency to listen on, the
+  one to transmit on, the mode, the tone and the range.
+- Puts everything with a position on Maps, and goes from a point to its
+  station and back.
+- Keeps what it heard on the card for 30 days, and deletes it when asked.
+- Listens on Europe's channel (433.775 MHz), Poland's or the United Kingdom's.
+
+**What it does not do**
+- Send anything, by radio or to the internet, or ask the internet for
+  stations.
+- Know a repeater that nobody announces over APRS, or check what is announced.
+- Listen while it is closed.
+
+**Needs** the card and a LoRa radio (`lora`); the location, for distances.
+Meshtastic pauses while it listens. An external antenna by a window makes the
+difference.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[APRS.md](APRS.md).
 
 ## Store
 

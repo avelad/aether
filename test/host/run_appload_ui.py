@@ -11,8 +11,8 @@ second run finds after the restart, and LoRa) -- and three packages: signed
 (by a key the simulator is told to trust), tampered (one byte of its code
 changed after signing) and stranger (signed by a key it does not trust). A second run leaves the "opening" mark for
 crasher with a panic reset reason, as a crash while opening it would, and
-checks safe mode. Both panels; --shots writes the screens, --points runs only
-that app's steps."""
+checks safe mode. Both panels; --shots writes the screens, --points and
+--aprs run only that app's steps."""
 from pathlib import Path
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -31,6 +31,7 @@ root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument('--shots', type=Path)
 parser.add_argument('--points', action='store_true', help='only the position, Maps and LoRa steps')
+parser.add_argument('--aprs', action='store_true', help='only the APRS app')
 args = parser.parse_args()
 
 subprocess.run(['cmake', '-S', 'sim', '-B', 'sim/build', '-DCMAKE_BUILD_TYPE=Debug'], cwd=root, check=True)
@@ -65,7 +66,7 @@ def run(panel):
         for f in ('manifest.json', 'icon.png'):
             shutil.copy(points / f, d / f)
         # The published apps: their own sources, strings, manifests and APIs.
-        for app in ('2048', 'cheatsheets', 'lorawan', 'walkie', 'wmbus'):
+        for app in ('2048', 'aprs', 'cheatsheets', 'lorawan', 'walkie', 'wmbus'):
             d = card / 'apps' / app
             d.mkdir(parents=True)
             api = json.loads((root / 'apps' / app / 'manifest.json').read_text())['api']
@@ -97,6 +98,8 @@ def run(panel):
             env.pop('AETHER_SIM_RESET_REASON', None)
             if args.points:
                 env['AETHER_APPLOAD_POINTS'] = '1'
+            if args.aprs:
+                env['AETHER_APPLOAD_APRS'] = '1'
             if safe:
                 env['AETHER_SIM_RESET_REASON'] = 'panic'
             if args.shots:

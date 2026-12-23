@@ -318,6 +318,7 @@ static const char *const SIM_APRS[] = {
     "N0CALL-9>APLRT1,WIDE1-1:!4024.40N/00342.60W[A pie",
     "N0CALL-10>APLRG1:;145.600-R*230824z4027.00N/00346.00Wr145.600MHz T088 -060 R40k",
     "N0CALL-9>APLRT1,WIDE1-1:>Escuchando en el parque",
+    "Not a packet", /* and the eighth: one in seven comes damaged, never always the same */
 };
 
 /* From the MHDR on; the MICs are made up. */

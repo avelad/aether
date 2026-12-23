@@ -619,6 +619,135 @@ static void appload_lorawan(void)
     unsetenv("AETHER_SIM_RF_MS");
 }
 
+/* APRS, built from apps/aprs, on the LR2021 and radio_sim.c's packets. */
+static void appload_aprs_card(void)
+{
+    /* Taken out while it listens: it says so, and saves again once back. */
+    char *card = strdup(getenv("AETHER_SIM_SD"));
+    setenv("AETHER_SIM_RF_MS", "150", 1);
+    os_app_open("aprs");
+    step("aprs: the stations are kept", wmbus_shows("6 saved", 300));
+    setenv("AETHER_SIM_SD", "/nonexistent-aprs-card", 1);
+    step("aprs: the card taken out, it says that nothing is saved", wmbus_shows("No microSD: what is heard is not being saved.", 3000));
+    appload_shot("aprs-no-card");
+    step("aprs: what cannot be deleted is not", sg_click("Settings") && sg_click("Delete what is saved") &&
+        sg_click("Delete") && sg_contains(lv_layer_top(), "It could not be deleted") && sg_click("Close"));
+    setenv("AETHER_SIM_SD", card, 1);
+    free(card);
+    bool gone = false;
+    for (int i = 0; i < 6000 && !gone; i++) {
+        settle(1);
+        gone = !sg_contains(lv_screen_active(), "No microSD");
+    }
+    step("aprs: the card back, it saves again", gone && sg_find(lv_screen_active(), "N0CALL-7"));
+    os_app_home();
+    settle(60);
+}
+
+static void appload_aprs_map(void)
+{
+    step("aprs: a station opens", sg_click("N0CALL-7") && wmbus_shows("Author of the beacon", 120));
+    step("aprs: its position, course and digipeater", sg_contains(lv_screen_active(), "40.4312\xC2\xB0 N, 3.6715\xC2\xB0 W") &&
+        sg_contains(lv_screen_active(), "heading 210\xC2\xB0") &&
+        sg_contains(lv_screen_active(), "Digipeater: this is the one you heard"));
+    appload_shot("aprs-station");
+    step("aprs: it opens on Maps", sg_click("See on the map") && wmbus_shows("View in APRS", 600) &&
+        !strcmp(os_app_current(), "maps"));
+    appload_shot("aprs-map");
+    step("aprs: with its symbol's kind and path", sg_contains(lv_screen_active(), "Car") &&
+        sg_contains(lv_screen_active(), "via N0CALL-10"));
+    step("aprs: and Maps opens it here", sg_click("View in APRS") && wmbus_shows("Author of the beacon", 600) &&
+        !strcmp(os_app_current(), "aprs"));
+    os_view_pop();
+    settle(120);
+    step("aprs: Back returns to the point", !strcmp(os_app_current(), "maps") && wmbus_shows("View in APRS", 600));
+    os_app_open("aprs");
+    settle(60);
+}
+
+static void appload_aprs(void)
+{
+    const bool gnss_was = svc_gnss_enabled();
+    svc_gnss_set_enabled(true);
+    board_sim_gnss_fix(true);
+    setenv("AETHER_SIM_RF_MS", "150", 1);
+    os_app_open("aprs");
+    settle(60);
+    step("aprs opens", !strcmp(os_app_current(), "aprs"));
+    step("aprs: the LR2021 listens and holds the chip", wmbus_shows("LR2021 \xC2\xB7 433.775 MHz \xC2\xB7 SF12", 300) &&
+        os_chip_foreground(OS_CHIP_LORA) && !strcmp(os_chip_foreground(OS_CHIP_LORA), "aprs"));
+    step("aprs: a car through a digipeater", wmbus_shows("N0CALL-7", 3000) && wmbus_shows("Car", 60) &&
+        wmbus_shows("via N0CALL-10", 60));
+    step("aprs: a weather station", wmbus_shows("8.3\xC2\xA0\xC2\xB0" "C", 3000)); /* 47 F */
+    step("aprs: six of them, however many times heard", wmbus_shows("6 saved", 3000));
+    step("aprs: how far, once the position is known", wmbus_shows("\xC2\xA0km", 3000));
+    appload_shot("aprs");
+    appload_aprs_map();
+
+    step("aprs: the voice repeaters", sg_click("Repeaters") && wmbus_shows("438.200 MHz", 120) &&
+        sg_contains(lv_screen_active(), "REP-DEMO \xC2\xB7 D-Star") && wmbus_shows("145.600 MHz", 3000));
+    appload_shot("aprs-repeaters");
+    step("aprs: how to use one", sg_click("145.600 MHz") && wmbus_shows("145.000 MHz (-0.6 MHz)", 120) &&
+        sg_contains(lv_screen_active(), "88.5 Hz") && sg_contains(lv_screen_active(), "40\xC2\xA0km"));
+    os_view_pop();
+    settle(60);
+    step("aprs: and what one does not say", sg_click("438.200 MHz") && wmbus_shows("430.600 MHz (-7.6 MHz)", 120) &&
+        sg_contains(lv_screen_active(), "Not given") && sg_find(lv_screen_active(), "N0CALL-3"));
+    appload_shot("aprs-repeater");
+    os_view_pop();
+    settle(60);
+    step("aprs: only the digital ones", sg_click("Filter") && wmbus_chip("Digital") && sg_click("Close") &&
+        wmbus_shows("438.200 MHz", 120) && !sg_contains(lv_screen_active(), "145.600 MHz"));
+    step("aprs: the packets", sg_click("Packets") && wmbus_shows("N0CALL-9>APLRT1,WIDE1-1:>Escuchando en el parque", 3000) &&
+        wmbus_shows("Not APRS", 3000));
+    appload_shot("aprs-packets");
+    step("aprs: the stations, those on the move", sg_click("Stations") && sg_click("Filter") && wmbus_chip("Mobile") &&
+        sg_click("Close") && wmbus_shows("2 of 6", 120) && !sg_find(lv_screen_active(), "N0CALL-13"));
+    step("aprs: by name", sg_click("Sort") && sg_click("Name"));
+    settle(60);
+    step("aprs: another channel", sg_click("Settings") && sg_click("Poland \xC2\xB7 434.855 MHz") && sg_click("Close") &&
+        wmbus_shows("434.855 MHz \xC2\xB7 SF9", 120));
+    os_app_home();
+    settle(60);
+    step("aprs: the chip is let go", !os_chip_foreground(OS_CHIP_LORA) ||
+                                         strcmp(os_chip_foreground(OS_CHIP_LORA), "aprs") != 0);
+    step("aprs: no timer of its own left", appload_app_timers() == 0);
+
+    appload_aprs_card();
+    unsetenv("AETHER_SIM_RF_MS");
+    svc_gnss_set_enabled(gnss_was);
+}
+
+/* In the process after the one above: what it heard is on the card. */
+static void appload_aprs_restarted(void)
+{
+    /* The first run took its date from the simulated satellites, not from this
+     * computer: without it, thirty days could have gone by. */
+    const bool gnss_was = svc_gnss_enabled();
+    const long long before = (long long)os_time_now();
+    svc_gnss_set_enabled(true);
+    board_sim_gnss_fix(true);
+    svc_gnss_acquire();
+    for (int i = 0; i < 3000 && llabs((long long)os_time_now() - before) < 60; i++) {
+        settle(1);
+    }
+    svc_gnss_release();
+    setenv("AETHER_SIM_RF_MS", "600000", 1);
+    os_app_open("aprs");
+    step("aprs: after a restart, the six, the channel and the order", wmbus_shows("6 saved", 300) &&
+        sg_contains(lv_screen_active(), "434.855 MHz") && sg_find(lv_screen_active(), "Name"));
+    appload_shot("aprs-restarted");
+    step("aprs: it asks before it deletes", sg_click("Settings") && sg_click("Delete what is saved") &&
+        sg_contains(lv_layer_top(), "This cannot be undone.") && sg_click("Cancel"));
+    step("aprs: and then they are gone", !os_modal_is_open() && wmbus_shows("6 saved", 120) && sg_click("Settings") &&
+        sg_click("Delete what is saved") && sg_click("Delete") && wmbus_shows("Listening on 434.855 MHz", 120));
+    appload_shot("aprs-empty");
+    os_app_home();
+    settle(60);
+    unsetenv("AETHER_SIM_RF_MS");
+    svc_gnss_set_enabled(gnss_was);
+}
+
 /* --- text input --------------------------------------------------------- */
 
 /* The first textarea under o. */
@@ -876,7 +1005,12 @@ static int run_appload_test(void)
         step("crasher no longer paused", !os_appload_paused("crasher"));
         os_app_home();
         settle(60);
-        /* The first run put them; this one has not opened the app. */
+        appload_aprs_restarted();
+        if (getenv("AETHER_APPLOAD_APRS")) {
+            return s_story_fail ? 1 : 0;
+        }
+        /* The first run put them; this one has not opened the app. APRS's own
+         * went with what it had saved. */
         os_app_open("maps");
         settle(120);
         step("points: the layer survives a restart", points_drawn() == 5);
@@ -885,7 +1019,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("fourteen apps registered from the card", os_appload_count() == 14);
+    step("fifteen apps registered from the card", os_appload_count() == 15);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -899,6 +1033,10 @@ static int run_appload_test(void)
     appload_shot("home");
 
     const uint32_t top = lv_obj_get_child_count(lv_layer_top());
+    if (getenv("AETHER_APPLOAD_APRS")) {
+        appload_aprs();
+        return s_story_fail ? 1 : 0;
+    }
     if (getenv("AETHER_APPLOAD_POINTS")) {
         appload_points(top);
         return s_story_fail ? 1 : 0;
@@ -989,6 +1127,7 @@ static int run_appload_test(void)
     appload_wmbus();
     appload_lorawan();
     appload_points(top);
+    appload_aprs();
 
     os_ui_set_rotation_mode(90);
     settle(160);
