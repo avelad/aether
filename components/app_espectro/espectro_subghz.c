@@ -359,12 +359,12 @@ enum {
 static int s_band = -1;
 static esp_src_t s_src;                    /* the radio measuring s_band */
 static uint16_t s_n;                       /* steps */
-static uint32_t s_freq[BOARD_SPECTRUM_STEPS_MAX];
+EXT_RAM_BSS_ATTR static uint32_t s_freq[BOARD_SPECTRUM_STEPS_MAX];
 static uint8_t s_seg_of[BOARD_SPECTRUM_STEPS_MAX];
 static uint16_t s_seg_first[3];            /* first step of each segment */
 static uint8_t s_hold = 1;                /* 1 s / 3 s / 10 s */
 
-static board_spectrum_snapshot_t s_snap;
+EXT_RAM_BSS_ATTR static board_spectrum_snapshot_t s_snap;
 static int8_t *s_rows;                    /* WF rows * s_n, PSRAM */
 static uint8_t *s_cvbuf;
 static uint32_t s_seen_rows;

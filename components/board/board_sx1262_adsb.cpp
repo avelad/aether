@@ -122,16 +122,14 @@ extern "C" void *sx1262_adsb_heap_caps_calloc(size_t n, size_t size, uint32_t ca
 
 /* Every exchange goes through two DMA buffers of its own. Semtech's HAL builds
  * each transaction in arrays on the caller's stack, which is in PSRAM and
- * not cache-line aligned, so ESP-IDF would allocate an internal DMA bounce
- * buffer for every transfer. With Traffic open that pool runs dry
- * on V1: the allocation fails, writes and reads come back as radio faults,
- * and for a read ESP-IDF's error path copies from an unset pointer and
- * panics. Reads are clocked in whole cache lines, as the RX side requires
- * (the extra bytes only read further registers); writes need no alignment
- * and are sent at their own length. The buffers are static, in internal RAM:
- * once the shell is up, the DMA-capable heap is down to ~11 KB in blocks of
- * under 3 KB, and two 320-byte allocations made when the receiver starts
- * failed there (measured on V1). */
+ * not cache-line aligned, so ESP-IDF would take two bounce buffers for every
+ * transfer. The radios' reserve would serve them (radio_bus/radio_spi.c), but
+ * this receiver transfers without a pause, and with its own buffers it leaves
+ * the reserve to the other radios. Reads are clocked in whole cache lines, as
+ * the RX side requires (the extra bytes only read further registers); writes
+ * need no alignment and are sent at their own length. The buffers are static,
+ * in internal RAM: allocated when the receiver starts, they would depend on
+ * what the DMA-capable heap has left at that moment. */
 static constexpr size_t kDmaAlign = CONFIG_CACHE_L1_CACHE_LINE_SIZE;
 static constexpr size_t kDmaBytes = 320;      /* RADIO_SPI_BYTES, in whole lines */
 static_assert(kDmaBytes % kDmaAlign == 0 && kDmaBytes >= RADIO_SPI_BYTES, "one exchange, whole cache lines");

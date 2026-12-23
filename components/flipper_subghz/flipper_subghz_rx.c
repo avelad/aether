@@ -24,6 +24,7 @@
 
 #include <string.h>
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
@@ -257,7 +258,7 @@ static void filter_flush(void)
  * decoders, the callbacks. A single-producer ring: the producer is the stream
  * on core 1 and must never wait, so a full ring drops and counts. */
 #define EXT_RING 4096
-static int32_t s_ext_ring[EXT_RING];
+EXT_RAM_BSS_ATTR static int32_t s_ext_ring[EXT_RING];
 static volatile uint32_t s_ext_head, s_ext_tail, s_ext_dropped;
 static bool s_external;
 /* A low run at least this long ends a frame, as the RMT's synthesised

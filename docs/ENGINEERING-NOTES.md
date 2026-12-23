@@ -53,6 +53,40 @@ them internal: DMA-capable heap free 11 KB → **25 KB**, largest block 2.8 KB �
 buffer for as long as it runs keeps it static (`board_sx1262_adsb.cpp`)
 rather than asking a heap with blocks this small.
 
+**Static tables count too.** On V1 the internal `.bss` and that heap are the
+same RAM. Tables that only tasks read (the Sub-GHz ring of runs, the 2.4 GHz
+sweep's accumulator, the band and snapshot behind Espectro, the contact being
+edited) are `EXT_RAM_BSS_ATTR`. On the V1 with the SX1262, on Home, against
+keeping them internal: free 11.5 KB → **41.8 KB**, largest block 6.9 KB →
+**31.7 KB**, lowest since boot 4.1 KB → **30.0 KB**, with the 3 KB of the next
+paragraph already taken out.
+
+**The radios' SPI transfers have a DMA reserve of their own**
+(`components/radio_bus/radio_spi.c`). ESP-IDF allocates an internal bounce
+buffer, on every transfer, for a buffer in PSRAM and for any receive buffer
+whose length is not a whole number of cache lines, which is nearly all of a
+radio's: rounding the length up would clock extra bytes and pop the CC1101's
+and the ST25R3916's FIFOs. When that allocation fails, `uninstall_priv_desc()`
+in ESP-IDF 5.5.5 copies the reply from a null pointer and the board restarts.
+Every radio (SX1262, LR2021, CC1101, nRF24, ST25R3916 over SPI) goes through
+`spi_device_polling_transmit()`, so the link wraps that function and
+`heap_caps_aligned_alloc()`: inside a transfer, the bounce buffers come from a
+3 KB static region registered as a heap under a capability of its own, which
+is why ESP-IDF's `free()` gives them back unchanged. If the reserve and the
+shared heap are both full, the transfer returns `ESP_ERR_NO_MEM` and nothing
+is copied. New code that reaches a radio through another SPI call
+(`spi_device_transmit()`, `spi_device_queue_trans()`) is not covered.
+
+Measured on both V1 boards with every aligned DMA allocation failing for
+0.5 to 3 s at a time: the SX1262 and the LR2021 (LoRa and pulses) and the
+CC1101 answer every 1 ms poll, a session opens and closes, LoRa packets go on
+arriving afterwards, and the board stays up with the ST25R3916 or the nRF24
+running. Without
+the reserve the first transfer of the first shortage restarts the board. With
+the reserve taken away too, the SX1262's session stops with an error, the
+board stays up, Meshtastic goes on receiving, and the receiver opens again
+within 16 s.
+
 Task stacks are sized from the measured headroom on the worst path, not an
 average one: the mesh task has 12 KB because sealing a direct message is its
 deepest call, and 8 KB leaves 648 bytes there.
