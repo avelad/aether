@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.0](https://github.com/avelad/aether/compare/aether-v1.5.0...aether-v1.6.0) (2026-12-23)
+
+
+### Features
+
+* **sdk:** API 1.5 with LoRa receive, position and points on Maps ([#81](https://github.com/avelad/aether/issues/81)) ([63068b3](https://github.com/avelad/aether/commit/63068b3d2f554649960a1ab2106a8cceed4fbda7))
+
+
+### Bug fixes
+
+* **files:** let copy, move, rename and delete reach the card ([#83](https://github.com/avelad/aether/issues/83)) ([9839197](https://github.com/avelad/aether/commit/9839197662beda0425ea955affd8bdff932df2f6))
+
 ## [1.5.0](https://github.com/avelad/aether/compare/aether-v1.4.0...aether-v1.5.0) (2026-12-23)
 
 
