@@ -335,10 +335,12 @@ static void order_load(void)
 #define HOME_GAP_Y      8
 #define HOME_MARGIN     24
 #define HOME_ICON_LABEL 6
+/* Upright, an eighth row fits only by touching the edges: seven leave air. */
+#define HOME_ROWS_TALL  7
 
 static lv_obj_t *s_pager;
 static lv_obj_t *s_dots;
-static int s_cell_w, s_icon_size, s_icon_label_gap, s_gap_x, s_margin;
+static int s_cell_w, s_icon_size, s_icon_label_gap, s_gap_x, s_gap_y, s_margin, s_page_top;
 static bool s_force_reflow;
 static void reflow_home(void *unused);
 static int s_layout_w, s_layout_h;
@@ -352,12 +354,14 @@ static lv_obj_t *new_page(lv_obj_t *pager)
     lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(page, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(page, s_margin, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(page, 4, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(page, HOME_GAP_Y, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(page, s_page_top, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(page, 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(page, s_gap_y, LV_PART_MAIN);
     lv_obj_set_style_pad_column(page, s_gap_x, LV_PART_MAIN);
     lv_obj_set_flex_flow(page, LV_FLEX_FLOW_ROW_WRAP);
-    /* Centre the full rows; incomplete last rows start at the same left edge. */
-    lv_obj_set_flex_align(page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    /* Rows start at the top: a page with one app shows it where every other
+     * page has its first, and s_page_top centres a full page. */
+    lv_obj_set_flex_align(page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scrollable(page, false);
     lv_obj_set_clickable(page, false);
@@ -722,10 +726,11 @@ static void tile_cb(lv_event_t *e)
 
 /* Measure per row, not the longest label in the entire catalogue: one
  * two-line name must not waste an extra line on every other row. */
-static int plan_pages(int cols, int avail_h, const int *labels, int *heights, int *indices)
+static int plan_pages(int cols, int max_rows, int avail_h, const int *labels, int *heights, int *indices)
 {
     int page = 0;
     int used = 0;
+    int rows = 0;
     for (int i = 0; i < s_order_n; i += cols) {
         int end = i + cols < s_order_n ? i + cols : s_order_n;
         int label_h = lv_font_get_line_height(&aether_font_20);
@@ -735,10 +740,12 @@ static int plan_pages(int cols, int avail_h, const int *labels, int *heights, in
             }
         }
         int row_h = s_icon_size + s_icon_label_gap + label_h;
-        if (used && used + HOME_GAP_Y + row_h > avail_h) {
+        if (used && (rows == max_rows || used + HOME_GAP_Y + row_h > avail_h)) {
             ++page;
             used = 0;
+            rows = 0;
         }
+        ++rows;
         used += (used ? HOME_GAP_Y : 0) + row_h;
         for (int k = i; k < end; ++k) {
             heights[k] = row_h;
@@ -824,17 +831,27 @@ static void build_home(lv_obj_t *root)
     for (int i = 0; i < s_order_n; ++i) {
         label_heights[i] = lv_font_get_line_height(&aether_font_20);
     }
+    const int max_rows = wide ? INT32_MAX : HOME_ROWS_TALL;
     int avail_h = lv_obj_get_content_height(s_pager) - 8;
-    int pages = plan_pages(cols, avail_h, label_heights, cell_heights, page_indices);
+    int pages = plan_pages(cols, max_rows, avail_h, label_heights, cell_heights, page_indices);
     if (pages > 1) {
         /* Indicators consume height too: measure again before placing apps. */
         build_dots(root, pages);
         lv_obj_update_layout(root);
         avail_h = lv_obj_get_content_height(s_pager) - 8;
-        pages = plan_pages(cols, avail_h, label_heights, cell_heights, page_indices);
+        pages = plan_pages(cols, max_rows, avail_h, label_heights, cell_heights, page_indices);
         lv_obj_delete(s_dots);
         s_dots = NULL;
     }
+
+    /* What a full page leaves over goes evenly between its rows and at both
+     * ends, so the first and last rows keep clear of the bars. Every page gets
+     * the same spacing, full or not. */
+    const int row_h = s_icon_size + s_icon_label_gap + lv_font_get_line_height(&aether_font_20);
+    const int rows = LV_CLAMP(1, (avail_h + HOME_GAP_Y) / (row_h + HOME_GAP_Y), max_rows);
+    const int spare = LV_MAX(avail_h - rows * row_h, 0);
+    s_gap_y = LV_MAX(spare / (rows + 1), HOME_GAP_Y);
+    s_page_top = 4 + LV_MAX(spare - (rows - 1) * s_gap_y, 0) / 2;
 
     lv_obj_t *page = NULL;
     for (int i = 0; i < s_order_n; i++) {

@@ -311,9 +311,11 @@ near-edge touches.
 ## 5. Home — **built**
 
 Home uses a compact springboard: **four columns in portrait and eight in
-landscape**, with three landscape rows on both shipping panels. The apps fit on
-one page in all six languages; when more apps or longer labels exceed capacity,
-Home adds horizontal pages. There is no duplicated large clock: time and a
+landscape**, with seven rows upright (28 apps a page) and three sideways (24) on
+both shipping panels. Upright, an eighth row would fit only by touching the
+bottom edge, so the limit is seven. When there are more apps than a page holds,
+Home adds horizontal pages by itself, including when one is installed from the
+store. There is no duplicated large clock: time and a
 single 20 px date caption stay in the status bar across all apps, honouring the
 date format settings and refreshing each second across midnight. No
 "Applications" heading or side panel.
@@ -325,7 +327,10 @@ Icons are **108 px upright and 104 px sideways**, the 40 px icon face scaled to
 "Temporizador" and "Actualizaciones" read whole.
 
 The root keeps the shell's safe corners. Page margins are 24 px upright and
-16 px sideways; column gaps 16/12 px, row gaps 8 px. Width is shared across the
+16 px sideways; column gaps 16/12 px, row gaps at least 8 px. The
+height a full page leaves over is shared between its rows and both ends, and
+every page uses that spacing: a page with one app shows it at the top left.
+Width is shared across the
 columns and capacity comes from the measured label and available content sizes.
 Pages snap horizontally and show dots only when there is more than one;
 indicators are included in the height calculation. Pages have no hidden
