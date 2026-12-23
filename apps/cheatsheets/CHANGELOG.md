@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/avelad/aether/compare/app-cheatsheets-v0.1.0...app-cheatsheets-v0.2.0) (2026-12-23)
+
+
+### Features
+
+* **cheatsheets:** pin the column headings while a table scrolls ([#89](https://github.com/avelad/aether/issues/89)) ([83cafdb](https://github.com/avelad/aether/commit/83cafdb8cd7d1b57706f609123cc5b18e84facce))
+
 ## 0.1.0 (2026-12-16)
 
 
