@@ -1,0 +1,26 @@
+{
+  "id": "drones",
+  "version": "0.1.0",
+  "api": "1.6",
+  "name": {
+    "en": "Drone Detector",
+    "es": "Detector de drones",
+    "fr": "Détecteur de drones",
+    "de": "Drohnendetektor",
+    "it": "Rilevatore di droni",
+    "pt": "Detetor de drones"
+  },
+  "description": {
+    "en": "The DJI drones around you, by the identification they transmit: how strong they come in and, on the older ones, where they and their pilots are.",
+    "es": "Los drones DJI que te rodean, por la identificación que emiten: con qué fuerza llegan y, en los más antiguos, dónde están ellos y sus pilotos.",
+    "fr": "Les drones DJI autour de vous, par l'identification qu'ils émettent : leur signal et, pour les plus anciens, où ils sont et où est leur pilote.",
+    "de": "Die DJI-Drohnen um Sie herum, anhand der Kennung, die sie senden: ihr Signal und bei älteren, wo sie und ihre Piloten sind.",
+    "it": "I droni DJI intorno a te, dall'identificazione che trasmettono: il segnale e, per i più vecchi, dove sono loro e i piloti.",
+    "pt": "Os drones DJI à sua volta, pela identificação que transmitem: o sinal e, nos mais antigos, onde estão eles e os pilotos."
+  },
+  "color": "#31d35a",
+  "category": "radio",
+  "requires": [
+    "iq"
+  ]
+}

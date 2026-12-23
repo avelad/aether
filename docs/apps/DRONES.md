@@ -1,0 +1,176 @@
+# Drone Detector
+
+The DJI drones around the device, by DroneID: the identification they transmit
+in the same bands as their video link. An external app: it lives on the
+microSD, is released apart from Aether (`app-drones-v<version>`), needs API
+1.6 and receives through the app radio API, `os_rf.h` IQ
+([RADIO.md](../RADIO.md) §5). Its sources are `apps/drones/`. It only listens.
+
+DroneID is not Remote ID. Remote ID is the open broadcast over Wi-Fi and
+Bluetooth that the law asks for, and [Air traffic](TRAFFIC.md) receives it.
+DroneID is DJI's own, over its video radio (OcuSync), and is there whether
+Remote ID is on or not. The app is apart from Air traffic because the two need
+the co-processor in different ways: while it takes samples, Remote ID stops.
+
+## 1. Screens
+
+**Searching.** The app listens as soon as it opens and says for how long. The
+first detection can take more than ten minutes (§4), and finding none does not
+mean that there is none: both are on the screen.
+
+**The list.** One row per drone: its name, whether it flies, its radio, how
+long since the last frame and four signal bars. A drone unheard for 60 s moves
+to *Seen before*, and is forgotten after 30 minutes. Nothing is written to the
+card, and closing the app forgets everything.
+
+**A drone.** Its signal over the last five minutes, drawn the same for every
+kind, then what is known of the transmission: its generation, whether its data
+are open, the last frame, since when, how many and the channel. The line has
+gaps where the drone was on its other channels.
+
+| | O2, O3 | O4, O4+ |
+|---|---|---|
+| Name | The model, *DJI Mini 2* | The session's identifier, *DJI · 7F3A 91C2* |
+| In flight, on the ground | Said by the drone | Deduced: frames with nothing in them come from a drone that has not taken off |
+| Height, speed, position, pilot, serial number | Yes | Encrypted |
+
+The signal is the ratio of the frame to the noise in it, in dB. It compares
+moments; it is not a distance, and the app offers none.
+
+Sideways the list and the chosen drone are beside each other.
+
+## 2. What can be received
+
+Only the T-Display-P4 V1 has the receiver, its ESP32-C6 (capability `iq`). It
+tunes 1850–2700 MHz: of DroneID's channels, those in 2.4 GHz. That does not
+hide the drones that fly on 5.8 GHz: DroneID goes round the channels of both
+bands whatever the video uses.
+
+The app stays on **2429.5 MHz**, which both families of drones use, and
+retuning would lose more than it wins.
+
+| | O2, O3 | O4, O4+ |
+|---|---|---|
+| Every | 0.64 s | 0.64 s |
+| Channels | 8 on a Mavic 2 | 7: 2414.5, 2429.5, 2444.5, 5756.5, 5776.5, 5796.5, 5816.5 MHz |
+| Order | 13 frames on each, by a table of 32 | One frame on each, by a count of 256 modulo 7 |
+| Back on ours | Up to 96 s later, for 8 s | 4.48 s later; 2.56 s once in 163.84 s, where the count wraps |
+
+**What the generation shown means.** An encrypted frame says O4 or O4+, and
+nothing in it tells which. An open one names its model, and the app says O2 or
+O3 only where the maker's specifications of that model do: *O2 or O3*
+otherwise. An empty one says nothing, but its rhythm does: seven steps apart is
+*probably* O4 or O4+. The specification's author puts the seven-channel layout
+from the Mavic 3 on, so a rhythm alone never decides what a later message
+says otherwise.
+
+**The encryption.** Each flight's key goes out wrapped with SM2 for a key that
+DJI keeps in the AeroScope receiver's module. No public way to read it is
+known, and the app does not try.
+
+The co-processor's radio is one: Meshtastic, Bluetooth and the Wi-Fi scans
+pause while the app listens. With the Wi-Fi connection on it says so, and its
+button turns the Wi-Fi off and starts listening; it stays off until the person
+turns it on again.
+
+## 3. How it receives
+
+| File | What it does |
+|---|---|
+| `dr_air.c` | The receiver's task: takes bursts and asks for the next |
+| `dr_track.c` | The drones heard, their clocks, and when to listen for each |
+| `dr_rx.c` | Finds a frame in a burst and turns it into soft bits |
+| `dr_code.c` | Descrambling, rate matching, turbo decoder and CRC |
+| `dr_msg.c` | The message, and the models' names |
+| `dr_dsp.c` | The Fourier transform |
+
+**The frame.** OFDM like LTE's, 15.36 MS/s, 600 carriers, eight symbols: six
+of data and two references, Zadoff-Chu sequences of roots 600 and 147. The
+older drones send a ninth symbol first, which carries nothing. The data are
+one turbo block of 173 bytes with a CRC24; inside, a length, the message and a
+CRC16. It is all written from the published descriptions:
+[EdwardBlair/dji-droneid-spec](https://github.com/EdwardBlair/dji-droneid-spec),
+[proto17/dji_droneid](https://github.com/proto17/dji_droneid),
+[RUB-SysSec/DroneSecurity](https://github.com/RUB-SysSec/DroneSecurity) and
+[luyii-code-1/dji-ocusync-droneid-research](https://github.com/luyii-code-1/dji-ocusync-droneid-research).
+
+**Finding it.** A burst is 16384 samples at 16 MS/s, 1.02 ms, and a frame
+0.57. The first reference is looked for on the centre 4 MHz, through short
+transforms, and the best three places are measured again on every sample. It
+matches even when the crystals are far apart; the second one does not, so the
+offset is taken out first: its fraction of a carrier from the prefixes, and
+the whole carriers, two to either side, by which one matches. Both references
+have to be there: Wi-Fi reaches only ever one.
+
+**Following it.** A drone's frames fall on a 0.64 s grid of its own crystal,
+which tells drones apart even when their frames say nothing. Two of them two
+seconds apart measure that grid well enough to be waiting in the right
+millisecond two minutes later. Between those moments the bursts follow each
+other as fast as they come, so following one drone does not stop the search
+for others. A frame that nobody could read counts only when another falls on
+its grid. The drones of the newer kind are waited for where their count can
+bring them back, 4.48 or 2.56 s on; the others, at every step.
+
+**Asking ahead.** A burst is asked for 110 ms before
+([CELLS.md](CELLS.md) §3 says why), and the session has no period.
+
+**Which core.** While the system's radio task waits for a burst it keeps core 1
+to itself, so the receiver runs on core 0, below the screen. It shares that
+core with the drawing, so nothing on the screen is animated: the ring moves
+twice a second. And it lets go of the core for a tick after every burst, or the
+idle task never runs and the system's watchdog reports it every 5 s.
+
+## 4. How long it takes
+
+The bursts cover a small part of the time and the drone is seldom on the
+channel, so the first frame is luck. Simulated on the calendars above, at
+20 bursts a second:
+
+| | Half the times within | Nine in ten within |
+|---|---|---|
+| O4, O4+ | 4.5 min | 12.6 min |
+
+An O2 takes about as long. Once heard, a drone is followed almost
+frame by frame.
+
+## 5. Measured
+
+On V1 the app takes 21 bursts a second and looks into each in 46 ms, in either
+orientation. With `lv_spinner` for a ring it is 18, and 54 ms.
+
+With a DJI Mini 5 Pro (O4+) and a T-Display-P4 V1:
+
+| | |
+|---|---|
+| Drone off | No frame in 1537 bursts |
+| On, on the ground, with and without a position | One frame every 4.48 s, all empty |
+| In flight, 50 to 400 m away, in a park with trees | 24 frames heard; 21 of the 23 kept were read, all with the same identifier |
+
+Those come from recorded bursts. The receiver reads every frame that an
+independent decoder does from them, byte for byte, and one more; and it finds
+none in some 570 bursts that hold none.
+
+O2 was checked with the two recordings that DroneSecurity publishes, brought
+to 16 MS/s: all ten frames that were found in them, eight of a Mini 2 and two
+of a Mavic Air 2, are read, and the model, serial number and places are the ones
+their own reader gives. The app differs from it in two fields and the recordings
+back the app: the state's bits count from the lowest (the Mini 2 without a position is
+on the ground, the Mavic Air 2 4 m up is flying), and heights are decimetres
+(that one climbs at 0.27 m/s and gains 0.3 m between two frames).
+
+**Owed:** O2 received by the board itself, O3 altogether, other O4 models,
+other countries' channels.
+
+## 6. Tests
+
+`test/host/test_drones.c` runs the receiver against invented drones.
+`test/host/drones_air.c` is a transmitter written from the description, whose
+coded bits for the specification's worked example match its published
+SHA-256. A fake co-processor on virtual time samples a sky of drones on their
+calendars, with noise, clocks that differ and the real one's limits: requests
+taken only between bursts, four of them held, some 110 ms late. It covers
+frames of both kinds down to 1 dB, 31 kHz off, with an echo and cut at either
+end of the burst; noise and foreign OFDM; the messages and 20,000 random ones;
+eleven minutes with a newer drone over four wraps of its count; ten with an
+older one; a take-off; three drones at once; a session that ends; and a board
+seven times slower.

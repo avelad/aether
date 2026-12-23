@@ -63,9 +63,10 @@ of board, radio and accessory carries is the table in the
 | 28 | [wM-Bus](#wm-bus) | microSD (an external app); a radio with wM-Bus |
 | 29 | [Sensors](#sensors) | microSD (an external app); a radio with level runs |
 | 30 | [Cell Scanner](#cell-scanner) | microSD (an external app); V1 |
-| 31 | [Updates](#updates) | — |
-| 32 | [Settings](#settings) | — |
-| 33 | [Power](#power) | — |
+| 31 | [Drone Detector](#drone-detector) | microSD (an external app); V1 |
+| 32 | [Updates](#updates) | — |
+| 33 | [Settings](#settings) | — |
+| 34 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -1061,6 +1062,36 @@ scans pause while it receives.
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**
 [CELLS.md](CELLS.md).
+
+## Drone Detector
+
+The DJI drones around you, by the DroneID they transmit over their video
+radio, as an external app. It only listens.
+
+**What it does**
+- Lists the drones heard, with their signal, whether they fly and their
+  generation of radio, and those of the last 30 minutes that are gone.
+- Shows each one's signal over the last five minutes.
+- On the older drones (O2, O3): model, height, speed, position, pilot's
+  position, the distance between both and the serial number. **O2 checked on
+  published recordings, not yet received by the board; O3 not at all.**
+
+**What it does not do**
+- Read an O4 or O4+ drone's position, height, model or serial number: they are
+  encrypted, and only an identifier of the flight is open.
+- Detect at once: the first frame can take more than ten minutes, and finding
+  none does not mean that there is none.
+- Detect other makers' drones, or say how far one is.
+- Receive Remote ID: that is [Air traffic](#air-traffic).
+- Keep a history.
+
+**Needs** the card and a T-Display-P4 V1, whose ESP32-C6 is the receiver
+(`iq`), with the Wi-Fi connection off: a button in the app does it. Meshtastic,
+Bluetooth and the Wi-Fi scans pause while it listens.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[DRONES.md](DRONES.md).
 
 ## Store
 

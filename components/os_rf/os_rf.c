@@ -43,6 +43,7 @@
 #include "os_rf_pulses.h"
 #include "os_rf_ring.h"
 #include "os_rf_wmbus.h"
+#include "os_svc.h"
 #include "os_update.h"
 #include "svc_sdr.h"
 
@@ -731,6 +732,18 @@ os_rf_err_t os_rf_iq_at(os_rf_session_t *s, uint32_t iq_t)
     s->at = iq_t;
     s->at_set = true;
     return OS_RF_OK;
+}
+
+bool os_rf_wifi_on(void)
+{
+    return os_radio_on(OS_RADIO_WIFI);
+}
+
+void os_rf_wifi_off(void)
+{
+    if (os_radio_on(OS_RADIO_WIFI)) {
+        os_radio_set(OS_RADIO_WIFI, false);
+    }
 }
 
 void os_rf_close(os_rf_session_t *s)

@@ -75,6 +75,9 @@ scan_source_t svc_scan_source(void);
  */
 bool svc_scan_link_borrow(uint32_t timeout_ms);
 void svc_scan_link_return(void);
+/* Somebody has it borrowed and has not returned it: the Wi-Fi station for as
+ * long as it lives, or a job. */
+bool svc_scan_link_lent(void);
 
 /* --- WHEN THE RECEIVER IS NOT THE ONE HOLDING IT --------------------------
  *
