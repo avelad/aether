@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The app API's version policy (docs/APPS-SDK.md §6), checked on a pull
-// request against its base: sdk/api_symbols.csv and AETHER_API_MAJOR/MINOR in
-// sdk/include/aether/app.h.
+// request against the last Aether release: sdk/api_symbols.csv and
+// AETHER_API_MAJOR/MINOR in sdk/include/aether/app.h. No device has a version
+// that only main carries, so names keep joining it until it is released.
 //
 // - A name added raises the minor (or the major), and its `since` is the new
 //   version: an app built for the old version must not need it.
@@ -12,7 +13,7 @@
 // A changed signature cannot be seen in the table; review catches that one,
 // and it also raises the major.
 //
-//   node tools/ci/check-api-table.mjs <base> <head>
+//   node tools/ci/check-api-table.mjs <last release tag> <head>
 
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";

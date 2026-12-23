@@ -47,6 +47,7 @@ static const char *T(int id)
 
 #define FAV_FILE "fav"
 #define ROW_H    56
+#define BODY_GAP 12 /* between the children of a sheet's scroller */
 
 /* ------------------------------------------------------------------ sheets */
 
@@ -168,6 +169,23 @@ static int s_pmr_d;
 static cs_wifi_ch_t s_wch[CS_WIFI_MAX];
 
 static int s_zebra;
+
+/* The pinned column headings: a copy of the sheet's heading row over the
+ * scroller, shown while its table is on screen and the row itself has scrolled
+ * away. A table is a run of the scroller's children, from its heading to the
+ * child that ends it. The tables of one sheet share their columns, so one copy
+ * serves them all. */
+#define TABLES_MAX 4
+typedef struct {
+    int first; /* child index, then its y once laid out */
+    int end;
+} table_t;
+static table_t s_tables[TABLES_MAX];
+static int s_ntables;
+static bool s_table_open;
+static lv_obj_t *s_holder;
+static lv_obj_t *s_pin;
+static int s_pin_h;
 
 /* --------------------------------------------------------------- favourites */
 
@@ -296,7 +314,7 @@ static lv_obj_t *chips(lv_obj_t *parent)
 /* A scrolling column. */
 static lv_obj_t *scroller(lv_obj_t *parent)
 {
-    lv_obj_t *o = flex(parent, LV_FLEX_FLOW_COLUMN, 12);
+    lv_obj_t *o = flex(parent, LV_FLEX_FLOW_COLUMN, BODY_GAP);
     lv_obj_set_clickable(o, true);
     lv_obj_set_scrollable(o, true);
     lv_obj_set_scroll_dir(o, LV_DIR_VER);
@@ -349,8 +367,8 @@ static lv_obj_t *cell_dec(lv_obj_t *row, const char *s, int pct, const lv_font_t
     return cell(row, buf, pct, font, colour);
 }
 
-static void head(lv_obj_t *parent, const char *a, int pa, const char *b, int pb, const char *c, int pc,
-                 const char *d)
+static lv_obj_t *head_row(lv_obj_t *parent, const char *a, int pa, const char *b, int pb, const char *c, int pc,
+                          const char *d)
 {
     lv_obj_t *r = trow(parent, false);
     lv_obj_set_style_min_height(r, 40, LV_PART_MAIN);
@@ -364,7 +382,80 @@ static void head(lv_obj_t *parent, const char *a, int pa, const char *b, int pb,
     if (d) {
         cell(r, d, 0, &aether_font_16, C_DIM);
     }
+    return r;
+}
+
+/* The next child of the scroller is not part of the table: its heading stops
+ * being pinned there. */
+static void table_end(lv_obj_t *parent)
+{
+    if (s_table_open) {
+        s_tables[s_ntables - 1].end = (int)lv_obj_get_child_count(parent);
+        s_table_open = false;
+    }
+}
+
+/* The column headings that start a table, a direct child of the scroller. */
+static void head(lv_obj_t *parent, const char *a, int pa, const char *b, int pb, const char *c, int pc,
+                 const char *d)
+{
+    table_end(parent);
+    if (s_ntables < TABLES_MAX) {
+        s_tables[s_ntables++].first = (int)lv_obj_get_child_count(parent);
+        s_table_open = true;
+    }
+    head_row(parent, a, pa, b, pb, c, pc, d);
+    if (!s_pin) {
+        /* Its own colour, as the page's depends on the panel and the app
+         * cannot read it. */
+        s_pin = head_row(s_holder, a, pa, b, pb, c, pc, d);
+        lv_obj_set_style_bg_color(s_pin, lv_color_hex(C_BTN), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(s_pin, LV_OPA_COVER, LV_PART_MAIN);
+    }
     s_zebra = 0;
+}
+
+static void pin_scroll_cb(lv_event_t *e)
+{
+    const int y = (int)lv_obj_get_scroll_y(lv_event_get_target_obj(e));
+    for (int i = 0; i < s_ntables; i++) {
+        if (y > s_tables[i].first && y < s_tables[i].end) {
+            /* The end of the table pushes the headings out. */
+            const int room = s_tables[i].end - y - s_pin_h;
+            lv_obj_set_pos(s_pin, 0, room < 0 ? room : 0);
+            lv_obj_set_hidden(s_pin, false);
+            return;
+        }
+    }
+    lv_obj_set_hidden(s_pin, true);
+}
+
+/* Once the sheet is built: turns the tables' child indexes into positions. */
+static void pin_start(lv_obj_t *body)
+{
+    if (!s_pin) {
+        return;
+    }
+    table_end(body);
+    lv_obj_update_layout(s_holder);
+    s_pin_h = lv_obj_get_height(s_pin);
+    const int n = (int)lv_obj_get_child_count(body);
+    int y = 0;
+    int start = 0;
+    int stop = 0;
+    for (int i = 0; i <= n && stop < s_ntables; i++) {
+        if (start < s_ntables && s_tables[start].first == i) {
+            s_tables[start++].first = y;
+        }
+        if (s_tables[stop].end == i) {
+            s_tables[stop++].end = y;
+        }
+        if (i < n) {
+            y += lv_obj_get_height(lv_obj_get_child(body, i)) + BODY_GAP;
+        }
+    }
+    lv_obj_set_hidden(s_pin, true);
+    lv_obj_add_event_cb(body, pin_scroll_cb, LV_EVENT_SCROLL, NULL);
 }
 
 static void group(lv_obj_t *parent, const char *s)
@@ -547,6 +638,7 @@ static void sheet_ism(lv_obj_t *p)
             char h[24];
             snprintf(h, sizeof h, "%s", ISM_BAND[band]);
             dec(h);
+            table_end(p);
             group(p, h);
             head(p, T(T_H_RANGE), 44, T(T_H_POWER), 22, NULL, 0, T(T_H_DUTY));
         }
@@ -565,6 +657,7 @@ static void sheet_ism(lv_obj_t *p)
         cell_dec(r, list[i].power, 22, &aether_font_26, C_ACCENT);
         cell_dec(r, list[i].duty, 0, &aether_font_20, C_TEXT);
     }
+    table_end(p);
     note(p, T(T_I_NOTE));
 }
 
@@ -581,6 +674,7 @@ static void sheet_ham(lv_obj_t *p)
         cell_dec(r, s_ham_r2 ? HAM[i].r2 : HAM[i].r1, 46, &aether_font_26, C_TEXT);
         cell(r, TAG[HAM[i].tag], 0, &aether_font_20, C_DIM);
     }
+    table_end(p);
     note(p, T(T_HAM_NOTE));
 }
 
@@ -753,6 +847,7 @@ static void sheet_wifi(lv_obj_t *p)
             cell(r, "DFS", 0, &aether_font_16, C_WARN);
         }
     }
+    table_end(p);
     if (s_wband == CS_B24) {
         note(p, T(T_W_N24));
     } else if (s_wband == CS_B5) {
@@ -1140,6 +1235,7 @@ static void res_table(lv_obj_t *p)
             cell(r, "\xE2\x80\x93", 0, &aether_font_20, C_DIM);
         }
     }
+    table_end(p);
     group(p, T(T_R_TCR_G));
     for (int c = 0; c < CS_COLOURS; c++) {
         const int ppm = cs_res_ppm_of(c);
@@ -1200,7 +1296,15 @@ static void build_sheet(lv_obj_t *page)
         chip(tabs, T(T_R_TABLE), A_TAB, TAB_TABLE, s_tab == TAB_TABLE, true);
     }
 
-    lv_obj_t *body = scroller(page);
+    s_holder = box(page, 0, 0);
+    lv_obj_set_style_bg_opa(s_holder, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_clickable(s_holder, false);
+    lv_obj_set_width(s_holder, lv_pct(100));
+    lv_obj_set_flex_grow(s_holder, 1);
+    lv_obj_t *body = scroller(s_holder);
+    s_pin = NULL;
+    s_ntables = 0;
+    s_table_open = false;
     s_zebra = 0;
     switch (s_sheet) {
     case SC_NATO: sheet_nato(body); break;
@@ -1216,6 +1320,7 @@ static void build_sheet(lv_obj_t *page)
     case SC_HAM: sheet_ham(body); break;
     default: sheet_avi(body); break;
     }
+    pin_start(body);
 }
 
 static bool in_filter(int s)

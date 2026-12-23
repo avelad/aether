@@ -24,6 +24,12 @@ test("a name added without raising the version is refused", () => {
   assert.match(p[0], /lv_arc_create added, which needs a new minor/);
 });
 
+test("names added by several changes before a release share its new minor", () => {
+  // `base` is the last release; main already carries 1.1 with lv_arc_create.
+  const head = v([1, 1], { lv_label_create: "1.0", malloc: "1.0", lv_arc_create: "1.1", lv_bar_create: "1.1" });
+  assert.deepEqual(problems(base, head), []);
+});
+
 test("a name added with an old since is refused", () => {
   const p = problems(base, v([1, 1], { lv_label_create: "1.0", malloc: "1.0", lv_arc_create: "1.0" }));
   assert.deepEqual(p, ["lv_arc_create is new in 1.1, but its since is 1.0"]);
