@@ -215,23 +215,23 @@ static unsigned type_add(netdisc_type_t *types, unsigned count, char *target)
     return count;
 }
 unsigned netdisc_types_answer(
-    const uint8_t *p, size_t n, uint16_t id, netdisc_type_t *types, unsigned count, unsigned cap)
+    const uint8_t *p, size_t size, uint16_t id, netdisc_type_t *types, unsigned count, unsigned cap)
 {
-    if (count > cap || n < 12 || u16(p) != id || (u16(p + 2) & 0xfa0f) != 0x8000) {
+    if (count > cap || size < 12 || u16(p) != id || (u16(p + 2) & 0xfa0f) != 0x8000) {
         return count;
     }
     size_t pos = 12;
     char owner[256];
     char target[256];
     for (unsigned q = 0; q < u16(p + 4); ++q) {
-        if (!dns_name(p, n, &pos, owner, sizeof owner) || n - pos < 4) {
+        if (!dns_name(p, size, &pos, owner, sizeof owner) || size - pos < 4) {
             return count;
         }
         pos += 4;
     }
     unsigned records = (unsigned)u16(p + 6) + u16(p + 8) + u16(p + 10);
     for (unsigned r = 0; r < records && count < cap; ++r) {
-        if (!dns_name(p, n, &pos, owner, sizeof owner) || n - pos < 10) {
+        if (!dns_name(p, size, &pos, owner, sizeof owner) || size - pos < 10) {
             break;
         }
         unsigned type = u16(p + pos);
@@ -239,12 +239,12 @@ unsigned netdisc_types_answer(
         unsigned len = u16(p + pos + 8);
         bool live = p[pos + 4] || p[pos + 5] || p[pos + 6] || p[pos + 7];
         pos += 10;
-        if (len > n - pos) {
+        if (len > size - pos) {
             break;
         }
         size_t end = pos;
         if (live && type == 12 && cls == 1 && !strcasecmp(owner, "_services._dns-sd._udp.local") &&
-            dns_name(p, n, &end, target, sizeof target) && end == pos + len) {
+            dns_name(p, size, &end, target, sizeof target) && end == pos + len) {
             count = type_add(types, count, target);
         }
         pos += len;

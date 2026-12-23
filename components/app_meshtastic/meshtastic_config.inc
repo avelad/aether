@@ -33,7 +33,7 @@ static const uint8_t POSITION_PRECISION_BITS[] = {11, 12, 13, 14, 15, 16, 19, 32
 static lv_obj_t *s_own_beacon_state;
 static void beacon_tx_open(lv_event_t *e);
 static void beacon_tx_summary(const mesh_config_t *cfg, char *out, size_t cap);
-static void own_build(lv_obj_t *body);
+static void own_build(lv_obj_t *parent);
 static void config_add_create(lv_obj_t *root);
 static void location_create(lv_obj_t *root);
 static void location_open(lv_event_t *e);
@@ -610,11 +610,13 @@ static void own_build(lv_obj_t *parent)
         lv_label_set_long_mode(lv_obj_get_child(discovery_middle, i), LV_LABEL_LONG_MODE_WRAP);
     }
 
-    lv_obj_t *location = info_row(card, AETHER_SYM_PIN, N(N_LOCATION),
-        N(!cfg.position_enabled                      ? N_POSITION_OFF
-            : mesh_config_position_channel(&cfg) < 0 ? N_POS_NO_CHANNEL
-                                                     : N_POSITION_ON),
-        C_T1, location_open);
+    int location_key = N_POSITION_ON;
+    if (!cfg.position_enabled) {
+        location_key = N_POSITION_OFF;
+    } else if (mesh_config_position_channel(&cfg) < 0) {
+        location_key = N_POS_NO_CHANNEL;
+    }
+    lv_obj_t *location = info_row(card, AETHER_SYM_PIN, N(N_LOCATION), N(location_key), C_T1, location_open);
     lv_obj_t *location_middle = lv_obj_get_child(location, 1);
     s_own_position_state = location_middle ? lv_obj_get_child(location_middle, 1) : NULL;
     char telemetry_state[96];

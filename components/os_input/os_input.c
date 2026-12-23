@@ -940,10 +940,10 @@ static void activate(lv_obj_t *ta)
     reveal_focused(ta);
 }
 
-void os_input_focus(lv_obj_t *ta)
+void os_input_focus(lv_obj_t *textarea)
 {
     os_ui_lock();
-    activate(ta);
+    activate(textarea);
     os_ui_unlock();
 }
 
@@ -1787,27 +1787,27 @@ static void bind_field(lv_obj_t *ta, lv_keyboard_mode_t mode, bool multiline)
     os_ui_unlock();
 }
 
-void os_input_bind(lv_obj_t *ta)
+void os_input_bind(lv_obj_t *textarea)
 {
-    bind_field(ta, LV_KEYBOARD_MODE_TEXT_LOWER, false);
+    bind_field(textarea, LV_KEYBOARD_MODE_TEXT_LOWER, false);
 }
-void os_input_bind_multiline(lv_obj_t *ta)
+void os_input_bind_multiline(lv_obj_t *textarea)
 {
-    bind_field(ta, LV_KEYBOARD_MODE_TEXT_LOWER, true);
+    bind_field(textarea, LV_KEYBOARD_MODE_TEXT_LOWER, true);
 }
-void os_input_bind_number(lv_obj_t *ta)
+void os_input_bind_number(lv_obj_t *textarea)
 {
-    bind_field(ta, LV_KEYBOARD_MODE_NUMBER, false);
+    bind_field(textarea, LV_KEYBOARD_MODE_NUMBER, false);
 }
 
-void os_input_set_autocap(lv_obj_t *ta, bool enabled)
+void os_input_set_autocap(lv_obj_t *textarea, bool enabled)
 {
     os_ui_lock();
-    input_field_t *f = find_field(ta);
+    input_field_t *f = find_field(textarea);
     if (f) {
         f->autocap = enabled;
         s_case_dirty = true;
-        if (s_active == ta) {
+        if (s_active == textarea) {
             sync_case();
         }
     }

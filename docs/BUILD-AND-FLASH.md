@@ -315,7 +315,7 @@ npm run lint                          # lines changed since HEAD, untracked file
 npm run lint -- --base origin/main    # lines changed since a revision
 npm run lint -- --diff components/app_nfc   # changed lines, only under these paths
 npm run lint -- components/os_ui/os_ui.c   # whole files
-npm run lint -- --all                 # every source of ours, every line
+npm run lint -- --all                 # every source of ours and the headers they reach, every line
 npm run lint -- --fix ...             # also apply clang-tidy's fixes
 npm run lint -- --skip-unknown        # a file no build here compiles is a note, not a failure
 npm run lint -- --config <file> ...   # another rule file instead of .clang-tidy
@@ -332,12 +332,15 @@ source under `components/`, `main/` and `coproc/firmware/` conforms to it, and
 `.clang-format-ignore` lists the generated and vendored files it leaves alone.
 Run esp-clang's `clang-format -i` on the files you change.
 
-**Only the lines you touch.** `--all` reports findings on existing lines too.
-The default reports a finding only when it sits on a line the diff adds or
-changes, so a run takes seconds and another session's uncommitted work does
-not fail yours; the exit status is 1 when anything is reported. A changed
-header is checked through every source of its component. `--fix` applies fixes to the
-whole file, not just your lines; review the diff before committing it.
+**Only the lines you touch.** The default reports a finding only when it sits
+on a line the diff adds or changes, so a run takes seconds and another
+session's uncommitted work does not fail yours; the exit status is 1 when
+anything is reported. `--all` reports every line, and CI runs it: a change can
+cause a finding on a line it does not touch, such as a function that grows
+past the complexity ceiling, which is reported where the function starts. A
+changed header is checked through every source of its component. `--fix`
+applies fixes to the whole file, not just your lines; review the diff before
+committing it.
 
 **Exceptions.** A finding that is wrong for that line takes a
 `// NOLINT(<check>): <reason>` on the line, or `// NOLINTNEXTLINE(<check>)`
@@ -366,11 +369,11 @@ point `CLANG_TIDY` at another binary. clangd reads the same `.clang-tidy`, so
 an editor using clangd with `build_t_display_p4/` shows the findings live.
 
 **In CI.** Each `firmware` job of a pull request installs esp-clang and runs
-`lint.mjs --base origin/<base> --skip-unknown` after its build, with that
-board's compile flags: a file the board does not compile is noted and left to
-the job that does. It runs whenever the build succeeded, also when the
-compiler-warnings check failed, so a pull request shows both. Findings are
-annotations on the pull request and fail the job.
+`lint.mjs --all` after its build: every source of ours that the board and its
+co-processor compile, with their flags, and the card apps. A file the board
+does not compile is left to the job that does. It runs whenever the build
+succeeded, also when the compiler-warnings check failed, so a pull request
+shows both. Findings are annotations on the pull request and fail the job.
 
 **Cost.** Measured on an M2 Pro with ten jobs: a change touching two large
 sources (`svc_mesh.c` among them) took 10 s; `--all` 90 s.

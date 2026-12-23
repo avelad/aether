@@ -152,6 +152,7 @@ typedef struct {
     mesh_channel_t channels[MESH_CHANNEL_SLOTS];
 } mesh_config_t;
 
+/* CRC-32/ISO-HDLC of the 32-byte X25519 public key (Meshtastic 2.8 identity). */
 uint32_t mesh_node_id(const uint8_t public_key[32]);
 
 /* Aether's defaults for a node that has never been configured: fixed CLIENT_MUTE,

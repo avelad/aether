@@ -1749,7 +1749,7 @@ extern "C" bool board_screen_ready(void)
 
 static bool screen_flush(Driver &d, int x1, int y1, int x2, int y2, const void *px);
 
-extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *px)
+extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *pixels)
 {
     /* Nothing to copy into while the stream is down: LVGL is told the frame is
      * done, and the wake redraws the whole screen anyway. */
@@ -1757,7 +1757,7 @@ extern "C" bool board_screen_flush(int x1, int y1, int x2, int y2, const void *p
         return false;
     }
     s_flush_busy = true;   /* before, or a fast completion could be overwritten */
-    const bool started = screen_flush(Driver::GetInstance(), x1, y1, x2, y2, px);
+    const bool started = screen_flush(Driver::GetInstance(), x1, y1, x2, y2, pixels);
     if (!started) {
         s_flush_busy = false;
     }
@@ -2218,7 +2218,7 @@ static bool motion_read_locked(board_motion_t *m)
     if (!d.IsQmc6309Ready() || !bhi_read(d, m)) {
         return false;
     }
-    float f[3];
+    float f[3] = {0, 0, 0};
     const bool fresh = qmc_read(d.chip().qmc6309.get(), f);
 #if BOARD_IS_V2
     mag_store(m, fresh, -f[1], -f[0], f[2]);
@@ -2229,19 +2229,19 @@ static bool motion_read_locked(board_motion_t *m)
 #endif
 }
 
-extern "C" bool board_read_motion(board_motion_t *m)
+extern "C" bool board_read_motion(board_motion_t *out)
 {
-    if (m == nullptr) {
+    if (out == nullptr) {
         return false;
     }
-    memset(m, 0, sizeof *m);
+    memset(out, 0, sizeof *out);
     if (!imu_lock()) {
         return false;
     }
-    const bool ok = motion_read_locked(m);
+    const bool ok = motion_read_locked(out);
     imu_unlock();
     if (ok) {
-        m->t_us = esp_timer_get_time();
+        out->t_us = esp_timer_get_time();
     }
     return ok;
 }
@@ -3727,7 +3727,12 @@ static bool nrf_gps_restart(board_gps_restart_t mode)
      * promises; cold forgets everything the command can (0x57f, the
      * reference's own example). Nothing of ours persists in this module --
      * every start sends the whole configuration -- so factory is cold. */
-    const unsigned mask = mode == BOARD_GPS_HOT ? 0x000 : mode == BOARD_GPS_WARM ? 0x001 : 0x57f;
+    unsigned mask = 0x57f;
+    if (mode == BOARD_GPS_HOT) {
+        mask = 0x000;
+    } else if (mode == BOARD_GPS_WARM) {
+        mask = 0x001;
+    }
     bool ok = nrf_ok(d, "AT#XGNSS=0");
     if (mask != 0) {
         /* "Issued when GNSS is activated but not started yet": #XGNSS=0

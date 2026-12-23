@@ -82,19 +82,19 @@ static void add(mesh_discovery_t *d, const mesh_config_t *cfg, mesh_discovery_ki
                              (!strcmp(cfg->preset, "LongFast") || !strcmp(cfg->preset, "MediumFast")));
 }
 
-void mesh_discovery_catalog(mesh_discovery_t *d, const mesh_config_t *home, const mesh_config_t *const *saved,
-    unsigned saved_count, mesh_discovery_supports_t supports)
+void mesh_discovery_catalog(mesh_discovery_t *out, const mesh_config_t *home,
+    const mesh_config_t *const *saved, unsigned saved_count, mesh_discovery_supports_t supports)
 {
-    if (!d) {
+    if (!out) {
         return;
     }
-    memset(d, 0, sizeof *d);
+    memset(out, 0, sizeof *out);
     if (!home) {
         return;
     }
-    d->our_node = home->node_num;
-    d->home_profile = mesh_config_profile_id(home);
-    add(d, home, MESH_DISCOVERY_CURRENT, supports);
+    out->our_node = home->node_num;
+    out->home_profile = mesh_config_profile_id(home);
+    add(out, home, MESH_DISCOVERY_CURRENT, supports);
     mesh_config_t cfg;
     for (size_t i = 0; i < mesh_preset_count; i++) {
         if (!mesh_region_preset_allowed(home->region, &mesh_presets[i])) {
@@ -105,7 +105,7 @@ void mesh_discovery_catalog(mesh_discovery_t *d, const mesh_config_t *home, cons
         snprintf(cfg.preset, sizeof cfg.preset, "%s", mesh_presets[i].name);
         mesh_config_default_primary(&cfg, &cfg.channels[0]);
         mesh_config_reprepare(&cfg);
-        add(d, &cfg, MESH_DISCOVERY_PRESET, supports);
+        add(out, &cfg, MESH_DISCOVERY_PRESET, supports);
     }
     for (size_t i = 0; i < mesh_community_profile_count; i++) {
         if (mesh_community_profiles[i].region != home->region) {
@@ -113,13 +113,13 @@ void mesh_discovery_catalog(mesh_discovery_t *d, const mesh_config_t *home, cons
         }
         /* The active community profile is one choice, represented by its
          * exact local RF/channel configuration rather than its template. */
-        if (d->count && d->entries[0].target.kind == MESH_DISCOVERY_CURRENT &&
+        if (out->count && out->entries[0].target.kind == MESH_DISCOVERY_CURRENT &&
             !strcmp(home->community_profile, mesh_community_profiles[i].name)) {
             continue;
         }
         mesh_config_defaults(&cfg, 0);
         if (mesh_config_apply_community(&cfg, mesh_community_profiles[i].name)) {
-            add(d, &cfg, MESH_DISCOVERY_COMMUNITY, supports);
+            add(out, &cfg, MESH_DISCOVERY_COMMUNITY, supports);
         }
     }
     for (unsigned i = 0; saved && i < saved_count; i++) {
@@ -131,7 +131,7 @@ void mesh_discovery_catalog(mesh_discovery_t *d, const mesh_config_t *home, cons
             mesh_config_default_primary(&cfg, &cfg.channels[0]);
         }
         mesh_config_reprepare(&cfg);
-        add(d, &cfg, MESH_DISCOVERY_SAVED, supports);
+        add(out, &cfg, MESH_DISCOVERY_SAVED, supports);
     }
 }
 
@@ -254,20 +254,20 @@ static bool better(const mesh_discovery_entry_t *a, const mesh_discovery_entry_t
     }
     return ar.median_rssi > br.median_rssi;
 }
-unsigned mesh_discovery_rank(const mesh_discovery_t *d, uint8_t out[MESH_DISCOVERY_MAX])
+unsigned mesh_discovery_rank(const mesh_discovery_t *scan, uint8_t out[MESH_DISCOVERY_MAX])
 {
-    if (!d || !out) {
+    if (!scan || !out) {
         return 0;
     }
-    for (unsigned i = 0; i < d->count; i++) {
+    for (unsigned i = 0; i < scan->count; i++) {
         unsigned j = i;
-        while (j && better(&d->entries[i], &d->entries[out[j - 1]])) {
+        while (j && better(&scan->entries[i], &scan->entries[out[j - 1]])) {
             out[j] = out[j - 1];
             j--;
         }
         out[j] = (uint8_t)i;
     }
-    return d->count;
+    return scan->count;
 }
 bool mesh_discovery_config(const mesh_discovery_entry_t *e, const mesh_config_t *latest, mesh_config_t *out)
 {

@@ -1327,9 +1327,9 @@ static bool write_start(
     return true;
 }
 
-extern "C" bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t *dump, size_t size)
+extern "C" bool board_nfc_write_start(const board_nfc_tag_t *tag, const uint8_t *data, size_t len)
 {
-    return write_start(tag, dump, size, nullptr);
+    return write_start(tag, data, len, nullptr);
 }
 extern "C" bool board_nfc_v_write_start(
     const board_nfc_tag_t *source, const uint8_t *dump, size_t size, const board_nfc_v_keys_t *keys)
@@ -1492,7 +1492,7 @@ static void emu_data_copy(const uint8_t *data, size_t len, bool structured, bool
 {
     if (structured) {
         s_emu_len = len;
-    } else if (raw) {
+    } else if (raw && data != nullptr) {
         if (len < sizeof s_emu_data) {
             s_emu_len = len;
         } else {
@@ -1626,9 +1626,10 @@ extern "C" bool board_nfc_emulate_classic_saved(const board_nfc_tag_t *tag, cons
     return completion && emulate_start(tag, data, len, false, completion, context);
 }
 
-extern "C" bool board_nfc_ultralight_reader_start(const board_nfc_tag_t *tag, const uint8_t *data, size_t len)
+extern "C" bool board_nfc_ultralight_reader_start(
+    const board_nfc_tag_t *tag, const uint8_t *dump, size_t size)
 {
-    return flipper_ul_capture_ready(tag, data, len) && emulate_start(tag, data, len, true);
+    return flipper_ul_capture_ready(tag, dump, size) && emulate_start(tag, dump, size, true);
 }
 
 extern "C" board_nfc_data_state_t board_nfc_ultralight_reader_status(void)

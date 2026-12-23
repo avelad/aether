@@ -44,13 +44,13 @@ static void bit(Encoder *e, bool value)
     }
 }
 size_t flipper_nfc_signal_encode(
-    const uint8_t *data, const uint8_t *parity, size_t bits, uint32_t *out, size_t capacity)
+    const uint8_t *data, const uint8_t *parity, size_t bits, uint32_t *symbols, size_t capacity)
 {
-    if (!data || !out || !bits || bits > FLIPPER_NFC_SIGNAL_MAX_BITS ||
+    if (!data || !symbols || !bits || bits > FLIPPER_NFC_SIGNAL_MAX_BITS ||
         (bits >= 8 && (bits % 8 || !parity))) {
         return 0;
     }
-    Encoder e = {.out = out, .capacity = capacity};
+    Encoder e = {.out = symbols, .capacity = capacity};
     bit(&e, true); /* SOF */
     for (size_t i = 0; i < bits; i++) {
         bit(&e, (data[i / 8] >> (i % 8)) & 1);

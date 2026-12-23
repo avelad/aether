@@ -59,7 +59,7 @@ until it reconfigures; `npm run build` always does.
    | Job | Runs on | What |
    |---|---|---|
    | `coproc-paths` | ubuntu | §1, the shared co-processor components |
-   | `firmware` (v1, v2, air) | `espressif/idf:v5.5.5` | a clean `build-all.mjs --only <board>`, which builds the co-processor it carries; **any compiler warning in our code fails** — `libraries/` is third-party and does not count (`tools/ci/check-warnings.mjs`); on pull requests, clang-tidy on the changed lines (`tools/lint/lint.mjs`, BUILD-AND-FLASH §1.6); `dist/` as an artifact |
+   | `firmware` (v1, v2, air) | `espressif/idf:v5.5.5` | a clean `build-all.mjs --only <board>`, which builds the co-processor it carries; **any compiler warning in our code fails** — `libraries/` is third-party and does not count (`tools/ci/check-warnings.mjs`); on pull requests, clang-tidy on everything the board compiles (`tools/lint/lint.mjs`, BUILD-AND-FLASH §1.6); `dist/` as an artifact |
    | `host` | `espressif/idf:v5.5.5` on Linux | `test/host/run.sh`, the flasher's transfer tests, the documentation site with `--strict`; starts at once |
    | `simulator` | `espressif/idf:v5.5.5` on Linux, SDL's dummy display | beside the firmware jobs: configures the V1 tree for its LVGL configuration (no compile), then the simulator's `--smoke` and `--audit-fonts`, under AddressSanitizer |
    | `ci-ok` | ubuntu | after all of the above, even when one fails: passes only if each succeeded or was skipped. The ruleset requires this one check, so a job added to `ci.yml` (and to its `needs`) is required without touching the ruleset |

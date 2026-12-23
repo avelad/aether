@@ -3,18 +3,16 @@
 //
 //   npm run lint                      lines changed since HEAD (staged, unstaged, untracked)
 //   npm run lint -- --base origin/main  lines changed since a revision
-//   npm run lint -- --all             every source of ours, every line
+//   npm run lint -- --all             every source of ours and the headers they reach, every line (CI)
 //   npm run lint -- path/a.c path/b.h whole files, every line
 //   npm run lint -- --diff <paths>    changed lines, only under these files or directories
 //   npm run lint -- --fix ...         also apply clang-tidy's fixes (to the whole file)
 //   --config <file>                   another rule file instead of .clang-tidy
-//   --skip-unknown                    files no build compiles are noted, not failed (CI:
-//                                     each board's job lints what that board compiles)
+//   --skip-unknown                    files no build compiles are noted, not failed
 //
 // By default only the lines a change touches are reported, the way a reviewer
-// reads a diff: the tree predates the rules, and a finding on a line you did
-// not write is not yours to fix in that commit. Exit status 1 when anything is
-// reported or a file could not be parsed.
+// reads a diff, which keeps a run short; CI checks every line. Exit status 1
+// when anything is reported or a file could not be parsed.
 //
 // Compile flags come from the compile_commands.json that every ESP-IDF build
 // directory carries (the builds in tools/buildsys/builds.mjs: V1 first, then
@@ -333,6 +331,13 @@ async function main() {
   }
 
   const entries = [...units].map(([rel, e]) => ({ directory: e.directory, file: path.join(ROOT, rel), arguments: e.args }));
+  // --all runs every source, so it reports on every header they reach too.
+  if (opts.all) {
+    for (const f of git("ls-files", "--cached", "--others", "--exclude-standard").split("\n")) {
+      if (OURS.test(f) && HEADER.test(f)) report.set(f, null);
+    }
+  }
+
   writeFileSync(path.join(tmp, "compile_commands.json"), JSON.stringify(entries));
 
   // --fix edits files: one at a time, or two units sharing a header race.

@@ -62,13 +62,13 @@ bool svc_ir_get(ir_model_t *out)
     ir_universals_get(&out->universals);
     return true;
 }
-size_t svc_ir_trace(uint32_t *out, size_t cap)
+size_t svc_ir_trace(uint32_t *timings, size_t cap)
 {
-    if (!mutex || !out || xSemaphoreTake(mutex, 0) != pdTRUE) {
+    if (!mutex || !timings || xSemaphoreTake(mutex, 0) != pdTRUE) {
         return 0;
     }
     size_t n = trace_count < cap ? trace_count : cap;
-    memcpy(out, published_trace, n * sizeof(*out));
+    memcpy(timings, published_trace, n * sizeof(*timings));
     xSemaphoreGive(mutex);
     return n;
 }

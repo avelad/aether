@@ -158,6 +158,21 @@ typedef struct {
 static int s_position_open_channel;
 EXT_RAM_BSS_ATTR static mesh_config_t s_position_edit;
 
+/* permitted: this channel shares. any: some channel does. */
+static int position_state_key(const position_ui_t *ui, const mesh_config_t *cfg, bool permitted, bool any)
+{
+    if (ui->page == POSITION_CHANNEL) {
+        if (!permitted) {
+            return N_POSITION_OFF;
+        }
+        return cfg->position_enabled ? N_POSITION_ON : N_POS_GENERAL_OFF;
+    }
+    if (!cfg->position_enabled) {
+        return N_POSITION_OFF;
+    }
+    return any ? N_POSITION_ON : N_POS_NO_CHANNEL;
+}
+
 static void position_ui_refresh(position_ui_t *ui)
 {
     const mesh_config_t *cfg = &s_position_cfg;
@@ -172,30 +187,16 @@ static void position_ui_refresh(position_ui_t *ui)
                            cfg->channels[ui->channel].position_precision != 0;
     if (ui->share) {
         const bool on = ui->page == POSITION_CHANNEL ? permitted : cfg->position_enabled;
-        if (on) {
-            lv_obj_add_state(ui->share, LV_STATE_CHECKED);
-        } else {
-            lv_obj_remove_state(ui->share, LV_STATE_CHECKED);
-        }
+        lv_obj_set_state(ui->share, LV_STATE_CHECKED, on);
     }
     if (ui->precision) {
         const mesh_channel_t *ch = &cfg->channels[ui->channel];
         lv_dropdown_set_selected(ui->precision,
             position_precision_index(mesh_channel_position_precision(ch, ch->position_precision)));
-        if (permitted) {
-            lv_obj_remove_state(ui->precision, LV_STATE_DISABLED);
-        } else {
-            lv_obj_add_state(ui->precision, LV_STATE_DISABLED);
-        }
+        lv_obj_set_state(ui->precision, LV_STATE_DISABLED, !permitted);
     }
     if (ui->state) {
-        const int key =
-            ui->page != POSITION_CHANNEL
-                ? (cfg->position_enabled ? (first >= 0 ? N_POSITION_ON : N_POS_NO_CHANNEL) : N_POSITION_OFF)
-                : (!permitted                  ? N_POSITION_OFF
-                      : !cfg->position_enabled ? N_POS_GENERAL_OFF
-                                               : N_POSITION_ON);
-        lv_label_set_text(ui->state, N(key));
+        lv_label_set_text(ui->state, N(position_state_key(ui, cfg, permitted, first >= 0)));
     }
     if (ui->periodic) {
         char line[128];
@@ -227,19 +228,11 @@ static void position_ui_refresh(position_ui_t *ui)
         lv_dropdown_set_selected(ui->every, position_every_index(cfg->position_interval_s));
     }
     if (ui->smart) {
-        if (cfg->position_smart) {
-            lv_obj_add_state(ui->smart, LV_STATE_CHECKED);
-        } else {
-            lv_obj_remove_state(ui->smart, LV_STATE_CHECKED);
-        }
+        lv_obj_set_state(ui->smart, LV_STATE_CHECKED, cfg->position_smart);
     }
     if (ui->distance) {
         lv_dropdown_set_selected(ui->distance, position_distance_index(cfg->position_min_distance_m));
-        if (cfg->position_smart) {
-            lv_obj_remove_state(ui->distance, LV_STATE_DISABLED);
-        } else {
-            lv_obj_add_state(ui->distance, LV_STATE_DISABLED);
-        }
+        lv_obj_set_state(ui->distance, LV_STATE_DISABLED, !cfg->position_smart);
     }
     effective_interval_label(ui->effective, cfg->position_enabled && first >= 0, cfg->position_interval_s);
 }
@@ -281,7 +274,11 @@ static void position_ui_changed(lv_event_t *e)
         const bool on = lv_obj_has_state(control, LV_STATE_CHECKED);
         if (ui->page == POSITION_CHANNEL) {
             mesh_channel_t *ch = &next->channels[ui->channel];
-            ch->position_precision = on ? (ch->position_precision ? ch->position_precision : 11) : 0;
+            if (!on) {
+                ch->position_precision = 0;
+            } else if (!ch->position_precision) {
+                ch->position_precision = 11;
+            }
         } else {
             next->position_enabled = on;
         }

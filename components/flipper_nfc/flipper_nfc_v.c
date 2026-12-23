@@ -53,53 +53,53 @@ void flipper_nfc_v_password(uint32_t password, const uint8_t random[2], uint8_t 
         wire[i] = (uint8_t)(password >> (24 - i * 8)) ^ random[i % 2];
     }
 }
-void flipper_nfc_v_to_iso(Iso15693_3Data *m, const board_nfc_tag_t *t, const uint8_t *raw, size_t length)
+void flipper_nfc_v_to_iso(Iso15693_3Data *data, const board_nfc_tag_t *t, const uint8_t *raw, size_t length)
 {
-    iso15693_3_reset(m);
-    memcpy(m->uid, t->uid, 8);
-    m->system_info.flags = t->v_flags & ~ISO15693_3_SYSINFO_FLAG_MEMORY;
-    m->system_info.dsfid = t->dsfid;
-    m->system_info.afi = t->afi;
-    m->system_info.ic_ref = t->ic_ref;
-    m->settings.lock_bits.dsfid = t->v_lock_dsfid;
-    m->settings.lock_bits.afi = t->v_lock_afi;
+    iso15693_3_reset(data);
+    memcpy(data->uid, t->uid, 8);
+    data->system_info.flags = t->v_flags & ~ISO15693_3_SYSINFO_FLAG_MEMORY;
+    data->system_info.dsfid = t->dsfid;
+    data->system_info.afi = t->afi;
+    data->system_info.ic_ref = t->ic_ref;
+    data->settings.lock_bits.dsfid = t->v_lock_dsfid;
+    data->settings.lock_bits.afi = t->v_lock_afi;
     if (t->blocks && t->blocks <= 256 && t->block_size && t->block_size <= 32 &&
         length == (size_t)t->blocks * t->block_size) {
-        m->system_info.flags |= ISO15693_3_SYSINFO_FLAG_MEMORY;
-        m->system_info.block_count = t->blocks;
-        m->system_info.block_size = t->block_size;
-        simple_array_init(m->block_data, length);
-        memcpy(simple_array_get_data(m->block_data), raw, length);
-        simple_array_init(m->block_security, t->blocks);
-        memcpy(simple_array_get_data(m->block_security), t->v_security,
+        data->system_info.flags |= ISO15693_3_SYSINFO_FLAG_MEMORY;
+        data->system_info.block_count = t->blocks;
+        data->system_info.block_size = t->block_size;
+        simple_array_init(data->block_data, length);
+        memcpy(simple_array_get_data(data->block_data), raw, length);
+        simple_array_init(data->block_security, t->blocks);
+        memcpy(simple_array_get_data(data->block_security), t->v_security,
             t->v_security_count <= t->blocks ? t->v_security_count : 0);
     }
 }
-void flipper_nfc_v_to_slix(SlixData *m, const board_nfc_tag_t *t)
+void flipper_nfc_v_to_slix(SlixData *data, const board_nfc_tag_t *t)
 {
-    m->system_info.protection.pointer = t->slix_pointer;
-    m->system_info.protection.condition = t->slix_condition;
-    m->system_info.lock_bits.eas = t->slix_lock_eas;
-    m->system_info.lock_bits.ppl = t->slix_lock_ppl;
-    m->privacy = t->slix_privacy;
-    m->capabilities = t->slix_accept_all ? SlixCapabilitiesAcceptAllPasswords : SlixCapabilitiesDefault;
-    memcpy(m->signature, t->signature, 32);
+    data->system_info.protection.pointer = t->slix_pointer;
+    data->system_info.protection.condition = t->slix_condition;
+    data->system_info.lock_bits.eas = t->slix_lock_eas;
+    data->system_info.lock_bits.ppl = t->slix_lock_ppl;
+    data->privacy = t->slix_privacy;
+    data->capabilities = t->slix_accept_all ? SlixCapabilitiesAcceptAllPasswords : SlixCapabilitiesDefault;
+    memcpy(data->signature, t->signature, 32);
     for (unsigned i = 0; i < 5; i++) {
         if (t->slix_password_mask & (1u << i)) {
-            m->passwords[i] = t->slix_passwords[i];
+            data->passwords[i] = t->slix_passwords[i];
         }
     }
 }
-void flipper_nfc_v_from_slix(board_nfc_tag_t *t, const SlixData *m)
+void flipper_nfc_v_from_slix(board_nfc_tag_t *t, const SlixData *data)
 {
     t->slix_identified = true;
-    t->slix_type = slix_get_type(m);
-    t->slix_pointer = m->system_info.protection.pointer;
-    t->slix_condition = m->system_info.protection.condition;
-    t->slix_lock_eas = m->system_info.lock_bits.eas;
-    t->slix_lock_ppl = m->system_info.lock_bits.ppl;
-    t->slix_privacy = m->privacy;
-    t->slix_accept_all = m->capabilities == SlixCapabilitiesAcceptAllPasswords;
-    memcpy(t->signature, m->signature, 32);
-    memcpy(t->slix_passwords, m->passwords, sizeof t->slix_passwords);
+    t->slix_type = slix_get_type(data);
+    t->slix_pointer = data->system_info.protection.pointer;
+    t->slix_condition = data->system_info.protection.condition;
+    t->slix_lock_eas = data->system_info.lock_bits.eas;
+    t->slix_lock_ppl = data->system_info.lock_bits.ppl;
+    t->slix_privacy = data->privacy;
+    t->slix_accept_all = data->capabilities == SlixCapabilitiesAcceptAllPasswords;
+    memcpy(t->signature, data->signature, 32);
+    memcpy(t->slix_passwords, data->passwords, sizeof t->slix_passwords);
 }

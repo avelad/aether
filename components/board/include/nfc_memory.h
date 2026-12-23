@@ -74,7 +74,17 @@ static inline bool nfc_ul_version_type(const uint8_t v[8], uint8_t *type)
     }
     nfc_t2t_geometry_t g;
     if (nfc_t2t_geometry(v, &g)) {
-        *type = g.pages == 45 ? 5 : g.pages == 135 ? 6 : 7;
+        switch (g.pages) {
+        case 45:
+            *type = 5;
+            break;
+        case 135:
+            *type = 6;
+            break;
+        default:
+            *type = 7;
+            break;
+        }
         return true;
     }
     if (v[2] == 4 && v[3] == 5 && v[4] == 2 && (v[5] == 1 || v[5] == 2) && (v[6] == 0x13 || v[6] == 0x15)) {
@@ -133,11 +143,29 @@ static inline bool nfc_classic_acl_valid(const uint8_t block[16])
 #define NFC_CLASSIC_MAP_WORDS   4
 static inline unsigned nfc_classic_sectors(unsigned blocks)
 {
-    return blocks == 20 ? 5 : blocks == 64 ? 16 : blocks == 256 ? 40 : 0;
+    switch (blocks) {
+    case 20:
+        return 5;
+    case 64:
+        return 16;
+    case 256:
+        return 40;
+    default:
+        return 0;
+    }
 }
 static inline unsigned nfc_classic_blocks(unsigned sectors)
 {
-    return sectors == 5 ? 20 : sectors == 16 ? 64 : sectors == 40 ? 256 : 0;
+    switch (sectors) {
+    case 5:
+        return 20;
+    case 16:
+        return 64;
+    case 40:
+        return 256;
+    default:
+        return 0;
+    }
 }
 static inline unsigned nfc_classic_first(unsigned sector)
 {

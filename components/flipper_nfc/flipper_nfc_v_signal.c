@@ -127,12 +127,12 @@ static void bit(Encoder *e, unsigned k, bool one)
     }
 }
 size_t flipper_nfc_v_encode(
-    const uint8_t *data, size_t length, bool slow, bool sof_only, uint32_t *out, size_t cap)
+    const uint8_t *data, size_t length, bool slow, bool sof_only, uint32_t *symbols, size_t cap)
 {
-    if (!out || length > NFC_V_FRAME_MAX || (!sof_only && (!data || !length))) {
+    if (!symbols || length > NFC_V_FRAME_MAX || (!sof_only && (!data || !length))) {
         return 0;
     }
-    Encoder e = {.out = out, .cap = cap};
+    Encoder e = {.out = symbols, .cap = cap};
     unsigned k = slow ? 4 : 1;
     for (unsigned i = 0; i < 3; i++) {
         pulses(&e, k);
