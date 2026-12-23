@@ -262,6 +262,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/loraw
    test/host/test_lorawan.c apps/lorawan/src/lw_frame.c apps/lorawan/src/lw_turn.c -o /tmp/aether_lorawan_test
 /tmp/aether_lorawan_test
 
+# The APRS app: Ham::APRS::FAP's packets and values, the frequency format's
+# examples, damaged packets, and what the app keeps on the card.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/aprs/src \
+   test/host/test_aprs.c apps/aprs/src/aprs_packet.c apps/aprs/src/aprs_store.c -o /tmp/aether_aprs_test -lm
+/tmp/aether_aprs_test
+
 # The Sensors app's decoders: rtl_433_tests recordings of 33 weather station
 # and tyre sensor models, with the values rtl_433 reads from them. The
 # sn_vendor_* units are Flipper's code verbatim (libraries/): its warnings
