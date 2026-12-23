@@ -820,8 +820,12 @@ static void mesh_test_traceroute(void)
     }
     step("encrypted message action appears for keyed peer",
         find_by_text(lv_screen_active(), "Message") != NULL);
-    const char *long_name = "Refugio Norte de la Sierra de Madrid";
-    mesh_nodedb_set_user(target, long_name, "RNOR", 0);
+    /* The wire's User carries up to 39 bytes, but a node keeps 24: Meshtastic's
+     * deviceonly.options gives NodeInfoLite.long_name max_size:25 with the NUL.
+     * The first 24 bytes are written out here, not taken from the store, in
+     * capitals so that they overflow the header in both orientations. */
+    const char *long_name = "REFUGIO NORTE DE LA SIER";
+    mesh_nodedb_set_user(target, "REFUGIO NORTE DE LA SIERRA DE MADRID", "RNOR", 0);
     mesh_nodedb_set_user(0x33334444u, "Alto de Sierra", "ALTO", 0);
     settle(450);
     /* Literal RouteDiscovery fields from mesh.proto: two packed fixed32
@@ -922,8 +926,7 @@ static void mesh_test_traceroute(void)
                 find_visible(lv_screen_active(), "PLAZ") && find_visible(lv_screen_active(), "ALTO") &&
                 find_visible(lv_screen_active(), "4.0 dB") && find_visible(lv_screen_active(), "-2.0 dB") &&
                 find_visible(lv_screen_active(), "2.0 dB") &&
-                find_visible(
-                    lv_screen_active(), "Refugio Norte de la Sierra de Madrid  ›  Rep. Sierra  ›  You"));
+                find_visible(lv_screen_active(), "REFUGIO NORTE DE LA SIER  ›  Rep. Sierra  ›  You"));
         test_shot(wide ? "mesh-node-received-landscape" : "mesh-node-received-portrait");
         const int before_fold = mesh_test_trace_requests(&cfg);
         const uint32_t request_before_fold = snap.request_id;
@@ -1951,7 +1954,12 @@ static void mesh_test_waypoint_direct_ui(void)
     settle(420);
     os_ui_sim_touch(100, 900, false);
     settle(200);
-    step("a long press on the map opens the editor",
+    test_shot("wp_private_map_preview");
+    step("a long press on the map previews the point",
+        !strcmp(os_app_current(), "maps") && has_text("Use location"));
+    step("confirm the pressed point", click_text("Use location"));
+    settle(100);
+    step("the confirmed point opens the editor",
         !strcmp(os_app_current(), "meshtastic") && has_text("New waypoint"));
     step("the destination starts as local storage", has_text("Save here"));
     app_meshtastic_sim_editor_dest();
