@@ -31,7 +31,9 @@ jobs:
       - name: Shared co-processor components move its version
         run: node tools/ci/check-coproc-paths.mjs "origin/${{ github.base_ref }}" HEAD
       - name: The app API's table follows its version policy
-        run: node tools/ci/check-api-table.mjs "origin/${{ github.base_ref }}" HEAD
+        run: |
+          release=$(git describe --tags --abbrev=0 --match 'aether-v*' HEAD)
+          node tools/ci/check-api-table.mjs "$release" HEAD
 
   firmware:
     name: firmware (${{ matrix.board }})

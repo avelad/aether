@@ -31,6 +31,10 @@ are the same everywhere (codes, frequencies, HTTP reason phrases, which stay
 in English as in the RFCs) are not translated; where a number has a decimal
 part, the mark follows the language (a point in English, a comma in the rest).
 
+The column headings of a table stay pinned at the top of the sheet while its
+rows scroll, and leave with the table's last row. The sheets whose rows sit
+under group titles alone (Morse, HTTP, aviation emergency) pin nothing.
+
 ## 2. Resistors
 
 **Calculator.** 4, 5 or 6 bands. Tapping a band of the drawing selects it and
@@ -114,7 +118,11 @@ in little-endian order. A file of another version is ignored.
 - `apps/cheatsheets/src/cs_data.h`: the tables that need no translation.
 - `apps/cheatsheets/src/cheatsheets.c`: the screens. A tap changes the state
   and asks for a redraw from an `lv_async_call`; the widgets that were tapped
-  are deleted by it, which cannot happen inside their own event.
+  are deleted by it, which cannot happen inside their own event. The pinned
+  headings are a copy of the heading row laid over the scroller, placed from
+  its scroll position (`lv_obj_get_scroll_y`, API 1.6): LVGL has no sticky
+  position, and a row moved inside the scroller would be drawn under the rows
+  that follow it.
 - `apps/cheatsheets/i18n/T/`: its strings in the six languages.
 
 The sheets have no search: the app API has no system keyboard (`os_input`)

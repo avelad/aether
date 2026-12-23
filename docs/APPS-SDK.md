@@ -239,11 +239,14 @@ The API has a version, `major.minor`, in `sdk/include/aether/app.h`, and
   keeps the apps it has; the Store shows the new releases as needing a newer
   Aether.
 
-`tools/ci/check-api-table.mjs` checks the table against the version on every
-pull request: a name added without a new minor, a name removed without a new
-major, a `since` that is not the new version, a kept name whose `since`
-changes, or a version that goes down. A changed signature is not visible in
-the table; review is what catches it.
+`tools/ci/check-api-table.mjs` checks the table against the last Aether
+release (the newest `aether-v*` tag) on every pull request. The first name
+added after a release raises the minor; the ones after it join that version
+until it is released, since no device has it yet. It refuses a name added
+without a new minor, a name removed without a new major, a `since` that is not
+the new version, a kept name whose `since` changes, or a version that goes
+down. A changed signature is not visible in the table; review is what catches
+it.
 
 ## 7. Publishing
 
