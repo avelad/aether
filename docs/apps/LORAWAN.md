@@ -94,7 +94,18 @@ pauses Meshtastic, and gives it back on close. Changing only the channel
 retunes the session; changing polarity or spreading factors opens another. If
 another job holds the chip, the app tries again every two seconds.
 
-@@MEASURED@@
+## 5. Measured
+
+On V1 boards indoors, each with an external antenna:
+
+| What | LR2021 |
+|---|---|
+| Replies, 4 min each, twice | 6 devices and 3, at SF12 and SF9, −91 to −119 dBm, in the private range and the prefixes of Senet and Netmore; a `LinkADRReq` in clear and commands encrypted on port 0 |
+| Both in turns, 3 min | the channel and polarity change every 30 s; one device, a reply |
+| What devices send, 3.5 min | nothing: 868.1, 868.3 and 868.5 MHz at SF7 to SF10, then SF9 to SF12 |
+| Loading | 69 ms; internal heap 0.6 KB while open, all of it back on close |
+| After closing | Meshtastic has the chip back |
+
 ## 6. Tests
 
 - `test/host/test_lorawan.c`: the decoder against the vectors published with
