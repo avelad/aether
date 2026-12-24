@@ -335,8 +335,8 @@ so the stream has no holes (§2).
 - **Apps.** Allowing access lists what is in `apps/`: packages by their
   manifest, read from the package's head, and development directories by
   their `manifest.json`. The catalogue shows each app's name, version,
-  description, category chip and required capabilities, marks those the
-  device lacks, and installs or updates. A catalogue download is checked
+  description, category chip, required capabilities and those it also uses,
+  marks the required ones the device lacks, and installs or updates. A catalogue download is checked
   against its SHA-256. A package from a file is verified in the browser
   (Ed25519 by WebCrypto), with a warning when the key is not one the firmware
   trusts. The categories are `sdk/categories.txt`; an id the page does not

@@ -8,15 +8,19 @@ crasher, 2048 (played by swipes), the cheat sheets, Walkie (its NVS settings
 moved to the card), wM-Bus (the simulated meters, on the LR2021) and Sky (its clock
 set by the test), built
 from apps/, points (test/apps/points: the position, points on Maps, which the
-second run finds after the restart, and LoRa) -- and three packages: signed
-(by a key the simulator is told to trust), tampered (one byte of its code
-changed after signing) and stranger (signed by a key it does not trust). A second run leaves the "opening" mark for
+second run finds after the restart, and LoRa), fetch (test/apps/fetch: a text
+from the internet) and nofetch, the same code with a manifest that does not
+name "internet" -- and three packages: signed (by a key the simulator is told
+to trust), tampered (one byte of its code changed after signing) and stranger
+(signed by a key it does not trust). A second run leaves the "opening" mark for
 crasher with a panic reset reason, as a crash while opening it would, and
-checks safe mode. Both panels; --shots writes the screens, --points,
---aprs and --sky run only that app's steps."""
+checks safe mode. Every https:// request of the run goes to a server of this
+script, never to the network. Both panels; --shots writes the screens,
+--points, --aprs, --sky and --fetch run only that app's steps."""
 from pathlib import Path
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import http.server
 import json
 import os
 import shutil
@@ -24,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/apps'))
 import aeapp  # noqa: E402
@@ -34,7 +39,36 @@ parser.add_argument('--shots', type=Path)
 parser.add_argument('--points', action='store_true', help='only the position, Maps and LoRa steps')
 parser.add_argument('--aprs', action='store_true', help='only the APRS app')
 parser.add_argument('--sky', action='store_true', help='only the Sky app, in the first run')
+parser.add_argument('--fetch', action='store_true', help='only the download steps')
 args = parser.parse_args()
+
+
+class Internet(http.server.BaseHTTPRequestHandler):
+    """What answers https://<host>/<path>, rewritten to http://<this>/<host>/<path>
+    (sim/http_sim.c). example.org is Fetch's; anything else is not there."""
+    TEXTS = {'orbits.csv': b'0123456789' * 1000, 'full': b'A' * 16384, 'big': b'A' * 16385, 'slow': b'late'}
+
+    def do_GET(self):
+        host, _, path = self.path.lstrip('/').partition('/')
+        text = self.TEXTS.get(path) if host == 'example.org' else None
+        status = int(path) if host == 'example.org' and path.isdigit() else 200 if text else 404
+        if path == 'slow':
+            time.sleep(2)
+        text = text or b'no'
+        try:
+            self.send_response(status)
+            self.send_header('Content-Length', str(len(text)))
+            self.end_headers()
+            self.wfile.write(text)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
+internet = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Internet)
+threading.Thread(target=internet.serve_forever, daemon=True).start()
 
 subprocess.run(['cmake', '-S', 'sim', '-B', 'sim/build', '-DCMAKE_BUILD_TYPE=Debug'], cwd=root, check=True)
 subprocess.run(['cmake', '--build', 'sim/build', '-j', '4'], cwd=root, check=True)
@@ -67,6 +101,16 @@ def run(panel):
                         str(points / 'points.c')], cwd=root, check=True)
         for f in ('manifest.json', 'icon.png'):
             shutil.copy(points / f, d / f)
+        # API 1.7's: a text from the internet; and the same app not naming it.
+        fetch = root / 'test/apps/fetch'
+        for app, name, uses in (('fetch', 'Fetch', ['internet']), ('nofetch', 'Nofetch', ['gps'])):
+            d = card / 'apps' / app
+            d.mkdir(parents=True)
+            subprocess.run([sys.executable, str(root / 'tools/apps/build-app.py'), 'sim/build', str(d / 'app.so'),
+                            str(fetch / 'fetch.c')], cwd=root, check=True)
+            m = dict(json.loads((fetch / 'manifest.json').read_text()), id=app, name={'en': name}, uses=uses)
+            (d / 'manifest.json').write_text(json.dumps(m))
+            shutil.copy(fetch / 'icon.png', d / 'icon.png')
         # The published apps: their own sources, strings, manifests and APIs.
         for app in ('2048', 'aprs', 'cheatsheets', 'lorawan', 'sky', 'walkie', 'wmbus'):
             d = card / 'apps' / app
@@ -96,6 +140,7 @@ def run(panel):
             (folder / 'sim_nvs.txt').write_text(nvs)
             env = dict(os.environ, SDL_VIDEODRIVER='dummy', AETHER_SIM_SD=str(card), AETHER_SIM_LORA='lr2021',
                        AETHER_SIM_STORE=str(folder / 'store'),
+                       AETHER_SIM_HTTP_REWRITE=f'https://=>http://127.0.0.1:{internet.server_address[1]}/',
                        AETHER_SIM_APP_KEYS=aeapp.secret_to_public(trusted).hex())
             env.pop('AETHER_SIM_RESET_REASON', None)
             if args.points:
@@ -106,6 +151,8 @@ def run(panel):
                 if safe:
                     continue
                 env['AETHER_APPLOAD_SKY'] = '1'
+            if args.fetch:
+                env['AETHER_APPLOAD_FETCH'] = '1'
             if safe:
                 env['AETHER_SIM_RESET_REASON'] = 'panic'
             if args.shots:

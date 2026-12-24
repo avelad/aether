@@ -237,6 +237,10 @@ static bool app_key(store_cat_app_t *a, const char *k, const char *ke, const cha
         a->requires_count = words(v, ve, a->requires, STORE_CAT_REQS);
         return true;
     }
+    if (is(k, ke, "uses")) {
+        a->uses_count = words(v, ve, a->uses, STORE_CAT_REQS);
+        return true;
+    }
     if (is(k, ke, "file")) {
         a->have |= HAVE_FILE;
         return take(v, ve, a->file, sizeof a->file);

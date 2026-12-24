@@ -34,6 +34,7 @@ static void *ext_alloc(size_t n)
 static const char *TAG = "os_fetch";
 
 #define CHUNK     (16 * 1024)
+#define TEXT_READ 2048 /* between two looks at `cancel` */
 #define REDIRECTS 5
 
 bool os_fetch_online(void)
@@ -130,9 +131,13 @@ static esp_http_client_handle_t client(const char *url, const char *user_agent)
     return esp_http_client_init(&cfg);
 }
 
-os_fetch_err_t os_fetch_text(const char *url, char *buf, size_t cap, size_t *len, const atomic_bool *cancel)
+os_fetch_err_t os_fetch_text(
+    const char *url, char *buf, size_t cap, size_t *len, int *status, const atomic_bool *cancel)
 {
     *len = 0;
+    if (status) {
+        *status = 0;
+    }
     if (cap) {
         buf[0] = '\0';
     }
@@ -144,9 +149,12 @@ os_fetch_err_t os_fetch_text(const char *url, char *buf, size_t cap, size_t *len
         return OS_FETCH_E_MEMORY;
     }
     os_fetch_err_t err = OS_FETCH_OK;
-    const int status = open_get(c);
-    if (status != 200) {
-        ESP_LOGW(TAG, "%s: HTTP %d", url, status);
+    const int answer = open_get(c);
+    if (status && answer > 0) {
+        *status = answer;
+    }
+    if (answer != 200) {
+        ESP_LOGW(TAG, "%s: HTTP %d", url, answer);
         err = OS_FETCH_E_HTTP;
     }
     size_t n = 0;
@@ -156,13 +164,18 @@ os_fetch_err_t os_fetch_text(const char *url, char *buf, size_t cap, size_t *len
             break;
         }
         if (n + 1 >= cap) {
-            err = OS_FETCH_E_CORRUPT;
+            err = OS_FETCH_E_TOO_BIG;
             break;
         }
-        const int got = esp_http_client_read(c, buf + n, (int)(cap - 1 - n));
+        const size_t room = cap - 1 - n;
+        const int got = esp_http_client_read(c, buf + n, (int)(room < TEXT_READ ? room : TEXT_READ));
         if (got < 0) {
             err = OS_FETCH_E_HTTP;
         } else if (got == 0) {
+            if (!esp_http_client_is_complete_data_received(c)) {
+                ESP_LOGW(TAG, "%s: cut short after %u bytes", url, (unsigned)n);
+                err = OS_FETCH_E_HTTP;
+            }
             break;
         } else {
             n += (size_t)got;

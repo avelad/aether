@@ -35,6 +35,7 @@
 #include "os_i18n.h"
 #include "os_notify.h"
 #include "os_appdata.h"
+#include "os_http.h"
 #include "os_location.h"
 #include "os_storage.h"
 
@@ -415,6 +416,7 @@ static void proxy_destroy(void)
             lv_obj_clean(s_run.root);
         }
         os_location_stop();
+        os_http_stop();
         appload_leftovers_t left;
         appload_track_end(&left);
         if (left.tasks || left.timers || left.asyncs || left.objects || left.files || left.queues ||

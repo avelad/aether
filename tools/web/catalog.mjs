@@ -6,7 +6,7 @@
 //     "trusted": ["<hex key>", …],      the keys the firmware trusts
 //     "categories": ["games", …],        the shelves, in order (sdk/categories.txt)
 //     "apps": [{ "id", "version", "api", "name", "description", "color", "category",
-//                "requires", "file", "icon", "size", "sha256", "iconSize",
+//                "requires", "uses", "file", "icon", "size", "sha256", "iconSize",
 //                "iconSha256", "signer" }, …]
 //   }
 //
@@ -73,7 +73,7 @@ export function buildCatalog(dir) {
     }
     apps.push({
       id, version: m.version, api: m.api, name: m.name, description: m.description ?? null,
-      color: m.color ?? null, category: m.category ?? null, requires: m.requires ?? [], file, icon,
+      color: m.color ?? null, category: m.category ?? null, requires: m.requires ?? [], uses: m.uses ?? [], file, icon,
       size: bytes.length, sha256: sha256(bytes),
       iconSize: iconBytes ? iconBytes.length : null, iconSha256: iconBytes ? sha256(iconBytes) : null,
       signer: pkg.signer,
@@ -104,6 +104,7 @@ function flat(v) {
  *   <id>.color=#ff9f0a
  *   <id>.category=radio
  *   <id>.requires=lr2021,audio
+ *   <id>.uses=gps,internet            what it does more with, but opens without
  *   <id>.file=apps/walkie.aeapp       relative to catalog.txt
  *   <id>.size=106496
  *   <id>.sha256=<64 hex>
@@ -123,6 +124,7 @@ export function catalogText(catalog) {
     if (a.color) out.push(`${a.id}.color=${a.color}`);
     if (a.category) out.push(`${a.id}.category=${a.category}`);
     if (a.requires.length) out.push(`${a.id}.requires=${a.requires.join(",")}`);
+    if (a.uses.length) out.push(`${a.id}.uses=${a.uses.join(",")}`);
     out.push(`${a.id}.file=${a.file}`, `${a.id}.size=${a.size}`, `${a.id}.sha256=${a.sha256}`);
     if (a.icon) out.push(`${a.id}.icon=${a.icon}`, `${a.id}.icon_size=${a.iconSize}`, `${a.id}.icon_sha256=${a.iconSha256}`);
   }

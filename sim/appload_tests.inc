@@ -1078,6 +1078,75 @@ static void appload_points(uint32_t top)
     svc_gnss_set_enabled(gnss_was);
 }
 
+/* --- API 1.7: a text from the internet -------------------------------------- */
+
+/* run_appload_ui.py's server is the internet here. net_stub keeps its answer
+ * for a second, so each change waits for the next. */
+static void fetch_network(bool online)
+{
+    if (online) {
+        unsetenv("AETHER_SIM_OFFLINE");
+        setenv("AETHER_LAN_FIXTURE", "1", 1);
+    } else {
+        unsetenv("AETHER_LAN_FIXTURE");
+        setenv("AETHER_SIM_OFFLINE", "1", 1);
+    }
+    for (time_t until = time(NULL) + 2; time(NULL) < until;) {
+        settle(5);
+    }
+}
+
+static bool fetch_wait(const char *text)
+{
+    for (int i = 0; i < 3000; i++) {
+        if (points_shows(text)) {
+            return true;
+        }
+        settle(1);
+    }
+    return false;
+}
+
+static void appload_fetch(void)
+{
+    fetch_network(false);
+    os_app_open("fetch");
+    settle(60);
+    step("fetch: opens without a network", fetch_wait("Got: idle 0"));
+    step("fetch: and says there is none", points_press("Orbits") && fetch_wait("Got: offline 0"));
+    fetch_network(true);
+    /* "0123456789" a thousand times. */
+    step("fetch: a text arrives whole", points_press("Orbits") && fetch_wait("Got: 10000 bytes, sum 525000"));
+    appload_shot("fetch");
+    step("fetch: one of exactly the size it allows", points_press("Exactly full") &&
+        fetch_wait("Got: 16384 bytes, sum 1064960"));
+    step("fetch: not one byte more", points_press("Too big") && fetch_wait("Got: too big 200"));
+    step("fetch: 403 is told", points_press("Forbidden") && fetch_wait("Got: status 403"));
+    step("fetch: 503 is told", points_press("Unavailable") && fetch_wait("Got: status 503"));
+    step("fetch: http:// is refused", points_press("Not secure") && points_shows("Asked: refused") &&
+        points_shows("Got: status 503"));
+    step("fetch: the screen goes on while the server thinks", points_press("Slow") && points_shows("Got: busy 0"));
+    step("fetch: a second request meanwhile is refused", points_press("Orbits") && points_shows("Asked: refused"));
+    step("fetch: stopping forgets it at once", points_press("Stop") && fetch_wait("Got: idle 0"));
+    step("fetch: the next one waits its turn and arrives", points_press("Orbits") &&
+        fetch_wait("Got: 10000 bytes, sum 525000"));
+    step("fetch: asks a slow server again", points_press("Slow") && points_shows("Got: busy 0"));
+    os_app_home(); /* it does not stop it: the loader does */
+    settle(60);
+    step("fetch: closed while downloading, nothing of it is left", appload_app_timers() == 0);
+    os_app_open("fetch");
+    settle(60);
+    step("fetch: opened again, it is not told of the last request", fetch_wait("Got: idle 0"));
+    step("fetch: and can ask", points_press("Orbits") && fetch_wait("Got: 10000 bytes, sum 525000"));
+    os_app_open("nofetch");
+    settle(60);
+    step("nofetch: refused, its manifest does not say it uses the internet",
+        points_press("Orbits") && points_shows("Asked: refused") && points_shows("Got: idle 0"));
+    os_app_home();
+    settle(60);
+    unsetenv("AETHER_LAN_FIXTURE");
+}
+
 static int run_appload_test(void)
 {
     for (int i = 0; i < 3000 && !os_app_count(); i++) {
@@ -1100,6 +1169,9 @@ static int run_appload_test(void)
         step("crasher no longer paused", !os_appload_paused("crasher"));
         os_app_home();
         settle(60);
+        if (getenv("AETHER_APPLOAD_FETCH")) {
+            return s_story_fail ? 1 : 0; /* the rest is what the other apps left */
+        }
         appload_aprs_restarted();
         if (getenv("AETHER_APPLOAD_APRS")) {
             return s_story_fail ? 1 : 0;
@@ -1114,7 +1186,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("sixteen apps registered from the card", os_appload_count() == 16);
+    step("eighteen apps registered from the card", os_appload_count() == 18);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -1134,6 +1206,10 @@ static int run_appload_test(void)
     }
     if (getenv("AETHER_APPLOAD_SKY")) {
         appload_sky();
+        return s_story_fail ? 1 : 0;
+    }
+    if (getenv("AETHER_APPLOAD_FETCH")) {
+        appload_fetch();
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_APPLOAD_POINTS")) {
@@ -1228,6 +1304,7 @@ static int run_appload_test(void)
     appload_points(top);
     appload_aprs();
     appload_sky();
+    appload_fetch();
 
     os_ui_set_rotation_mode(90);
     settle(160);

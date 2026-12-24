@@ -203,6 +203,7 @@ function catalogCard(app, iconUrl, onInstall) {
   if (app.category) foot.append(el("span", "chip cat", shelfName(app.category)));
   const caps = new Set(dev?.info?.caps ?? []);
   for (const r of app.requires ?? []) foot.append(el("span", dev && !caps.has(r) ? "chip miss" : "chip", r));
+  if (app.uses?.length) foot.append(el("span", "chip", t("card.uses", app.uses.join(", "))));
   foot.append(el("span", "spacer"));
   const v = verdict(app);
   if (v.action) foot.append(button(v.action, "", onInstall));

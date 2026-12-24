@@ -29,6 +29,7 @@ walkie.desc.es=Habla con ...       likewise
 walkie.color=#31d35a
 walkie.category=radio
 walkie.requires=walkie
+walkie.uses=gps,internet           what it opens without
 walkie.file=apps/walkie.aeapp      relative to catalog.txt
 walkie.size=104130
 walkie.sha256=<64 hex>
@@ -57,6 +58,10 @@ environment.
 | On the card, same or newer | *Installed* | Open |
 | Built for a newer API | *Not compatible*, "Needs a newer Aether" | the same, no button |
 | Requires a capability this board lacks | *Not compatible*, "Needs: nfc" | the capability chips, missing ones in red |
+
+The detail lists the capabilities the app needs and, under *Also uses*, those
+it opens without (the manifest's `uses`; one the board lacks is grey), so that
+an app reaches the internet or the position is known before installing it.
 
 Versions compare as the web store compares them (`compareVersions` in
 `aeapp.js`): the first three numbers, anything after `+` or `-` ignored. The

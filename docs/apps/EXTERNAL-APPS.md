@@ -188,11 +188,11 @@ import only the names in `sdk/api_symbols.csv`. That table is the contract:
 build time and refuses a table that is out of order, repeats a name, or names a
 `since` newer than `AETHER_API_MAJOR.MINOR`.
 
-The API is **1.6**, 312 names: LVGL, the C library subset an app needs,
+The API is **1.7**, 315 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, its data files (§11), NVS under its own id,
 `os_notify_post`, the wake lock, the board queries behind §6, receiving with
-the radios, text entry, the position, points on Maps, the clock and the
-compiler's arithmetic helpers. 1.1 added
+the radios, text entry, the position, points on Maps, the clock, a text from
+the internet and the compiler's arithmetic helpers. 1.1 added
 `os_appdata_write`, `_read`, `_remove` and `_path`,
 `lv_obj_set_gesture_bubble` (a board an app swipes on must keep the shade's
 gesture, APP-PATTERN §4) and `aether_display_48`. 1.2 added `os_rf.h`:
@@ -208,8 +208,8 @@ added LoRa receive to `os_rf.h`, with no new name (RADIO §7), and
 (`os_map_put`, `_open`, `_opened`, §12) and `os_time.h` (`os_time_now`,
 `_is_set`, `_stamp`). 1.6 added `os_rf_wifi_on` and `os_rf_wifi_off` for the
 radio that IQ and the Wi-Fi share (RADIO §5), and
-`lv_obj_get_scroll_y`, so an app can pin a heading over a list. A minor version
-adds names; a major one may remove or change them. The rules, and the CI check
+`lv_obj_get_scroll_y`, so an app can pin a heading over a list. 1.7 added
+`os_http.h` (`os_http_get`, `_result`, `_stop`, §13). A minor version adds names; a major one may remove or change them. The rules, and the CI check
 that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
 
 An app opens when its major is the firmware's and its minor is no newer, both
@@ -279,7 +279,10 @@ and `needs_internet`, so it dims instead of vanishing while they are off.
 `uses` names what an app does more with and opens without: nothing is hidden or
 dimmed, and a name this firmware does not know is ignored. `gps` there sets
 `wants_gps`. Either list lets the app call `os_location_start()`, which refuses
-an app that names `gps` in neither.
+an app that names `gps` in neither, and `os_http_get()` does the same with
+`internet`. The Store and the web page show both lists before an app is
+installed, so what an app reaches is known beforehand; as with everything an
+app does (§7), what holds it to its manifest is the review, not a sandbox.
 
 The shell reads them too (`os_appload_requires()`): Settings › Antennas lists,
 beside the built-in apps, every installed app that requires `lr2021`, `walkie`
@@ -330,7 +333,8 @@ outlives its screen resolve to wrappers that record it (`appload_track.c`):
 - open files and NVS handles;
 - wake locks;
 - an open `os_rf.h` session;
-- the hold on the position (`os_location.h`).
+- the hold on the position (`os_location.h`);
+- a download in progress (`os_http.h`, §13).
 
 A field bound with `os_input.h` needs no wrapper: os_input drops a binding
 when its textarea is deleted, and closes the keyboard if that field was being
@@ -405,12 +409,19 @@ scratch card:
 - **sky**, with the clock the test sets; `--sky` runs its steps alone;
 - **points** (`test/apps/points`, never published), which uses the position,
   puts points on Maps and listens to LoRa; `--points` runs its steps alone;
+- **fetch** (`test/apps/fetch`, never published), which downloads texts, and
+  **nofetch**, the same code with a manifest that does not name `internet`;
+  `--fetch` runs their steps alone;
 
 and three packages of the probe:
 
 - **signed**, by a key it trusts through `AETHER_SIM_APP_KEYS`;
 - **tampered**, one byte of its code changed after signing;
 - **stranger**, signed by a key it does not trust.
+
+The script is also the internet of the run: `AETHER_SIM_HTTP_REWRITE` sends
+every `https://` request to a server of its own, so no test touches the
+network.
 
 It then checks, on both panels and in both orientations:
 
@@ -452,7 +463,11 @@ It then checks, on both panels and in both orientations:
   it; that its points are drawn on Maps with their row in Layers, the card's
   text and its button back to the app; that 512 points draw, text that is not
   UTF-8 is drawn as `?`, hiding the layer and an empty `os_map_put` take it off;
-  and that after a restart the layer is there with the app never opened.
+  and that after a restart the layer is there with the app never opened;
+- that Fetch is told of no network, 403, 503 and a text one byte too long,
+  gets the others whole, is refused `http://` and a second request at once,
+  and that one it leaves downloading when it stops or closes neither reaches
+  it later nor stops the next; and that Nofetch is refused.
 
 ## 10. Measured (V1)
 
@@ -534,3 +549,33 @@ by hand.
 - **Drawing.** From zoom 9 a point is its symbol with its name; one that would
   cover another symbol is a dot, and below that zoom all are. The point the
   card is about is always whole and on top.
+
+## 13. A text from the internet
+
+`os_http_get()` (`appload_http.c`, over `os_fetch_text()`) downloads one text
+of up to 256 KB into PSRAM, and the app asks for the result from a timer.
+
+- **The task is the firmware's**, 8 KB of stack for the TLS handshake, below
+  LVGL's priority, and exists only while there is something to download. An app
+  task deleted in the middle of a TLS session would leak its socket and memory,
+  so none is ever inside one.
+- **Closing the app drops the request.** The app is told nothing more, and the
+  worker, which holds nothing of the app's, throws the text away: at its next
+  look between reads of 2 KB, or when a silent server's 20 s timeout ends. One
+  worker means the next request waits for that, and two TLS sessions never
+  share the internal heap.
+- **`https://` only**, checked against the certificate bundle; a redirect to
+  `http://` is refused by `esp_http_client`. The app gives no headers and gets
+  no cookies: the server sees `aether/1.0`, the URL and the board's address.
+- **Whole or nothing.** An answer shorter than the server announced is
+  `OS_HTTP_E_NO_ANSWER`, one longer than the app allowed `OS_HTTP_E_TOO_BIG`.
+  There is no hash: `os_fetch_file()` is for files known beforehand.
+- **The status is the app's to obey.** Nothing here retries or limits how often
+  an app asks; the rules for a public source are in
+  [APPS-SDK §3](../APPS-SDK.md), and the log names the app, the URL and the
+  status of every request that ends.
+
+`test/host/test_os_fetch.c` runs the download against a hand-written server
+(statuses, exact fit, cut short, redirects, cancel), and
+`test/host/test_appload_http.c` the request's life on real threads, under the
+address and thread sanitizers. Not yet run on a board.
