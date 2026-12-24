@@ -1,7 +1,8 @@
 # Drone Detector
 
 The DJI drones around the device, by DroneID: the identification they transmit
-in the same bands as their video link. An external app: it lives on the
+in the same bands as their video link. Before a drone is identified, the app
+can also tell that there is one by that link itself. An external app: it lives on the
 microSD, is released apart from Aether (`app-drones-v<version>`), needs API
 1.6 and receives through the app radio API, `os_rf.h` IQ
 ([RADIO.md](../RADIO.md) §5). Its sources are `apps/drones/`. It only listens.
@@ -14,9 +15,18 @@ the co-processor in different ways: while it takes samples, Remote ID stops.
 
 ## 1. Screens
 
-**Searching.** The app listens as soon as it opens and says for how long. The
-first detection can take more than ten minutes (§4), and finding none does not
-mean that there is none: both are on the screen.
+**Searching.** The app listens as soon as it opens: first for any drone's
+video link, counting down, and then for DroneID, saying for how long.
+Identifying a drone can take more than ten minutes (§4), and finding none does
+not mean that there is none: both are on the screen.
+
+**A possible drone.** A video link that no identified drone accounts for is an
+amber row, *Possible DJI drone · Not identified*, with its own signal, and the
+app goes on trying to identify it. It says that there is a link, not which
+drone, where, or how many. It goes away 30 s after the link was last heard, or
+when a drone is identified, is not kept in *Seen before*, and is not shown
+while an identified drone is present: a second one that is not identified
+would go unnoticed.
 
 **The list.** One row per drone: its name, whether it flies, its radio, how
 long since the last frame and four signal bars. A drone unheard for 60 s moves
@@ -39,6 +49,15 @@ moments; it is not a distance, and the app offers none.
 
 Sideways the list and the chosen drone are beside each other.
 
+**Settings**, behind the gear, kept in the app's data on the card:
+
+| | Choices | |
+|---|---|---|
+| Warn of possible drones | **On**, off | Off, the radio is on DroneID all the time |
+| First search | 10 s, **20 s**, 1 min | For links, on opening; it ends with the first one heard |
+| Search again | No, 30 s, **1 min**, 5 min | One round of the band for links, every so often |
+| DroneID channel | 2414.5, **2429.5**, 2444.5 MHz | The others carry O4 and O4+ only |
+
 ## 2. What can be received
 
 Only the T-Display-P4 V1 has the receiver, its ESP32-C6 (capability `iq`). It
@@ -46,8 +65,13 @@ tunes 1850–2700 MHz: of DroneID's channels, those in 2.4 GHz. That does not
 hide the drones that fly on 5.8 GHz: DroneID goes round the channels of both
 bands whatever the video uses.
 
-The app stays on **2429.5 MHz**, which both families of drones use, and
-retuning would lose more than it wins.
+For DroneID the app stays on one channel, **2429.5 MHz** unless the settings
+say another: both families of drones use it, and every drone comes back to it.
+
+The video link is on the air all the time, and the remote and the drone share
+its channel, but it moves over the band: for it the app goes round 2.4 GHz.
+Only a link with 15 or 30 kHz between carriers is told, as O4+ sends it; the
+other generations' are not checked, and one on 5.8 GHz is not heard.
 
 | | O2, O3 | O4, O4+ |
 |---|---|---|
@@ -78,6 +102,7 @@ turns it on again.
 | File | What it does |
 |---|---|
 | `dr_air.c` | The receiver's task: takes bursts and asks for the next |
+| `dr_link.c` | Tells whether there is a video link in a burst |
 | `dr_track.c` | The drones heard, their clocks, and when to listen for each |
 | `dr_rx.c` | Finds a frame in a burst and turns it into soft bits |
 | `dr_code.c` | Descrambling, rate matching, turbo decoder and CRC |
@@ -101,6 +126,25 @@ matches even when the crystals are far apart; the second one does not, so the
 offset is taken out first: its fraction of a carrier from the prefixes, and
 the whole carriers, two to either side, by which one matches. Both references
 have to be there: Wi-Fi reaches only ever one.
+
+**The video link.** It is OFDM too, 9 or 18 MHz wide, with Zadoff-Chu symbols
+among the ones that carry data
+([huangjiansheng321-cloud/dji-drone-ocusync-research](https://github.com/huangjiansheng321-cloud/dji-drone-ocusync-research)
+publishes its layout). Their root is not the same in every link, so no
+reference can be matched: they are known by their shape. The phase of such a
+symbol bends evenly over its carriers, so the step from each carrier to the
+next turns at a steady rate whatever the root, and those steps make one pure
+tone. How pure is the likeness, 0 to 1, and over 0.6 it is a link. The centre
+3.84 MHz of a burst is enough, and it is looked into every 36 samples of
+those, twice a symbol's prefix. An impulse and its echoes make a tone as well,
+a slow one, which is left out.
+
+**Sharing the radio.** A round is nine centres 8 MHz apart, from 2408 to
+2472 MHz, six bursts on each. The first search goes round until a link is
+heard or its time is up; later, one round at a time. Once there is a link,
+the radio is on DroneID and looks at the link's own centre every 10 s, only
+to know if it is still there. While an identified drone is being followed
+there are no rounds at all.
 
 **Following it.** A drone's frames fall on a 0.64 s grid of its own crystal,
 which tells drones apart even when their frames say nothing. Two of them two
@@ -130,7 +174,9 @@ channel, so the first frame is luck. Simulated on the calendars above, at
 |---|---|---|
 | O4, O4+ | 4.5 min | 12.6 min |
 
-An O2 takes about as long. Once heard, a drone is followed almost
+Those are with the radio on DroneID all the time. A round for links is 54
+bursts, some 7 s at the rate of §5, so the default of one a minute leaves
+DroneID about an eighth less; that is a calculation, not yet a measurement. An O2 takes about as long. Once heard, a drone is followed almost
 frame by frame.
 
 ## 5. Measured
@@ -150,6 +196,17 @@ Those come from recorded bursts. The receiver reads every frame that an
 independent decoder does from them, byte for byte, and one more; and it finds
 none in some 570 bursts that hold none.
 
+The video link's detector alone, going round the band on V1 with the same drone
+on the ground, in a flat with Wi-Fi around:
+
+| | Bursts | Links | Highest likeness |
+|---|---|---|---|
+| Drone off, then its remote alone | 3431 | 0 | 0.44 |
+| Drone and remote on, 3 min | 1472 | 160 | 0.95 |
+
+With the drone on, the longest time without a link was 17 s, which is why the
+warning lasts 30. It took some 108 ms a burst, so 8 a second.
+
 O2 was checked with the two recordings that DroneSecurity publishes, brought
 to 16 MS/s: all ten frames that were found in them, eight of a Mini 2 and two
 of a Mavic Air 2, are read, and the model, serial number and places are the ones
@@ -158,7 +215,8 @@ back the app: the state's bits count from the lowest (the Mini 2 without a posit
 on the ground, the Mavic Air 2 4 m up is flying), and heights are decimetres
 (that one climbs at 0.27 m/s and gains 0.3 m between two frames).
 
-**Owed:** O2 received by the board itself, O3 altogether, other O4 models,
+**Owed:** on the board, how soon the app warns and how much the rounds delay an
+identification; how far a link is told, and with other models than this one; O2 received by the board itself, O3 altogether, other O4 models,
 other countries' channels.
 
 ## 6. Tests
@@ -173,4 +231,7 @@ frames of both kinds down to 1 dB, 31 kHz off, with an echo and cut at either
 end of the burst; noise and foreign OFDM; the messages and 20,000 random ones;
 eleven minutes with a newer drone over four wraps of its count; ten with an
 older one; a take-off; three drones at once; a session that ends; and a board
-seven times slower.
+seven times slower. The video link is told in 48 invented bursts of any root,
+both spacings and 4 dB up, and not in tones, impulses, chirps or OFDM without
+its telling symbols; and the radio's time is followed through a link that
+comes and goes, a drone that is identified, and every setting.

@@ -1101,7 +1101,11 @@ radio, as an external app. It only listens.
 **What it does**
 - Lists the drones heard, with their signal, whether they fly and their
   generation of radio, and those of the last 30 minutes that are gone.
+- Warns of a possible DJI drone by its video link in 2.4 GHz, before it is
+  identified: that there is one, not which, where or how many.
 - Shows each one's signal over the last five minutes.
+- Settings: that warning, how long and how often it looks for links, and the
+  DroneID channel.
 - On the older drones (O2, O3): model, height, speed, position, pilot's
   position, the distance between both and the serial number. **O2 checked on
   published recordings, not yet received by the board; O3 not at all.**
@@ -1109,7 +1113,7 @@ radio, as an external app. It only listens.
 **What it does not do**
 - Read an O4 or O4+ drone's position, height, model or serial number: they are
   encrypted, and only an identifier of the flight is open.
-- Detect at once: the first frame can take more than ten minutes, and finding
+- Identify at once: the first frame can take more than ten minutes, and finding
   none does not mean that there is none.
 - Detect other makers' drones, or say how far one is.
 - Receive Remote ID: that is [Air traffic](#air-traffic).

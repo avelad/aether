@@ -164,6 +164,19 @@ dr_drone_t *dr_heard(dr_track_t *t, int64_t at, uint32_t khz, float snr_db, cons
     return d;
 }
 
+void dr_link_heard(dr_drone_t *l, uint32_t id, int64_t at, uint32_t khz, float snr_db)
+{
+    if (!l->id) {
+        *l = (dr_drone_t){.id = id, .shown = true, .first = at, .slot = -1};
+        memset(l->history, DR_NO_SIGNAL, sizeof l->history);
+    }
+    l->last = at;
+    l->khz = khz;
+    l->snr_db = snr_db;
+    l->frames++;
+    remember(l, at, snr_db);
+}
+
 void dr_forget(dr_track_t *t, int64_t now)
 {
     for (int i = 0; i < DR_DRONES; i++) {
