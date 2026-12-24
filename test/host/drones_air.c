@@ -181,6 +181,41 @@ void air_add(const air_frame_t *f, float *iq, int n, double at, double hz, doubl
     }
 }
 
+void air_link(float *iq, int n, double at, double hz, double gain, int carriers, double apart, int root)
+{
+    const double body = 16e6 / apart;
+    const double period = body * 1096 / 1024;
+    uint32_t salt = 77;
+    for (int l = 0; at + l * period < n; l++) {
+        const double from = at + l * period;
+        const bool zc = root && (l == 0 || l == 3 || l == 10 || l == 16 || l == 23);
+        for (int m = 0; m < carriers; m++) {
+            double p = -PI * root * fmod((double)m * (m + 1), 2 * carriers) / carriers;
+            const double f = (m - (carriers - 1) / 2) * apart + hz;
+            if (!zc) {
+                salt = salt * 1664525 + 1013904223;
+                p = PI / 2 * (salt >> 30);
+            }
+            if (fabs(f) > 7.9e6) {
+                continue; /* the receiver's filter */
+            }
+            const double w = 2 * PI * f / 16e6;
+            const int first = from < 0 ? 0 : (int)ceil(from);
+            double cr = cos(p + w * (first - from - period + body));
+            double ci = sin(p + w * (first - from - period + body));
+            const double sr = cos(w);
+            const double si = sin(w);
+            for (int i = first; i < n && i < from + period; i++) {
+                iq[2 * i] += (float)(gain * cr / sqrt(carriers));
+                iq[2 * i + 1] += (float)(gain * ci / sqrt(carriers));
+                const double x = cr * sr - ci * si;
+                ci = cr * si + ci * sr;
+                cr = x;
+            }
+        }
+    }
+}
+
 /* ---- messages ---- */
 
 static void put(uint8_t *p, int64_t v, int n)

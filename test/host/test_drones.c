@@ -25,9 +25,21 @@ static void find(const int16_t *iq, dr_found_t *f)
         dr_find(iq, f);
     }
 }
+/* On its rounds of the band it finds the invented link in the bursts that hold
+ * one; test_link has the real search. */
+#include "dr_link.h"
+static bool s_link;
+static void find_link(const int16_t *iq, float quiet, dr_link_t *l)
+{
+    (void)iq;
+    (void)quiet;
+    *l = (dr_link_t){.likeness = s_link ? .9f : .3f, .level = s_link ? 60 : 4, .peak = s_link ? 80 : 5};
+}
+#define dr_link_find find_link
 #define dr_find find
 #include "dr_air.c"
 #undef dr_find
+#undef dr_link_find
 
 static unsigned long long s_rand = 88172645463325252ull;
 static double uniform(void)
@@ -270,12 +282,16 @@ static uint32_t s_due;
 /* The bursts taken and not yet read: with every slot full the radio waits. */
 static struct {
     double tick, start, ready;
+    uint32_t hz;
 } s_slot[SLOTS];
 static int s_held;
 static double s_zero;   /* us, when the co-processor's clock read 0 */
 static int s_opens, s_dies_after, s_taken;
 static os_rf_err_t s_refuse;
 static double s_load = 1;
+static uint32_t s_tuned, s_tunings;
+static double s_link_on, s_link_off; /* seconds; the link is around 2456 MHz */
+static const dr_cfg_t PLAIN = {.khz = DR_CHANNEL_KHZ};
 #define COPROC_FAST 1.9e-6
 
 int64_t esp_timer_get_time(void)
@@ -309,6 +325,7 @@ os_rf_err_t os_rf_open(int i, const os_rf_cfg_t *c, os_rf_session_t **out)
         return s_refuse;
     }
     s_opens++;
+    s_tuned = c->freq_hz;
     s_taken = 0;
     s_task = (double)s_now + 2e6;
     s_zero = s_task;
@@ -321,6 +338,13 @@ void os_rf_close(os_rf_session_t *s)
 {
     (void)s;
 }
+os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t hz)
+{
+    (void)s;
+    s_tuned = hz;
+    s_tunings++;
+    return OS_RF_OK;
+}
 /* Whether a drone's frame n goes out on the channel listened to. */
 static bool on_channel(const sky_t *d, int n)
 {
@@ -331,14 +355,16 @@ static bool on_channel(const sky_t *d, int n)
     const int r = ((n + d->count) % 256 + 255) % 256;
     return (r + 6) % 7 == 0;
 }
-static void sample(double from_us, int16_t *iq)
+static void sample(double from_us, uint32_t hz, int16_t *iq)
 {
     static float x[2 * DR_BURST];
     static air_frame_t f;
     s_nothing = true;
     memset(x, 0, sizeof x);
     const double from = from_us * 1e-6;
-    for (int i = 0; i < s_drones; i++) {
+    /* A third of its bursts tell it, on three of the centres. */
+    s_link = from > s_link_on && from < s_link_off && hz >= 2448000000u && hz <= 2464000000u && uniform() < .33;
+    for (int i = 0; i < s_drones && hz == DR_CHANNEL_KHZ * 1000u; i++) {
         const sky_t *d = &s_sky[i];
         const double grid = .64 * (1 + d->fast);
         const int n = (int)ceil((from - .0007 - d->phase) / grid);
@@ -362,7 +388,7 @@ static void sample(double from_us, int16_t *iq)
         to_samples(x, 12, iq);
     }
 }
-static void take(void)
+static void burst(void)
 {
     const double tick = floor((s_task - s_zero) * 16 * (1 + COPROC_FAST));
     double at = tick;
@@ -379,13 +405,14 @@ static void take(void)
     s_task = start + 40000 + 8000 * uniform() + (uniform() < .03 ? 110000 : 0);
     s_slot[s_held].tick = at;
     s_slot[s_held].start = start;
+    s_slot[s_held].hz = s_tuned;
     s_slot[s_held++].ready = s_task;
 }
 /* What the radio task has done by now. */
 static void radio(void)
 {
     while (s_held < SLOTS && s_task <= (double)s_now) {
-        take();
+        burst();
     }
 }
 os_rf_err_t os_rf_iq_at(os_rf_session_t *s, uint32_t t)
@@ -408,14 +435,15 @@ bool os_rf_read(os_rf_session_t *s, os_rf_rec_t *r, void *buf, size_t cap, uint3
     }
     radio();
     while (!s_held) {
-        take();
+        burst();
     }
     if (s_slot[0].ready > (double)s_now + timeout_ms * 1000.0) {
         s_now += timeout_ms * 1000;
         return false;
     }
     assert(cap == DR_BURST * 4);
-    sample(s_slot[0].start, buf);
+    sample(s_slot[0].start, s_slot[0].hz, buf);
+    r->freq_hz = s_slot[0].hz;
     s_taken++;
     s_now = s_slot[0].ready > (double)s_now ? (int64_t)s_slot[0].ready : s_now;
     r->type = OS_RF_REC_IQ;
@@ -429,15 +457,21 @@ bool os_rf_read(os_rf_session_t *s, os_rf_rec_t *r, void *buf, size_t cap, uint3
     return true;
 }
 
-static void begin(void)
+static void begin_with(dr_cfg_t cfg)
 {
     memset(&s_st, 0, sizeof s_st);
+    s_st.cfg = cfg;
+    s_tunings = 0;
     memset(&s_air, 0, sizeof s_air);
     s_lock = (SemaphoreHandle_t)1;
     s_running = true;
     s_opens = s_dies_after = 0;
     s_refuse = OS_RF_OK;
     dr_air_listen(true);
+}
+static void begin(void)
+{
+    begin_with(PLAIN);
 }
 static void run(double seconds)
 {
@@ -629,6 +663,131 @@ static void test_slow(void)
     followed(d, &s_sky[0], 300, .6);
 }
 
+/* The link by its shape, whatever its root and wherever its middle is, and
+ * nothing else that may be on the air. */
+static void test_link(void)
+{
+    static float x[2 * DR_BURST];
+    static int16_t iq[2 * DR_BURST];
+    dr_link_t l;
+    for (int k = 0; k < 48; k++) {
+        const bool wide = k % 2;
+        const int carriers = wide ? 601 : 1201;
+        const int root = 40 + (int)(uniform() * (carriers - 80));
+        const double snr = k < 24 ? 4 : 20;
+        memset(x, 0, sizeof x);
+        /* The filter keeps a quarter of the noise and of a link all of the band wide, all */
+        air_link(x, DR_BURST, 300 * uniform() - 100, 8e6 * uniform() - 4e6, 14 * pow(10, snr / 20), carriers,
+            wide ? 30e3 : 15e3, root);
+        to_samples(x, 10, iq);
+        dr_link_find(iq, 0, &l);
+        const double off = fabs(l.root - (1 - (double)root / carriers));
+        assert(dr_is_link(&l) && l.carriers_khz == (wide ? 30 : 15) && off < .01);
+    }
+    float most = 0;
+    for (int k = 0; k < 60; k++) {
+        memset(x, 0, sizeof x);
+        for (int i = 0; i < DR_BURST; i++) {
+            const double t = i / 16e6;
+            const double chirp = 3.14159265 * 2e9 * (k % 7) * t * t;
+            x[2 * i] = k % 5 == 1 ? (float)(200 * cos(6.2831853 * 3e5 * k * t)) : 0;
+            x[2 * i] += k % 5 == 2 && i % 5000 < 3 ? 500 : 0;
+            x[2 * i] += k % 5 == 3 ? (float)(150 * cos(chirp)) : 0;
+            x[2 * i + 1] += k % 5 == 3 ? (float)(150 * sin(chirp)) : 0;
+        }
+        if (k % 5 == 4) { /* the same symbols without the telling ones, and Wi-Fi's */
+            const double apart[3] = {15e3, 30e3, 312.5e3};
+            air_link(x, DR_BURST, 100 * uniform(), 2e6 * uniform(), 150, k % 3 == 2 ? 53 : 601, apart[k % 3], 0);
+        }
+        to_samples(x, 10, iq);
+        dr_link_find(iq, 0, &l);
+        most = l.likeness > most ? l.likeness : most;
+        assert(!dr_is_link(&l));
+    }
+    printf("  the likest that is none: %.2f\n", (double)most);
+    /* Noise alone is not even looked into once its level is known. */
+    memset(x, 0, sizeof x);
+    to_samples(x, 10, iq);
+    dr_link_find(iq, 0, &l);
+    dr_link_find(iq, l.level, &l);
+    assert(l.likeness == 0 && l.level > 0);
+}
+
+/* How the radio's time is shared out. */
+static void test_rounds(void)
+{
+    dr_cfg_t cfg = {.links = true, .first_s = 20, .again_s = 60, .khz = DR_CHANNEL_KHZ};
+    s_drones = 0;
+    s_link_on = s_link_off = 0;
+    begin_with(cfg);
+    run(15);
+    assert(s_st.first && s_st.round && !s_st.link.id && s_st.until_us);
+    run(10);
+    assert(!s_st.first && !s_st.round && s_tuned == cfg.khz * 1000);
+    double away = 0;
+    for (int i = 0; i < 6000; i++) {
+        run(.1);
+        away += s_st.round;
+    }
+    printf("  away from DroneID %.1f %% of the time\n", away / 60);
+    assert(away / 6000 > .02 && away / 6000 < .15);
+
+    /* A link: soon told, kept while it lasts, gone soon after. */
+    s_link_on = seconds() + 5;
+    s_link_off = s_link_on + 300;
+    const double from = s_link_on;
+    while (!s_st.link.id && seconds() < from + 200) {
+        run(.1);
+    }
+    printf("  a link told after %.0f s\n", seconds() - from);
+    assert(s_st.link.id == DR_LINK_ID && s_st.link.khz >= 2448000 && s_st.link.khz <= 2464000 && seconds() - from < 75);
+    away = 0;
+    int n = 0;
+    while (seconds() < s_link_off - 1) {
+        run(.1);
+        assert(s_st.link.id);
+        away += s_st.round;
+        n++;
+    }
+    printf("  with it, away %.1f %%\n", 100 * away / n);
+    assert(away / n < .1 && s_st.link.snr_db > 15 && dr_signal(&s_st.link, s_air.ticks, 2) != DR_NO_SIGNAL);
+    run(45);
+    assert(!s_st.link.id);
+
+    /* The drone it is of is identified: that says all, and it is followed. */
+    s_link_on = seconds();
+    s_link_off = 1e9;
+    s_drones = 1;
+    s_sky[0] = (sky_t){.phase = .31, .fast = 9e-6, .count = 100, .off = 1e9, .session = {9, 8, 7, 6}, .gain = 40};
+    begin_with(cfg);
+    run(20);
+    assert(s_st.link.id && !s_st.first);
+    dr_drone_t *d = until(DR_RADIO_ENCRYPTED, 4000);
+    assert(d && !s_st.link.id);
+    s_tunings = 0;
+    followed(d, &s_sky[0], 300, .93);
+    assert(!s_st.link.id && !s_tunings);
+
+    /* As it is set: never again, not at all, another channel. */
+    s_drones = 0;
+    s_link_on = s_link_off = 0;
+    cfg.again_s = 0;
+    begin_with(cfg);
+    run(25);
+    s_tunings = 0;
+    run(600);
+    assert(!s_tunings && !s_st.round);
+    cfg.links = false;
+    cfg.khz = 2414500;
+    dr_air_set(&cfg);
+    run(5);
+    assert(s_tuned == 2414500000u && s_tunings == 1);
+    begin_with(cfg);
+    s_link_off = 1e9;
+    run(100);
+    assert(!s_tunings && !s_st.link.id && !s_st.first && s_tuned == 2414500000u);
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -636,7 +795,8 @@ int main(int argc, char **argv)
         void (*run)(void);
     } TEST[] = {{"code", test_code}, {"frames", test_frames}, {"noise", test_noise}, {"messages", test_messages},
         {"new", test_new}, {"old", test_old}, {"takeoff", test_takeoff}, {"several", test_several},
-        {"session", test_session}, {"slow", test_slow}};
+        {"session", test_session}, {"slow", test_slow}, {"link", test_link},
+        {"rounds", test_rounds}};
     for (unsigned i = 0; i < sizeof TEST / sizeof TEST[0]; i++) {
         if (argc < 2 || !strcmp(argv[1], TEST[i].name)) {
             TEST[i].run();

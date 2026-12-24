@@ -53,6 +53,9 @@ typedef struct {
 
 /* A frame that started at `at`. Returns the drone it is of. */
 dr_drone_t *dr_heard(dr_track_t *t, int64_t at, uint32_t khz, float snr_db, const dr_msg_t *m);
+/* The video link of some drone that nothing identifies, kept as a drone is:
+ * heard at `at`, `id` for when it is a new one. */
+void dr_link_heard(dr_drone_t *l, uint32_t id, int64_t at, uint32_t khz, float snr_db);
 /* Forgets those unheard for too long. */
 void dr_forget(dr_track_t *t, int64_t now);
 /* The ticks start over: no drone's next frame can be reckoned until it is

@@ -5,8 +5,10 @@
  */
 #include "dr_air.h"
 
+#include <math.h>
 #include <string.h>
 
+#include "dr_link.h"
 #include "dr_rx.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -26,6 +28,14 @@
  * no later than the next chance to ask. */
 #define SOON      (DR_TICKS * 60 / 1000)
 
+/* Going round the band: every link is 9 or 18 MHz wide and is told by the
+ * middle 3.5 of a burst, so no channel falls between two of these. */
+#define CENTRES   9
+#define CENTRE(i) (2408000u + 8000u * (uint32_t)(i))
+#define DWELL     6        /* bursts on each: the link's telling symbols are in some */
+#define CHECK     10000000 /* us between two looks at a link that was heard */
+#define KNOWN     8        /* bursts that tell how loud nothing is on a centre */
+
 static SemaphoreHandle_t s_lock, s_done;
 static dr_state_t s_st;
 static volatile uint32_t s_gen;
@@ -34,6 +44,7 @@ static bool s_running;
 
 static struct {
     os_rf_session_t *s;
+    uint32_t khz;    /* where it listens */
     int fails;
     bool first;      /* no burst yet in this session */
     uint32_t tick;   /* the last burst's, as the co-processor counts */
@@ -44,6 +55,16 @@ static struct {
     int64_t aim;     /* the burst asked for starts then */
     int64_t asked;   /* when that was last thought of */
 } s_air;
+
+static struct {
+    bool on;       /* going round, or on DroneID's channel */
+    int centre;
+    int taken;     /* bursts on it */
+    int left;      /* centres to go */
+    int64_t due;   /* us, the next round */
+    float quiet[CENTRES];
+    uint8_t seen[CENTRES];
+} s_near;
 
 static int16_t s_iq[2 * DR_BURST];
 static float s_soft[DR_SOFT];
@@ -98,7 +119,7 @@ static bool open_radio(void)
      * anywhere in the drones' 0.64 s, and no request is late for one. */
     const os_rf_cfg_t c = {.size = sizeof c,
         .mode = OS_RF_IQ,
-        .freq_hz = DR_CHANNEL_KHZ * 1000u,
+        .freq_hz = s_air.khz * 1000u,
         .iq_rate_hz = DR_RATE,
         .iq_samples = DR_BURST,
         .ring_bytes = SLOTS * DR_BURST * 4,
@@ -177,11 +198,8 @@ static void aim(void)
     }
 }
 
-static void look(const os_rf_rec_t *r)
+static void look(int64_t at)
 {
-    const int64_t at = clock_in(r);
-    s_air.heard_us = r->t_us;
-    s_air.fails = 0;
     dr_found_t f;
     const int64_t t0 = esp_timer_get_time();
     dr_find(s_iq, &f);
@@ -201,15 +219,156 @@ static void look(const os_rf_rec_t *r)
     s_st.ticks_us = s_air.ref_us;
     if (frame) {
         s_st.read_us = (uint32_t)(esp_timer_get_time() - t1);
-        dr_heard(&s_st.track, at + f.at - DR_REF_AT, DR_CHANNEL_KHZ, snr, &m);
+        dr_heard(&s_st.track, at + f.at - DR_REF_AT, s_air.khz, snr, &m);
     }
     dr_forget(&s_st.track, s_air.ticks);
     release();
     aim();
 }
 
+/* ------------------------------------------------------------ video links */
+
+static void tune(uint32_t khz)
+{
+    if (khz != s_air.khz) {
+        s_air.khz = khz;
+        s_air.aim = 0;
+        if (s_air.s) {
+            os_rf_tune(s_air.s, khz * 1000u);
+        }
+    }
+}
+static void go_round(int centre)
+{
+    s_near.on = true;
+    s_near.centre = centre;
+    s_near.taken = 0;
+    s_near.left = CENTRES;
+    tune(CENTRE(centre));
+}
+/* Back to DroneID, until the next round. */
+static void settle(int64_t now)
+{
+    s_near.on = false;
+    s_near.due = now + (s_st.link.id ? CHECK : s_st.cfg.again_s * 1000000LL);
+    tune(s_st.cfg.khz);
+}
+
+/* How loud nothing is on a centre: the quietest burst, forgotten slowly. */
+static float quiet(int c, float level)
+{
+    float *q = &s_near.quiet[c];
+    *q = !s_near.seen[c] || level < *q * 1.02f ? level : *q * 1.02f;
+    s_near.seen[c] += s_near.seen[c] < KNOWN;
+    float least = *q;
+    for (int i = 0; i < CENTRES && s_near.seen[c] < KNOWN; i++) {
+        least = s_near.seen[i] && s_near.quiet[i] < least ? s_near.quiet[i] : least;
+    }
+    return least;
+}
+/* True when there is a link in the burst. */
+static bool look_near(int64_t at)
+{
+    const int c = s_near.centre;
+    dr_link_t l;
+    const int64_t t0 = esp_timer_get_time();
+    dr_link_find(s_iq, s_near.seen[c] < KNOWN ? 0 : s_near.quiet[c], &l);
+    const bool is = dr_is_link(&l);
+    const float noise = quiet(c, l.level);
+    hold();
+    s_st.bursts++;
+    s_st.find_us = (uint32_t)(esp_timer_get_time() - t0);
+    s_st.ticks = s_air.ref;
+    s_st.ticks_us = s_air.ref_us;
+    if (is) {
+        dr_link_heard(&s_st.link, DR_LINK_ID, at, CENTRE(c), 20 * log10f(l.peak / (noise + 1e-3f)));
+    }
+    dr_forget(&s_st.track, s_air.ticks);
+    release();
+    if (++s_near.taken >= DWELL && !is) {
+        s_near.taken = 0;
+        s_near.left--;
+        s_near.centre = (c + 1) % CENTRES;
+    }
+    return is;
+}
+
+/* A new listening: round the band first, if links are looked for. */
+static void set_out(void)
+{
+    memset(&s_near, 0, sizeof s_near);
+    hold();
+    if (s_st.first) {
+        go_round(0);
+    } else {
+        tune(s_st.cfg.khz);
+    }
+    s_st.round = s_near.on;
+    release();
+}
+/* What to listen for next. A drone heard on DroneID's channel comes first:
+ * its next frame would go by unheard, and it says more than any link. */
+static void plan(bool heard)
+{
+    const int64_t now = esp_timer_get_time();
+    bool waited_for = false;
+    bool named = false;
+    hold();
+    for (int i = 0; i < DR_DRONES; i++) {
+        const dr_drone_t *d = &s_st.track.drone[i];
+        const bool here = d->id && s_air.ticks - d->last < DR_LOST_S * DR_TICKS;
+        waited_for |= here && d->timed;
+        named |= here && d->shown;
+    }
+    const dr_cfg_t *cfg = &s_st.cfg;
+    dr_drone_t *l = &s_st.link;
+    if (l->id && (named || !cfg->links || s_air.ticks - l->last > DR_LINK_LOST_S * DR_TICKS)) {
+        *l = (dr_drone_t){0};
+    }
+    const bool was_first = s_st.first;
+    if (was_first && !s_st.until_us) {
+        s_st.until_us = now + cfg->first_s * 1000000LL;
+    }
+    s_st.first = was_first && cfg->links && !heard && now < s_st.until_us;
+    if (s_near.on) {
+        const bool done = was_first ? !s_st.first : s_near.left <= 0;
+        if (heard || done || !cfg->links) {
+            settle(now);
+        } else {
+            tune(CENTRE(s_near.centre));
+        }
+    } else if (s_st.first) {
+        go_round(0);
+    } else if (cfg->links && !waited_for && (l->id || cfg->again_s) && now >= s_near.due) {
+        go_round(l->id ? (int)((l->khz - CENTRE(0)) / 8000) : 0);
+    } else {
+        tune(cfg->khz);
+    }
+    s_st.round = s_near.on;
+    release();
+}
+
+static void take(const os_rf_rec_t *r)
+{
+    const int64_t at = clock_in(r);
+    bool link = false;
+    s_air.heard_us = r->t_us;
+    s_air.fails = 0;
+    if (r->freq_hz == s_air.khz * 1000u) { /* or it was taken before the last tuning */
+        if (s_near.on) {
+            link = look_near(at);
+        } else {
+            look(at);
+        }
+    }
+    plan(link);
+}
+
 static void listen(void)
 {
+    if (!s_air.khz) {
+        set_out();
+    }
     if (!s_air.s && !open_radio()) {
         return;
     }
@@ -218,7 +377,7 @@ static void listen(void)
         if (r.type == OS_RF_REC_STOPPED) {
             again(r.status);
         } else if (r.type == OS_RF_REC_IQ && r.bytes >= sizeof s_iq) {
-            look(&r);
+            take(&r);
             /* With bursts waiting, reading never does: the idle task has to
              * run now and then, or the system's watchdog complains. */
             vTaskDelay(1);
@@ -237,6 +396,7 @@ static void task(void *arg)
             if (s_air.s) {
                 ended(DR_OK);
             }
+            s_air.khz = 0;
             vTaskDelay(pdMS_TO_TICKS(50));
         }
     }
@@ -246,9 +406,10 @@ static void task(void *arg)
     vTaskDelete(NULL);
 }
 
-bool dr_air_start(void)
+bool dr_air_start(const dr_cfg_t *cfg)
 {
     memset(&s_st, 0, sizeof s_st);
+    s_st.cfg = *cfg;
     memset(&s_air, 0, sizeof s_air);
     s_stop = s_wanted = false;
     s_lock = xSemaphoreCreateMutex();
@@ -290,7 +451,28 @@ void dr_air_listen(bool on)
         s_st.err = DR_OK;
         s_st.bursts = 0;
         s_st.since_us = esp_timer_get_time();
+        s_st.first = s_st.cfg.links;
+        s_st.until_us = 0;
     }
+    release();
+}
+void dr_air_set(const dr_cfg_t *cfg)
+{
+    if (!s_running) {
+        s_st.cfg = *cfg;
+        return;
+    }
+    hold();
+    if (s_st.until_us) {
+        s_st.until_us += (cfg->first_s - s_st.cfg.first_s) * 1000000LL;
+    }
+    if (cfg->khz != s_st.cfg.khz) { /* a drone's turn on this one is not known */
+        dr_restart(&s_st.track);
+    }
+    if (cfg->again_s != s_st.cfg.again_s) {
+        s_near.due = 0;
+    }
+    s_st.cfg = *cfg;
     release();
 }
 uint32_t dr_air_gen(void)

@@ -22,6 +22,12 @@ void air_frame(const uint8_t block[AIR_BLOCK], bool nine, air_frame_t *f);
  * samples in (any fraction), hz off the centre, with an echo if asked. */
 void air_add(const air_frame_t *f, float *iq, int n, double at, double hz, double gain, bool echo);
 
+/* A stretch of the video link (huangjiansheng321-cloud/dji-drone-ocusync-research):
+ * symbols of `carriers` carriers `apart` Hz from each other, their prefixes 72
+ * parts in 1024 of one, starting `at` samples in and until the end. Symbols 0,
+ * 3, 10, 16 and 23 are Zadoff-Chu of `root`, or none with 0. */
+void air_link(float *iq, int n, double at, double hz, double gain, int carriers, double apart, int root);
+
 /* Messages, whole: length, contents, CRC16, zeros. */
 typedef struct {
     const char *serial;
