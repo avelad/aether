@@ -1172,12 +1172,16 @@ are and any day from 1900 to 2100, as an external app.
   through the night, and between what hours each is seen.
 - **Events**: eclipses as seen from here or from another place, the main
   meteor showers with their best hours, seasons, phases and supermoons.
-- Works without internet, and with the position typed in when there is no GPS.
+- **Satellites**: when the space station, Tiangong, Hubble and others are seen
+  with the naked eye, and when weather and amateur radio satellites pass, with
+  their frequencies corrected for the Doppler shift.
+- Works without internet but for the satellites' orbits, which it downloads and
+  keeps; and with the position typed in when there is no GPS.
 
 **What it does not do**
 - Know the weather, or the mountains and buildings on your horizon: the times
   are for a flat one.
-- Follow satellites, or identify what the board points at.
+- Identify what the board points at.
 - Warn when it is closed.
 
 **Needs** the card and the clock set; the location once, or a position typed

@@ -44,17 +44,36 @@ args = parser.parse_args()
 
 
 class Internet(http.server.BaseHTTPRequestHandler):
-    """What answers https://<host>/<path>, rewritten to http://<this>/<host>/<path>
-    (sim/http_sim.c). example.org is Fetch's; anything else is not there."""
+    """What answers https://<host>/<path>, rewritten to
+    http://<this>/<panel>/<host>/<path> (sim/http_sim.c). example.org is
+    Fetch's and celestrak.org Sky's; anything else is not there."""
     TEXTS = {'orbits.csv': b'0123456789' * 1000, 'full': b'A' * 16384, 'big': b'A' * 16385, 'slow': b'late'}
+    # Invented orbits, in CelesTrak's columns: nobody's real ones.
+    COLUMNS = ('OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,'
+               'MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,'
+               'MEAN_MOTION_DOT,MEAN_MOTION_DDOT')
+    ISS = 'ISS (ZARYA),1998-067A,2026-08-10T06:00:00.000000,15.5,.001,51.6,210,0,240,0,U,25544,1,1,.0001,0,0'
+    METEOR = 'METEOR-M2 3,2023-091A,2026-08-10T05:00:00.000000,14.2,.001,98.6,100,0,0,0,U,57166,1,1,.0001,0,0'
+    ORBITS = {'visual': ISS, 'weather': METEOR, 'amateur': ISS}
+    asked = {}  # what CelesTrak was asked, by panel; the first is refused
+
+    def orbits(self, panel, path):
+        asked = self.asked.setdefault(panel, [])
+        asked.append(path)
+        group = path.partition('GROUP=')[2].partition('&')[0]
+        if len(asked) == 1 or group not in self.ORBITS:
+            return 503, b'no'
+        return 200, f'{self.COLUMNS}\r\n{self.ORBITS[group]}\r\n'.encode()
 
     def do_GET(self):
-        host, _, path = self.path.lstrip('/').partition('/')
+        panel, host, path = self.path.lstrip('/').split('/', 2)
         text = self.TEXTS.get(path) if host == 'example.org' else None
         status = int(path) if host == 'example.org' and path.isdigit() else 200 if text else 404
         if path == 'slow':
             time.sleep(2)
         text = text or b'no'
+        if host == 'celestrak.org':
+            status, text = self.orbits(panel, path)
         try:
             self.send_response(status)
             self.send_header('Content-Length', str(len(text)))
@@ -140,7 +159,7 @@ def run(panel):
             (folder / 'sim_nvs.txt').write_text(nvs)
             env = dict(os.environ, SDL_VIDEODRIVER='dummy', AETHER_SIM_SD=str(card), AETHER_SIM_LORA='lr2021',
                        AETHER_SIM_STORE=str(folder / 'store'),
-                       AETHER_SIM_HTTP_REWRITE=f'https://=>http://127.0.0.1:{internet.server_address[1]}/',
+                       AETHER_SIM_HTTP_REWRITE=f'https://=>http://127.0.0.1:{internet.server_address[1]}/{panel}/',
                        AETHER_SIM_APP_KEYS=aeapp.secret_to_public(trusted).hex())
             env.pop('AETHER_SIM_RESET_REASON', None)
             if args.points:
@@ -165,6 +184,10 @@ def run(panel):
                 sys.stdout.buffer.write(ran.stdout)
                 sys.stdout.flush()
             ran.check_returncode()
+        # Refused once and then each group once: Sky never insists.
+        asked = len(Internet.asked.get(panel, []))
+        if asked != (0 if args.points or args.aprs or args.fetch else 4):
+            raise SystemExit(f'{panel}: CelesTrak was asked {asked} times')
 
 
 # Each panel has its own card and process, so they run at the same time.

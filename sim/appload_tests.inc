@@ -806,6 +806,72 @@ static bool appload_sky_type(lv_obj_t *field, const char *whole, const char *par
     return ok;
 }
 
+/* run_appload_ui.py's server is the internet here. net_stub keeps its answer
+ * for a second, so each change waits for the next. */
+static void fetch_network(bool online)
+{
+    if (online) {
+        unsetenv("AETHER_SIM_OFFLINE");
+        setenv("AETHER_LAN_FIXTURE", "1", 1);
+    } else {
+        unsetenv("AETHER_LAN_FIXTURE");
+        setenv("AETHER_SIM_OFFLINE", "1", 1);
+    }
+    for (time_t until = time(NULL) + 2; time(NULL) < until;) {
+        settle(5);
+    }
+}
+
+/* The satellites, with the orbits test/host/run_appload_ui.py invents: what
+ * CelesTrak refuses is not asked for again until two hours later. */
+static void appload_sky_satellites(void)
+{
+    fetch_network(false);
+    os_time_test_reset(OS_TIME_RTC, INT64_C(1786363200)); /* the simulated GPS had moved it */
+    step("sky: satellites, without orbits", sg_click("Satellites") && wmbus_shows("The orbits are missing", 3000));
+    step("sky: and without a network", sg_click("Download") && wmbus_shows("Internet is needed once", 3000));
+    appload_shot("sky-offline");
+    fetch_network(true);
+    step("sky: a server that refuses", sg_click("Try again") && wmbus_shows("(error 503)", 3000));
+    step("sky: is left alone", sg_click("Try again at 14:00") && wmbus_shows("(error 503)", 60));
+    appload_shot("sky-refused");
+    os_time_test_reset(OS_TIME_RTC, INT64_C(1786363200) + 7300);
+    step("sky: two hours later it can be asked", wmbus_shows("The orbits are missing", 2000) && sg_click("Download") &&
+        wmbus_shows("Next visible", 3000) && sg_find(lv_screen_active(), "ISS"));
+    appload_shot("sky-satellites");
+    step("sky: they are the latest for a while", sg_click("Update") && wmbus_shows("These are the latest", 3000));
+    step("sky: a pass", sg_click("ISS") && wmbus_shows("Over the horizon", 3000));
+    appload_shot("sky-pass");
+    step("sky: and its satellite's others", sg_click("More") && wmbus_shows("International Space Station", 3000) &&
+        sg_click("All passes") && wmbus_shows(" to ", 3000));
+    step("sky: and its frequencies", sg_click("Radio") && wmbus_shows("437.800", 3000));
+    os_view_pop();
+    settle(60);
+    step("sky: weather satellites", wmbus_shows("Tonight", 3000) && sg_click("Weather") &&
+        wmbus_shows("137.900 MHz", 3000));
+    step("sky: amateur radio, and a pass", sg_click("Amateur radio") && wmbus_shows("Next 24 hours", 3000) &&
+        sg_click("ISS") && wmbus_shows("Voice repeater", 3000) && sg_contains(lv_screen_active(), "Doppler shift"));
+    os_app_home();
+    settle(60);
+    step("sky: no timer left by the satellites", appload_app_timers() == 0);
+    fetch_network(false);
+    os_app_open("sky");
+    step("sky: opened again without a network, the orbits are there", sg_click("Satellites") &&
+        wmbus_shows("Next 24 hours", 3000));
+    os_time_test_reset(OS_TIME_RTC, INT64_C(1786363200) + INT64_C(40) * 86400);
+    os_app_home();
+    settle(60);
+    os_app_open("sky");
+    step("sky: forty days later they are no use", sg_click("Satellites") && wmbus_shows("Orbits 40 days old", 2000));
+    os_app_home();
+    settle(60);
+    os_time_test_reset(OS_TIME_NONE, 0);
+    os_app_open("sky");
+    step("sky: a date is not enough for a satellite", sg_click("Pick a date") && wmbus_shows("January 2027", 3000) &&
+        sg_click("See this day") && sg_click("Satellites") && wmbus_shows("The time is missing", 3000));
+    fetch_network(true);
+}
+
 static void appload_sky(void)
 {
     const bool gnss_was = svc_gnss_enabled();
@@ -854,6 +920,7 @@ static void appload_sky(void)
     os_app_open("sky");
     step("sky: opened again, the position and what to show are kept", wmbus_shows("Rise \xC2\xB7 Set", 300) &&
         sg_click("Events") && wmbus_shows("Eclipses", 300));
+    appload_sky_satellites();
     os_app_home();
     settle(60);
     svc_gnss_set_enabled(gnss_was);
@@ -1079,22 +1146,6 @@ static void appload_points(uint32_t top)
 }
 
 /* --- API 1.7: a text from the internet -------------------------------------- */
-
-/* run_appload_ui.py's server is the internet here. net_stub keeps its answer
- * for a second, so each change waits for the next. */
-static void fetch_network(bool online)
-{
-    if (online) {
-        unsetenv("AETHER_SIM_OFFLINE");
-        setenv("AETHER_LAN_FIXTURE", "1", 1);
-    } else {
-        unsetenv("AETHER_LAN_FIXTURE");
-        setenv("AETHER_SIM_OFFLINE", "1", 1);
-    }
-    for (time_t until = time(NULL) + 2; time(NULL) < until;) {
-        settle(5);
-    }
-}
 
 static bool fetch_wait(const char *text)
 {

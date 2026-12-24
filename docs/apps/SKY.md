@@ -2,15 +2,17 @@
 
 The sun, the moon, the planets and what is coming in the sky, for where the
 board is and any day from 1900 to 2100: golden hours, moonrise, eclipses,
-meteor showers and which planets are up tonight. An external app: it lives on
-the microSD, is released apart from Aether (`app-sky-v<version>`) and needs no
-radio and no internet; everything is worked out on the board. Its sources are
-`apps/sky/`, built for API 1.5 ([APPS-SDK.md](../APPS-SDK.md)).
+meteor showers and which planets are up tonight. And when the space station
+and other satellites pass, to see them or to hear them. An external app: it
+lives on the microSD, is released apart from Aether (`app-sky-v<version>`) and
+needs no radio. Everything is worked out on the board; only the satellites'
+orbits come from the internet, and stay on the card. Its sources are
+`apps/sky/`, built for API 1.7 ([APPS-SDK.md](../APPS-SDK.md)).
 
 ## 1. Screens
 
-Four tabs. Sun, Moon and Planets share a day, chosen with the arrows or the
-calendar; Events has a year of its own.
+Five tabs. Sun, Moon, Planets and Satellites share a day, chosen with the
+arrows or the calendar; Events has a year of its own.
 
 **Sun.** The day's drawing: the sun's height hour by hour over the colour of
 the sky, the moon dotted, and a finger on it gives the height, direction and
@@ -54,6 +56,22 @@ there: the naked eye does not see them.
   high they come from and how much the moon lights the sky.
 - Seasons, phases, and **supermoons**: full moons nearer than 360,000 km.
 
+**Satellites.** Three groups, each with what passes next on top and the list
+under it:
+
+- **Visible**: what is seen with the naked eye tonight and the six nights
+  after: the space station, Tiangong and Hubble, or every bright satellite and
+  rocket stage CelesTrak lists, tonight only.
+- **Weather** and **Amateur radio**: the passes of the next 24 hours, by day
+  too, of the 21 satellites whose frequencies the app knows.
+
+The filter also sets the lowest height worth listing, 10° to 40°. A pass opens
+with its track on the map of the sky, dotted where the satellite is up but not
+seen, and when and where it appears, is highest and goes. While it passes, the
+screen follows it each second: where to look, or the frequency to listen and
+transmit on, corrected for the Doppler shift. *More* lists that satellite's
+passes for ten days.
+
 **Calendar.** The moon of each day and a dot on the days with an event. The
 month's name opens a picker by month, year and ten years.
 
@@ -72,7 +90,35 @@ The system's number keyboard has digits only, so each coordinate has beside it
 a button for the decimal mark and one with its letter, which changes north for
 south or east for west. A minus from a real keyboard is taken too.
 
-## 3. How it is worked out
+## 3. The satellites' orbits
+
+They come from [CelesTrak](https://celestrak.org) through `os_http.h`: three
+small CSV files, kept as they arrive in `/sdcard/appdata/sky/`. The repository
+carries none of that data. CelesTrak blocks who asks too often, so:
+
+- the first download is only on request; after that the app renews orbits over
+  a day old when Satellites is opened, unless *Settings* says not to;
+- a group is never asked for twice within two hours;
+- a refusal, or an answer that is not a list of orbits, stops everything for
+  two hours, and no answer at all for fifteen minutes. That is kept on the
+  card, so closing the app does not get around it.
+
+An orbit ages, since the air slows satellites in ways nobody can foresee:
+
+| From the orbit's date | The app |
+|---|---|
+| over 3 days | says so in the pass |
+| over 7 days | marks the times with ≈ and suggests going out earlier |
+| over 30 days | works out nothing |
+
+A satellite crosses the sky in minutes, so this tab needs the clock set:
+choosing a date is not enough. The passes are searched for in turns of 12 ms,
+so the screen goes on meanwhile.
+
+The frequencies are in the app (`sky_radio.c`), from the
+[SatNOGS DB](https://db.satnogs.org), CC BY-SA 4.0.
+
+## 4. How it is worked out
 
 `sky_astro.c`, in the C of the app, with no tables to download:
 
@@ -87,10 +133,15 @@ south or east for west. A minus from a real keyboard is taken too.
 - **Showers**: the International Meteor Organization's solar longitudes,
   rates and radiants.
 
+- **Satellites** (`sky_orbit.c`): SGP4, the model these orbits are made for,
+  for those that go round in under 225 minutes. One is seen when it is over
+  the lowest height, in sunlight, and the sun is under −6° here.
+
 The P4 has no double-precision unit: doubles are kept for time, and the
 series are in single precision.
 
-Checked against independent references (`test/host/test_sky.c`):
+Checked against independent references (`test/host/test_sky.c` and
+`test_sky_orbit.c`):
 
 | What | Reference | Within |
 |---|---|---|
@@ -100,6 +151,8 @@ Checked against independent references (`test/host/test_sky.c`):
 | Eclipse of the sun: A Coruña 2026, Dallas 2024, Albuquerque 2023 | US Naval Observatory | 20 s; how long it is total, 12 s |
 | Ten eclipses of the moon, 2025 to 2097 | NASA's catalogue | 20 s at the maximum; each part, 4 min |
 | Positions in 1905, 2026 and 2095 | JPL Horizons | planets, 0.2° |
+| SGP4, five satellites | the vectors published with *Revisiting Spacetrack Report #3* | 0.03 km |
+| The space station seen from Greenwich | JPL Horizons | 0.7 km, which is the aberration of light the app leaves out |
 
 What that does not cover:
 
@@ -112,20 +165,27 @@ What that does not cover:
 - **Showers.** The rate is for a perfect sky with the radiant overhead, and a
   year can be better or worse than the usual.
 
-## 4. Limits
+## 5. Limits
 
 - The sun's drawings are safe; the sun is not. The eclipse's screen says to
   use certified glasses, and that the exception is only while it is total.
 - It does not alert when it is closed.
-- The app runs on V1, tried by hand. Neither how long a screen takes to draw
-  there nor the position from a real fix has been measured.
+- How bright a satellite gets is not worked out: a pass on the list may be a
+  faint one.
+- Satellites over 225 minutes a turn, the high ones, are not followed.
+- The app runs on V1, tried by hand, without the satellites: their download
+  and how long the search takes there are to be tried. Neither how long a
+  screen takes to draw nor the position from a real fix has been measured.
 
-## 5. Tests
+## 6. Tests
 
 - `test/host/test_sky.c`: the table above, the time zones, dates from 1900 to
   2100, times before 1970 (negative) and places where the sun does not set,
   under the sanitizers.
+- `test/host/test_sky_orbit.c`: the satellites' rows of the table, the CSV with
+  parts missing, and the passes against a second-by-second search.
 - `test/host/run_appload_ui.py` (`--sky` runs its steps alone): the app as
   built for the card, with the clock the test sets: no clock, no position, one
   typed in, the eclipse of 12 August 2026, the position from the simulated
-  satellites, and what is kept.
+  satellites, and what is kept. The passes run on invented orbits from the
+  script's own server, which refuses the first request and counts the rest.

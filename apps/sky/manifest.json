@@ -1,7 +1,7 @@
 {
   "id": "sky",
   "version": "0.1.0",
-  "api": "1.5",
+  "api": "1.7",
   "name": {
     "en": "Sky",
     "es": "Cielo",
@@ -11,17 +11,18 @@
     "pt": "Céu"
   },
   "description": {
-    "en": "Sun, moon and planets where you are, with golden hours, eclipses and meteor showers from 1900 to 2100. Without Internet.",
-    "es": "Sol, luna y planetas desde donde estás, con horas doradas, eclipses y lluvias de estrellas de 1900 a 2100. Sin Internet.",
-    "fr": "Soleil, lune et planètes là où vous êtes, avec heures dorées, éclipses et étoiles filantes de 1900 à 2100. Sans Internet.",
-    "de": "Sonne, Mond und Planeten an deinem Standort, mit goldener Stunde, Finsternissen und Sternschnuppen von 1900 bis 2100. Ohne Internet.",
-    "it": "Sole, luna e pianeti da dove sei, con ore d’oro, eclissi e stelle cadenti dal 1900 al 2100. Senza Internet.",
-    "pt": "Sol, lua e planetas de onde estás, com horas douradas, eclipses e chuvas de estrelas de 1900 a 2100. Sem Internet."
+    "en": "Sun, moon, planets and events where you are, from 1900 to 2100, without Internet. And when the space station and other satellites pass.",
+    "es": "Sol, luna, planetas y eventos desde donde estás, de 1900 a 2100 y sin Internet. Y cuándo pasan la estación espacial y otros satélites.",
+    "fr": "Soleil, lune, planètes et événements là où vous êtes, de 1900 à 2100, sans Internet. Et les passages de la station spatiale et d’autres satellites.",
+    "de": "Sonne, Mond, Planeten und Ereignisse an deinem Standort, von 1900 bis 2100, ohne Internet. Und wann die Raumstation und andere Satelliten vorbeiziehen.",
+    "it": "Sole, luna, pianeti ed eventi da dove sei, dal 1900 al 2100, senza Internet. E quando passano la stazione spaziale e altri satelliti.",
+    "pt": "Sol, lua, planetas e eventos de onde estás, de 1900 a 2100, sem Internet. E quando passam a estação espacial e outros satélites."
   },
   "color": "#1c2f66",
   "category": "utilities",
   "requires": [],
   "uses": [
-    "gps"
+    "gps",
+    "internet"
   ]
 }

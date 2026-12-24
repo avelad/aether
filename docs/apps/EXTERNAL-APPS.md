@@ -406,7 +406,8 @@ scratch card:
 - **lorawan**, on the simulated LR2021 and its LoRaWAN frames;
 - **aprs**, on the simulated LR2021 and its LoRa-APRS packets; `--aprs` runs
   its steps alone;
-- **sky**, with the clock the test sets; `--sky` runs its steps alone;
+- **sky**, with the clock the test sets and invented satellites' orbits;
+  `--sky` runs its steps alone;
 - **points** (`test/apps/points`, never published), which uses the position,
   puts points on Maps and listens to LoRa; `--points` runs its steps alone;
 - **fetch** (`test/apps/fetch`, never published), which downloads texts, and
