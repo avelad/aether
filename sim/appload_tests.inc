@@ -765,6 +765,101 @@ static lv_obj_t *appload_textarea(lv_obj_t *o)
     return NULL;
 }
 
+/* Sky, built from apps/sky: what it asks for, the eclipse of 12 August 2026
+ * from A Coruna (the times are the US Naval Observatory's), and the position
+ * from the simulated satellites. The numbers are test/host/test_sky.c's. */
+static void appload_sky_eclipse(void)
+{
+    step("sky: the next event", sg_click("Events") && wmbus_shows("Next, in 2 days", 600));
+    step("sky: the eclipse opens", sg_click("Next, in 2 days") && wmbus_shows("Total for", 300));
+    step("sky: at the Naval Observatory's times", sg_find(lv_screen_active(), "17:31") &&
+        sg_find(lv_screen_active(), "18:28") && sg_find(lv_screen_active(), "19:22"));
+    appload_shot("sky-eclipse");
+    step("sky: from another place", sg_click("Work it out elsewhere") && wmbus_shows("Another place", 120));
+    lv_obj_t *lat = appload_textarea(lv_screen_active());
+    step("sky: which starts empty and is not saved so", lat && !lv_textarea_get_text(lat)[0] && sg_click("Save") &&
+        wmbus_shows("Type both numbers", 60) && sg_find(lv_screen_active(), "Another place"));
+    os_view_pop();
+    settle(60);
+    step("sky: Back returns to the eclipse, and to the list", wmbus_shows("Total for", 120));
+    os_view_pop();
+    settle(60);
+    step("sky: only the eclipses", wmbus_shows("Highlights", 120) && sg_click("Highlights") && sg_click("Eclipses") &&
+        wmbus_shows("Eclipse of the moon", 300) && !sg_find(lv_screen_active(), "Perseids"));
+}
+
+/* Digits on the shared keyboard, and the point from the app's own button. */
+static bool appload_sky_type(lv_obj_t *field, const char *whole, const char *part)
+{
+    appload_tap(field);
+    bool ok = true;
+    char key[2] = "";
+    for (const char *p = whole; *p; p++) {
+        key[0] = *p;
+        ok = input_case_key(key) && ok;
+    }
+    appload_tap(lv_obj_get_child(lv_obj_get_parent(field), 1));
+    for (const char *p = part; *p; p++) {
+        key[0] = *p;
+        ok = input_case_key(key) && ok;
+    }
+    return ok;
+}
+
+static void appload_sky(void)
+{
+    const bool gnss_was = svc_gnss_enabled();
+    const os_time_source_t source = os_time_source();
+    const time_t started = time(NULL);
+    const int64_t clock_was = os_time_now();
+    svc_gnss_set_enabled(false);
+    board_sim_gnss_fix(false);
+    os_time_test_reset(OS_TIME_NONE, 0);
+    os_app_open("sky");
+    step("sky: without a clock it says so", wmbus_shows("The clock is not set", 300) && !strcmp(os_app_current(), "sky"));
+    step("sky: and a date will do", sg_click("Pick a date") && wmbus_shows("January 2027", 300) && sg_click("See this day") &&
+        wmbus_shows("Where are you?", 300));
+    os_app_home();
+    settle(60);
+    os_time_test_reset(OS_TIME_RTC, INT64_C(1786363200)); /* 2026-08-10 12:00 UTC */
+    os_app_open("sky");
+    step("sky: it asks where", wmbus_shows("Where are you?", 300));
+    step("sky: with the location off, it says how", sg_click("Find it with the GPS") && wmbus_shows("The location is off", 600));
+    step("sky: by hand", sg_click("Type it by hand") && wmbus_shows("Latitude", 120));
+    lv_obj_t *lat = appload_textarea(lv_screen_active());
+    lv_obj_t *lon = lat ? appload_textarea(lv_obj_get_child(lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(lat))), 1)) : NULL;
+    step("sky: the number keyboard, and the point beside it", lat && lon && appload_sky_type(lat, "43", "37") &&
+        !strcmp(lv_textarea_get_text(lat), "43.37") && appload_sky_type(lon, "8", "4"));
+    step("sky: west by its letter", sg_click("E") && wmbus_shows("43.3700\xC2\xB0 N \xC2\xB7 8.4000\xC2\xB0 W", 60));
+    os_input_hide();
+    settle(30);
+    step("sky: the sun there", sg_click("Save") && wmbus_shows("Rise \xC2\xB7 Set", 300));
+    appload_shot("sky");
+    appload_sky_eclipse();
+    step("sky: the moon", sg_click("Moon") && wmbus_shows("Next phases", 300));
+    step("sky: the planets, and one of them", sg_click("Planets") && wmbus_shows("Venus", 300) && sg_click("Venus") &&
+        wmbus_shows("Its light takes", 300));
+    appload_shot("sky-planet");
+    os_view_pop();
+    settle(60);
+    svc_gnss_set_enabled(true);
+    board_sim_gnss_fix(true);
+    step("sky: the position from the satellites", sg_click(AETHER_SYM_SETTINGS) && wmbus_shows("Typed by hand", 120) &&
+        sg_click("GPS") && wmbus_shows("Tomorrow, ", 6000) && sg_click(AETHER_SYM_SETTINGS) &&
+        wmbus_shows("From the GPS", 120));
+    os_app_home();
+    settle(60);
+    step("sky: no timer of its own left", appload_app_timers() == 0);
+    svc_gnss_set_enabled(false);
+    os_app_open("sky");
+    step("sky: opened again, the position and what to show are kept", wmbus_shows("Rise \xC2\xB7 Set", 300) &&
+        sg_click("Events") && wmbus_shows("Eclipses", 300));
+    os_app_home();
+    settle(60);
+    svc_gnss_set_enabled(gnss_was);
+    os_time_test_reset(source, clock_was + (int64_t)(time(NULL) - started));
+}
+
 /* The probe binds its name field through os_input.h with capitalization on:
  * a tap opens the shared keyboard, touch and the accessory type into it, the
  * app reads the text back, and closing the app with the field still bound
@@ -1019,7 +1114,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("fifteen apps registered from the card", os_appload_count() == 15);
+    step("sixteen apps registered from the card", os_appload_count() == 16);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -1035,6 +1130,10 @@ static int run_appload_test(void)
     const uint32_t top = lv_obj_get_child_count(lv_layer_top());
     if (getenv("AETHER_APPLOAD_APRS")) {
         appload_aprs();
+        return s_story_fail ? 1 : 0;
+    }
+    if (getenv("AETHER_APPLOAD_SKY")) {
+        appload_sky();
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_APPLOAD_POINTS")) {
@@ -1128,6 +1227,7 @@ static int run_appload_test(void)
     appload_lorawan();
     appload_points(top);
     appload_aprs();
+    appload_sky();
 
     os_ui_set_rotation_mode(90);
     settle(160);
