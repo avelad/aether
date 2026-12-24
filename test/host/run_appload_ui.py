@@ -5,14 +5,15 @@ A scratch card gets development directories -- probe (leaks a timer, a task,
 a block, a file and a top-layer object, and checks its data file and NVS),
 missing (imports a name outside the API), newer (asks for API 1.9), older,
 crasher, 2048 (played by swipes), the cheat sheets, Walkie (its NVS settings
-moved to the card) and wM-Bus (the simulated meters, on the LR2021), built
+moved to the card), wM-Bus (the simulated meters, on the LR2021) and Sky (its clock
+set by the test), built
 from apps/, points (test/apps/points: the position, points on Maps, which the
 second run finds after the restart, and LoRa) -- and three packages: signed
 (by a key the simulator is told to trust), tampered (one byte of its code
 changed after signing) and stranger (signed by a key it does not trust). A second run leaves the "opening" mark for
 crasher with a panic reset reason, as a crash while opening it would, and
-checks safe mode. Both panels; --shots writes the screens, --points and
---aprs run only that app's steps."""
+checks safe mode. Both panels; --shots writes the screens, --points,
+--aprs and --sky run only that app's steps."""
 from pathlib import Path
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +33,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--shots', type=Path)
 parser.add_argument('--points', action='store_true', help='only the position, Maps and LoRa steps')
 parser.add_argument('--aprs', action='store_true', help='only the APRS app')
+parser.add_argument('--sky', action='store_true', help='only the Sky app, in the first run')
 args = parser.parse_args()
 
 subprocess.run(['cmake', '-S', 'sim', '-B', 'sim/build', '-DCMAKE_BUILD_TYPE=Debug'], cwd=root, check=True)
@@ -66,7 +68,7 @@ def run(panel):
         for f in ('manifest.json', 'icon.png'):
             shutil.copy(points / f, d / f)
         # The published apps: their own sources, strings, manifests and APIs.
-        for app in ('2048', 'aprs', 'cheatsheets', 'lorawan', 'walkie', 'wmbus'):
+        for app in ('2048', 'aprs', 'cheatsheets', 'lorawan', 'sky', 'walkie', 'wmbus'):
             d = card / 'apps' / app
             d.mkdir(parents=True)
             api = json.loads((root / 'apps' / app / 'manifest.json').read_text())['api']
@@ -100,6 +102,10 @@ def run(panel):
                 env['AETHER_APPLOAD_POINTS'] = '1'
             if args.aprs:
                 env['AETHER_APPLOAD_APRS'] = '1'
+            if args.sky:
+                if safe:
+                    continue
+                env['AETHER_APPLOAD_SKY'] = '1'
             if safe:
                 env['AETHER_SIM_RESET_REASON'] = 'panic'
             if args.shots:

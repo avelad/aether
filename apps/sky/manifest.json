@@ -1,0 +1,27 @@
+{
+  "id": "sky",
+  "version": "0.1.0",
+  "api": "1.5",
+  "name": {
+    "en": "Sky",
+    "es": "Cielo",
+    "fr": "Ciel",
+    "de": "Himmel",
+    "it": "Cielo",
+    "pt": "Céu"
+  },
+  "description": {
+    "en": "Sun, moon and planets where you are, with golden hours, eclipses and meteor showers from 1900 to 2100. Without Internet.",
+    "es": "Sol, luna y planetas desde donde estás, con horas doradas, eclipses y lluvias de estrellas de 1900 a 2100. Sin Internet.",
+    "fr": "Soleil, lune et planètes là où vous êtes, avec heures dorées, éclipses et étoiles filantes de 1900 à 2100. Sans Internet.",
+    "de": "Sonne, Mond und Planeten an deinem Standort, mit goldener Stunde, Finsternissen und Sternschnuppen von 1900 bis 2100. Ohne Internet.",
+    "it": "Sole, luna e pianeti da dove sei, con ore d’oro, eclissi e stelle cadenti dal 1900 al 2100. Senza Internet.",
+    "pt": "Sol, lua e planetas de onde estás, com horas douradas, eclipses e chuvas de estrelas de 1900 a 2100. Sem Internet."
+  },
+  "color": "#1c2f66",
+  "category": "utilities",
+  "requires": [],
+  "uses": [
+    "gps"
+  ]
+}

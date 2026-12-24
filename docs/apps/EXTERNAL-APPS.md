@@ -402,6 +402,7 @@ scratch card:
 - **lorawan**, on the simulated LR2021 and its LoRaWAN frames;
 - **aprs**, on the simulated LR2021 and its LoRa-APRS packets; `--aprs` runs
   its steps alone;
+- **sky**, with the clock the test sets; `--sky` runs its steps alone;
 - **points** (`test/apps/points`, never published), which uses the position,
   puts points on Maps and listens to LoRa; `--points` runs its steps alone;
 
@@ -442,6 +443,10 @@ It then checks, on both panels and in both orientations:
 - that APRS lists the simulated stations and repeaters, opens one on Maps and
   comes back, says when the card is gone and saves again once it is back, and
   after a restart still has its stations until they are deleted;
+- that Sky says when the clock is not set and asks for a position, takes one
+  typed in, shows the eclipse of 12 August 2026 from A Coruña at the US Naval
+  Observatory's times, gets the position from the satellites, and keeps it
+  and the list's filter;
 - that Points opens with the location off and says so, gets the position once
   it is on, and leaves no hold on the receiver when it closes without stopping
   it; that its points are drawn on Maps with their row in Layers, the card's

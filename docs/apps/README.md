@@ -66,9 +66,10 @@ of board, radio and accessory carries is the table in the
 | 31 | [LoRaWAN](#lorawan) | microSD (an external app); a LoRa radio |
 | 32 | [Drone Detector](#drone-detector) | microSD (an external app); V1 |
 | 33 | [APRS](#aprs) | microSD (an external app); a LoRa radio |
-| 34 | [Updates](#updates) | — |
-| 35 | [Settings](#settings) | — |
-| 36 | [Power](#power) | — |
+| 34 | [Sky](#sky) | microSD (an external app) |
+| 35 | [Updates](#updates) | — |
+| 36 | [Settings](#settings) | — |
+| 37 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -1155,6 +1156,36 @@ difference.
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**
 [APRS.md](APRS.md).
+
+## Sky
+
+The sun, the moon, the planets and what is coming in the sky, for where you
+are and any day from 1900 to 2100, as an external app.
+
+**What it does**
+- **Sun**: rise, set and the direction of each, twilights, the blue and golden
+  hours, the day's length and its height at any minute; and a whole year in
+  one drawing.
+- **Moon**: phase, distance, rise, highest and set, and the next four phases;
+  and a calendar with the moon of each day.
+- **Planets**: a map of the sky with Venus, Mars, Jupiter, Saturn and Mercury
+  through the night, and between what hours each is seen.
+- **Events**: eclipses as seen from here or from another place, the main
+  meteor showers with their best hours, seasons, phases and supermoons.
+- Works without internet, and with the position typed in when there is no GPS.
+
+**What it does not do**
+- Know the weather, or the mountains and buildings on your horizon: the times
+  are for a flat one.
+- Follow satellites, or identify what the board points at.
+- Warn when it is closed.
+
+**Needs** the card and the clock set; the location once, or a position typed
+in.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[SKY.md](SKY.md).
 
 ## Store
 

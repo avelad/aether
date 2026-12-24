@@ -268,6 +268,13 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/aprs/
    test/host/test_aprs.c apps/aprs/src/aprs_packet.c apps/aprs/src/aprs_store.c -o /tmp/aether_aprs_test -lm
 /tmp/aether_aprs_test
 
+# The Sky app's astronomy: the USNO's rise, set, phase, season and eclipse
+# times, JPL Horizons' positions and NASA's catalogue of eclipses; and local
+# time worked out from a written date.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/sky/src \
+   test/host/test_sky.c apps/sky/src/sky_astro.c apps/sky/src/sky_local.c -o /tmp/aether_sky_test -lm
+/tmp/aether_sky_test
+
 # The Sensors app's decoders: rtl_433_tests recordings of 33 weather station
 # and tyre sensor models, with the values rtl_433 reads from them. The
 # sn_vendor_* units are Flipper's code verbatim (libraries/): its warnings

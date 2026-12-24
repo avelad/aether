@@ -1,0 +1,131 @@
+# Sky
+
+The sun, the moon, the planets and what is coming in the sky, for where the
+board is and any day from 1900 to 2100: golden hours, moonrise, eclipses,
+meteor showers and which planets are up tonight. An external app: it lives on
+the microSD, is released apart from Aether (`app-sky-v<version>`) and needs no
+radio and no internet; everything is worked out on the board. Its sources are
+`apps/sky/`, built for API 1.5 ([APPS-SDK.md](../APPS-SDK.md)).
+
+## 1. Screens
+
+Four tabs. Sun, Moon and Planets share a day, chosen with the arrows or the
+calendar; Events has a year of its own.
+
+**Sun.** The day's drawing: the sun's height hour by hour over the colour of
+the sky, the moon dotted, and a finger on it gives the height, direction and
+time at any minute. Under it, the next blue or golden hour and how long is
+left, and a table with morning and evening side by side:
+
+| Row | The sun is |
+|---|---|
+| Dark night | under −18° |
+| Nautical | −12° to −6° |
+| Blue hour | −6° to −4° |
+| Golden hour | −4° to +6° |
+| Rise, set | at −0.833°: the upper edge, refraction included |
+
+Then the day's length and how it differs from the day before. Where the sun
+stays down or up all day, the app says so and until when, and a twilight in
+one piece takes one row. *The year* draws every day of a year as a column, so
+the seasons and the clock changes are seen at once, with solstices and
+equinoxes.
+
+**Moon.** The disc as it looks from this hemisphere, how much is lit, the
+distance, when it rises, is highest and sets, and the next four phases. It is
+the moon that is up now, or the one that rises that day; `+1` and `−1` mark a
+time on the next day or the one before.
+
+**Planets.** The sky as a map: the zenith in the middle, north up and east to
+the right, as in Compass. The slider goes from sunset to sunrise. The list
+says between what hours each of the five is seen with the naked eye: the sun
+under −6° and the planet over 3°, to within ten minutes. One opened adds its
+brightness, distance and how long its light takes. Fifteen bright stars are on
+the map for reference; *Settings* hides them. Uranus and Neptune are not
+there: the naked eye does not see them.
+
+**Events.** A year of them, with what comes next on top, and a filter:
+
+- **Eclipses of the sun**, with begin, maximum, end, how much is covered and
+  the drawing of it. They change with the place, so *Work it out elsewhere*
+  takes other coordinates without touching the board's position.
+- **Eclipses of the moon**, with each contact and whether the moon is up.
+- **Meteor showers**, the seven main ones: the two best hours in the dark, how
+  high they come from and how much the moon lights the sky.
+- Seasons, phases, and **supermoons**: full moons nearer than 360,000 km.
+
+**Calendar.** The moon of each day and a dot on the days with an event. The
+month's name opens a picker by month, year and ten years.
+
+## 2. Position and clock
+
+The position is asked for once, from the GPS or typed in, and kept in `/sdcard/appdata/sky/settings`. With the GPS chosen, each
+opening listens quietly for up to three minutes and takes a new position if
+the board has moved more than about two kilometres. It is used for nothing
+else and leaves the board nowhere.
+
+Without a clock nothing would be right, so the app says that it is missing;
+the GPS sets it, and choosing a date works meanwhile. Times are in the board's
+time zone, also when an eclipse is worked out for somewhere else.
+
+The system's number keyboard has digits only, so each coordinate has beside it
+a button for the decimal mark and one with its letter, which changes north for
+south or east for west. A minus from a real keyboard is taken too.
+
+## 3. How it is worked out
+
+`sky_astro.c`, in the C of the app, with no tables to download:
+
+- **Sun**: the leading terms of VSOP87 for the Earth, with nutation and
+  aberration.
+- **Moon**: the full tables 47.A and 47.B of Meeus' *Astronomical
+  Algorithms*, and parallax: from the ground the moon is up to a degree lower.
+- **Planets**: JPL's approximate elements, made for 1800 to 2050 and a few
+  minutes of arc worse by 2100.
+- **Eclipses**: the discs of sun and moon as seen from the place, and the
+  Earth's shadow with Danjon's enlargement.
+- **Showers**: the International Meteor Organization's solar longitudes,
+  rates and radiants.
+
+The P4 has no double-precision unit: doubles are kept for time, and the
+series are in single precision.
+
+Checked against independent references (`test/host/test_sky.c`):
+
+| What | Reference | Within |
+|---|---|---|
+| Rise, set and twilights, six places and dates | US Naval Observatory | 1.1 min |
+| Phases | US Naval Observatory | 1 min |
+| Solstices and equinoxes | US Naval Observatory | 1.5 min |
+| Eclipse of the sun: A Coruña 2026, Dallas 2024, Albuquerque 2023 | US Naval Observatory | 20 s; how long it is total, 12 s |
+| Ten eclipses of the moon, 2025 to 2097 | NASA's catalogue | 20 s at the maximum; each part, 4 min |
+| Positions in 1905, 2026 and 2095 | JPL Horizons | planets, 0.2° |
+
+What that does not cover:
+
+- **The horizon.** Mountains, buildings and height move the rise and the set
+  far more than the calculation is off.
+- **Far dates.** How the Earth's rotation will drift is a forecast: around
+  2100 the forecasts differ by more than a minute.
+- **The edge of an eclipse.** The moon is a smooth disc here, so within a
+  kilometre or two of the limit a total eclipse may not be one.
+- **Showers.** The rate is for a perfect sky with the radiant overhead, and a
+  year can be better or worse than the usual.
+
+## 4. Limits
+
+- The sun's drawings are safe; the sun is not. The eclipse's screen says to
+  use certified glasses, and that the exception is only while it is total.
+- It does not alert when it is closed.
+- The app runs on V1, tried by hand. Neither how long a screen takes to draw
+  there nor the position from a real fix has been measured.
+
+## 5. Tests
+
+- `test/host/test_sky.c`: the table above, the time zones, dates from 1900 to
+  2100, times before 1970 (negative) and places where the sun does not set,
+  under the sanitizers.
+- `test/host/run_appload_ui.py` (`--sky` runs its steps alone): the app as
+  built for the card, with the clock the test sets: no clock, no position, one
+  typed in, the eclipse of 12 August 2026, the position from the simulated
+  satellites, and what is kept.
