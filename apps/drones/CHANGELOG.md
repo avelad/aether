@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/avelad/aether/compare/app-drones-v0.1.0...app-drones-v0.2.0) (2026-12-24)
+
+
+### Features
+
+* **drones:** warn of a possible drone by its video link ([#101](https://github.com/avelad/aether/issues/101)) ([c75941f](https://github.com/avelad/aether/commit/c75941f5152ee44307f827be629bf41af1add3c4))
+
 ## 0.1.0 (2026-12-23)
 
 
