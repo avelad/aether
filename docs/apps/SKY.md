@@ -117,8 +117,8 @@ What that does not cover:
 - The sun's drawings are safe; the sun is not. The eclipse's screen says to
   use certified glasses, and that the exception is only while it is total.
 - It does not alert when it is closed.
-- Nothing has been measured on a board yet: neither how long a screen takes to
-  draw nor how the drawings look on the two panels.
+- The app runs on V1, tried by hand. Neither how long a screen takes to draw
+  there nor the position from a real fix has been measured.
 
 ## 5. Tests
 
