@@ -67,7 +67,8 @@ subset an app needs, FreeRTOS tasks, queues and delays, its data files, NVS
 under its own id, notifications, the wake lock, the board queries behind
 the capabilities, text entry (`os_input.h`), and receiving with the sub-GHz
 radios and the co-processor's raw bursts (`os_rf.h`), the board's position
-(`os_location.h`), points on Maps (`os_map.h`) and the clock (`os_time.h`).
+(`os_location.h`), points on Maps (`os_map.h`), the clock (`os_time.h`) and a
+small text from the internet (`os_http.h`).
 The build fails on any
 other name, and says which.
 
@@ -156,6 +157,44 @@ being opened ([EXTERNAL-APPS §12](apps/EXTERNAL-APPS.md)).
 in the user's format. Ask `os_time_is_set()` first: a board that has had neither
 network nor GPS has no date, and times kept on the card would be wrong.
 
+**A small text from the internet**, such as a CSV that changes every few
+hours, comes through `os_http.h` (API 1.7). The manifest names `internet`: in
+`requires` when the app is nothing without a connection, or in `uses` when it
+opens without one, which is right for an app that keeps its last download. The
+Store shows it before the app is installed:
+
+```c
+#include "os_http.h"
+
+os_http_get("https://example.org/orbits.csv", 32 * 1024);   /* at most 32 KB */
+...
+os_http_t r = {.size = sizeof r};                     /* in an lv_timer */
+if (os_http_result(&r)) {
+    os_appdata_write("orbits", r.text, r.len);        /* and read it from there */
+    os_http_stop();                                   /* frees the text */
+} else if (r.state != OS_HTTP_BUSY) {
+    why_not(r.state, r.status);
+}
+```
+
+The firmware downloads in a task of its own: the app needs none, the screen
+goes on, and closing the app drops the request. Up to 256 KB, one request at a
+time, `https://` only. The answer is the whole text or an error, never half of
+it, but nothing says it is the text you expected: a captive portal answers 200
+with a page of its own, so parse it before it replaces the copy on the card.
+
+**Be a good client of a server that is not yours.** Every board with the app
+asks on its own, and a server that finds them too many blocks the address they
+come from:
+
+- keep the text on the card with the time it came, and do not ask again until
+  the source has something new, not each time the app opens;
+- on 403 or 404 (`OS_HTTP_E_STATUS`) stop: asking again gets the same answer;
+- on 429, 500 or 503 wait at least 15 minutes, and keep that time on the card
+  too, so closing the app does not forget it;
+- never put the person's position, name or call sign in a URL unless they
+  asked for exactly that, and say so on the app's page.
+
 It is written the way a built-in app is, so the firmware's rules apply:
 
 - [APP-PATTERN.md](APP-PATTERN.md): the lifecycle, fonts that cover every
@@ -223,7 +262,7 @@ The API has a version, `major.minor`, in `sdk/include/aether/app.h`, and
 `sdk/api_symbols.csv` says in which version each name came (`since`).
 
 - **A minor adds names.** The table only grows, and a new name's `since` is
-  the new version. A firmware of API 1.6 opens every app built for 1.0 to 1.6.
+  the new version. A firmware of API 1.7 opens every app built for 1.0 to 1.7.
 - **A major removes or changes names.** Removing a name, or changing a
   function's signature or a structure an app sees, starts a new major at
   minor 0. A firmware opens only apps of its own major: an app built for 1.x

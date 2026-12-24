@@ -39,6 +39,7 @@ static const char GOOD[] =
     "walkie.color=#31d35a\n"
     "walkie.category=radio\n"
     "walkie.requires=lr2021,audio\n"
+    "walkie.uses=gps,internet\n"
     "walkie.file=apps/walkie.aeapp\n"
     "walkie.size=104130\n"
     "walkie.sha256=36b9e8075348724b768968b03bab6f453ba4d0fe7d28ce1f1e48691c74dfdfac\n"
@@ -86,6 +87,8 @@ static void test_good(void)
     CHECK(strcmp(w->category, "radio") == 0);
     CHECK(w->requires_count == 2);
     CHECK(strcmp(w->requires[0], "lr2021") == 0 && strcmp(w->requires[1], "audio") == 0);
+    CHECK(w->uses_count == 2);
+    CHECK(strcmp(w->uses[0], "gps") == 0 && strcmp(w->uses[1], "internet") == 0);
     CHECK(strcmp(w->file, "apps/walkie.aeapp") == 0);
     CHECK(w->size == 104130);
     CHECK(w->sha256[0] == 0x36 && w->sha256[1] == 0xb9 && w->sha256[31] == 0xac);

@@ -25,8 +25,9 @@ typedef enum {
     OS_FETCH_OK,
     OS_FETCH_E_OFFLINE,   /* no network */
     OS_FETCH_E_CARD,      /* the card refused the write or the rename */
-    OS_FETCH_E_HTTP,      /* no answer, or not 200 */
+    OS_FETCH_E_HTTP,      /* no answer, one cut short, or not 200 */
     OS_FETCH_E_CORRUPT,   /* the length or the SHA-256 is not the expected one */
+    OS_FETCH_E_TOO_BIG,   /* more text than the caller's buffer holds */
     OS_FETCH_E_CANCELLED, /* the caller's flag was raised */
     OS_FETCH_E_MEMORY,
 } os_fetch_err_t;
@@ -52,8 +53,13 @@ os_fetch_err_t os_fetch_file(
 
 /* Reads a small text resource (a catalogue, a manifest) at `url` into `buf`,
  * NUL-terminated, with its length in `*len`. A body of `cap` - 1 bytes or more is
- * OS_FETCH_E_CORRUPT: more than the caller can hold is not that resource. */
-os_fetch_err_t os_fetch_text(const char *url, char *buf, size_t cap, size_t *len, const atomic_bool *cancel);
+ * OS_FETCH_E_TOO_BIG: more than the caller can hold is not that resource.
+ * There is no hash to check it against, so a body shorter than the server
+ * announced is OS_FETCH_E_HTTP. `*status`, unless NULL, is the HTTP status, 0
+ * without an answer. `cancel` is seen between reads of 2 KB; a server that
+ * says nothing holds the call for its 20 s timeout. */
+os_fetch_err_t os_fetch_text(
+    const char *url, char *buf, size_t cap, size_t *len, int *status, const atomic_bool *cancel);
 
 #ifdef __cplusplus
 }

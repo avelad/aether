@@ -62,6 +62,19 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
    -I components/os_appload/include test/host/test_appload_mapfile.c components/os_appload/appload_mapfile.c \
    -lm -o /tmp/aether_appload_mapfile_test
 /tmp/aether_appload_mapfile_test
+# A text from the internet: os_fetch_text() against a server played by the
+# test, built as for the device; then os_http.h, what an app sees of it.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -DESP_PLATFORM -I components/os_fetch/include \
+   -I test/host/fetch_stubs -I test/host/tiles_stubs test/host/test_os_fetch.c components/os_fetch/os_fetch.c \
+   -o /tmp/aether_os_fetch_test
+/tmp/aether_os_fetch_test
+for san in address,undefined thread; do
+  cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=$san -I components/os_appload -I components/os_appload/include \
+     -I components/os_fetch/include -I components/os_i18n/include -I sdk/include -I test/host/appload_stubs \
+     -I test/host/fetch_stubs -I sim/shims test/host/test_appload_http.c components/os_appload/appload_http.c sim/shims/idf_shim.c \
+     -o /tmp/aether_appload_http_test -lm -lpthread
+  /tmp/aether_appload_http_test
+done
 # The file service's framing: COBS and CRC-32 reference vectors, the path rule.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_filesvc \
    test/host/test_filesvc_proto.c components/os_filesvc/filesvc_proto.c -o /tmp/aether_filesvc_proto_test

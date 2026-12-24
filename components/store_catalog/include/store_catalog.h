@@ -14,6 +14,7 @@
  *   walkie.color=#ff9f0a
  *   walkie.category=radio
  *   walkie.requires=lr2021,audio
+ *   walkie.uses=gps,internet          what it opens without
  *   walkie.file=apps/walkie.aeapp   relative to catalog.txt
  *   walkie.size=106496
  *   walkie.sha256=<64 hex>
@@ -64,6 +65,8 @@ typedef struct {
     char category[STORE_CAT_WORD];
     char requires[STORE_CAT_REQS][STORE_CAT_WORD];
     int requires_count;
+    char uses[STORE_CAT_REQS][STORE_CAT_WORD]; /* what it opens without */
+    int uses_count;
     char file[STORE_CAT_PATH];
     uint32_t size;
     uint8_t sha256[32];

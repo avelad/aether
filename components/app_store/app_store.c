@@ -156,6 +156,7 @@ static err_t fetch_err(os_fetch_err_t e)
     case OS_FETCH_E_CARD:
         return E_CARD;
     case OS_FETCH_E_CORRUPT:
+    case OS_FETCH_E_TOO_BIG:
         return E_CORRUPT;
     case OS_FETCH_E_MEMORY:
         return E_MEMORY;
@@ -224,7 +225,7 @@ static void do_load(void)
     char url[256];
     url_of(NULL, url, sizeof url);
     size_t len = 0;
-    const os_fetch_err_t fe = os_fetch_text(url, W.text, TEXT_MAX, &len, NULL);
+    const os_fetch_err_t fe = os_fetch_text(url, W.text, TEXT_MAX, &len, NULL, NULL);
     err_t err = fetch_err(fe);
     if (fe == OS_FETCH_OK) {
         const store_cat_err_t ce = store_cat_parse(W.text, len, &W.cat);
@@ -1184,6 +1185,28 @@ static lv_obj_t *wide_button(lv_obj_t *parent, const char *str, bool primary, lv
     return b;
 }
 
+/* A heading and one chip a capability, in `absent` where the board lacks it. */
+static void cap_chips(const char *title, const char (*caps)[STORE_CAT_WORD], int count, uint32_t absent)
+{
+    if (!count) {
+        return;
+    }
+    text(s_d_root, title, &aether_font_20, C_MUTED);
+    lv_obj_t *chips = row(s_d_root, 8);
+    lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_row(chips, 8, LV_PART_MAIN);
+    for (int k = 0; k < count; k++) {
+        lv_obj_t *c = plain(chips);
+        lv_obj_set_size(c, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(c, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_radius(c, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(c, 16, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(c, 4, LV_PART_MAIN);
+        text(c, caps[k], &aether_font_20, os_appload_cap_present(caps[k]) ? C_TEXT : absent);
+    }
+}
+
 static void build_detail(void)
 {
     if (!s_d_root || s_detail < 0) {
@@ -1213,23 +1236,8 @@ static void build_detail(void)
     if (*d) {
         wrap(s_d_root, d, &aether_font_26, C_TEXT);
     }
-    if (a->requires_count) {
-        text(s_d_root, T(A_NEEDS), &aether_font_20, C_MUTED);
-        lv_obj_t *chips = row(s_d_root, 8);
-        lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
-        lv_obj_set_style_pad_row(chips, 8, LV_PART_MAIN);
-        for (int k = 0; k < a->requires_count; k++) {
-            const bool ok = os_appload_cap_present(a->requires[k]);
-            lv_obj_t *c = plain(chips);
-            lv_obj_set_size(c, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-            lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(c, LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_set_style_radius(c, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-            lv_obj_set_style_pad_hor(c, 16, LV_PART_MAIN);
-            lv_obj_set_style_pad_ver(c, 4, LV_PART_MAIN);
-            text(c, a->requires[k], &aether_font_20, ok ? C_TEXT : C_RED);
-        }
-    }
+    cap_chips(T(A_NEEDS), a->requires, a->requires_count, C_RED);
+    cap_chips(T(A_USES), a->uses, a->uses_count, C_MUTED);
     if (installed[0]) {
         char buf[48];
         snprintf(buf, sizeof buf, T(A_INSTALLED_V), installed);

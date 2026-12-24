@@ -26,6 +26,7 @@ os_power.h
 os_svc.h
 os_metrics.h
 os_appdata.h
+os_http.h
 os_location.h
 os_map.h
 os_rf.h
