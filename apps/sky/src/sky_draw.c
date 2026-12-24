@@ -279,5 +279,15 @@ void sky_icon(const sky_pic_t *p, float x, float y, float s, sky_icon_t i, uint3
         sky_disc(p, x + 2.4f * u, y, 6.4f * u, c, 1);
         break;
     case SKY_IC_MOON: sky_moon(p, x, y, 9 * u, elong, false); break;
+    case SKY_IC_SAT: /* two panels, the body between them and its dish */
+        for (int k = -1; k <= 1; k += 2) {
+            const float d = (float)k * 6.6f * u;
+            sky_line(p, x + d - 2.1f * u, y + d - 2.1f * u, x + d + 2.1f * u, y + d + 2.1f * u, 5.2f * u, c, 1);
+            sky_line(p, x + d * 0.3f, y + d * 0.3f, x + d, y + d, 1.6f * u, c, 1);
+        }
+        sky_line(p, x - 2.2f * u, y + 2.2f * u, x + 2.2f * u, y - 2.2f * u, 4.6f * u, c, 1);
+        sky_line(p, x - 6 * u, y + 6 * u, x, y, 1.6f * u, c, 1);
+        sky_disc(p, x - 6 * u, y + 6 * u, 2 * u, c, 1);
+        break;
     }
 }

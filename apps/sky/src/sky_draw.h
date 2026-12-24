@@ -31,6 +31,6 @@ void sky_moon(const sky_pic_t *p, float x, float y, float r, float elong, bool s
 /* i: 0 Mercury .. 4 Saturn. */
 void sky_planet(const sky_pic_t *p, float x, float y, float r, int i);
 
-typedef enum { SKY_IC_METEOR, SKY_IC_SUN, SKY_IC_ECLIPSE, SKY_IC_MOON } sky_icon_t;
+typedef enum { SKY_IC_METEOR, SKY_IC_SUN, SKY_IC_ECLIPSE, SKY_IC_MOON, SKY_IC_SAT } sky_icon_t;
 /* A square of side `s`, centred on x, y. elong only for the moon's phase. */
 void sky_icon(const sky_pic_t *p, float x, float y, float s, sky_icon_t i, uint32_t c, float elong);
