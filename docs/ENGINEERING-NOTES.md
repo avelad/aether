@@ -403,7 +403,10 @@ real code held to the Mac's camera.
 **Camera tasks belong to an opening.** Both of a preview's tasks carry the epoch
 of the opening they belong to and retire when it is no longer current, so
 leaving the camera and coming straight back always starts a new pair, and
-nothing waits on the UI thread for the old one.
+nothing waits on the UI thread for the old one. Closing bumps the epoch first and
+then frees the frame buffers under the lock, and each task checks its epoch
+again after taking that lock: a task that was waiting for a frame finds itself
+retired and neither allocates the buffers again nor publishes a code.
 
 **Gallery** scans the bitmap the viewer has already decoded, so it costs nothing
 extra ([GALLERY](apps/GALLERY.md)). One code goes straight to its information;
