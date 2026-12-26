@@ -46,6 +46,10 @@ static os_rf_err_t s_open_err;
 static int s_deaf; /* sessions to come that end before their first burst */
 static bool s_dead;
 
+bool os_rf_wifi_on(void)
+{
+    return true;
+}
 int64_t esp_timer_get_time(void)
 {
     return s_now;
@@ -498,7 +502,7 @@ static void test_scan(void)
     lte_cell(83, 2132.5, 25, 1, 1.5f, 3, 1);
     lte_cell(400, 1865.0, 25, 4, 1.5f, 1, 3);
     nr_cell(437, 2151.65, 1.2f);
-    scan();
+    scan(false);
     assert(s_st.err == CL_OK && s_st.scanned && s_st.count == 4 && s_halves);
     assert(fabsf(s_ppm + 1.9f) < 0.4f);
     check_lte(get(false, 277), 50, 2, 1);
@@ -521,7 +525,7 @@ static void test_drift(double fast, float kept)
     s_ppm_known = kept != 0;
     lte_cell(277, 2115.0, 50, 2, 1.2f, 1, 1);
     lte_cell(400, 1865.0, 25, 4, 1.5f, 1, 3);
-    scan();
+    scan(false);
     assert(s_st.err == CL_OK && s_st.scanned && s_st.count == 2);
     assert(fabs(s_ppm + fast * 1e6) < 0.6);
     check_lte(get(false, 277), 50, 2, 1);

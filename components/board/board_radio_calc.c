@@ -51,6 +51,7 @@ static const board_radio_caps_t kLr2021 = {
     .lora_sf_count = 4u,
     .lora_bw_count = 6u,
     .lora_bw_hz = {31250u, 41670u, 62500u, 125000u, 250000u, 500000u},
+    .iq = true,
 };
 
 static const board_radio_caps_t kSx1262 = {

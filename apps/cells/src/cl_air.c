@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "cl_dsp.h"
+#include "cl_g_air.h"
 #include "cl_lte.h"
 #include "cl_nr.h"
 #include "cl_sync.h"
@@ -39,7 +40,9 @@
 #define AHEAD (110 * MS)
 
 const cl_band_t CL_BAND[CL_BANDS] = {
-    {1800, 1850000, 1880000}, {1900, 1930000, 2000000}, {2100, 2110000, 2200000}, {2600, 2620000, 2690000}};
+    {1800, 1850000, 1880000}, {1900, 1930000, 2000000}, {2100, 2110000, 2200000}, {2600, 2620000, 2690000},
+    {900, 925000, 960000}};
+#define WIDE_BANDS CL_BAND_2G /* the co-processor's */
 
 typedef struct {
     cl_job_t job;
@@ -112,6 +115,13 @@ static bool fail(cl_err_t e)
     return false;
 }
 
+/* Who has the co-processor's radio: the network, or something else of the
+ * system's that is passing. */
+static cl_err_t taken(void)
+{
+    return os_rf_wifi_on() ? CL_WIFI_ON : CL_RADIO_FAILED;
+}
+
 /* ---- bursts ---- */
 
 static void radio_off(void)
@@ -165,6 +175,7 @@ static bool next(uint32_t want, bool any, int64_t until)
 
 static bool tune(uint32_t khz, int msps)
 {
+    cl_g_close(); /* one at a time: the P4 has no time for both */
     if (s_air.s && s_air.msps == msps) {
         if (khz != s_air.khz && os_rf_tune(s_air.s, khz * 1000) != OS_RF_OK) {
             return fail(CL_RADIO_FAILED);
@@ -177,7 +188,7 @@ static bool tune(uint32_t khz, int msps)
     if (s_air.index < 0) {
         for (int i = 0; i < os_rf_count(); i++) {
             os_rf_info_t f = {.size = sizeof f};
-            if (os_rf_info(i, &f) && f.modes & OS_RF_IQ && f.iq_samples_max >= CL_BURST) {
+            if (os_rf_info(i, &f) && f.chip == OS_RF_CHIP_C6 && f.modes & OS_RF_IQ) {
                 s_air.index = i;
             }
         }
@@ -199,7 +210,7 @@ static bool tune(uint32_t khz, int msps)
         if (e != OS_RF_OK) {
             s_air.s = NULL;
             if (e == OS_RF_E_BUSY) {
-                return fail(CL_WIFI_ON);
+                return fail(taken());
             }
             return fail(e == OS_RF_E_NO_MEMORY ? CL_NO_MEMORY : CL_RADIO_FAILED);
         }
@@ -212,7 +223,7 @@ static bool tune(uint32_t khz, int msps)
             return true;
         }
         if (s_air.stopped == OS_RF_E_BUSY) {
-            return fail(CL_WIFI_ON);
+            return fail(taken());
         }
         radio_off();
     }
@@ -265,7 +276,7 @@ static bool fetch(void)
     }
     if (!gone()) {
         radio_off();
-        fail(s_air.stopped == OS_RF_E_BUSY ? CL_WIFI_ON : CL_RADIO_FAILED);
+        fail(s_air.stopped == OS_RF_E_BUSY ? taken() : CL_RADIO_FAILED);
     }
     return false;
 }
@@ -316,6 +327,9 @@ static void clock_seen(const cl_hit_t *h, double hz, float base_ppm)
 
 static int rate_of(const cl_cell_t *c)
 {
+    if (c->gsm) {
+        return 0;
+    }
     return !c->nr && c->nrb > 50 ? 40 : 16;
 }
 /* Where a part's burst starts, from its subframe. */
@@ -789,6 +803,16 @@ static bool cell_read(cl_cell_t *c, read_t what)
     return all;
 }
 
+/* Held. */
+static void history_add(float level)
+{
+    if (s_st.history_count == CL_HISTORY) {
+        memmove(s_st.history, s_st.history + 1, (CL_HISTORY - 1) * sizeof(float));
+        s_st.history_count--;
+    }
+    s_st.history[s_st.history_count++] = level;
+}
+
 /* Its level each second, until something else is asked. */
 static void cell_watch(cl_cell_t *c, bool found)
 {
@@ -829,11 +853,7 @@ static void cell_watch(cl_cell_t *c, bool found)
         if (level > CL_LEVEL_NONE) {
             c->level = level;
         }
-        if (s_st.history_count == CL_HISTORY) {
-            memmove(s_st.history, s_st.history + 1, (CL_HISTORY - 1) * sizeof(float));
-            s_st.history_count--;
-        }
-        s_st.history[s_st.history_count++] = level;
+        history_add(level);
         release(true);
         for (int i = 0; i < 8 && !gone(); i++) {
             vTaskDelay(pdMS_TO_TICKS(100));
@@ -848,7 +868,7 @@ static cl_cell_t *cell_for(const cl_hit_t *h)
     const uint32_t khz = (uint32_t)(h->hz / 1000 + 0.5);
     for (int i = 0; i < s_st.count; i++) {
         cl_cell_t *c = &s_st.cells[i];
-        if (c->nr == h->nr && c->pci == h->pci && c->khz + 700 > khz && c->khz < khz + 700) {
+        if (!c->gsm && c->nr == h->nr && c->pci == h->pci && c->khz + 700 > khz && c->khz < khz + 700) {
             return c;
         }
     }
@@ -1010,7 +1030,7 @@ static bool window(int band, uint32_t khz, float *floor_db)
 /* What the last search left. The layout is the struct's own: another size or
  * version is not read. */
 #define FILE_NAME    "cells.bin"
-#define FILE_VERSION 1u
+#define FILE_VERSION 2u
 typedef struct {
     uint32_t version, size;
     int32_t count;
@@ -1051,6 +1071,328 @@ static void load(void)
     memcpy(s_st.cells, s_saved.cells, sizeof s_st.cells);
 }
 
+/* ---- 2G ---- */
+
+#define CL_G_FIRST_KHZ 925200
+#define CL_G_CHANNELS  174 /* 900 MHz: 975 to 1023, 0 to 124 */
+
+static bool gsm_tune(uint32_t khz)
+{
+    radio_off();
+    switch (cl_g_tune(khz)) {
+    case CL_G_OK:
+        return true;
+    case CL_G_NO_MEMORY:
+        return fail(CL_NO_MEMORY);
+    default:
+        return gone() ? false : fail(CL_RADIO_FAILED);
+    }
+}
+/* The chip's dBm on the others' scale, where 15 is just found. */
+static float gsm_scale(float dbm)
+{
+    return dbm + 110;
+}
+static void gsm_spec(uint32_t khz, float dbm)
+{
+    float *v = s_st.spec[CL_BAND_2G];
+    const int at = (int)(khz - CL_BAND[CL_BAND_2G].lo_khz) / CL_G_KHZ;
+    v[at] = gsm_scale(dbm);
+    if (khz == CL_G_FIRST_KHZ) {
+        v[0] = v[at];
+    }
+}
+
+/* THE 2G WORK RUNS ON CORE 0, by the search's second task: the radio's own
+ * reader takes half of core 1, and the two between them left it no idle time. */
+static void elsewhere(void (*fn)(int lane));
+
+static cl_gsm_info_t s_g;
+static cl_cell_t *s_g_cell;
+static uint16_t gsm_band(uint32_t khz)
+{
+    if (khz < 900000) {
+        return 850;
+    }
+    return khz < 1800000 ? 900 : 1800;
+}
+/* What the messages have said so far, into the cell. */
+static void gsm_put(void)
+{
+    cl_cell_t *c = s_g_cell;
+    memset(&s_info, 0, sizeof s_info);
+    if (s_g.seen & (1 << 3 | 1 << 4)) {
+        s_info.plmn_count = 1;
+        s_info.plmn[0] = (cl_plmn_t){.mcc = s_g.mcc, .mnc = s_g.mnc, .mnc_digits = s_g.mnc_digits};
+        s_info.has_tac = true;
+        s_info.tac = s_g.lac;
+    }
+    if (s_g.seen & 1 << 3) {
+        s_info.sib1 = true;
+        s_info.cell_id = s_g.ci;
+        s_info.barred = s_g.barred;
+    }
+    s_info.band = CL_BAND[CL_BAND_2G].name;
+    s_info.sibs = s_g.seen;
+    for (int i = 0; i < s_g.near_count && s_info.nb_count < CL_NB_MAX; i++) {
+        const uint32_t khz = cl_arfcn_khz(s_g.near[i]);
+        if (khz && khz != c->khz) {
+            s_info.nb[s_info.nb_count++] = (cl_nb_t){.tech = 2,
+                .band = gsm_band(khz),
+                .khz = khz,
+                .khz_top = khz,
+                .channels = 1};
+        }
+    }
+    hold();
+    c->info = s_info;
+    c->own_count = s_g.own_count;
+    c->near_count = s_g.near_count;
+    memcpy(c->own, s_g.own, sizeof c->own);
+    memcpy(c->near, s_g.near, sizeof c->near);
+    if (s_st.job == CL_READ) {
+        int n = 0;
+        for (int k = 1; k <= 4; k++) {
+            n += s_g.seen >> k & 1;
+        }
+        s_st.step = n;
+        s_st.steps = 4;
+    }
+    release(true);
+}
+
+/* The beacons on a channel, into the list, each asked at once whose it is: its
+ * station repeats that every half second, less than coming back would take.
+ * *cut: the radio's stream broke before all was read, so the channel is worth
+ * another go; a cell not named by then is kept only on the last. */
+static bool gsm_channel(uint32_t khz, bool last, bool *cut)
+{
+    cl_beacon_t b[CL_G_BEACONS];
+    float dbm;
+    *cut = true;
+    if (!gsm_tune(khz)) {
+        return false;
+    }
+    const int n = cl_g_look(b, &dbm);
+    if (n < 0) {
+        return !gone();
+    }
+    const int stream = cl_g_stream();
+    hold();
+    gsm_spec(khz, dbm);
+    release(false);
+    for (int i = 0; i < n && !gone(); i++) {
+        /* Ten check bits pass by chance now and then: a message, whose forty do
+         * not, says it is there. */
+        static cl_cell_t probe;
+        memset(&probe, 0, sizeof probe);
+        probe = (cl_cell_t){.gsm = true, .khz = khz, .pci = (uint16_t)b[i].bsic, .level = gsm_scale(dbm)};
+        memset(&s_g, 0, sizeof s_g);
+        s_g_cell = &probe;
+        unsigned heard = 0;
+        cl_g_read(&b[i], false, &s_g, &heard, gsm_put);
+        const bool broke = cl_g_stream() != stream;
+        probe.weak = !(s_g.seen & 1 << 3);
+        if (!s_g.seen || (probe.weak && broke && !last)) {
+            if (broke) {
+                return !gone();
+            }
+            continue;
+        }
+        hold();
+        bool there = false; /* from the go before */
+        for (int k = 0; k < s_st.count; k++) {
+            there = there || (s_st.cells[k].gsm && s_st.cells[k].khz == khz && s_st.cells[k].pci == probe.pci);
+        }
+        if (!there && s_st.count < CL_CELLS_MAX) {
+            s_st.cells[s_st.count++] = probe;
+        }
+        release(true);
+        if (broke) {
+            return !gone();
+        }
+    }
+    *cut = false;
+    return !gone();
+}
+static bool gsm_sweep(int total)
+{
+    enum {
+        GOES = 3
+    };
+    for (int i = 0; i < CL_G_CHANNELS; i++) {
+        step(i, total);
+        bool cut = true;
+        for (int go = 0; go < GOES && cut; go++) {
+            if (!gsm_channel(CL_G_FIRST_KHZ + CL_G_KHZ * (uint32_t)i, go == GOES - 1, &cut)) {
+                return false;
+            }
+        }
+        /* The core's idle task has to run now and then. */
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    hold();
+    s_st.spec_ok[CL_BAND_2G] = true;
+    release(true);
+    return true;
+}
+static bool gsm_measure(void)
+{
+    for (int i = 0; i < CL_G_CHANNELS; i++) {
+        const uint32_t khz = CL_G_FIRST_KHZ + CL_G_KHZ * (uint32_t)i;
+        float dbm;
+        step(i, CL_G_CHANNELS);
+        if (!gsm_tune(khz)) {
+            return false;
+        }
+        if (cl_g_level(&dbm)) {
+            hold();
+            gsm_spec(khz, dbm);
+            release(true);
+        }
+        if (gone()) {
+            return false;
+        }
+    }
+    hold();
+    s_st.spec_ok[CL_BAND_2G] = true;
+    release(true);
+    return true;
+}
+
+/* Finds the cell's beacon again. */
+static bool gsm_find(cl_cell_t *c, cl_beacon_t *b)
+{
+    for (int t = 0; t < 3 && !gone(); t++) {
+        cl_beacon_t all[CL_G_BEACONS];
+        float dbm;
+        if (!gsm_tune(c->khz)) {
+            return false;
+        }
+        const int n = cl_g_look(all, &dbm);
+        for (int i = 0; i < n; i++) {
+            if (all[i].bsic == c->pci) {
+                *b = all[i];
+                hold();
+                c->level = gsm_scale(dbm);
+                release(true);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+/* Everything it says; false when it was not found, or not all came. */
+static bool gsm_read(cl_cell_t *c, cl_beacon_t *b)
+{
+    hold();
+    s_st.cell = (int)(c - s_st.cells);
+    s_st.step = 0;
+    s_st.steps = 4;
+    s_st.since_us = esp_timer_get_time();
+    release(true);
+    memset(&s_g, 0, sizeof s_g);
+    s_g_cell = c;
+    unsigned heard = 0;
+    bool all = false;
+    /* A stream that breaks is started again, and what it said counts. */
+    for (int go = 0; go < 4 && !all; go++) {
+        if (!gsm_find(c, b)) {
+            if (!gone() && s_st.err == CL_OK) {
+                hold();
+                c->weak = true;
+                release(true);
+            }
+            return false;
+        }
+        const int stream = cl_g_stream();
+        all = cl_g_read(b, true, &s_g, &heard, gsm_put);
+        if (cl_g_stream() == stream || gone()) {
+            break;
+        }
+    }
+    if (!gone()) {
+        hold();
+        c->weak = !all;
+        c->complete = all;
+        release(true);
+    }
+    return true;
+}
+
+static void gsm_watch(cl_cell_t *c, cl_beacon_t *b, bool found)
+{
+    int misses = 0;
+    float shown = c->level;
+    while (!gone() && s_st.err == CL_OK) {
+        float level = CL_LEVEL_NONE;
+        float dbm;
+        if (!found) {
+            found = gsm_find(c, b);
+            misses = 0;
+        }
+        if (found && cl_g_follow(b, &dbm)) {
+            shown += (gsm_scale(dbm) - shown) * 0.6f;
+            level = shown;
+            misses = 0;
+        } else if (found) {
+            level = ++misses < 4 ? shown : CL_LEVEL_NONE;
+            found = misses < 4;
+        }
+        if (gone() || s_st.err != CL_OK) {
+            return;
+        }
+        hold();
+        if (level > CL_LEVEL_NONE) {
+            c->level = level;
+        }
+        history_add(level);
+        release(true);
+        for (int i = 0; i < 9 && !gone(); i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+    }
+}
+static struct {
+    int total; /* the sweep's */
+    cl_cell_t *cell;
+    cl_beacon_t beacon;
+    bool found;
+} s_g_job;
+static void sweep_lane(int lane)
+{
+    (void)lane;
+    gsm_sweep(s_g_job.total);
+}
+static void read_lane(int lane)
+{
+    (void)lane;
+    s_g_job.found = gsm_read(s_g_job.cell, &s_g_job.beacon);
+}
+static void watch_lane(int lane)
+{
+    (void)lane;
+    gsm_watch(s_g_job.cell, &s_g_job.beacon, s_g_job.found);
+}
+/* One cell's screen: read it if it has not been, or again, and follow it. */
+static void gsm_open(cl_cell_t *c, bool again)
+{
+    s_g_job.cell = c;
+    s_g_job.found = false;
+    if (again || !c->complete) {
+        elsewhere(read_lane);
+        if (!gone() && s_st.err == CL_OK) {
+            save();
+        }
+    }
+    if (!gone() && s_st.err == CL_OK) {
+        hold();
+        s_st.job = CL_WATCH;
+        release(true);
+        elsewhere(watch_lane);
+    }
+}
+
 static int windows(int band)
 {
     return (int)((CL_BAND[band].hi_khz - CL_BAND[band].lo_khz) / 10000);
@@ -1071,7 +1413,7 @@ static bool clock_find(void)
     uint32_t at[WINDOWS];
     float level[WINDOWS];
     int n = 0;
-    for (int b = 0; b < CL_BANDS; b++) {
+    for (int b = 0; b < WIDE_BANDS; b++) {
         for (int w = 0; w < windows(b) && n < WINDOWS; w++, n++) {
             at[n] = CL_BAND[b].lo_khz + 5000 + 10000 * (uint32_t)w;
             if (!tune(at[n], 16) || !burst(0, 1)) {
@@ -1111,17 +1453,18 @@ static bool clock_find(void)
     return true;
 }
 
-/* Every window of every band once. False when the app or the radio went. */
-static bool sweep(int total, float *floor_db)
+#define WINDOW_STEPS 25 /* a window takes as long as so many 2G channels */
+/* Every window of the co-processor's bands once. False when the app or the radio went. */
+static bool sweep(int from, int total, float *floor_db)
 {
     /* 1900 first: in most of the world nothing answers phones there, which
      * shows how quiet an empty window is. */
-    static const uint8_t ORDER[CL_BANDS] = {1, 0, 2, 3};
+    static const uint8_t ORDER[WIDE_BANDS] = {1, 0, 2, 3};
     int done = 0;
-    for (int b = 0; b < CL_BANDS; b++) {
+    for (int b = 0; b < WIDE_BANDS; b++) {
         const int band = ORDER[b];
         for (int w = 0; w < windows(band); w++) {
-            step(done++, total);
+            step(from + WINDOW_STEPS * done++, total);
             if (!window(band, CL_BAND[band].lo_khz + 5000 + 10000 * (uint32_t)w, floor_db)) {
                 return false;
             }
@@ -1133,19 +1476,67 @@ static bool sweep(int total, float *floor_db)
     return true;
 }
 
-static void scan(void)
+/* The 4G and 5G cells found. */
+static int count_wide(void)
+{
+    int n = 0;
+    for (int i = 0; i < s_st.count; i++) {
+        n += !s_st.cells[i].gsm;
+    }
+    return n;
+}
+static void name_all(void);
+
+/* `go_on`: a search the Wi-Fi stopped, whose 2G part is done. */
+static void scan(bool go_on)
 {
     int total = 0;
     float floor_db = 99;
-    for (int b = 0; b < CL_BANDS; b++) {
-        total += windows(b);
+    for (int b = 0; b < WIDE_BANDS && s_st.has_4g; b++) {
+        total += WINDOW_STEPS * windows(b);
     }
+    const int first = s_st.has_2g && !go_on ? CL_G_CHANNELS : 0;
+    cl_err_t err_2g = CL_OK;
+    total += first;
     hold();
-    s_st.count = 0;
+    int kept = 0;
+    for (int i = 0; i < s_st.count && go_on; i++) {
+        if (s_st.cells[i].gsm) {
+            s_st.cells[kept++] = s_st.cells[i];
+        }
+    }
+    s_st.count = kept;
     s_st.scanned = false;
     s_st.naming = false;
     s_st.since_us = esp_timer_get_time();
     release(true);
+    if (first) {
+        s_g_job.total = total;
+        elsewhere(sweep_lane);
+        if (gone()) {
+            return;
+        }
+        hold();
+        if (s_st.has_4g) { /* the other radio works without this one */
+            err_2g = s_st.err;
+            s_st.err = CL_OK;
+        }
+        s_st.scanned = s_st.count > 0; /* what there is stays if the other radio does not start */
+        release(true);
+        if (s_st.count) {
+            save();
+        }
+    }
+    if (!s_st.has_4g) {
+        hold();
+        s_st.scanned = true;
+        if (!s_st.has_2g) {
+            s_st.err = CL_NO_RADIO;
+        }
+        release(true);
+        save();
+        return;
+    }
     /* The kept clock may be another board's, on a card that moved: finding
      * nothing with it, look for this one's and search once more. */
     bool sought = !s_ppm_known;
@@ -1153,10 +1544,10 @@ static void scan(void)
         return;
     }
     for (;;) {
-        if (!sweep(total, &floor_db)) {
+        if (!sweep(first, total, &floor_db)) {
             return;
         }
-        if (s_st.count || sought) {
+        if (count_wide() || sought) {
             break;
         }
         sought = true;
@@ -1172,11 +1563,23 @@ static void scan(void)
     s_st.naming = true;
     release(true);
     save();
-    /* Whose each one is: first those this rate shows whole, then the wide ones. */
+    name_all();
+    if (!gone() && s_st.err == CL_OK && err_2g != CL_OK) {
+        fail(err_2g);
+    }
+}
+/* Whose each one is: first those this rate shows whole, then the wide ones. The
+ * 2G ones said it as they were found. */
+static void name_all(void)
+{
+    const int count = count_wide();
     int done = 0;
     for (int i = 0; i < s_st.count; i++) {
         cl_cell_t *c = &s_st.cells[i];
-        step(i, 2 * s_st.count);
+        if (c->gsm) {
+            continue;
+        }
+        step(done++, 2 * count);
         if (!c->nr) {
             cell_read(c, READ_NARROW);
         }
@@ -1186,15 +1589,16 @@ static void scan(void)
     }
     int left = 0;
     for (int i = 0; i < s_st.count; i++) {
-        left += !s_st.cells[i].info.sib1;
+        left += !s_st.cells[i].gsm && !s_st.cells[i].info.sib1;
     }
+    done = 0;
     for (int rate = 16; rate <= 40; rate += 24) {
         for (int i = 0; i < s_st.count; i++) {
             cl_cell_t *c = &s_st.cells[i];
             if (rate_of(c) != rate || c->info.sib1) {
                 continue;
             }
-            const int at = s_st.count + done++;
+            const int at = count + done++;
             if (c->nr || c->nrb > 50) { /* the narrow ones had their turn above */
                 cell_read(c, READ_NAME);
             } else {
@@ -1205,7 +1609,7 @@ static void scan(void)
             if (gone() || !s_air.s) {
                 return;
             }
-            step(at + 1, s_st.count + left);
+            step(at + 1, count + left);
         }
     }
     save();
@@ -1213,6 +1617,12 @@ static void scan(void)
 
 static void measure(int band)
 {
+    if (band == CL_BAND_2G) {
+        if (gsm_measure()) {
+            save();
+        }
+        return;
+    }
     for (int w = 0; w < windows(band); w++) {
         const uint32_t khz = CL_BAND[band].lo_khz + 5000 + 10000 * (uint32_t)w;
         step(w, windows(band));
@@ -1245,10 +1655,11 @@ static void read_all(void)
     for (int i = 0; i < s_st.count; i++) {
         count += !s_st.cells[i].complete;
     }
-    for (int rate = 16; rate <= 40; rate += 24) {
+    static const uint8_t RATES[3] = {0, 16, 40}; /* 2G first */
+    for (int r = 0; r < 3; r++) {
         for (int i = 0; i < s_st.count; i++) {
             cl_cell_t *c = &s_st.cells[i];
-            if (c->complete || rate_of(c) != rate) {
+            if (c->complete || rate_of(c) != RATES[r]) {
                 continue;
             }
             hold();
@@ -1256,8 +1667,13 @@ static void read_all(void)
             s_st.all_done = done++;
             s_st.all_count = count;
             release(true);
-            cell_read(c, READ_WHOLE);
-            if (gone() || !s_air.s) {
+            if (c->gsm) {
+                cl_beacon_t b;
+                gsm_read(c, &b);
+            } else {
+                cell_read(c, READ_WHOLE);
+            }
+            if (gone() || s_st.err != CL_OK || !(c->gsm || s_air.s)) {
                 return;
             }
         }
@@ -1279,13 +1695,17 @@ static void serve(const request_t *r)
     release(true);
     switch (r->job) {
     case CL_SCAN:
-        scan();
+        scan(r->again);
         break;
     case CL_READ:
         if (r->arg < 0) {
             read_all();
         } else if (r->arg < s_st.count) {
             cl_cell_t *c = &s_st.cells[r->arg];
+            if (c->gsm) {
+                gsm_open(c, r->again);
+                break;
+            }
             bool found = false;
             if (r->again || !c->complete) {
                 found = cell_read(c, READ_WHOLE);
@@ -1338,6 +1758,16 @@ static void both(void (*fn)(int lane))
     fn(0);
     xSemaphoreTake(s_worked, portMAX_DELAY);
 }
+static void elsewhere(void (*fn)(int lane))
+{
+    if (!cl_sync_both) {
+        fn(1);
+        return;
+    }
+    s_lane = fn;
+    xSemaphoreGive(s_work);
+    xSemaphoreTake(s_worked, portMAX_DELAY);
+}
 
 static void task(void *arg)
 {
@@ -1357,9 +1787,13 @@ static void task(void *arg)
         if (s_air.s && esp_timer_get_time() - idle_us > 5000000) {
             radio_off();
         }
+        if (esp_timer_get_time() - idle_us > 5000000) {
+            cl_g_close();
+        }
         vTaskDelay(pdMS_TO_TICKS(50));
     }
     radio_off();
+    cl_g_close();
     if (cl_sync_both) {
         s_lane = NULL;
         xSemaphoreGive(s_work);
@@ -1379,6 +1813,12 @@ bool cl_air_start(void)
     s_ppm = 0;
     s_ppm_known = false;
     s_ppm_n = 0;
+    cl_g_init(gone);
+    s_st.has_2g = cl_g_here();
+    for (int i = 0; i < os_rf_count(); i++) {
+        os_rf_info_t f = {.size = sizeof f};
+        s_st.has_4g |= os_rf_info(i, &f) && f.chip == OS_RF_CHIP_C6;
+    }
     s_lock = xSemaphoreCreateMutex();
     s_done = xSemaphoreCreateBinary();
     s_work = xSemaphoreCreateBinary();
@@ -1389,7 +1829,7 @@ bool cl_air_start(void)
     }
     load();
     /* Without the second one the search is slower, no more. */
-    cl_sync_both = xTaskCreatePinnedToCore(helper, "cells2", 4096, NULL, 1, NULL, 0) == pdPASS ? both : NULL;
+    cl_sync_both = xTaskCreatePinnedToCore(helper, "cells2", 6144, NULL, 1, NULL, 0) == pdPASS ? both : NULL;
     s_running = xTaskCreatePinnedToCore(task, "cells", 10240, NULL, 2, NULL, 1) == pdPASS;
     if (!s_running) {
         s_st.err = CL_NO_MEMORY;
@@ -1458,6 +1898,11 @@ void cl_air_spectrum(int band)
 {
     ask(CL_SPECTRUM, band, false);
 }
+void cl_air_resume(void)
+{
+    /* A search it stopped had its 2G part behind it: that is another radio's. */
+    ask(s_req.job, s_req.arg, s_req.job == CL_SCAN || s_req.again);
+}
 void cl_air_idle(void)
 {
     ask(CL_IDLE, 0, false);
@@ -1477,8 +1922,25 @@ void cl_air_copy(cl_state_t *out)
     release(false);
 }
 
+int cl_tech(const cl_cell_t *c)
+{
+    if (c->gsm) {
+        return 2;
+    }
+    return c->nr ? 5 : 4;
+}
+int cl_band_step(int band)
+{
+    return band == CL_BAND_2G ? CL_G_KHZ : CL_SPEC_KHZ;
+}
+
 bool cl_cell_span(const cl_cell_t *c, uint32_t *centre_khz, uint32_t *width_khz)
 {
+    if (c->gsm) {
+        *centre_khz = c->khz;
+        *width_khz = CL_G_KHZ;
+        return true;
+    }
     if (!c->nr) {
         *centre_khz = c->khz;
         *width_khz = c->nrb == 6 ? 1400 : c->nrb * 200u;

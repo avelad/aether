@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "board.h"
-#include "board_fm.h"
+#include "board_iq.h"
 #include "board_walkie.h"
 #include "os_rf.h"
 #include "appload_private.h"
@@ -61,7 +61,15 @@ static bool radio_pulses(void)
 
 static bool radio_iq(void)
 {
-    return radio_has(OS_RF_IQ, 0);
+    /* The co-processor's: the LR2021's 250 kS/s are not what "iq" promises. */
+    os_rf_info_t info = {.size = sizeof info};
+    for (int i = 0; os_rf_info(i, &info); i++) {
+        if (info.chip == OS_RF_CHIP_C6 && (info.modes & OS_RF_IQ)) {
+            return true;
+        }
+        info.size = sizeof info;
+    }
+    return false;
 }
 
 static bool always(void)

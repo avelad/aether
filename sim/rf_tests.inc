@@ -356,6 +356,38 @@ static int run_rf_test(void)
     os_rf_stats(s, &iq_st);
     os_rf_close(s);
     os_radio_set(OS_RADIO_WIFI, wifi_was);
+
+    /* The LR2021's I/Q, whatever the Wi-Fi does: bursts with no gap between. */
+    step("the LR2021 is there again", rf_test_find(OS_RF_CHIP_LR2021, &idx, &info));
+    step("it lists IQ at 250 kS/s", (info.modes & OS_RF_IQ) && info.iq_rate_hz[0] == 250000u &&
+                                        info.iq_clock_hz == 1000000u);
+    os_rf_cfg_t g = {.size = sizeof g, .mode = OS_RF_IQ, .freq_hz = 956400000u, .iq_rate_hz = 250000u,
+                     .iq_samples = 4096, .iq_period_ticks = 16384, .ring_bytes = 8 * 16384u, .iq_gain = 11};
+    bad = g;
+    bad.iq_rate_hz = 16000000u;
+    step("the co-processor's rate is not its", os_rf_open(idx, &bad, &s) == OS_RF_E_RATE && !s);
+    step("a gapless session opens", os_rf_open(idx, &g, &s) == OS_RF_OK && s);
+    step("STARTED at 956.4 MHz",
+        os_rf_read(s, &rec, iq, sizeof iq, 4000) && rec.type == OS_RF_REC_STARTED && rec.freq_hz == 956400000u);
+    bool joined = true;
+    for (int n = 0; n < 6; n++) {
+        rec.size = sizeof rec;
+        const bool got = os_rf_read(s, &rec, iq, sizeof iq, 2000) && rec.type == OS_RF_REC_IQ;
+        step("a burst of 4096 samples", got && rec.bytes == 16384u && rec.iq_rate_hz == 250000u);
+        joined = joined && (n == 0 || rec.iq_t - t_prev == 16384u);
+        t_prev = rec.iq_t;
+    }
+    step("one after another", joined);
+    step("with the signal's strength", rec.rssi_x2 == -124);
+    step("it tunes", os_rf_tune(s, 936000000u) == OS_RF_OK);
+    bool there = false;
+    for (int n = 0; n < 40 && !there; n++) {
+        rec.size = sizeof rec;
+        there = os_rf_read(s, &rec, iq, sizeof iq, 500) && rec.type == OS_RF_REC_STARTED &&
+                rec.freq_hz == 936000000u;
+    }
+    step("and says so", there);
+    os_rf_close(s);
     step("the sweep may start again", svc_sdr_start((const uint32_t[]){2400000000u}, 1, SVC_SDR_VIEW_10, 60, 1));
     svc_sdr_stop();
 

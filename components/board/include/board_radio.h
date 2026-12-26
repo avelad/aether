@@ -110,6 +110,7 @@ typedef struct {
     uint8_t lora_sf_count; /* how many of them at once */
     uint8_t lora_bw_count;
     uint32_t lora_bw_hz[BOARD_RADIO_LORA_BWS_MAX];
+    bool iq; /* its raw baseband, as board_iq.h streams it */
 } board_radio_caps_t;
 
 /* The chips here now, in a stable order (LR2021, SX1262, CC1101); the CC1101

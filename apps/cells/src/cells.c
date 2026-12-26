@@ -1,5 +1,5 @@
 /*
- * Cell Scanner — the 4G and 5G cells around you and what they broadcast
+ * Cell Scanner — the 2G, 4G and 5G cells around you and what they broadcast
  * (docs/apps/CELLS.md). An external app: built from apps/cells/ and loaded
  * from the microSD (docs/apps/EXTERNAL-APPS.md).
  *
@@ -21,6 +21,7 @@
 #include "os_i18n.h"
 #include "os_metrics.h"
 #include "os_power.h"
+#include "os_rf.h"
 
 #include "cells_i18n_T.inc"
 
@@ -50,9 +51,9 @@ static uint32_t tech_colour(int tech)
     case 4:
         return 0x3fb6e8;
     case 3:
-        return 0xffb020;
-    default:
         return 0xb8c0ca;
+    default:
+        return 0xffb020;
     }
 }
 
@@ -73,6 +74,7 @@ static int s_filter; /* 0 for all, or the generation */
 static int s_cell;
 static int s_band;
 static int s_pick = -1; /* the map's node, or the spectrum's cell */
+static bool s_more;     /* all of a 2G cell's announced channels */
 static bool s_asked;    /* the open cell's reading has been asked for */
 static lv_obj_t *s_status, *s_graph, *s_level;
 /* A list screen's parts, kept while it is the same screen: its scroller stays,
@@ -189,7 +191,9 @@ typedef enum {
     A_MAP,
     A_PICK,
     A_BAND,
-    A_MEASURE
+    A_MEASURE,
+    A_MORE,
+    A_WIFI
 } action_t;
 #define ACT(a, v) ((void *)(uintptr_t)(((uintptr_t)(a) << 24) | (uintptr_t)(v)))
 static void act_cb(lv_event_t *e);
@@ -285,15 +289,28 @@ static int percent(void)
 {
     return s.steps ? s.step * 100 / s.steps : 0;
 }
+/* Whether the list shows it, and how many it does. */
+static bool listed(const cl_cell_t *c)
+{
+    return !s_filter || s_filter == cl_tech(c);
+}
+static int listed_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < s.count; i++) {
+        n += listed(&s.cells[i]);
+    }
+    return n;
+}
 static int operators(void)
 {
     int n = 0;
     for (int i = 0; i < s.count; i++) {
-        bool first = s.cells[i].info.plmn_count > 0;
+        bool first = s.cells[i].info.plmn_count > 0 && listed(&s.cells[i]);
         for (int j = 0; j < i && first; j++) {
             const cl_info_t *a = &s.cells[i].info;
             const cl_info_t *b = &s.cells[j].info;
-            first = !b->plmn_count || a->plmn[0].mcc != b->plmn[0].mcc || a->plmn[0].mnc != b->plmn[0].mnc;
+            first = !b->plmn_count || !listed(&s.cells[j]) || a->plmn[0].mcc != b->plmn[0].mcc || a->plmn[0].mnc != b->plmn[0].mnc;
         }
         n += first;
     }
@@ -324,12 +341,12 @@ static void status_text(char *out, size_t cap)
         }
     } else if (s.job == CL_READ && s.all) {
         snprintf(out, cap, T(T_READING_ALL), s.all_done + 1, s.all_count);
-    } else if (s_view == V_LIST && s.count) {
+    } else if (s_view == V_LIST && listed_count()) {
         const int n = operators();
         if (n) {
-            snprintf(out, cap, T(T_TOTALS), s.count, n);
+            snprintf(out, cap, T(T_TOTALS), listed_count(), n);
         } else {
-            snprintf(out, cap, T(T_COUNT_CELLS), s.count);
+            snprintf(out, cap, T(T_COUNT_CELLS), listed_count());
         }
     }
 }
@@ -339,7 +356,7 @@ static void status_text(char *out, size_t cap)
 static void cell_row(lv_obj_t *list, int i)
 {
     const cl_cell_t *c = &s.cells[i];
-    const int tech = c->nr ? 5 : 4;
+    const int tech = cl_tech(c);
     char line[160] = "";
     char t[64];
     lv_obj_t *row = press(list, C_CARD, 16, A_CELL, i);
@@ -363,7 +380,14 @@ static void cell_row(lv_obj_t *list, int i)
     snprintf(line, sizeof line, "%s MHz", t);
     text(mid, line, &aether_font_26, C_TEXT);
     line[0] = '\0';
-    if (span) {
+    if (c->gsm) {
+        snprintf(line, sizeof line, T(T_CHANNEL_N), cl_arfcn_900(c->khz));
+        line[0] = (char)(line[0] == 'c' ? 'C' : line[0]);
+        if (c->info.sib1) {
+            snprintf(t, sizeof t, T(T_CELL_N), (unsigned)c->info.cell_id);
+            add(line, sizeof line, t);
+        }
+    } else if (span) {
         fmt_mhz(width, t, sizeof t);
         const size_t n = strlen(t);
         snprintf(t + n, sizeof t - n, " MHz");
@@ -378,7 +402,7 @@ static void cell_row(lv_obj_t *list, int i)
     if (c->nr && c->info.sib1) {
         add(line, sizeof line, T(T_SA));
     }
-    if (!c->nr && c->info.plmn_count && c->info.plmn[0].five_g) {
+    if (cl_tech(c) == 4 && c->info.plmn_count && c->info.plmn[0].five_g) {
         add(line, sizeof line, T(T_OFFERS_5G));
     }
     if (c->weak) {
@@ -395,16 +419,17 @@ static void cell_row(lv_obj_t *list, int i)
     lv_obj_set_size(fill, 96 * level_pct(c->level) / 100, 12);
 }
 
-/* 2G and 3G: what the cells that were read announce, once each. */
+/* What is not received here: what the 4G cells that were read announce of it,
+ * once each. */
 static int announced(lv_obj_t *list, int tech)
 {
     int shown = 0;
     for (int i = 0; i < s.count; i++) {
-        for (int k = 0; k < s.cells[i].info.nb_count; k++) {
+        for (int k = 0; k < s.cells[i].info.nb_count && !s.cells[i].gsm; k++) {
             const cl_nb_t *x = &s.cells[i].info.nb[k];
             bool again = x->tech != tech;
             for (int j = 0; j < i && !again; j++) {
-                for (int m = 0; m < s.cells[j].info.nb_count && !again; m++) {
+                for (int m = 0; m < s.cells[j].info.nb_count && !again && !s.cells[j].gsm; m++) {
                     const cl_nb_t *y = &s.cells[j].info.nb[m];
                     again = y->tech == tech && y->khz == x->khz && y->khz_top == x->khz_top;
                 }
@@ -447,6 +472,15 @@ static int announced(lv_obj_t *list, int tech)
     return shown;
 }
 
+/* The words for what this board's radios search. */
+static int by_radio(int wide, int both, int gsm)
+{
+    if (!s.has_2g) {
+        return wide;
+    }
+    return s.has_4g ? both : gsm;
+}
+
 /* The search's progress in the middle of the list, until there is a first cell.
  * The figure is s_status, so it moves as the line it stands for does. */
 static void build_seeking(lv_obj_t *list)
@@ -472,33 +506,13 @@ static void build_seeking(lv_obj_t *list)
     const lv_flex_align_t side = s_wide ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER;
     lv_obj_set_flex_align(words, LV_FLEX_ALIGN_START, side, side);
     text(words, T(T_SEEKING), &aether_font_32, C_TEXT);
-    text(words, T(T_SEEKING_SUB), &aether_font_20, C_DIM);
+    text(words, T(by_radio(T_SEEKING_SUB, T_SEEKING_BOTH, T_SEEKING_2G)), &aether_font_20,
+        C_DIM);
 }
 
-static void build_list(lv_obj_t *list)
+/* By operator, in the order they were found; those not read yet last. */
+static void list_rows(lv_obj_t *list)
 {
-    if (seeking()) {
-        build_seeking(list);
-        return;
-    }
-    if (!s.count) {
-        lv_obj_t *c = card(list);
-        if (s.scanned) {
-            wrap_text(c, T(T_NONE_FOUND), &aether_font_26, C_TEXT);
-        } else {
-            wrap_text(c, T(T_EMPTY), &aether_font_32, C_TEXT);
-        }
-        wrap_text(c, T(T_EMPTY_SUB), &aether_font_20, C_DIM);
-        return;
-    }
-    if (s_filter == 2 || s_filter == 3) {
-        wrap_text(list, T(T_OLD_TECH), &aether_font_20, C_DIM);
-        if (!announced(list, s_filter)) {
-            wrap_text(card(list), T(T_NONE_HERE), &aether_font_26, C_TEXT);
-        }
-        return;
-    }
-    /* By operator, in the order they were found; those not read yet last. */
     bool done[CL_CELLS_MAX] = {false};
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < s.count; i++) {
@@ -514,7 +528,7 @@ static void build_list(lv_obj_t *list)
                     continue;
                 }
                 done[j] = true;
-                if (s_filter && s_filter != (s.cells[j].nr ? 5 : 4)) {
+                if (!listed(&s.cells[j])) {
                     continue;
                 }
                 if (!head) {
@@ -528,6 +542,36 @@ static void build_list(lv_obj_t *list)
             }
         }
     }
+}
+
+static void build_list(lv_obj_t *list)
+{
+    if (seeking()) {
+        build_seeking(list);
+        return;
+    }
+    if (!s.count) {
+        lv_obj_t *c = card(list);
+        if (s.scanned) {
+            wrap_text(c, T(T_NONE_FOUND), &aether_font_26, C_TEXT);
+        } else {
+            wrap_text(c, T(T_EMPTY), &aether_font_32, C_TEXT);
+        }
+        wrap_text(c, T(by_radio(T_EMPTY_SUB, T_EMPTY_BOTH, T_EMPTY_2G)), &aether_font_20, C_DIM);
+        return;
+    }
+    if (s_filter && !listed_count()) {
+        if (s_filter > 3 || (s_filter == 2 && s.has_2g && s.job == CL_SCAN)) {
+            wrap_text(card(list), T(T_NONE_YET), &aether_font_26, C_TEXT);
+            return;
+        }
+        wrap_text(list, T(T_OLD_TECH), &aether_font_20, C_DIM);
+        if (!announced(list, s_filter)) {
+            wrap_text(card(list), T(T_NONE_HERE), &aether_font_26, C_TEXT);
+        }
+        return;
+    }
+    list_rows(list);
 }
 
 /* -------------------------------------------------------------- one cell's */
@@ -619,10 +663,92 @@ static void cell_signal(const cl_cell_t *c, lv_obj_t *cols, lv_obj_t *left)
         lv_obj_set_size(frame, s_graph_w, s_graph_h);
         s_graph = lv_line_create(frame);
         lv_obj_set_style_line_width(s_graph, 4, LV_PART_MAIN);
-        lv_obj_set_style_line_color(s_graph, lv_color_hex(tech_colour(c->nr ? 5 : 4)), LV_PART_MAIN);
+        lv_obj_set_style_line_color(s_graph, lv_color_hex(tech_colour(cl_tech(c))), LV_PART_MAIN);
         graph_points();
     }
     wrap_text(left, T(T_SIGNAL_SUB), &aether_font_20, C_DIM);
+}
+
+/* A 2G cell's: its beacon, and the channels it uses, which are not together. */
+static void cell_place_2g(const cl_cell_t *c, lv_obj_t *right)
+{
+    char v[256];
+    char a[24];
+    fmt_mhz(c->khz, a, sizeof a);
+    snprintf(v, sizeof v, "%s MHz", a);
+    pair(right, T(T_FREQ), v, C_TEXT);
+    snprintf(v, sizeof v, "%u MHz", CL_BAND[CL_BAND_2G].name);
+    pair(right, T(T_BAND), v, C_TEXT);
+    snprintf(v, sizeof v, "%d", cl_arfcn_900(c->khz));
+    pair(right, T(T_CHANNEL), v, C_TEXT);
+    if (c->own_count) {
+        snprintf(v, sizeof v, T(c->own_count == 1 ? T_WIDTH_ONE : T_WIDTH_2G), c->own_count * CL_G_KHZ,
+            c->own_count);
+        pair(right, T(T_WIDTH), v, C_TEXT);
+        v[0] = '\0';
+        for (int i = 0; i < c->own_count; i++) {
+            const size_t n = strlen(v);
+            snprintf(v + n, sizeof v - n, "%s%u", n ? ", " : "", c->own[i]);
+        }
+        pair(right, T(T_USES), v, C_TEXT);
+    }
+}
+
+/* The beacons it announces; those received here, first, open their cell. */
+#define NEAR_SHOWN 9
+static int heard_on(uint32_t khz)
+{
+    for (int i = 0; i < s.count; i++) {
+        if (s.cells[i].gsm && s.cells[i].khz == khz) {
+            return i;
+        }
+    }
+    return -1;
+}
+static void cell_near(const cl_cell_t *c, lv_obj_t *list)
+{
+    char t[64];
+    const uint32_t own = c->khz;
+    int total = 0;
+    int shown = 0;
+    for (int i = 0; i < c->near_count; i++) {
+        total += cl_arfcn_khz(c->near[i]) != own;
+    }
+    if (!total) {
+        return;
+    }
+    lv_obj_t *k = card(list);
+    snprintf(t, sizeof t, T(total == 1 ? T_NEAR_ONE : T_NEAR), total);
+    wrap_text(k, t, &aether_font_20, C_DIM);
+    lv_obj_t *r = chips(k);
+    for (int here = 1; here >= 0; here--) {
+        for (int i = 0; i < c->near_count; i++) {
+            const uint32_t khz = cl_arfcn_khz(c->near[i]);
+            const int cell = heard_on(khz);
+            if (khz == own || (cell >= 0) != here || (!here && !s_more && shown >= NEAR_SHOWN)) {
+                continue;
+            }
+            if (here) {
+                snprintf(t, sizeof t, T(T_HERE_N), c->near[i]);
+                lv_obj_t *o = chip(r, t, A_CELL, cell, false);
+                lv_obj_set_style_bg_color(o, lv_color_hex(tech_colour(2)), LV_PART_MAIN);
+                lv_obj_set_style_text_color(lv_obj_get_child(o, 0), lv_color_hex(C_DARK), LV_PART_MAIN);
+            } else {
+                lv_obj_t *o = box(r, C_CARD, OS_CHIP_H / 2);
+                lv_obj_set_size(o, LV_SIZE_CONTENT, OS_CHIP_H);
+                lv_obj_set_style_border_width(o, 2, LV_PART_MAIN);
+                lv_obj_set_style_border_color(o, lv_color_hex(C_LINE), LV_PART_MAIN);
+                lv_obj_set_style_pad_hor(o, 20, LV_PART_MAIN);
+                snprintf(t, sizeof t, "%u", c->near[i]);
+                lv_obj_center(text(o, t, &aether_font_26, C_DIM));
+            }
+            shown++;
+        }
+    }
+    if (shown < total) {
+        snprintf(t, sizeof t, T(T_MORE), total - shown);
+        chip(r, t, A_MORE, 0, false);
+    }
 }
 
 /* Its carrier: where it is and how wide. */
@@ -633,6 +759,10 @@ static void cell_place(const cl_cell_t *c, lv_obj_t *right)
     char b[24];
     uint32_t centre;
     uint32_t width;
+    if (c->gsm) {
+        cell_place_2g(c, right);
+        return;
+    }
     const bool span = cl_cell_span(c, &centre, &width);
     fmt_mhz(span ? centre : c->khz, a, sizeof a);
     snprintf(v, sizeof v, "%s MHz", a);
@@ -652,12 +782,39 @@ static void cell_place(const cl_cell_t *c, lv_obj_t *right)
     }
 }
 
+/* Whose it is: networks, area and number. */
+static void cell_identity(const cl_cell_t *c, lv_obj_t *right)
+{
+    const cl_info_t *o = &c->info;
+    char v[96];
+    char a[24];
+    for (int i = 0; i < o->plmn_count; i++) {
+        char name[32];
+        cl_network(o->plmn[i].mcc, o->plmn[i].mnc, o->plmn[i].mnc_digits, a, sizeof a);
+        fmt_operator(c, i, name, sizeof name);
+        snprintf(v, sizeof v, strcmp(a, name) ? "%s (%s)" : "%s", a, name);
+        pair(right, i ? "" : T(T_NETWORK), v, C_TEXT);
+    }
+    if (o->has_tac) {
+        snprintf(v, sizeof v, "%lu", (unsigned long)o->tac);
+        pair(right, T(c->gsm ? T_AREA_2G : T_AREA), v, C_TEXT);
+    }
+    if (o->sib1) {
+        if (c->nr || c->gsm) {
+            snprintf(v, sizeof v, "%llu", (unsigned long long)o->cell_id);
+        } else {
+            /* The base station and its sector. */
+            snprintf(
+                v, sizeof v, "%lu-%lu", (unsigned long)(o->cell_id >> 8), (unsigned long)(o->cell_id & 255));
+        }
+        pair(right, T(T_CELL), v, C_TEXT);
+    }
+}
 static void build_cell(lv_obj_t *list)
 {
     const cl_cell_t *c = &s.cells[s_cell];
     const cl_info_t *o = &c->info;
     char v[96];
-    char a[24];
     const bool reading = s.job == CL_READ && s.cell == s_cell;
     if ((s.job == CL_SCAN || (s.job == CL_READ && s.all)) && !c->complete) {
         wrap_text(list, T(T_WAITING), &aether_font_20, C_DIM);
@@ -685,33 +842,13 @@ static void build_cell(lv_obj_t *list)
         wrap_text(right, T(T_CONFIRMED), &aether_font_20, C_GOOD);
     }
     cell_place(c, right);
-    for (int i = 0; i < o->plmn_count; i++) {
-        char name[32];
-        cl_network(o->plmn[i].mcc, o->plmn[i].mnc, o->plmn[i].mnc_digits, a, sizeof a);
-        fmt_operator(c, i, name, sizeof name);
-        snprintf(v, sizeof v, strcmp(a, name) ? "%s (%s)" : "%s", a, name);
-        pair(right, i ? "" : T(T_NETWORK), v, C_TEXT);
-    }
-    if (o->has_tac) {
-        snprintf(v, sizeof v, "%lu", (unsigned long)o->tac);
-        pair(right, T(T_AREA), v, C_TEXT);
-    }
-    if (o->sib1) {
-        if (c->nr) {
-            snprintf(v, sizeof v, "%llu", (unsigned long long)o->cell_id);
-        } else {
-            /* The base station and its sector. */
-            snprintf(
-                v, sizeof v, "%lu-%lu", (unsigned long)(o->cell_id >> 8), (unsigned long)(o->cell_id & 255));
-        }
-        pair(right, T(T_CELL), v, C_TEXT);
-    }
+    cell_identity(c, right);
     snprintf(v, sizeof v, "%u", c->pci);
-    pair(right, T(T_PCI), v, C_TEXT);
+    pair(right, T(c->gsm ? T_BSIC : T_PCI), v, C_TEXT);
     if (o->sib1 && c->nr) {
         pair(right, T(T_MODE), T(T_SA), C_TEXT);
     }
-    if (!c->nr && o->sibs & 1u << 2) {
+    if (cl_tech(c) == 4 && o->sibs & 1u << 2) {
         pair(right, T(T_FIVE_G), T(o->plmn[0].five_g ? T_YES : T_NO), C_TEXT);
     }
     if (o->sib1 && !c->nr) {
@@ -725,7 +862,11 @@ static void build_cell(lv_obj_t *list)
         snprintf(v, sizeof v, "%u", c->ports);
         pair(right, T(T_ANTENNAS), v, C_TEXT);
     }
-    neighbours_line(c, right);
+    if (c->gsm) {
+        cell_near(c, list);
+    } else {
+        neighbours_line(c, right);
+    }
 }
 
 /* --------------------------------------------------------------------- map */
@@ -737,8 +878,11 @@ static int received(const cl_nb_t *x)
 {
     for (int i = 0; i < s.count; i++) {
         const cl_cell_t *c = &s.cells[i];
-        if (x->tech != (c->nr ? 5 : 4)) {
+        if (x->tech != cl_tech(c)) {
             continue;
+        }
+        if (c->gsm && c->khz >= x->khz && c->khz <= x->khz_top) {
+            return i;
         }
         const uint32_t d = c->khz > x->khz ? c->khz - x->khz : x->khz - c->khz;
         if (d <= 100) {
@@ -747,14 +891,18 @@ static int received(const cl_nb_t *x)
     }
     return -1;
 }
-/* The cell's neighbours in the order they go round: by generation. */
+/* The cell's neighbours in the order they go round: by generation, and those
+ * received here before the others. */
 static int map_nodes(const cl_cell_t *c, uint8_t *order)
 {
     int n = 0;
     for (int tech = 5; tech >= 2; tech--) {
-        for (int i = 0; i < c->info.nb_count && n < NODES_MAX; i++) {
-            if (c->info.nb[i].tech == tech) {
-                order[n++] = (uint8_t)i;
+        for (int here = 1; here >= 0; here--) {
+            for (int i = 0; i < c->info.nb_count && n < NODES_MAX; i++) {
+                const cl_nb_t *x = &c->info.nb[i];
+                if (x->tech == tech && (x->same || received(x) >= 0) == here) {
+                    order[n++] = (uint8_t)i;
+                }
             }
         }
     }
@@ -773,7 +921,6 @@ static void node_text(const cl_cell_t *c, const cl_nb_t *x, char *out, size_t ca
         snprintf(out, cap, T(T_SAME_FREQ), x->pci_count, list);
         return;
     }
-    (void)c;
     fmt_mhz(x->khz, a, sizeof a);
     if (x->khz != x->khz_top) {
         fmt_mhz(x->khz_top, b, sizeof b);
@@ -781,7 +928,10 @@ static void node_text(const cl_cell_t *c, const cl_nb_t *x, char *out, size_t ca
     } else {
         snprintf(out, cap, "%dG · %s MHz", x->tech, a);
     }
-    if (x->tech == 2) {
+    if (c->gsm && cl_arfcn_900(x->khz) >= 0) {
+        snprintf(b, sizeof b, T(T_CHANNEL_N), cl_arfcn_900(x->khz));
+        add(out, cap, b);
+    } else if (x->tech == 2) {
         snprintf(b, sizeof b, T(x->channels == 1 ? T_CHANNELS_ONE : T_CHANNELS), x->channels);
         add(out, cap, b);
     } else if (x->band) {
@@ -876,6 +1026,8 @@ static void build_map(lv_obj_t *page, int w)
         text(b, a, &aether_font_26, here ? C_DARK : colour);
         if (x->same) {
             snprintf(a, sizeof a, "×%u", x->pci_count);
+        } else if (c->gsm) {
+            fmt_mhz(x->khz, a, sizeof a);
         } else if (x->tech == 2) {
             snprintf(a, sizeof a, "%u", x->band);
         } else {
@@ -883,7 +1035,7 @@ static void build_map(lv_obj_t *page, int w)
         }
         text(b, a, &aether_font_20, here ? C_DARK : C_TEXT);
     }
-    lv_obj_t *me = box(area, tech_colour(c->nr ? 5 : 4), 20);
+    lv_obj_t *me = box(area, tech_colour(cl_tech(c)), 20);
     fmt_mhz(c->khz, a, sizeof a);
     lv_obj_set_size(me, 176, 100);
     lv_obj_set_pos(me, cx - 88, cy - 50);
@@ -919,13 +1071,13 @@ static void spectrum_info(lv_obj_t *row, bool any)
     const cl_cell_t *c = &s.cells[s_pick];
     uint32_t centre;
     uint32_t width;
-    tag(row, c->nr ? 5 : 4, true);
+    tag(row, cl_tech(c), true);
     lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
     lv_obj_set_width(mid, 0);
     lv_obj_set_flex_grow(mid, 1);
     fmt_operator(c, 0, t, sizeof t);
     text(mid, t, &aether_font_26, C_TEXT);
-    if (cl_cell_span(c, &centre, &width)) {
+    if (!c->gsm && cl_cell_span(c, &centre, &width)) {
         fmt_mhz(centre - width / 2, a, sizeof a);
         fmt_mhz(centre + width / 2, b, sizeof b);
         snprintf(t, sizeof t, "%s–%s MHz", a, b);
@@ -944,7 +1096,7 @@ static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
 {
     const cl_band_t *band = &CL_BAND[s_band];
     const int span = (int)(band->hi_khz - band->lo_khz);
-    const int n = span / CL_SPEC_KHZ;
+    const int n = span / cl_band_step(s_band);
     const int base = tall - 48;
     char t[16];
     float lo = 999;
@@ -971,17 +1123,31 @@ static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
         int to = ((int)(centre + width / 2) - (int)band->lo_khz) * w / span;
         from = from < 0 ? 0 : from;
         to = to > w ? w : to;
-        lv_obj_t *k = press(frame, tech_colour(c->nr ? 5 : 4), 6, A_PICK, i);
+        lv_obj_t *k = press(frame, tech_colour(cl_tech(c)), 6, A_PICK, i);
         lv_obj_set_style_bg_opa(k, s_pick == i ? LV_OPA_60 : LV_OPA_30, LV_PART_MAIN);
-        lv_obj_set_pos(k, from, 16);
-        lv_obj_set_size(k, to - from < 8 ? 8 : to - from, base - 16);
+        const int broad = to - from < 8 ? 8 : to - from;
+        lv_obj_set_pos(k, (from + to - broad) / 2, 16);
+        lv_obj_set_size(k, broad, base - 16);
         lv_obj_set_style_pad_all(k, 0, LV_PART_MAIN);
         lv_obj_set_ext_click_area(k, 12);
         shown++;
     }
+    if (s_band == CL_BAND_2G && s_pick >= 0 && s_pick < s.count) {
+        /* Its other channels: apart, each a line of its own. */
+        const cl_cell_t *c = &s.cells[s_pick];
+        for (int i = 0; i < c->own_count; i++) {
+            const uint32_t khz = cl_arfcn_khz(c->own[i]);
+            if (khz >= band->lo_khz && khz <= band->hi_khz && khz != c->khz) {
+                lv_obj_t *k = box(frame, tech_colour(2), 2);
+                lv_obj_set_pos(k, (int)(khz - band->lo_khz) * w / span - 2, 16);
+                lv_obj_set_size(k, 4, base - 16);
+            }
+        }
+    }
     for (int i = 0; i < n; i++) {
-        /* NOLINTNEXTLINE(clang-analyzer-core.DivideZero): the narrowest band has 120 points */
-        const int x = i * (w - 4) / (n - 1) + 2; /* whole pixels */
+        /* A 2G point is a channel's middle, not a stretch's start.
+         * NOLINTNEXTLINE(clang-analyzer-core.DivideZero): the narrowest band has 120 points */
+        const int x = s_band == CL_BAND_2G ? i * w / n : i * (w - 4) / (n - 1) + 2; /* whole pixels */
         s_points[i].x = (lv_value_precise_t)x;
         s_points[i].y =
             (lv_value_precise_t)(base - 4 - (int)((s.spec[s_band][i] - lo) / (hi - lo) * (float)(base - 40)));
@@ -1058,6 +1224,7 @@ static uint32_t signature(void)
         MIX(c->weak | c->unread << 1 | c->complete << 2 | c->info.sib1 << 3);
         MIX(c->info.sibs);
         MIX(c->info.nb_count);
+        MIX(c->own_count << 8 | c->near_count);
     }
     for (int i = 0; i < CL_BANDS; i++) {
         MIX(s.spec_ok[i]);
@@ -1077,18 +1244,22 @@ static void footer(lv_obj_t *page)
     case V_LIST:
         if (busy()) {
             button(r, T(T_STOP), A_STOP, 0, false);
+        } else if (s.err == CL_WIFI_ON) {
+            button(r, T(T_WIFI_TURN_OFF), A_WIFI, 0, true);
         } else {
             button(r, T(T_SEARCH), A_SCAN, 0, true);
         }
         if (s.count) {
-            if (!busy()) {
+            if (!busy() && s.err != CL_WIFI_ON) {
                 button(r, T(T_READ_ALL), A_ALL, 0, false);
             }
             button(r, T(T_SPECTRUM), A_SPECTRUM, 0, false);
         }
         break;
     case V_CELL:
-        if (!busy()) {
+        if (s.err == CL_WIFI_ON && !s.cells[s_cell].gsm) {
+            button(r, T(T_WIFI_TURN_OFF), A_WIFI, 0, true);
+        } else if (!busy()) {
             button(r, T(T_AGAIN), A_AGAIN, 0, s.cells[s_cell].weak);
         }
         if (s.cells[s_cell].info.nb_count) {
@@ -1098,6 +1269,8 @@ static void footer(lv_obj_t *page)
     case V_SPECTRUM:
         if (busy()) {
             button(r, T(T_STOP), A_STOP, 0, false);
+        } else if (s.err == CL_WIFI_ON && s_band != CL_BAND_2G) {
+            button(r, T(T_WIFI_TURN_OFF), A_WIFI, 0, true);
         } else {
             button(r, T(s.spec_ok[s_band] ? T_MEASURE : T_MEASURE_FIRST), A_MEASURE, 0, !s.spec_ok[s_band]);
         }
@@ -1116,13 +1289,16 @@ static void head(lv_obj_t *page)
         lv_obj_t *r = chips(page);
         lv_obj_set_style_pad_ver(r, 4, LV_PART_MAIN);
         lv_obj_set_hidden(r, list && !s.count);
-        for (int i = 0; i < (list ? 5 : CL_BANDS); i++) {
-            if (list) {
-                snprintf(t, sizeof t, "%dG", F[i]);
-                chip(r, F[i] ? t : T(T_ALL), A_FILTER, F[i], s_filter == F[i]);
-            } else {
-                snprintf(t, sizeof t, "%u", CL_BAND[i].name);
-                chip(r, t, A_BAND, i, s_band == i);
+        for (int i = 0; i < 5 && list; i++) {
+            const int n = s_filter == F[i] ? listed_count() : 0;
+            snprintf(t, sizeof t, n ? "%dG · %d" : "%dG", F[i], n);
+            chip(r, F[i] ? t : T(T_ALL), A_FILTER, F[i], s_filter == F[i]);
+        }
+        for (int i = 0; i < CL_BANDS && !list; i++) { /* the lowest is the last one's */
+            const int band = (i + CL_BAND_2G) % CL_BANDS;
+            if (band == CL_BAND_2G ? s.has_2g : s.has_4g) {
+                snprintf(t, sizeof t, "%u", CL_BAND[band].name);
+                chip(r, t, A_BAND, band, s_band == band);
             }
         }
         return;
@@ -1130,7 +1306,7 @@ static void head(lv_obj_t *page)
     const cl_cell_t *c = &s.cells[s_cell];
     lv_obj_t *r = flex(page, LV_FLEX_FLOW_ROW, 16);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    tag(r, c->nr ? 5 : 4, true);
+    tag(r, cl_tech(c), true);
     fmt_operator(c, 0, t, sizeof t);
     lv_obj_t *l = text(r, t, &aether_font_32, C_TEXT);
     lv_obj_set_flex_grow(l, 1);
@@ -1235,7 +1411,8 @@ static void tick_cb(lv_timer_t *t)
         cl_air_copy(&s);
     }
     /* An open cell reads itself, once whatever was running has ended. */
-    if (s_view == V_CELL && !s_asked && s.job == CL_IDLE && s.err == CL_OK) {
+    if (s_view == V_CELL && !s_asked && s.job == CL_IDLE && s_cell < s.count &&
+        (s.err == CL_OK || s.cells[s_cell].gsm)) { /* 2G is another radio's than what failed */
         s_asked = true;
         cl_air_open(s_cell, false);
         return;
@@ -1287,7 +1464,16 @@ static void act_cb(lv_event_t *e)
         s_cell = v;
         s_fresh = true;
         s_pick = -1;
-        s_asked = false;
+        s_asked = s_more = false;
+        break;
+    case A_WIFI:
+        os_rf_wifi_off();
+        s_asked = true;
+        cl_air_resume();
+        break;
+    case A_MORE:
+        s_more = true;
+        s_fresh = true;
         break;
     case A_AGAIN:
         s_asked = true;
@@ -1328,12 +1514,13 @@ static void on_create(lv_obj_t *root)
     s_view = V_LIST;
     s_filter = s_cell = s_band = 0;
     s_pick = -1;
-    s_asked = false;
+    s_asked = s_more = false;
     s_fresh = true;
     os_power_wake_lock(); /* a search takes minutes, and so does watching a signal */
     cl_air_start();
     s_gen_seen = cl_air_gen();
     cl_air_copy(&s);
+    s_band = s.has_4g ? 0 : CL_BAND_2G;
     for (int i = CL_BANDS - 1; i >= 0; i--) {
         if (s.spec_ok[i] && i != 1) {
             s_band = i;
