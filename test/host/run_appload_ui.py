@@ -5,8 +5,8 @@ A scratch card gets development directories -- probe (leaks a timer, a task,
 a block, a file and a top-layer object, and checks its data file and NVS),
 missing (imports a name outside the API), newer (asks for API 1.9), older,
 crasher, 2048 (played by swipes), the cheat sheets, Walkie (its NVS settings
-moved to the card), wM-Bus (the simulated meters, on the LR2021) and Sky (its clock
-set by the test), built
+moved to the card), wM-Bus (the simulated meters, on the LR2021), FM radio (a
+made-up band) and Sky (its clock set by the test), built
 from apps/, points (test/apps/points: the position, points on Maps, which the
 second run finds after the restart, and LoRa), fetch (test/apps/fetch: a text
 from the internet) and nofetch, the same code with a manifest that does not
@@ -16,7 +16,7 @@ to trust), tampered (one byte of its code changed after signing) and stranger
 crasher with a panic reset reason, as a crash while opening it would, and
 checks safe mode. Every https:// request of the run goes to a server of this
 script, never to the network. Both panels; --shots writes the screens,
---points, --aprs, --sky and --fetch run only that app's steps."""
+--points, --aprs, --sky, --fm and --fetch run only that app's steps."""
 from pathlib import Path
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +39,7 @@ parser.add_argument('--shots', type=Path)
 parser.add_argument('--points', action='store_true', help='only the position, Maps and LoRa steps')
 parser.add_argument('--aprs', action='store_true', help='only the APRS app')
 parser.add_argument('--sky', action='store_true', help='only the Sky app, in the first run')
+parser.add_argument('--fm', action='store_true', help='only the FM radio, in the first run')
 parser.add_argument('--fetch', action='store_true', help='only the download steps')
 args = parser.parse_args()
 
@@ -131,7 +132,7 @@ def run(panel):
             (d / 'manifest.json').write_text(json.dumps(m))
             shutil.copy(fetch / 'icon.png', d / 'icon.png')
         # The published apps: their own sources, strings, manifests and APIs.
-        for app in ('2048', 'aprs', 'cheatsheets', 'lorawan', 'sky', 'walkie', 'wmbus'):
+        for app in ('2048', 'aprs', 'cheatsheets', 'fm', 'lorawan', 'sky', 'walkie', 'wmbus'):
             d = card / 'apps' / app
             d.mkdir(parents=True)
             api = json.loads((root / 'apps' / app / 'manifest.json').read_text())['api']
@@ -157,7 +158,7 @@ def run(panel):
                                                                      ('notice', 1)))
             nvs = 'setup\tdone\ti\t1\n' + walkie + ('appload\topening\ts\tcrasher\n' if safe else '')
             (folder / 'sim_nvs.txt').write_text(nvs)
-            env = dict(os.environ, SDL_VIDEODRIVER='dummy', AETHER_SIM_SD=str(card), AETHER_SIM_LORA='lr2021',
+            env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', AETHER_SIM_SD=str(card), AETHER_SIM_LORA='lr2021',
                        AETHER_SIM_STORE=str(folder / 'store'),
                        AETHER_SIM_HTTP_REWRITE=f'https://=>http://127.0.0.1:{internet.server_address[1]}/{panel}/',
                        AETHER_SIM_APP_KEYS=aeapp.secret_to_public(trusted).hex())
@@ -170,6 +171,10 @@ def run(panel):
                 if safe:
                     continue
                 env['AETHER_APPLOAD_SKY'] = '1'
+            if args.fm:
+                if safe:
+                    continue
+                env['AETHER_APPLOAD_FM'] = '1'
             if args.fetch:
                 env['AETHER_APPLOAD_FETCH'] = '1'
             if safe:
@@ -186,7 +191,7 @@ def run(panel):
             ran.check_returncode()
         # Refused once and then each group once: Sky never insists.
         asked = len(Internet.asked.get(panel, []))
-        if asked != (0 if args.points or args.aprs or args.fetch else 4):
+        if asked != (0 if args.points or args.aprs or args.fetch or args.fm else 4):
             raise SystemExit(f'{panel}: CelesTrak was asked {asked} times')
 
 

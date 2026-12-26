@@ -1,0 +1,26 @@
+{
+  "id": "fm",
+  "version": "0.1.0",
+  "api": "1.7",
+  "name": {
+    "en": "FM radio",
+    "es": "Radio FM",
+    "fr": "Radio FM",
+    "de": "UKW-Radio",
+    "it": "Radio FM",
+    "pt": "Rádio FM"
+  },
+  "description": {
+    "en": "Listen to FM stations with the LoRa radio: search the band, see the name each one sends and keep your favourites. Best with an FM antenna.",
+    "es": "Escucha emisoras de FM con la radio LoRa: busca en la banda, mira el nombre que envía cada una y guarda tus favoritas. Mejor con una antena de FM.",
+    "fr": "Écoutez les stations FM avec la radio LoRa : cherchez sur la bande, voyez le nom que chacune envoie et gardez vos favorites. Mieux avec une antenne FM.",
+    "de": "UKW-Sender mit dem LoRa-Funkmodul hören: Suchlauf, Sendername und Favoriten. Am besten mit einer UKW-Antenne.",
+    "it": "Ascolta le stazioni FM con la radio LoRa: cerca nella banda, leggi il nome che ognuna trasmette e salva le preferite. Meglio con un'antenna FM.",
+    "pt": "Ouça estações FM com o rádio LoRa: procure na banda, veja o nome que cada uma envia e guarde as favoritas. Melhor com uma antena FM."
+  },
+  "color": "#e0446d",
+  "category": "radio",
+  "requires": [
+    "fm"
+  ]
+}

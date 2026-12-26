@@ -17,6 +17,7 @@ aether_font.h
 aether_icons.h
 os_audio.h
 os_core.h
+os_fm.h
 os_haptic.h
 os_i18n.h
 os_input.h

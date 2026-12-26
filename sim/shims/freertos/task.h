@@ -14,3 +14,7 @@ int xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t stack,
     TaskHandle_t *out, int core);
 void vTaskDelay(TickType_t ticks);
 void vTaskDelete(TaskHandle_t t);   /* NULL means "this task" */
+/* Which memory a stack is in means nothing on the host. */
+#define xTaskCreatePinnedToCoreWithCaps(fn, name, stack, arg, prio, out, core, caps) \
+    ((void)(caps), xTaskCreatePinnedToCore(fn, name, stack, arg, prio, out, core))
+#define vTaskDeleteWithCaps(t) vTaskDelete(t)

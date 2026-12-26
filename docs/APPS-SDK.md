@@ -67,8 +67,8 @@ subset an app needs, FreeRTOS tasks, queues and delays, its data files, NVS
 under its own id, notifications, the wake lock, the board queries behind
 the capabilities, text entry (`os_input.h`), and receiving with the sub-GHz
 radios and the co-processor's raw bursts (`os_rf.h`), the board's position
-(`os_location.h`), points on Maps (`os_map.h`), the clock (`os_time.h`) and a
-small text from the internet (`os_http.h`).
+(`os_location.h`), points on Maps (`os_map.h`), the clock (`os_time.h`), a
+small text from the internet (`os_http.h`) and broadcast FM (`os_fm.h`).
 The build fails on any
 other name, and says which.
 
