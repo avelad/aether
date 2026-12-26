@@ -645,7 +645,11 @@ the requested scope.
 **Owed:** V2's and the AIR's LR2021; the CC1101
 sweep's priority on hardware.
 
-### Walkie Talkie (LR2021)
+### Walkie Talkie (LR2021, SX1262)
+
+✅ **V1's SX1262** sends to and receives from an analogue walkie-talkie from the
+card app, CTCSS 01 included when sending, with more background noise than the
+LR2021 when receiving ([WALKIE.md](apps/WALKIE.md) §4). **Owed:** range.
 
 ✅ **Validated on V1 + LR2021 hardware and field-tested** against analogue
 PMR446 walkie-talkies: 16 channels, CTCSS, squelch, time-out. The transmit path:

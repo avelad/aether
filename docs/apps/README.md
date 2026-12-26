@@ -59,7 +59,7 @@ of board, radio and accessory carries is the table in the
 | 24 | [Espectro](#espectro) | — (the LoRa chip, or the keyboard accessory) |
 | 25 | [2048](#2048) | microSD (an external app) |
 | 26 | [Cheat sheets](#cheat-sheets) | microSD (an external app) |
-| 27 | [Walkie Talkie](#walkie-talkie) | LR2021 + audio |
+| 27 | [Walkie Talkie](#walkie-talkie) | LoRa radio + audio |
 | 28 | [wM-Bus](#wm-bus) | microSD (an external app); a radio with wM-Bus |
 | 29 | [Sensors](#sensors) | microSD (an external app); a radio with level runs |
 | 30 | [Cell Scanner](#cell-scanner) | microSD (an external app); V1 |
@@ -955,7 +955,8 @@ Twelve reference sheets for radio, hardware and the field, as an external app.
 ![Walkie Talkie in landscape](../images/apps/walkie-landscape.png)
 
 Push-to-talk voice on the licence-free PMR446 band, compatible with ordinary
-analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
+analogue walkie-talkies. Verified on V1 with either radio, against
+analogue walkie-talkies.
 
 **What it does**
 - 16 channels (446.00625–446.09375 MHz), CTCSS (38 tones), a squelch with a
@@ -965,10 +966,11 @@ analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
 **What it does not do**
 - Scan, VOX, DCS codes (no independently verified vectors), digital dPMR
   channels.
-- Hear or send Meshtastic while open: the LR2021 is lent.
+- Hear or send Meshtastic while open: the LoRa radio is lent.
+- On an SX1262, sound as clean as on an LR2021 when receiving.
 
-**Needs** an LR2021 and the audio path (`present`). V1 with an LR2021, V2 and
-AIR; V2/AIR radio and audio paths are built, with hardware checks owed.
+**Needs** the LoRa radio and the audio path (`present`). V1 with either chip, V2
+and AIR; V2/AIR radio and audio paths are built, with hardware checks owed.
 **An external app**: installed from its own release onto the microSD
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [K](../ROADMAP.md#k--keyboard-accessory-radios) · **Design**

@@ -1,6 +1,6 @@
 set(BOARD_REQUIRES
     lvgl__lvgl esp_lcd lilygo_device_driver espressif__esp_video
-    esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes app_update radio_bus)
+    esp_driver_gptimer esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes app_update radio_bus)
 set(BOARD_SRCS "board.cpp" "board_nfc.cpp" "board_walkie.cpp" "board_lora_adsb.cpp" "board_lora_air.cpp"
                "board_radio.cpp" "board_radio_calc.c")
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_v2$")
@@ -25,12 +25,14 @@ list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp" "board_lora_iq.cp
 list(APPEND BOARD_REQUIRES flipper_subghz rfscan_acc spec_acc)
 # ADS-B on V1's SX1262: antirez/sx1262-adsb's radio program and decoder,
 # vendored verbatim, with the measured filter responses it fits against
-# (board_sx1262_adsb.cpp); and its Sub-GHz receiver (board_sx1262_ook.cpp). Only V1 can carry an SX1262, so only V1 builds it:
+# (board_sx1262_adsb.cpp); its Sub-GHz receiver (board_sx1262_ook.cpp) and the
+# walkie's radio (board_sx1262_fm.cpp). Only V1 can carry an SX1262, so only V1 builds it:
 # V2 and the AIR compile none of it.
 if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     set(SX_ADSB "${CMAKE_CURRENT_LIST_DIR}/../../libraries/sx1262-adsb")
     include("${SX_ADSB}/models/assets.cmake")
-    list(APPEND BOARD_SRCS "board_sx1262_adsb.cpp" "board_sx1262_ook.cpp" "${SX_ADSB}/main/radio.c" "${SX_ADSB}/main/sampler.c"
+    list(APPEND BOARD_SRCS "board_sx1262_adsb.cpp" "board_sx1262_ook.cpp" "board_sx1262_fm.cpp"
+                           "board_sx1262_spi.cpp" "sx1262_fm_dsp.c" "sx1262_paced.c" "${SX_ADSB}/main/radio.c" "${SX_ADSB}/main/sampler.c"
                            "${SX_ADSB}/main/decoder.c" "${assets}")
     set(BOARD_LDFRAGMENTS "sx1262_adsb_extram.lf")
 endif()

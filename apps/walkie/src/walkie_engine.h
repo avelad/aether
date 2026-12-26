@@ -1,11 +1,12 @@
 /*
  * Walkie talkie signal chain: PMR446 channels, CTCSS, FM demodulation and the
- * 1-bit FSK modulator the LR2021 transmits. Pure C, no radio and no RTOS, so
+ * 1-bit FSK modulator the board transmits. Pure C, no radio and no RTOS, so
  * the host tests can drive it with synthesised signals.
  *
  * RX: 125 kS/s int16 I,Q (board_lora_iq) -> 16 kHz mono int16 voice, or
- *     the LR2021's own discriminator output (components/board/pram/fm_rx.h,
- *     15.625 kS/s) -> the same voice.
+ *     the board's own discriminator output at 15.625 kS/s (the LR2021's CPU,
+ *     components/board/pram/fm_rx.h, or V1's SX1262, board_sx1262_fm.cpp) ->
+ *     the same voice.
  * TX: 16 kHz mono int16 voice -> packed bits at 100 kbps, 2.5 kHz deviation.
  *
  * See docs/apps/WALKIE.md §3 and §4.
@@ -93,8 +94,8 @@ void walkie_rx_init(walkie_rx_t *rx);
  * pairs * 16 / 125 + 2 voice samples to `out`; returns how many. */
 size_t walkie_rx_process(walkie_rx_t *rx, const int16_t *iq, size_t pairs, int16_t *out, size_t out_max);
 
-/* The LR2021's discriminator output at 15.625 kS/s, 65536 per turn per
- * 31.25 kS/s sample (fm_rx.h): the same voice chain from there on. Writes up
+/* The board's discriminator output at 15.625 kS/s, 65536 per turn per
+ * 31.25 kS/s sample (BOARD_WALKIE_RX_FM16): the same voice chain from there on. Writes up
  * to n * 16 / 15.625 + 2 voice samples to `out`; returns how many. */
 size_t walkie_rx_process_fm(walkie_rx_t *rx, const int16_t *disc, size_t n, int16_t *out, size_t out_max);
 
@@ -128,7 +129,7 @@ typedef struct {
     float cur, prev, phase;
     float s1, s2, y;
 
-    double tone_phase, tone_step;
+    float tone_phase, tone_step;        /* radians, a voice sample */
     float tone_amp;
 
     uint32_t underruns;

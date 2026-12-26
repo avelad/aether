@@ -1,5 +1,5 @@
 /*
- * Walkie Talkie — PMR446 on the LR2021, talking to ordinary analogue
+ * Walkie Talkie — PMR446 on the LoRa radio, talking to ordinary analogue
  * hand-helds (docs/apps/WALKIE.md). An external app: it is built from
  * apps/walkie/ and loaded from the microSD (docs/apps/EXTERNAL-APPS.md).
  *
@@ -308,7 +308,7 @@ static void radio_start(void)
         return;
     }
     /* Claimed first, so a background holder (ADS-B) is already giving the
-     * LR2021 back when the receiver asks for it (os_svc.h). */
+     * radio back when the receiver asks for it (os_svc.h). */
     os_chip_claim(OS_CHIP_LORA, "walkie", false);
     s_radio_on = walkie_radio_open(&s_cfg);
 }

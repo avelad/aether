@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-/* An LR2021 and an Aether audio path: V1's TFT SKU. */
+/* An LR2021, or V1's SX1262, and an Aether audio path. */
 bool board_walkie_available(void);
 
 /* Meshtastic's frames are not heard while the app holds the radio. */

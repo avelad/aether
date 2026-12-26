@@ -1,5 +1,5 @@
 /*
- * Lending Meshtastic's LR2021 to another job -- private to the board component.
+ * Lending Meshtastic's radio to another job -- private to the board component.
  *
  * board.cpp owns the LoRa radio's state (its lock, Meshtastic's configuration,
  * whether a transmit is in flight); these are the only ways another file of
@@ -8,9 +8,9 @@
  * it was asked (board.h, "the LoRa radio as a swept receiver"), and giving it
  * back recalibrates at Meshtastic's carrier and applies its configuration.
  *
- * Every board can carry an LR2021 (V1's TFT SKU, V2, AIR); where none came up
- * the take fails -- except the background take, which V1's SX1262 also lends
- * to its one borrower, the ADS-B receiver (board_sx1262_adsb.cpp).
+ * Every board can carry an LR2021 (V1's TFT SKU, V2, AIR). V1's SX1262 is lent
+ * the same way, to its own receivers: ADS-B (board_sx1262_adsb.cpp), OOK
+ * (board_sx1262_ook.cpp) and the walkie's FM (board_sx1262_fm.cpp).
  */
 #pragma once
 
@@ -24,7 +24,7 @@ class Sx126x;
 
 /* Waits for a transmit in flight to finish, then takes the radio and wakes it.
  * A background borrower holding it is asked to yield and waited for (up to two
- * seconds). False when there is no LR2021, another foreground job holds it, or
+ * seconds). False when there is no radio, another foreground job holds it, or
  * *cancel turned true while waiting. Never from the LVGL task: it can wait a
  * frame's airtime. */
 bool board_lora_lend_take(volatile bool *cancel);
@@ -49,5 +49,5 @@ usp_cpp_bus_driver::Lr20xx *board_lora_lend_chip(void);
 bool board_lora_lend_fsk_locked(uint32_t first_hz, uint32_t rbw_hz);
 float board_lora_lend_rssi_locked(uint32_t hz, uint16_t dwell_us);
 
-/* V1's SX1262, for its borrower; nullptr where the radio is not one. */
+/* V1's SX1262, for its borrowers; nullptr where the radio is not one. */
 usp_cpp_bus_driver::Sx126x *board_lora_lend_sx1262(void);

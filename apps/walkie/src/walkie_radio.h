@@ -1,5 +1,5 @@
 /*
- * The walkie talkie's radio side: everything between the LR2021 and the
+ * The walkie talkie's radio side: everything between the LoRa radio and the
  * speaker/microphone, with no LVGL in it. walkie.c reads state through
  * walkie_radio_status() from an lv_timer and owns no task of its own.
  *
@@ -36,7 +36,7 @@ typedef struct {
 } walkie_cfg_t;
 
 typedef struct {
-    bool radio_ok;    /* the LR2021 is ours and streaming               */
+    bool radio_ok;    /* the LoRa radio is ours and streaming           */
     bool open;        /* squelch open                                   */
     bool audible;     /* open AND the code matches: the speaker is on   */
     bool mesh_paused;
