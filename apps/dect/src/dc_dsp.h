@@ -1,0 +1,38 @@
+/*
+ * Signal processing for the DECT receiver: complex samples, a
+ * transform and nothing else. Buffers belong to the caller.
+ */
+#pragma once
+#include <math.h>
+#include <stdint.h>
+
+#define DC_PI 3.14159265358979f
+
+typedef struct {
+    float re, im;
+} cf;
+
+static inline cf mul(cf a, cf b)
+{
+    return (cf){a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re};
+}
+/* a times the conjugate of b */
+static inline cf mulc(cf a, cf b)
+{
+    return (cf){a.re * b.re + a.im * b.im, a.im * b.re - a.re * b.im};
+}
+static inline float mag2(cf a)
+{
+    return a.re * a.re + a.im * a.im;
+}
+/* exp(2 pi i t), t in turns: the whole ones are taken out before going to
+ * single precision, which the P4 does in hardware. */
+static inline cf turn(double t)
+{
+    const float f = (float)(t - (double)(int64_t)t) * 2 * DC_PI;
+    return (cf){cosf(f), sinf(f)};
+}
+
+#define DC_FFT_MAX 16384
+/* In place; n a power of two up to DC_FFT_MAX. */
+void dc_fft(cf *x, int n);

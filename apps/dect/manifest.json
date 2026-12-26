@@ -1,0 +1,26 @@
+{
+  "id": "dect",
+  "version": "0.1.0",
+  "api": "1.6",
+  "name": {
+    "en": "DECT Scanner",
+    "es": "Escáner DECT",
+    "fr": "Scanner DECT",
+    "de": "DECT-Scanner",
+    "it": "Scanner DECT",
+    "pt": "Scanner DECT"
+  },
+  "description": {
+    "en": "The bases of cordless phones around you: their identity, their channel, how strong they come in and what they announce.",
+    "es": "Las bases de teléfonos inalámbricos que te rodean: su identidad, su canal, con qué fuerza llegan y lo que anuncian.",
+    "fr": "Les bases de téléphones sans fil autour de vous : leur identité, leur canal, leur signal et ce qu'elles annoncent.",
+    "de": "Die Basen schnurloser Telefone um Sie herum: ihre Kennung, ihr Kanal, ihr Signal und was sie ankündigen.",
+    "it": "Le basi dei telefoni cordless intorno a te: la loro identità, il canale, il segnale e cosa annunciano.",
+    "pt": "As bases de telefones sem fios à sua volta: a identidade, o canal, o sinal e o que anunciam."
+  },
+  "color": "#1d9e75",
+  "category": "radio",
+  "requires": [
+    "iq"
+  ]
+}

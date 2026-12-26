@@ -351,6 +351,19 @@ for t in code frames noise messages new old takeoff several session slow link ro
 done
 for p in $drones_pids; do wait "$p"; done
 
+# The DECT Scanner's receiver against invented bases: a transmitter written
+# from the standard, on a co-processor with virtual time.
+DC=apps/dect/src
+cc -std=gnu11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined -fno-sanitize-recover=all \
+   -I test/host -I test/host/cells_stubs -I components/os_rf/include -I components/os_appload/include -I $DC \
+   test/host/test_dect.c test/host/dect_air.c $DC/dc_rx.c $DC/dc_dsp.c $DC/dc_msg.c \
+   $DC/dc_track.c $DC/dc_book.c -o /tmp/aether_dect_test -lm
+dect_pids=
+for t in frames noise messages track book search follow closer session; do
+   /tmp/aether_dect_test $t & dect_pids="$dect_pids $!"
+done
+for p in $dect_pids; do wait "$p"; done
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \

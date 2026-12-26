@@ -58,6 +58,7 @@ Documents about one app each live in [`apps/`](apps/README.md).
 - [Espectro](apps/ESPECTRO.md) — 2.4 GHz and sub-GHz occupancy on the accessory's radios or the LR2021.
 - [Walkie Talkie](apps/WALKIE.md) — PMR446 voice on the LoRa radio.
 - [FM radio](apps/FM.md) — broadcast FM on the LR2021: the radio's stream, the demodulator, RDS.
+- [DECT Scanner](apps/DECT.md) — the bases of cordless phones on the co-processor's receiver: what they announce, and following one by its signal.
 - [Infrared](apps/INFRARED.md) — the AIR's IR transmitter and receiver, with Flipper's codecs.
 - [Network](apps/NETWORK.md) — IPv4 tools, DNS/mDNS/NetBIOS names, SSDP devices, and simulator tests.
 - [Updates](apps/UPDATES.md) — firmware for both chips from the microSD or the Internet, and rollback.
