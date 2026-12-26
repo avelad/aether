@@ -200,9 +200,22 @@ static void test_library(void)
     CHECK(!lr2021_iq_dev_open(&dev, &bus, NULL, &rx));
 
     /* The range the screens offer: LF below 1.5 GHz, HF from there to
-     * 2.74 GHz; 100 MHz with IMG_CAL reported and let through. */
+     * 2.74 GHz. */
     rx = rx_for(100000000u);
-    CHECK(!lr2021_iq_dev_configure(&dev, &rx) && sim.path == 0 && dev.errors == LR2021_IQ_ERR_IMG_CAL);
+    CHECK(!lr2021_iq_dev_configure(&dev, &rx) && sim.path == 0 && !dev.errors && sim.freq == 100000000u);
+
+    /* Below 100 MHz the ROM is left at 100 and the word moves the synthesizer
+     * at receive. The word is MHz x 2^20 (lr2021-sdr, research/below-100mhz):
+     * 85 x 1048576, and nothing from 100 MHz up. */
+    CHECK(lr2021_iq_low_word(85000000u) == 89128960u && !lr2021_iq_low_word(100000000u));
+    rx = rx_for(85000000u);
+    CHECK(!lr2021_iq_dev_configure(&dev, &rx) && sim.path == 0 && !dev.errors && sim.rom_freq == 100000000u);
+    CHECK(!dev.hal.receive(dev.hal.context) && sim.freq == 85000000u);
+    CHECK(!dev.hal.standby(dev.hal.context));
+    /* A synthesizer that does not follow is an error, not a receiver. */
+    sim.no_low_lock = true;
+    CHECK(!lr2021_iq_dev_configure(&dev, &rx) && dev.hal.receive(dev.hal.context) == LR2021_IQ_DATA);
+    sim.no_low_lock = false;
     rx = rx_for(1499000000u);
     CHECK(!lr2021_iq_dev_configure(&dev, &rx) && sim.path == 0);
     rx = rx_for(1500000000u);

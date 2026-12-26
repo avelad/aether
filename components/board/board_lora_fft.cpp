@@ -35,6 +35,7 @@
 
 #include "board_lora_iq.h"
 #include "board_lora_lend.h"
+#include "board_lora_low.h"
 #include "board_lora_pram.h"
 #include "radio_bus.h"
 #include "esp_heap_caps.h"
@@ -102,10 +103,6 @@ static size_t pram_len(void)
 {
     return (size_t)(pram_bin_end - pram_bin_start);
 }
-static bool pram_hello(void)
-{
-    return lr_pram_hello("LRC1");
-}
 static int pram_load(void)
 {
     return lr_pram_load(pram_bin_start, pram_len(), "LRC1");
@@ -140,17 +137,16 @@ static int capture_stop(void)
 }
 
 /* Receive set up at the centre, the program loaded, the chip in packet type
- * 0x0B (raw, which the program's capture needs) and out of receive. A loaded
- * program is reset away first: front-end calibration (0x0123) with it active
- * never returns and wedges the chip. */
+ * 0x0B (raw, which the program's capture needs) and out of receive. Always from
+ * a reset: front-end calibration (0x0123) with a program active never returns
+ * and wedges the chip, and the receive filter of the sweep before this one
+ * outlives the configuration -- after a 2.7 MHz one a carrier stood 30 kHz off
+ * and the FFTs came at half the rate. */
 static int full_tune_locked(uint32_t hz, uint32_t rate)
 {
     s_loaded = false;
     s_capturing = false;
-    int e = 0;
-    if (pram_hello()) {
-        e = board_lora_iq_reset_locked();
-    }
+    int e = board_lora_iq_reset_locked();
     if (!e) {
         e = board_lora_iq_configure_locked(hz, rate / 4, 0);
     }
@@ -164,6 +160,9 @@ static int full_tune_locked(uint32_t hz, uint32_t rate)
     }
     if (!e) {
         e = put(0x0207, &raw, 1);
+    }
+    if (!e && !lr_low_word_put(ctx(), hz)) {
+        e = LR2021_IQ_IO;
     }
     if (!e) {
         s_loaded = true;
@@ -184,10 +183,14 @@ static int full_tune_locked(uint32_t hz, uint32_t rate)
  * (425 ms) and come back empty, 8 times in 12 from 125 to 250 kS/s. */
 static int quick_tune_locked(uint32_t hz)
 {
-    const uint8_t freq[4] = {(uint8_t)(hz >> 24), (uint8_t)(hz >> 16), (uint8_t)(hz >> 8), (uint8_t)hz};
+    const uint32_t rom = lr_low_rom_hz(hz);
+    const uint8_t freq[4] = {(uint8_t)(rom >> 24), (uint8_t)(rom >> 16), (uint8_t)(rom >> 8), (uint8_t)rom};
     int e = capture_stop();
     if (!e) {
         e = put(0x0200, freq, 4);
+    }
+    if (!e && !lr_low_word_put(ctx(), hz)) {
+        e = LR2021_IQ_IO;
     }
     if (e) {
         s_loaded = false;
@@ -246,6 +249,28 @@ static int frame(uint8_t *out)
     return e;
 }
 
+/* Below 100 MHz the frequency is a request (board_lora_low.h), and the lock
+ * shows only in receive: one frame, which leaves the next capture running, then
+ * the bit. A chip that did not follow is reset, so that its frames fail and the
+ * task tries again rather than drawing another frequency's window. */
+static int check_low_locked(uint32_t hz)
+{
+    static uint8_t scrap[kBins];
+    if (!lr2021_iq_low_word(hz)) {
+        return 0;
+    }
+    int e = frame(scrap);
+    if (!e && !lr_low_locked(ctx(), hz)) {
+        e = LR2021_IQ_DATA;
+    }
+    if (e) {
+        s_loaded = false;
+        s_capturing = false;
+        board_lora_iq_reset_locked();
+    }
+    return e;
+}
+
 /* --- the task --------------------------------------------------------------- */
 
 static void publish_row(const uint8_t *row, const uint8_t *avg, uint16_t fps_x10)
@@ -286,6 +311,9 @@ static void fft_task(void *)
             const uint32_t rate = s_want_rate;
             radio_bus_lock();
             int e = tune_locked(hz, rate);
+            if (!e) {
+                e = check_low_locked(hz);
+            }
             radio_bus_unlock();
             xSemaphoreTake(s_mx, portMAX_DELAY);
             s_cur_hz = hz;

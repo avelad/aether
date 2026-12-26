@@ -46,7 +46,7 @@
  * ALWAYS ON HOME: every board carries a LoRa chip that sweeps -- an LR2021,
  * or V1's SX1262 -- so the app has no hardware gate. Which bands are on offer
  * follows the hardware (sg_bands): the keyboard gives the nRF24's 2.4 GHz and
- * the CC1101's bands, the LR2021 2.4 GHz in dBm, 100-1500 MHz unbroken and
+ * the CC1101's bands, the LR2021 2.4 GHz in dBm, 87.5-1500 MHz unbroken and
  * 1.5-2.74 GHz, the SX1262 100-1100 MHz -- and either chip every sub-GHz band
  * when there is no keyboard.
  */

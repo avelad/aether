@@ -2,7 +2,7 @@
 
 `lr2021_iq`, `lr2021_iq_dev`, `lr2021_iq_tx` and `lr2021_sim` (`src/*.c`,
 `include/*.h`) from [lr2021-sdr](https://github.com/SAMS0N1TE/lr2021-sdr) at
-commit `4812359da3ddc73a5b25339eeae914c2393ba773`, unmodified. MIT (`LICENSE`), copyright SAMS0N1TE; the
+commit `d4337f2ae543677f6250a116b9d71c3b2bfc3144`, unmodified. MIT (`LICENSE`), copyright SAMS0N1TE; the
 notice stays with these files. `lr2021_sim` is built into the host tests only.
 
 `pram/` is lr2021-sdr's `third_party/lr2021-re/firmware/pram` at the same

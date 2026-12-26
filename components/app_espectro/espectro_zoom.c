@@ -47,7 +47,7 @@ static const char *T(int id)
 #define GAP_Y   4
 #define HOLD_S  3
 #define LINE_HD 12          /* a peak is 6 dB over the floor, in half-dB */
-#define LO_HZ   104000000u  /* the LR2021 refuses its receive setup at 100 MHz (V1) */
+#define LO_HZ   85000000u   /* the synthesizer locks from 84.3 (V1) */
 #define HI_HZ   2740000000u
 
 static const uint32_t RATES[2] = {250000, 125000};

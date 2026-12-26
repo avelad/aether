@@ -2,7 +2,7 @@
  * The LR2021 as a sampled receiver -- private to the board component.
  *
  * Raw baseband from the chip's RX FIFO (lr2021-sdr's ROM 1.24 path, vendored in
- * libraries/lr2021-iq), 125,000 complex samples a second from 104 MHz to
+ * libraries/lr2021-iq), 125,000 complex samples a second from 85 MHz to
  * 2.74 GHz (measured on V1), handed to `sink` in blocks as interleaved little-endian int16 I, Q. What the walkie
  * demodulates, and what the Sub-GHz backend slices OOK from when the chip's own
  * slicer (board_lora_subghz.h) does not start. docs/apps/SUBGHZ.md §8 has the

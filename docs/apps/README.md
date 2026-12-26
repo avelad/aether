@@ -866,7 +866,7 @@ bands, from its CC1101 — or, on boards with an LR2021, from that chip.
   maximum and the learned
   floor, in bars or a waterfall.
 - **On the LR2021** (V1 TFT SKU, V2, AIR): 2.4 GHz occupancy like the nRF24's
-  (a channel is busy above a −64, −72 or −80 dBm threshold), 2.4 GHz in dBm, an unbroken 100–1500 MHz
+  (a channel is busy above a −64, −72 or −80 dBm threshold), 2.4 GHz in dBm, an unbroken 87.5–1500 MHz
   panorama, 1.5–2.74 GHz, and — without the keyboard — the 315/433/868/915
   spans. Where the keyboard's radios can measure a band they do; borrowing the
   LR2021 pauses Meshtastic, and the telemetry says so.

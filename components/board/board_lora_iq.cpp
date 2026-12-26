@@ -31,7 +31,8 @@
  * - The receive configuration is the library's own (lr2021_iq_configure): LoRa
  *   SF7 at 31.25 kHz, which makes the routed source 125 kS/s, on the LF path
  *   below 1.5 GHz and the HF path above: measured clean on V1 from 104 MHz to
- *   2.74 GHz. At 100 MHz that board's chip refuses the configuration.
+ *   2.74 GHz, and from 85 MHz with the synthesizer's word written by hand
+ *   (board_lora_low.h).
  */
 #include "board_lora_iq.h"
 
@@ -41,6 +42,7 @@
 
 #include "board.h"
 #include "board_lora_lend.h"
+#include "board_lora_low.h"
 #include "board_lora_subghz.h"
 #include "lora_fsk_iq.h"
 #include "lora_iq_params.h"
@@ -286,8 +288,16 @@ static int h_standby(void *c)
 static int h_receive(void *c)
 {
     const uint8_t a[3] = {255, 255, 255};
-    s_prof.receiving = true;
-    return h_write(c, 0x020C, a, 3);
+    if (!lr_low_word_put(ctx(), s_prof.frequency_hz)) {
+        return LR2021_IQ_IO;
+    }
+    const int e = h_write(c, 0x020C, a, 3);
+    if (!e && !lr_low_locked(ctx(), s_prof.frequency_hz)) {
+        h_standby(c);
+        return LR2021_IQ_DATA;
+    }
+    s_prof.receiving = !e;
+    return e;
 }
 
 static int h_clear_fifo(void *c)
@@ -415,9 +425,10 @@ static const lr2021_iq_hal HAL = {
  * `bw_hz`, which makes the routed source four times that -- the stream uses
  * 31.25 kHz, 125 kS/s -- the path the frequency selects, and the gain step
  * (0 = the AGC). The stream fixes it: the samples are after the AGC, and
- * with it a carrier stood 15 dB over the floor instead of 37 (V1). The library
- * lets an IMG_CAL error through (lr2021-sdr received with it near 100 MHz);
- * any other error, or a refused command, fails the configuration. */
+ * with it a carrier stood 15 dB over the floor instead of 37 (V1). Below
+ * 100 MHz the library leaves the chip at 100 and h_receive() does the rest.
+ * The library lets an IMG_CAL error through; any other error, or a refused
+ * command, fails the configuration. */
 static int configure(uint32_t hz, uint32_t bw_hz, uint8_t gain_step)
 {
     lr2021_iq_rx rx = {};
@@ -492,15 +503,34 @@ static void core1_owned(bool owned)
     }
 }
 
+/* The SPI device, asked for on every loan: LILYGO's driver removes it when the
+ * radio sleeps and adds a new one when it wakes, so there is none before a loan
+ * from a sleeping radio, and the handle of the last loan may be gone. */
+static bool device(void)
+{
+    auto *lr = static_cast<usp_cpp_bus_driver::LrContext *>(const_cast<void *>(ctx()));
+    s_dev = lr && lr->bus ? static_cast<cpp_bus_driver::HardwareSpi *>(lr->bus.get())->*get(SpiDeviceOf()) : nullptr;
+    return s_dev;
+}
+
 static void iq_task(void *)
 {
-    if (!board_lora_lend_take(&s_stop)) {
+    bool lent = board_lora_lend_take(&s_stop);
+    if (lent && !device()) {
+        board_lora_lend_give();
+        lent = false;
+    }
+    if (!lent) {
         ESP_LOGW(TAG, "the LR2021 could not be borrowed");
         s_task = NULL;
         vTaskDelete(NULL);
         return;
     }
     core1_owned(true);
+    /* What a sweep left set, its receive filter above all, outlives configure(). */
+    radio_bus_lock();
+    h_reset(nullptr);
+    radio_bus_unlock();
 
     while (!s_stop) {
         radio_bus_lock();
@@ -565,13 +595,6 @@ int board_lora_iq_reset_locked(void)
 /* The SPI device behind LILYGO's driver, and the buffers the fast path uses. */
 static bool buffers(void)
 {
-    if (!s_dev) {
-        auto *lr = static_cast<usp_cpp_bus_driver::LrContext *>(const_cast<void *>(ctx()));
-        if (!lr || !lr->bus) {
-            return false;
-        }
-        s_dev = static_cast<cpp_bus_driver::HardwareSpi *>(lr->bus.get())->*get(SpiDeviceOf());
-    }
     if (!s_tx) {
         s_tx = (uint8_t *)heap_caps_malloc(kXferBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     }
@@ -581,7 +604,7 @@ static bool buffers(void)
     if (!s_staging) {
         s_staging = (uint8_t *)heap_caps_malloc(kCheckBytes + kFifoRead, MALLOC_CAP_SPIRAM);
     }
-    return s_dev && s_tx && s_rx && s_staging;
+    return s_tx && s_rx && s_staging;
 }
 
 bool board_lora_iq_start(uint32_t frequency_hz, board_lora_iq_sink sink_fn, void *sink_ctx)
@@ -831,7 +854,10 @@ static void fsk_task(void *arg)
 {
     auto *job = static_cast<FskJob *>(arg);
     job->ok = false;
-    if (board_lora_lend_take(nullptr)) {
+    const bool lent = board_lora_lend_take(nullptr);
+    if (lent && !device()) {
+        board_lora_lend_give();
+    } else if (lent) {
         core1_owned(true);
 
         radio_bus_lock();

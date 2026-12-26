@@ -9,6 +9,7 @@
  */
 #include "radio_bus.h"
 #include "board_lora_lend.h"
+#include "board_lora_low.h"
 #include "board.h"
 #include "board_battery_axp517.h"
 
@@ -6058,7 +6059,7 @@ static bool ls_setup_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t first_hz, ui
         m.bw = LR20XX_RADIO_FSK_COMMON_RX_BW_3_076_000_HZ;
     }
     const lr20xx_radio_common_front_end_calibration_value_t cal = {
-        hf ? LR20XX_RADIO_COMMON_RX_PATH_HF : LR20XX_RADIO_COMMON_RX_PATH_LF, first_hz};
+        hf ? LR20XX_RADIO_COMMON_RX_PATH_HF : LR20XX_RADIO_COMMON_RX_PATH_LF, lr_low_cal_hz(first_hz)};
     return r.Invoke(lr20xx_system_set_dio_irq_cfg, LR20XX_SYSTEM_DIO_11, LR20XX_SYSTEM_IRQ_NONE) ==
                LR20XX_STATUS_OK &&
            r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC) == LR20XX_STATUS_OK &&
@@ -6073,10 +6074,14 @@ static bool ls_setup_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t first_hz, ui
 static float ls_step_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, uint16_t dwell_us)
 {
     if (r.Invoke(lr20xx_system_set_standby_mode, LR20XX_SYSTEM_STANDBY_MODE_XOSC) != LR20XX_STATUS_OK ||
-        r.Invoke(lr20xx_radio_common_set_rf_freq, hz) != LR20XX_STATUS_OK ||
+        r.Invoke(lr20xx_radio_common_set_rf_freq, lr_low_rom_hz(hz)) != LR20XX_STATUS_OK ||
+        !lr_low_word_put(r.context(), hz) ||
         r.Invoke(lr20xx_radio_common_set_rx_with_timeout_in_rtc_step, (uint32_t)0xFFFFFF) !=
             LR20XX_STATUS_OK) {
         return SPEC_NONE;
+    }
+    if (!lr_low_locked(r.context(), hz)) {
+        return SPEC_NONE; /* receiving somewhere else: a hole, not a level */
     }
     esp_rom_delay_us(dwell_us);
     for (int k = 0; k <= LS_RETRIES; k++) {

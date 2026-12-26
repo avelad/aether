@@ -355,7 +355,7 @@ static void espectro_sx1262_story(void)
     step("open the band sheet", click_text("433 MHz"));
     settle(20);
     step("with the keyboard the SX1262's sweep stands beside its panorama",
-        says("100–1100 MHz") && says("Panorama") && !says("100–1500 MHz"));
+        says("100–1100 MHz") && says("Panorama") && !says("87.5–1500 MHz"));
     espectro_shot(1, "sx1262-both-bands");
     os_modal_close();
     os_app_open("launcher");
@@ -421,10 +421,10 @@ static void espectro_lr2021_story(void)
             espectro_sweep_is(2400000000u, 2525000000u, 126));
     step("open the band sheet", click_text("2,4 GHz"));
     settle(20);
-    step("no keyboard: its panorama is not offered", !says("100–1500 MHz") && says("1,5–2,74 GHz"));
+    step("no keyboard: its panorama is not offered", !says("87.5–1500 MHz") && says("1,5–2,74 GHz"));
     step("select the LR2021 panorama", click_text("Panorama"));
     settle(80);
-    step("100-1500 MHz in one run of 2.5 MHz", espectro_sweep_is(100000000u, 1500000000u, 561));
+    step("87.5-1500 MHz in one run of 2.5 MHz", espectro_sweep_is(87500000u, 1500000000u, 566));
     espectro_shot(1, "lr2021-panorama");
     step("open the band sheet", click_text("Panorama"));
     settle(20);
@@ -534,7 +534,7 @@ static void espectro_lr2021_story(void)
     step("open the band sheet", click_text("433 MHz"));
     settle(20);
     step("both: the LR2021's views stand beside the keyboard's",
-        says("2,4 GHz · dBm") && says("100–1500 MHz") && says("Panorama"));
+        says("2,4 GHz · dBm") && says("87.5–1500 MHz") && says("Panorama"));
     espectro_shot(1, "both-bands");
     step("select the nRF24's 2.4 GHz", click_text("2,4 GHz"));
     settle(80);
