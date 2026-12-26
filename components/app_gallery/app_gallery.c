@@ -17,7 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "lvgl_private.h"
+#include "lvgl.h"
 #include "os_codeinfo.h"
 #include "os_core.h"
 #include "os_dirwalk.h"

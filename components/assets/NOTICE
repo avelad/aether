@@ -19,9 +19,16 @@ LICENSE-material-symbols, from https://github.com/google/material-design-icons.
 
 DejaVu Sans  —  aether_keys_28.c, aether_keys_18.c
 --------------------------------------------------
-Vendored by LVGL, with its licence at
-managed_components/lvgl__lvgl/scripts/built_in_font/font_license/DejaVuSans/.
-Free and GPL-compatible.
+Also the reply arrow in aether_font_16/20/26/32.c. Source at
+fonts/DejaVuSans.ttf, as LVGL's repository carries it, with its licence in
+fonts/DejaVuSans-LICENSE.txt. Free and GPL-compatible.
+
+
+Font Awesome 5 Free  —  the LV_SYMBOL_* glyphs in aether_font_16/20/26/32.c
+---------------------------------------------------------------------------
+Copyright Fonticons, Inc. Source at fonts/FontAwesome5-Solid+Brands+Regular.woff,
+as LVGL's repository carries it. Fonts under the SIL OFL 1.1, icons under
+CC BY 4.0 — full text in fonts/FontAwesome5-LICENSE.txt.
 
 
 Resolved: the UI text font was proprietary

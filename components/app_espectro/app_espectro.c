@@ -1061,7 +1061,6 @@ static lv_obj_t *seg_make(lv_obj_t *parent)
     lv_obj_set_style_pad_column(seg, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(seg, false);
     lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
-    lv_obj_refresh_ext_draw_size(seg);
     return seg;
 }
 
@@ -1707,7 +1706,6 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_scrollable(acts, false);
     lv_obj_set_flex_flow(acts, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(acts, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_refresh_ext_draw_size(acts);
 
     s_nets_chip = NULL;
     if (s_wide && (s_band == ESP_BAND_24 || s_band == ESP_BAND_LR24)) {

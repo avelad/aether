@@ -1,6 +1,6 @@
 /*
- * Calculator keypad faces, subset from DejaVu Sans — free/GPL-compatible, and
- * already vendored by LVGL together with its licence. Separate from the UI text
+ * Calculator keypad faces, subset from DejaVu Sans — free/GPL-compatible,
+ * checked in under components/assets/fonts with its licence. Separate from the UI text
  * font because it carries maths glyphs — a root sign, subscripts — that are
  * keypad furniture and have no business in body text.
  *

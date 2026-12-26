@@ -8,7 +8,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "image_decode.h"
-#include "lvgl_private.h"
+#include "lvgl.h"
 #include "os_lock.h"
 #include "os_metrics.h"
 #include "os_notify.h"
