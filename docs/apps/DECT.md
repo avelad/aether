@@ -124,10 +124,10 @@ longer tells how strong a signal is; the fit is off by 1 dB (rms). The
 scale of the percentage comes from the same table: 1 % is the weakest base
 read, and 100 % what fills the converter at the least sensitive step.
 
-Walking towards a base with its screen open, the signal rises as it should: seen
-by a person, not logged.
+Checked by hand, not logged: walking towards a base with its screen open, the
+signal rises as it should; and the button that turns the Wi-Fi off works.
 
-**Owed:** turning the Wi-Fi off from the app, on the board.
+**Owed:** a run of the released package.
 
 ## 5. Tests
 
