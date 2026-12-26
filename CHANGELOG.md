@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.8.0](https://github.com/avelad/aether/compare/aether-v1.7.0...aether-v1.8.0) (2026-12-26)
+
+
+### Features
+
+* **cells:** receive 2G cells on the LR2021 ([#115](https://github.com/avelad/aether/issues/115)) ([3344c87](https://github.com/avelad/aether/commit/3344c8703e335cf926a300faff719c253a3d8ac1))
+* **dect:** add the DECT Scanner external app ([#113](https://github.com/avelad/aether/issues/113)) ([c232549](https://github.com/avelad/aether/commit/c23254907c51294071300ffc51faf1841abcff8c))
+* **drones:** warn of a possible drone by its video link ([#101](https://github.com/avelad/aether/issues/101)) ([c75941f](https://github.com/avelad/aether/commit/c75941f5152ee44307f827be629bf41af1add3c4))
+* **espectro:** receive from 85 MHz on the LR2021 ([#108](https://github.com/avelad/aether/issues/108)) ([8450f4f](https://github.com/avelad/aether/commit/8450f4fa60ebae0d0bfca409e0f62517602561e8))
+* **fm:** add the FM radio external app ([#111](https://github.com/avelad/aether/issues/111)) ([0edc23f](https://github.com/avelad/aether/commit/0edc23f35e3a4740cfeb1f68b2d1610bcdae7d88))
+* **sdk:** card apps can download a small text file ([#106](https://github.com/avelad/aether/issues/106)) ([1241527](https://github.com/avelad/aether/commit/124152749fafbfb0b7038d1f92be6e6e62fe2f97))
+* **sky:** add satellite passes ([#107](https://github.com/avelad/aether/issues/107)) ([d24bb1e](https://github.com/avelad/aether/commit/d24bb1e193ab7e362e3e0ed3f15bb6a8cfbb087a))
+* **sky:** add the sky external app ([#104](https://github.com/avelad/aether/issues/104)) ([ff2016a](https://github.com/avelad/aether/commit/ff2016a02c9e21d1e3387b45a4f27368618b65a9))
+* **walkie:** talk and listen on V1's SX1262 ([#109](https://github.com/avelad/aether/issues/109)) ([fa013a9](https://github.com/avelad/aether/commit/fa013a9b7c0d623343c5cd7e0c3c1eed1d79e180))
+
 ## [1.7.0](https://github.com/avelad/aether/compare/aether-v1.6.0...aether-v1.7.0) (2026-12-23)
 
 
