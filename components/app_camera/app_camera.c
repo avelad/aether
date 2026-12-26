@@ -279,6 +279,15 @@ static void capture_task(void *arg)
         const int rot = upright_turn();
 
         lock();
+        /* ASKED AGAIN UNDER THE LOCK. on_destroy() bumps the epoch and then
+         * frees both buffers under it, and this task is usually inside
+         * board_camera_get() at that moment. Filling them now would allocate
+         * them again, up to 2.8 MB, with nobody left to free them. */
+        if (s_epoch != mine) {
+            unlock();
+            board_camera_put(&f);
+            break;
+        }
         /* Read under the lock: ui_tick() writes these when the stage resizes. */
         const uint32_t out_w = s_out_w;
         const uint32_t out_h = s_out_h;
@@ -317,9 +326,9 @@ static void capture_task(void *arg)
 
 /* Written by the scan task, read by the UI timer, both under s_lock. The UI
  * never touches the scanner's working buffers and the scanner never touches an
- * LVGL object, which is what makes the teardown above safe: a task outliving
- * the screen can still finish its scan and publish into these, and the only
- * reader has already stopped looking. */
+ * LVGL object, which is what makes the teardown safe: a task outliving the
+ * screen can still finish its scan, and it checks its epoch under the lock
+ * before publishing into these. */
 EXT_RAM_BSS_ATTR static char s_code[CODES_MAX_TEXT];
 static bool s_have_code;
 static int s_misses;
@@ -399,6 +408,12 @@ static void scan_task(void *arg)
         int n = codes_scan_rgb565(buf, (int)w, (int)h, (int)w * 2, &r, 1);
 
         lock();
+        /* A scan that outlived its opening must not put its code on the next
+         * one's banner. */
+        if (s_epoch != mine) {
+            unlock();
+            break;
+        }
         if (n > 0) {
             memcpy(s_code, r.text, sizeof(s_code));
             s_code[sizeof(s_code) - 1] = '\0';
@@ -1057,9 +1072,11 @@ static void on_destroy(void)
     free(s_shot);
     s_shot = NULL;
 
-    /* Both tasks retire on the next turn of their loops. Nothing waits for them
-     * here: they touch only the buffers below, under the lock, and no LVGL
-     * object at all. */
+    /* Both tasks retire on their own and nothing waits for them here: they
+     * touch only the state below, under the lock, and no LVGL object at all.
+     * THE BUMP COMES BEFORE THE LOCK: each task checks its epoch after taking
+     * it, so whoever gets in after this block sees itself retired and leaves
+     * the freed buffers alone. */
     s_epoch++;
 
     lock();
