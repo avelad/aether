@@ -601,6 +601,9 @@ static void range_list(const uint8_t *b, int at, int width, int origin, uint16_t
 {
     int w[129] = {0};
     int count = 0;
+    if (width < 1 || width > 10) { /* 1024 channels at most */
+        return;
+    }
     for (int bits = width, level = 1; bits > 0 && at + bits <= 128; bits--, level *= 2) {
         for (int i = 0; i < level && at + bits <= 128 && count < 128; i++) {
             const int v = list_bits(b, &at, bits);

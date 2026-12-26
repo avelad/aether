@@ -79,7 +79,10 @@ static int next(uint32_t ms)
     const int64_t until = esp_timer_get_time() + ms * 1000LL;
     while (s_ses && !s_gone()) {
         const int64_t left = (until - esp_timer_get_time()) / 1000;
-        const uint32_t wait = left > 0 ? (uint32_t)(left < 100 ? left : 100) : 0;
+        uint32_t wait = 0;
+        if (left > 0) {
+            wait = left < 100 ? (uint32_t)left : 100;
+        }
         os_rf_rec_t r = {.size = sizeof r};
         if (!os_rf_read(s_ses, &r, s_rec, sizeof s_rec, wait)) {
             if (left <= 0) {
