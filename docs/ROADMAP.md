@@ -634,7 +634,7 @@ the requested scope.
 |---|---|---|
 | 2.4 GHz occupancy (nRF24L01) | ✅ | Wi-Fi channels and BLE advertising channels visible, hard edge at the ISM band top; 29.5 / 22.1 / 8.9 Hz sweep rates |
 | Sub-GHz power (CC1101) | ✅ on V1 | 315 / 433 / 868 / 915 spans and a 281–962 MHz panorama with a broken axis (3.7 sweeps/s); a T-Deck message shows at 869.55 MHz. **Owed:** a remote on 433.92, sensitivity at the panorama's edges |
-| LR2021 (no keyboard) | ✅ on V1 | 2.4 GHz in dBm (20 sweeps/s), 100–1500 MHz panorama (3.8/s), 1.5–2.74 GHz (4.3/s), fine spans 10.5–26.4/s; Meshtastic lent and given back; 55–75 ms LVGL frames viewing, 28 ms paused (ESPECTRO §8) |
+| LR2021 (no keyboard) | ✅ on V1 | 2.4 GHz in dBm (20 sweeps/s), 87.5–1500 MHz panorama (4.0/s), 1.5–2.74 GHz (4.3/s), fine spans 10.5–26.4/s; Meshtastic lent and given back; 55–75 ms LVGL frames viewing, 28 ms paused (ESPECTRO §8) |
 | SX1262 (V1 AMOLED SKU) | ✅ on V1 | 100–1100 MHz panorama in 2.5 MHz steps under a 467 kHz filter (7.0 sweeps/s, gaps between steps), fine spans 14.1–26.3/s; 100–1300 MHz locks; no 2.4 GHz, occupancy or zoom; Meshtastic lent (ESPECTRO §8.6). **Owed:** a sent frame seen after the give-back |
 | 2.4 GHz occupancy (LR2021) | ✅ on V1 | The nRF24's view from the LR2021's dBm: busy above −64 / −72 / −80 dBm, 126 channels at 17.2 sweeps/s; peak ~11 % at −80, 5.4–5.8 % at −64 (ESPECTRO §8.5) |
 | Wi-Fi layer | ✅ on V1 | The networks `svc_scan` holds, over every 2.4 GHz plot (occupancy on either radio, the LR2021's dBm) and in the telemetry; never by scanning |

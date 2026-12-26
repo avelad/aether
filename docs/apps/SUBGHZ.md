@@ -521,9 +521,9 @@ block is published. 1,020-byte reads are lr2021-sdr's figure on its own
 register-level SPI at 26.67 MHz; through this driver at 16 MHz they leave
 ~1.9 ms between passes against a FIFO that fills in 2 ms, and overflow. The
 backend reads 256 bytes with a level read in eight passes. The session ran
-clean at 104, 110, 120, 1,300, 2,600 and 2,740 MHz (HF path from 1.5 GHz);
-at 100 MHz the chip refuses the configuration on V1, so the I/Q path starts at
-104 MHz there.
+clean at 85, 95, 100, 104, 110, 120, 1,300, 2,600 and 2,740 MHz (HF path from
+1.5 GHz). Below 100 MHz the synthesizer's word is written by hand and its lock
+checked (ESPECTRO §8.1); a session that does not lock ends at once.
 
 **Live slicing works.** The 125 kS/s stream at priority 1 on core 1 (fast SPI
 path, gain fixed at G10) slices every block in the stream's own sink — power

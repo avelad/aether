@@ -28,7 +28,7 @@
  * THE LR2021 DRAWS ON THE SAME AXIS. It is Meshtastic's LoRa chip, not the
  * keyboard's, and it reads an RSSI in dBm per step too (board_lora_spectrum_*,
  * the same snapshot): so the same half draws it. It adds what the keyboard
- * cannot -- 100-1500 MHz in ONE segment on its LF path, 1.5-2.74 GHz on its HF
+ * cannot -- 87.5-1500 MHz in ONE segment on its LF path, 1.5-2.74 GHz on its HF
  * path (lr2021-sdr measured both well past the datasheet's 150-960 MHz and
  * 1.5-2.5 GHz, and so did V1, ESPECTRO §8.1) and 2.4 GHz in dBm rather than
  * the nRF24's one bit -- and, with no keyboard,
@@ -99,7 +99,7 @@ enum {
 /* The LR2021's filters are the nearest of its own at or above the CC1101's.
  * Its dwell is a floor: a step that has not settled reads again (board.cpp),
  * so too short a dwell costs time, never a wrong reading. 2.4 GHz is 101 steps
- * of 1 MHz under a 1.1 MHz filter; 100-1500 is 561 of 2.5 MHz and 1.5-2.74 GHz
+ * of 1 MHz under a 1.1 MHz filter; 87.5-1500 is 566 of 2.5 MHz and 1.5-2.74 GHz
  * 497 under 2.67 MHz, so the steps touch, nothing between them goes unheard,
  * and both fit BOARD_SPECTRUM_STEPS_MAX. */
 /* Not const: the SDR's row is filled in from its settings at each start
@@ -112,11 +112,11 @@ static band_t BANDS[ESP_BAND_COUNT] = {
     [ESP_BAND_PANORAMA] = {3, {{281000, 361000}, {378000, 481000}, {749000, 962000}}, 750, 0x00, 812, 200, 1,
         0, 0, 0},
     [ESP_BAND_LR24] = {1, {{2400000, 2500000}}, 1000, 0, 0, 0, 4, 1111, 100, MARKS_WIFI},
-    /* The LF path from 100 MHz, where the image calibration still holds
-     * (below it nothing reaches the samples), to 1.5 GHz, where the HF path
+    /* The LF path from 87.5 MHz, just above where the synthesizer locks under
+     * this filter (86.7 MHz on V1; a narrow one reaches 84.3), to 1.5 GHz, where the HF path
      * takes over; the HF path to 2.74 GHz, the last frequency its synthesiser
      * locks on (lr2021-sdr, research/rx-range-and-gain). */
-    [ESP_BAND_LRSUB] = {1, {{100000, 1500000}}, 2500, 0, 0, 0, 1, 2666, 100, MARKS_LF},
+    [ESP_BAND_LRSUB] = {1, {{87500, 1500000}}, 2500, 0, 0, 0, 1, 2666, 100, MARKS_LF},
     [ESP_BAND_LRHF] = {1, {{1500000, 2740000}}, 2500, 0, 0, 0, 1, 2666, 100, MARKS_HF},
     /* V1's SX1262: 100-1100 MHz, measured to lock and hear past its
      * datasheet's 150-960 (ESPECTRO §8.6). Its widest filter is 467 kHz, so
@@ -337,7 +337,7 @@ const char *sg_band_label(int band)
     case ESP_BAND_LR24:
         return T(T_BAND_24_DB);
     case ESP_BAND_LRSUB:
-        return kbd ? "100–1500 MHz" : T(T_PANORAMA);
+        return kbd ? "87.5–1500 MHz" : T(T_PANORAMA);
     case ESP_BAND_SXSUB:
         return kbd ? "100–1100 MHz" : T(T_PANORAMA);
     case ESP_BAND_LRHF:

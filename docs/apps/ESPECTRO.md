@@ -419,12 +419,29 @@ continuous RX → read.
   calibrated once at 300 MHz matched the same sweep recalibrated every 4 MHz
   within ~1 dB (880 MHz spur −75 against −74). A calibration costs 9.5 ms.
 - **Range**: past the datasheet's 150–960 MHz and 1.5–2.5 GHz, as
-  lr2021-sdr found (100–2740 MHz, LF input to at least 1480 MHz). On V1 the
-  100–1500 MHz band read the airband (117.5 MHz, −65 dBm) and LTE 800 (−44)
+  lr2021-sdr found (84–2740 MHz, LF input to at least 1480 MHz). On V1 the
+  panorama read the airband (117.5 MHz, −65 dBm) and LTE 800 (−44)
   on the LF path; the 1.5–2.74 GHz band read Wi-Fi bursts (−31) and the LTE
-  2600 downlink (2632.5 MHz, −63) on the HF path. One calibration at 100 MHz
-  left the 1.2–1.5 GHz floor where a calibration at 1.2 GHz put it (−115 to
-  −116 dBm median).
+  2600 downlink (2632.5 MHz, −63) on the HF path.
+- **Below 100 MHz the frequency is written by hand** (`board_lora_low.h`).
+  The ROM refuses SetRfFrequency there, so the sweep, the zoom and the I/Q
+  path ask it for 100 MHz and write the synthesizer's word (MHz × 2^20, at
+  0xF40144) just before SetRx, then read the lock bit (0xF40138, bit 31) while
+  receiving. A step that does not lock is a hole, not a level.
+- **The lowest frequency depends on the filter**: V1 locks from 84.3 MHz with
+  200 kHz, 84.9 with 888, 85.3 with 1111 and 1333, and 86.7 with 2666 kHz, with no
+  gap above any of them; lr2021-sdr's two boards lock from 83.7 and 84.7. So
+  the panorama starts at 87.5, a step whose filter reaches down to 86.2, and
+  the zoom and the I/Q path at 85.
+- **Broadcast stations prove the tuning**: FM demodulated on V1 at 97.7 MHz
+  carried its RDS name with all 228 blocks of 5 s correct, 92.2 MHz another
+  with 113 of 113, and the stereo pilot at 97.7 read 19 kHz − 0.04 Hz. Levels
+  there are low (−66 dBm at the strongest, most under −85): the input and the
+  antennas are made for 868 MHz.
+- **Front-end calibration is refused under 104 MHz**, so a band that starts
+  lower calibrates there. The calibration frequency made no difference to the
+  levels: at 18 frequencies from 101 to 1490 MHz, none, 104 and 868 MHz agreed
+  within ~2 dB. Its effect on image rejection is not measured.
 - Floor at 128 kHz: −105 to −125 dBm sub-GHz, −100 to −112 on the HF path.
 
 ### 8.2 Bands and who measures them
@@ -432,7 +449,7 @@ continuous RX → read.
 | Band | Range | Step | Filter | Steps | Sweeps/s (V1) |
 |---|---|---|---|---|---|
 | 2.4 GHz (dBm) | 2400–2500 MHz | 1 MHz | 1111 kHz | 101 | 20.0 |
-| Panorama 100–1500 | 100–1500 MHz, unbroken (LF path) | 2.5 MHz | 2666 kHz | 561 | 3.8 |
+| Panorama 87.5–1500 | 87.5–1500 MHz, unbroken (LF path) | 2.5 MHz | 2666 kHz | 566 | 4.0 |
 | 1.5–2.74 GHz | 1500–2740 MHz (HF path) | 2.5 MHz | 2666 kHz | 497 | 4.3 |
 | 315 MHz | 281–320 MHz | 200 kHz | 222 kHz | 196 | 10.4–10.6 |
 | 433 MHz | 433.050–434.775 | 25 kHz | 59 kHz | 70 | 26.5–26.8 |
@@ -459,8 +476,8 @@ not. So:
 | Hardware | Bands |
 |---|---|
 | Keyboard only | 2.4 GHz occupancy (nRF24), 315/433/868/915 and the panorama (CC1101) |
-| LR2021 only | 2.4 GHz occupancy (§8.5), *2.4 GHz · dBm*, 315/433/868/915, Panorama (100–1500) and 1.5–2.74 GHz, all LR2021 |
-| Both | the keyboard's, plus *2.4 GHz · dBm*, *100–1500 MHz* and 1.5–2.74 GHz on the LR2021 |
+| LR2021 only | 2.4 GHz occupancy (§8.5), *2.4 GHz · dBm*, 315/433/868/915, Panorama (87.5–1500) and 1.5–2.74 GHz, all LR2021 |
+| Both | the keyboard's, plus *2.4 GHz · dBm*, *87.5–1500 MHz* and 1.5–2.74 GHz on the LR2021 |
 | SX1262 only (V1) | 315/433/868/915 and Panorama (100–1100), all SX1262 (§8.6) |
 | Keyboard + SX1262 | the keyboard's, plus *100–1100 MHz* on the SX1262 |
 
@@ -683,6 +700,14 @@ of four bring that to 2.6 dB.
   FFTs). The spectrum matches what a full setup gives at 880.02, 868 and
   433.92 MHz, the last with the calibration made at 880 MHz. 80 moves in a
   row came back with no failed capture.
+- **It opens from 85 MHz.** Below 100 MHz a move also writes the
+  synthesizer's word (§8.1), and the lock is checked after the first frame,
+  with the next capture still receiving. A chip that did not follow is reset
+  and tried again, and shows no rows meanwhile.
+- **Opening it resets the chip.** The receive filter of the sweep before it
+  outlives the configuration: opened after a 2666 kHz sweep without a reset,
+  the 880.0088 MHz line stood at +40 bins instead of +10 and the FFTs came at
+  219 a second instead of 425.
 - **A new span, the other path, or a failure starts from a reset**: reset,
   configure, load and raw mode, ~150 ms, the first row ~192 ms after the tune.
   The span stays on that path because changing the LoRa bandwidth goes

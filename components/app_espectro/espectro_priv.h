@@ -72,7 +72,7 @@ enum {
     ESP_BAND_915,
     ESP_BAND_PANORAMA,      /* the CC1101's three-segment panorama */
     ESP_BAND_LR24,          /* 2.4 GHz in dBm, LR2021 */
-    ESP_BAND_LRSUB,         /* 100-1500 MHz unbroken, the LR2021's LF path */
+    ESP_BAND_LRSUB,         /* 87.5-1500 MHz unbroken, the LR2021's LF path */
     ESP_BAND_LRHF,          /* 1.5-2.74 GHz, the LR2021's HF path */
     ESP_BAND_SXSUB,         /* 100-1100 MHz, V1's SX1262 */
     ESP_BAND_SDR,           /* 1.85-2.7 GHz in dBFS, the co-processor's receiver */

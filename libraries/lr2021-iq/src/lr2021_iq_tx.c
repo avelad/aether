@@ -38,7 +38,7 @@ uint32_t lr2021_iq_tx_untested(const lr2021_iq_tx *t)
 int lr2021_iq_tx_check(const lr2021_iq_tx *t)
 {
     if(!t || !t->samples || !t->pairs || !t->repeats || t->repeats>255 || !t->rate_hz ||
-       t->rate_hz>1000000u || t->pa>LR2021_IQ_PA_AUTO || t->frequency_hz<LR2021_IQ_MIN_HZ ||
+       t->rate_hz>1000000u || t->pa>LR2021_IQ_PA_AUTO || t->frequency_hz<LR2021_IQ_SEND_MIN_HZ ||
        t->frequency_hz>LR2021_IQ_MAX_HZ)return LR2021_IQ_ARGUMENT;
     uint64_t n=(uint64_t)t->pairs*t->repeats;
     bool hf=lr2021_iq_tx_pa(t);
@@ -66,7 +66,7 @@ static int put(const lr2021_iq_hal *h, uint16_t op, const uint8_t *a, size_t n)
 { return h->write(h->context,op,a,n); }
 static int setup(const lr2021_iq_hal *h, const lr2021_iq_board *b, const lr2021_iq_tx *t, unsigned n)
 {
-    const uint32_t hz=t->frequency_hz, rate=t->rate_hz;
+    const uint32_t hz=b?lr2021_iq_correct_hz(t->frequency_hz,b->freq_ppb):t->frequency_hz, rate=t->rate_hz;
     const unsigned bytes=2*n;
     const uint8_t type=0x0A; /* OOK */
     const uint8_t freq[4]={(uint8_t)(hz>>24),(uint8_t)(hz>>16),(uint8_t)(hz>>8),(uint8_t)hz};
@@ -195,8 +195,8 @@ int lr2021_iq_transmit(const lr2021_iq_hal *h, const lr2021_iq_board *b,
         if(!e && (r->tx_flags&0x30))e=LR2021_IQ_DATA;
     }
     /* Always stop locally, then recover with reset and the saved RX profile. */
+    int bus=fast?h->fast(c,false):0;   /* the command clock first, or a two-speed bus loses the standby */
     if(touched)stop=h->standby(c);
-    int bus=fast?h->fast(c,false):0;
     if(touched) {
         r->recovery_error=h->reset(c);
         if(!r->recovery_error)r->recovery_error=h->restore(c,&p);
