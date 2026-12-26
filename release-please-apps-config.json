@@ -108,6 +108,17 @@
         }
       ]
     },
+    "apps/dect": {
+      "component": "app-dect",
+      "initial-version": "0.1.0",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "manifest.json",
+          "jsonpath": "$.version"
+        }
+      ]
+    },
     "apps/fm": {
       "component": "app-fm",
       "initial-version": "0.1.0",

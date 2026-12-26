@@ -68,9 +68,10 @@ of board, radio and accessory carries is the table in the
 | 33 | [APRS](#aprs) | microSD (an external app); a LoRa radio |
 | 34 | [Sky](#sky) | microSD (an external app) |
 | 35 | [FM radio](#fm-radio) | microSD (an external app); an LR2021 |
-| 36 | [Updates](#updates) | — |
-| 37 | [Settings](#settings) | — |
-| 38 | [Power](#power) | — |
+| 36 | [DECT Scanner](#dect-scanner) | microSD (an external app); V1 |
+| 37 | [Updates](#updates) | — |
+| 38 | [Settings](#settings) | — |
+| 39 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -1215,6 +1216,33 @@ while it plays; choose the internal antenna again afterwards.
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**
 [FM.md](FM.md).
+
+## DECT Scanner
+
+The bases of the cordless phones around you, as an external app. It only
+listens.
+
+**What it does**
+- Lists the bases heard, home or business, with their channel, their identity
+  and their signal, and marks the ones never heard before.
+- Follows one with a large signal and its last minute, to walk towards it.
+- Shows what a base announces: GAP, authentication, encryption and whether it
+  takes a new handset now.
+- Shows how strong each of the ten channels is, and the bases on it.
+- Keeps the names you give them, on the card.
+
+**What it does not do**
+- Say whether a phone is in use, or show numbers or conversations.
+- Say who made a base or how far it is.
+- Receive the DECT of other regions, or DECT NR+.
+
+**Needs** the card and a T-Display-P4 V1, whose ESP32-C6 is the receiver
+(`iq`), with the Wi-Fi connection off: a button in the app does it. Meshtastic,
+Bluetooth and the Wi-Fi scans pause while it listens.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[DECT.md](DECT.md).
 
 ## Store
 

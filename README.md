@@ -98,6 +98,7 @@ Settings** and **Power**. The rest depend on which radios are fitted:
 | [LoRaWAN](docs/apps/README.md#lorawan) monitor | ✅ SX1262 | ✅ SX1262 | ✅ LR2021 | ✅ LR2021 | ● LR2021 | ● LR2021 | ● LR2021 |
 | [APRS](docs/apps/README.md#aprs) receiver | ✅ SX1262 | ✅ SX1262 | ✅ LR2021 | ✅ LR2021 | ● LR2021 | ● LR2021 | ● LR2021 |
 | [FM radio](docs/apps/README.md#fm-radio) | — | — | ✅ | ✅ | ● | ● | ● |
+| [DECT Scanner](docs/apps/README.md#dect-scanner) | ✅ | ✅ | ✅ | ✅ | — | — | — |
 | [Infrared](docs/apps/README.md#infrared) | — | — | — | — | — | — | ● |
 | Sound in [Music](docs/apps/README.md#music), [Recorder](docs/apps/README.md#recorder), alarms | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
 
