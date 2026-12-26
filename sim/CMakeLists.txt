@@ -162,7 +162,7 @@ add_executable(aether_sim
     shims/idf_shim.c shims/nvs_shim.c shims/sdpath.c wifi_stub.c
     coproc_stub.c vendor_stub.c update_stub.c
     ${LVGL_SRC_ALL} ${APP_SRC} ${OS_SRC} ${SVC_SRC} ${MISC_SRC}
-    audio_sim.c infrared_sim.c walkie_sim.c radio_sim.c ${ROOT}/components/board/board_radio_calc.c
+    audio_sim.c infrared_sim.c walkie_sim.c fm_sim.c fm_air.c radio_sim.c ${ROOT}/components/board/board_radio_calc.c
     ${IR_PROTOCOLS} ${ROOT}/components/infrared/ir_codec.c ${ROOT}/components/infrared/ir_file.c ${ROOT}/components/infrared/ir_assets.c ${IR_ASSETS_HEADER})
 
 # The Mac's camera, through AVFoundation — SDL2 has no video capture. Apple

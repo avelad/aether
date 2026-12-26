@@ -188,7 +188,7 @@ import only the names in `sdk/api_symbols.csv`. That table is the contract:
 build time and refuses a table that is out of order, repeats a name, or names a
 `since` newer than `AETHER_API_MAJOR.MINOR`.
 
-The API is **1.7**, 315 names: LVGL, the C library subset an app needs,
+The API is **1.7**, 321 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, its data files (§11), NVS under its own id,
 `os_notify_post`, the wake lock, the board queries behind §6, receiving with
 the radios, text entry, the position, points on Maps, the clock, a text from
@@ -209,7 +209,9 @@ added LoRa receive to `os_rf.h`, with no new name (RADIO §7), and
 `_is_set`, `_stamp`). 1.6 added `os_rf_wifi_on` and `os_rf_wifi_off` for the
 radio that IQ and the Wi-Fi share (RADIO §5), and
 `lv_obj_get_scroll_y`, so an app can pin a heading over a list. 1.7 added
-`os_http.h` (`os_http_get`, `_result`, `_stop`, §13). A minor version adds names; a major one may remove or change them. The rules, and the CI check
+`os_http.h` (`os_http_get`, `_result`, `_stop`, §13) and `os_fm.h`
+(`os_fm_play`, `_scan`, `_stop`, `_status`, `_found`, `_levels`: broadcast FM on
+the LR2021, [FM.md](FM.md)). A minor version adds names; a major one may remove or change them. The rules, and the CI check
 that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
 
 An app opens when its major is the firmware's and its minor is no newer, both
@@ -285,14 +287,15 @@ installed, so what an app reaches is known beforehand; as with everything an
 app does (§7), what holds it to its manifest is the review, not a sandbox.
 
 The shell reads them too (`os_appload_requires()`): Settings › Antennas lists,
-beside the built-in apps, every installed app that requires `lr2021`, `walkie`
-or `fft`, or `lora`, `radio`, `wmbus` or `pulses` on a board whose LoRa chip is the
+beside the built-in apps, every installed app that requires `lr2021`, `walkie`,
+`fft` or `fm`, or `lora`, `radio`, `wmbus` or `pulses` on a board whose LoRa chip is the
 LR2021, because those use the antenna it switches.
 
 | Capability | Present when |
 |---|---|
 | `audio` | always |
 | `fft` | the LR2021's on-chip FFT is available |
+| `fm` | the board has an LR2021 (`os_fm.h`) |
 | `gps` | the board has a GNSS receiver |
 | `haptic` | the board has a vibration motor |
 | `internet` | always (the tile dims without a connection) |
@@ -334,6 +337,7 @@ outlives its screen resolve to wrappers that record it (`appload_track.c`):
 - wake locks;
 - an open `os_rf.h` session;
 - the hold on the position (`os_location.h`);
+- the FM radio (`os_fm.h`);
 - a download in progress (`os_http.h`, §13).
 
 A field bound with `os_input.h` needs no wrapper: os_input drops a binding
@@ -408,6 +412,7 @@ scratch card:
   its steps alone;
 - **sky**, with the clock the test sets and invented satellites' orbits;
   `--sky` runs its steps alone;
+- **fm**, on a made-up FM band; `--fm` runs its steps alone;
 - **points** (`test/apps/points`, never published), which uses the position,
   puts points on Maps and listens to LoRa; `--points` runs its steps alone;
 - **fetch** (`test/apps/fetch`, never published), which downloads texts, and
@@ -459,6 +464,9 @@ It then checks, on both panels and in both orientations:
   typed in, shows the eclipse of 12 August 2026 from A Coruña at the US Naval
   Observatory's times, gets the position from the satellites, and keeps it
   and the list's filter;
+- that FM radio finds the seven stations of its band with their names, holds the
+  LoRa chip only while it sounds, keeps a favourite and the last search, and says
+  when the band is empty or the radio does not answer;
 - that Points opens with the location off and says so, gets the position once
   it is on, and leaves no hold on the receiver when it closes without stopping
   it; that its points are drawn on Maps with their row in Layers, the card's

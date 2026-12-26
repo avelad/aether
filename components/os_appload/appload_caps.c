@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "board_fm.h"
 #include "board_walkie.h"
 #include "os_rf.h"
 #include "appload_private.h"
@@ -78,6 +79,7 @@ typedef struct {
 static const cap_t CAPS[] = {
     {"audio", always},
     {"fft", board_lora_fft_available},
+    {"fm", board_fm_available},
     {"gps", board_gps_available},
     {"haptic", board_haptic_available},
     {"internet", always},

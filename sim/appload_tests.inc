@@ -1198,6 +1198,143 @@ static void appload_fetch(void)
     unsetenv("AETHER_LAN_FIXTURE");
 }
 
+/* ---- FM radio: the firmware's own receiver on a made-up band (fm_sim.c) ---- */
+
+static bool fm_shows(const char *text, int frames)
+{
+    while (frames > 0) {
+        if (sg_contains(lv_screen_active(), text)) {
+            return true;
+        }
+        settle(20);
+        frames -= 20;
+    }
+    return false;
+}
+
+static void fm_open(void)
+{
+    os_app_open("fm");
+    settle(60);
+}
+
+static void appload_fm_search(void)
+{
+    step("fm: the search shows where it is", fm_shows("Searching", 300) && fm_shows("MHz", 300));
+    step("fm: stations appear as it finds them", fm_shows("2 found", 6000));
+    appload_shot("fm-searching");
+    step("fm: then it reads their names", fm_shows("Reading names", 12000));
+    step("fm: the search ends", fm_shows("Found", 20000) && !sg_contains(lv_screen_active(), "Searching"));
+    static const char *const WANT[] = {"89.3", "92.4", "95.1", "97.7", "99.5", "102.1", "105.8"};
+    bool all = true;
+    for (size_t i = 0; i < sizeof WANT / sizeof WANT[0]; i++) {
+        all = all && sg_find(lv_screen_active(), WANT[i]);
+    }
+    step("fm: the seven stations of the band, each on its own frequency", all);
+    step("fm: and none beside them", !sg_find(lv_screen_active(), "97.6") && !sg_find(lv_screen_active(), "97.8") &&
+                                         !sg_find(lv_screen_active(), "95.2") && !sg_find(lv_screen_active(), "95.0"));
+    step("fm: their names came by RDS", sg_find(lv_screen_active(), "RADIO 97") &&
+                                            sg_find(lv_screen_active(), "NOTICIAS") &&
+                                            sg_find(lv_screen_active(), "VERBENA"));
+    step("fm: one says nothing of itself", sg_find(lv_screen_active(), "No name") != NULL);
+    appload_shot("fm-stations");
+}
+
+static void appload_fm_save(void)
+{
+    step("fm: another station plays from the list", sg_click("97.7"));
+    settle(60);
+    sg_click(AETHER_SYM_BACK);
+    settle(60);
+    step("fm: back is the player", fm_shows("Stop", 300) && sg_find(lv_screen_active(), "97.7"));
+    step("fm: a good signal, with its name", fm_shows("Good signal", 3000) && fm_shows("RADIO 97", 3000));
+    step("fm: its type and its text", fm_shows("Pop music", 3000) && fm_shows("Ana Torres - Caminos del norte", 6000));
+    appload_shot("fm-player");
+    step("fm: it holds the LoRa radio", os_chip_foreground(OS_CHIP_LORA) &&
+                                            !strcmp(os_chip_foreground(OS_CHIP_LORA), "fm"));
+    step("fm: saving offers the name it sends", sg_click("Save"));
+    settle(60);
+    step("fm: the dialog", os_modal_is_open() && sg_contains(lv_layer_top(), "Save 97.7 MHz") != NULL);
+    appload_shot("fm-save");
+    os_modal_close();
+    os_input_hide();
+    settle(30);
+    sg_click("Save");
+    settle(60);
+    lv_obj_t *cancel = sg_find(lv_layer_top(), "Cancel");
+    lv_obj_t *save = cancel ? lv_obj_get_child(lv_obj_get_parent(lv_obj_get_parent(cancel)), 1) : NULL;
+    if (save) {
+        lv_obj_send_event(save, LV_EVENT_CLICKED, NULL);
+    }
+    settle(60);
+    step("fm: it is a favourite", !os_modal_is_open() && !sg_find(lv_screen_active(), "Save"));
+    appload_shot("fm-favourite");
+}
+
+static void appload_fm(void)
+{
+    remove("/sdcard/appdata/fm/state");
+    setenv("AETHER_SIM_FM", "band", 1);
+    fm_open();
+    step("fm: opens with its notice, silent", sg_contains(lv_layer_top(), "Before you listen") &&
+                                                  !os_chip_foreground(OS_CHIP_LORA));
+    appload_shot("fm-notice");
+    sg_click("Got it");
+    settle(30);
+    appload_fm_search();
+    appload_fm_save();
+    step("fm: an arrow leaves the favourite", sg_click(AETHER_SYM_CHEVRON) && fm_shows("97.8", 200));
+    step("fm: nobody there", sg_click(AETHER_SYM_CHEVRON) && sg_click(AETHER_SYM_CHEVRON) &&
+                                 fm_shows("No station", 4000) && fm_shows("Settings › Antennas", 200));
+    appload_shot("fm-nobody");
+    step("fm: the next station that way", sg_click(LV_SYMBOL_NEXT) && fm_shows("99.5", 200));
+    step("fm: and the one before", sg_click(LV_SYMBOL_PREV) && sg_click(LV_SYMBOL_PREV) && fm_shows("95.1", 200) &&
+                                       fm_shows("Weak signal", 4000));
+    appload_shot("fm-weak");
+    step("fm: stops, and gives the radio back", sg_click("Stop") && fm_shows("Stopped", 300) &&
+                                                    !os_chip_foreground(OS_CHIP_LORA));
+    appload_shot("fm-stopped");
+    os_ui_set_rotation_mode(90);
+    settle(200);
+    step("fm: sideways", sg_click("Listen") && fm_shows("Weak signal", 4000));
+    appload_shot("fm-landscape");
+    sg_click("Stations");
+    settle(60);
+    appload_shot("fm-stations-landscape");
+    os_app_home();
+    settle(60);
+    os_ui_set_rotation_mode(0);
+    settle(200);
+    step("fm: closing it lets the radio go", !os_chip_foreground(OS_CHIP_LORA));
+    fm_open();
+    step("fm: opened again it plays where it was", fm_shows("95.1", 200) && fm_shows("Weak signal", 4000));
+    os_app_home();
+    settle(60);
+    setenv("AETHER_SIM_FM", "fail", 1);
+    fm_open();
+    step("fm: a radio that does not answer says so", fm_shows("Radio unavailable", 3000));
+    appload_shot("fm-failed");
+    setenv("AETHER_SIM_FM", "band", 1);
+    step("fm: and trying again works", sg_click("Try again") && fm_shows("Weak signal", 4000));
+    sg_click("Stations");
+    settle(60);
+    step("fm: a cancelled search leaves the one before", sg_click("Search") && fm_shows("Searching", 300) &&
+                                                             sg_click("Cancel") && fm_shows("NOTICIAS", 300));
+    os_app_home();
+    settle(60);
+    remove("/sdcard/appdata/fm/search");
+    remove("/sdcard/appdata/fm/favourites");
+    setenv("AETHER_SIM_FM", "empty", 1);
+    fm_open();
+    step("fm: with nothing kept, the list searches by itself", sg_click("Stations") && fm_shows("Searching", 300));
+    step("fm: an empty band says so", fm_shows("No station found", 20000));
+    appload_shot("fm-empty");
+    os_app_home();
+    settle(60);
+    step("fm: no timer of its own left", appload_app_timers() == 0);
+    unsetenv("AETHER_SIM_FM");
+}
+
 static int run_appload_test(void)
 {
     for (int i = 0; i < 3000 && !os_app_count(); i++) {
@@ -1237,7 +1374,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("eighteen apps registered from the card", os_appload_count() == 18);
+    step("nineteen apps registered from the card", os_appload_count() == 19);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -1257,6 +1394,10 @@ static int run_appload_test(void)
     }
     if (getenv("AETHER_APPLOAD_SKY")) {
         appload_sky();
+        return s_story_fail ? 1 : 0;
+    }
+    if (getenv("AETHER_APPLOAD_FM")) {
+        appload_fm();
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_APPLOAD_FETCH")) {
@@ -1351,6 +1492,7 @@ static int run_appload_test(void)
     appload_store();
     appload_walkie();
     appload_wmbus();
+    appload_fm();
     appload_lorawan();
     appload_points(top);
     appload_aprs();

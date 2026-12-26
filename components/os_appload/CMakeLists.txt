@@ -9,7 +9,7 @@ idf_component_register(
     INCLUDE_DIRS "include" "${APPLOAD_SDK}/include"
     PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}"
     REQUIRES lvgl__lvgl
-    PRIV_REQUIRES aeapp assets board esp_mm esp_psram image_decode nvs_flash os_core os_empty os_fetch os_i18n os_input os_modal
+    PRIV_REQUIRES aeapp assets board esp_mm esp_psram image_decode nvs_flash os_core os_empty os_fetch os_fm os_i18n os_input os_modal
                   os_notify os_power os_rf os_storage os_ui svc_gnss espressif__elf_loader
 )
 add_custom_command(OUTPUT "${APPLOAD_API_INC}"

@@ -67,9 +67,10 @@ of board, radio and accessory carries is the table in the
 | 32 | [Drone Detector](#drone-detector) | microSD (an external app); V1 |
 | 33 | [APRS](#aprs) | microSD (an external app); a LoRa radio |
 | 34 | [Sky](#sky) | microSD (an external app) |
-| 35 | [Updates](#updates) | — |
-| 36 | [Settings](#settings) | — |
-| 37 | [Power](#power) | — |
+| 35 | [FM radio](#fm-radio) | microSD (an external app); an LR2021 |
+| 36 | [Updates](#updates) | — |
+| 37 | [Settings](#settings) | — |
+| 38 | [Power](#power) | — |
 
 A dimmed tile is an app whose gate is unmet; tapping it says which switch to go
 and find. An app that needs the keyboard accessory is **hidden**, not dimmed,
@@ -1192,6 +1193,28 @@ in.
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**
 [SKY.md](SKY.md).
+
+## FM radio
+
+Broadcast FM, 87.5 to 108 MHz, on the LoRa radio, as an external app.
+
+**What it does**
+- Plays a station through the speaker or the headphones, in mono.
+- Searches the band and lists what it finds with its signal.
+- Shows the name, programme type and text the station sends (RDS).
+- Keeps favourites, with the name sent or one of your own.
+
+**What it does not do**
+- Record, or go on playing once closed.
+- Choose the antenna or the volume: Settings and the control centre do.
+
+**Needs** the card and a board with an LR2021, and in practice an FM antenna on
+the external connector: the internal one is far too short. Meshtastic pauses
+while it plays; choose the internal antenna again afterwards.
+**An external app**: installed from its own release onto the microSD
+([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
+**Status** [E](../ROADMAP.md#e--external-apps) · **Design**
+[FM.md](FM.md).
 
 ## Store
 

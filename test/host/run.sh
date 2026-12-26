@@ -242,6 +242,13 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_spec_acc_test -lm
 /tmp/aether_spec_acc_test
 
+# Broadcast FM: check words against IEC 62106's matrix, the sound and RDS
+# against a station made by an encoder of its own (sim/fm_air.c).
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_fm -I sim \
+   test/host/test_fm.c components/os_fm/fm_demod.c components/os_fm/fm_rds.c sim/fm_air.c \
+   -lm -o /tmp/aether_fm_test
+/tmp/aether_fm_test
+
 # The walkie talkie's FM demodulator, CTCSS detector, squelch and FSK modulator,
 # against signals synthesised from FM theory and the CTCSS tone list.
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -O1 \

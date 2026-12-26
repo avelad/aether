@@ -528,6 +528,10 @@ constructed FLARM, ADS-L and FANET packets (not recordings);
 `AETHER_SIM_AIR_LR=adsb|fsk|fanet` starts with that LR2021 choice made, so a
 `--shot traffic` shows them (with `AETHER_SIM_LORA=lr2021`).
 
+The FM radio hears a made-up band of seven stations (`fm_sim.c`, with
+`AETHER_SIM_LORA=lr2021` on V1); `AETHER_SIM_FM=empty` leaves it without any and
+`fail` makes the radio not answer.
+
 Air traffic's Remote ID assertions: `--test-remoteid` checks compact counters, empty-state
 copy, the nothing-listening state, stable aircraft rows and detail navigation in both orientations.
 Run from `sim/`, or set `AETHER_REMOTEID_TEST_FEED` to the absolute path of

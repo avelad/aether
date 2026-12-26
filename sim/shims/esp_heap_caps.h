@@ -9,6 +9,7 @@
 #define MALLOC_CAP_INTERNAL 0
 #define MALLOC_CAP_DMA      0
 #define MALLOC_CAP_8BIT     0
+#define MALLOC_CAP_SIMD     0
 static inline void *heap_caps_malloc(size_t sz, uint32_t caps)
 {
     (void)caps;
