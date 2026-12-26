@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/avelad/aether/compare/app-walkie-v1.0.0...app-walkie-v1.1.0) (2026-12-26)
+
+
+### Features
+
+* **walkie:** talk and listen on V1's SX1262 ([#109](https://github.com/avelad/aether/issues/109)) ([fa013a9](https://github.com/avelad/aether/commit/fa013a9b7c0d623343c5cd7e0c3c1eed1d79e180))
+
 ## 1.0.0 (2026-12-14)
 
 
