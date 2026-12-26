@@ -482,8 +482,8 @@ esp_err_t os_ui_init(void)
     lv_display_set_buffers(s_display, s_draw_buf, NULL, buf_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_display, flush_cb);
 
-    /* The UI face carries the 37 LVGL symbols this OS draws, baked in from the
-     * FontAwesome file LVGL vendors, so it needs no Montserrat behind
+    /* The UI face carries the 37 LVGL symbols this OS draws, baked in from
+     * FontAwesome, so it needs no Montserrat behind
      * it for those. What it does need is emoji: this one line puts colour emoji
      * into EVERY label in the OS — a note, a contact, a mesh message — because
      * lv_font_get_glyph_dsc() walks the fallback chain for any codepoint the

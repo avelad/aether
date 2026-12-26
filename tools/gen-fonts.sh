@@ -187,8 +187,10 @@ GLYPHS=(
 
 # --- calculator keypad -----------------------------------------------------
 #
-# DejaVu Sans, which LVGL already vendors and which ships its licence alongside
-# (managed_components/lvgl__lvgl/scripts/generators/built_in_font/font_license/DejaVuSans).
+# DejaVu Sans, checked in beside Roboto with its licence
+# (components/assets/fonts/DejaVuSans-LICENSE.txt). The LVGL package in the ESP
+# Component Registry does not carry its source fonts, so nothing here reads
+# managed_components/.
 # It is free/GPL-compatible and covers every maths glyph the scientific keypad
 # needs — verified, not assumed.
 #
@@ -199,7 +201,7 @@ GLYPHS=(
 # faces carry superscript digits but not superscript letters. Switching would
 # force those keys to "x^y / e^x / 2nd", off the iOS reference; DejaVu has them,
 # so the scientific keys look like maths. Do not "consolidate" this away.
-DEJAVU="$ROOT/managed_components/lvgl__lvgl/scripts/generators/built_in_font/DejaVuSans.ttf"
+DEJAVU="$ROOT/components/assets/fonts/DejaVuSans.ttf"
 
 # 28 px: the basic keypad. Digits, operators, AC, backspace — a small subset,
 # because at this size every glyph is expensive.
@@ -212,7 +214,7 @@ KEYS_BIG_RANGE="0x25,0x28,0x29,0x2B-0x2F,0x30-0x39,0x3D,0x41,0x43,0xD7,0xF7,0x22
 ROBOTO="$ROOT/components/assets/fonts/Roboto.ttf"
 TEXT_RANGE="0x20-0x7F,0xA0-0xFF,0x152,0x153,0x3A9,0x2010-0x2015,0x2018,0x2019,0x201C,0x201D,0x2020-0x2022,0x2026,0x2030,0x2032,0x2033,0x2039,0x203A,0x2070-0x209C,0x00B1,0x2212,0x221A,0x221E,0x2248,0x2260,0x2264,0x2265,0x00A4,0x20A0-0x20BF,0x0300-0x030F"
 # Roboto lacks the reply arrow used by Meshtastic's quoted messages. Keep that
-# one text glyph in the shared Aether face using LVGL's bundled DejaVu Sans.
+# one text glyph in the shared Aether face using DejaVu Sans.
 TEXT_EXTRA_RANGE="0x21AA"
 
 # 48 px: the big readouts — a compass heading, degrees off level, a clock.
@@ -242,7 +244,7 @@ DISPLAY_RANGE="0x20-0x7F,0xB0,0xD7,0xF7,0x2026,0x2212"
 #
 # A runtime fallback to Montserrat 14 would mean carrying a whole second font
 # -- 13.4 KB -- for a handful of FontAwesome glyphs. Taking them from the
-# FontAwesome file LVGL already vendors removes both the fallback and any
+# FontAwesome file LVGL's own fonts use removes both the fallback and any
 # reason to compile Montserrat at all.
 #
 # Exactly the 37 in use, resolved from lv_symbol_def.h rather than transcribed.
@@ -253,7 +255,7 @@ DISPLAY_RANGE="0x20-0x7F,0xB0,0xD7,0xF7,0x2026,0x2212"
 # LV_SYMBOL_DUMMY (U+F8FF) is deliberately absent: it is a marker LVGL uses to
 # force a label into symbol mode, and FontAwesome has no glyph there.
 SYMBOL_RANGE="0xF001,0xF00B,0xF00C,0xF00D,0xF013,0xF015,0xF019,0xF021,0xF026,0xF028,0xF03E,0xF048,0xF04B,0xF04C,0xF04D,0xF051,0xF053,0xF054,0xF067,0xF068,0xF06E,0xF070,0xF071,0xF074,0xF077,0xF078,0xF079,0xF07B,0xF0F3,0xF11C,0xF124,0xF15B,0xF1EB,0xF240,0xF2ED,0xF55A,0xF7C2,0xF8A2"
-FONTAWESOME="$ROOT/managed_components/lvgl__lvgl/scripts/generators/built_in_font/FontAwesome5-Solid+Brands+Regular.woff"
+FONTAWESOME="$ROOT/components/assets/fonts/FontAwesome5-Solid+Brands+Regular.woff"
 
 # 18 px: the scientific labels. Full ASCII (sin, cosh, Rand, log…) plus the
 # superscripts, subscripts, root and pi. Labels like "log₁₀" mix both, and a
@@ -286,19 +288,15 @@ for size in "${SIZES[@]}"; do
     gen_font "$CACHE" "$size" "$RANGE" "aether_icons_${size}"
 done
 
-if [ ! -f "$DEJAVU" ]; then
-    echo "error: $DEJAVU is missing." >&2
-    echo "managed_components/ is gitignored, so LVGL's bundled fonts only exist" >&2
-    echo "after dependencies are resolved. Run 'idf.py reconfigure' first." >&2
-    exit 1
-fi
+for face in "$DEJAVU" "$FONTAWESOME" "$ROBOTO"; do
+    if [ ! -f "$face" ]; then
+        echo "error: $face is missing." >&2
+        exit 1
+    fi
+done
 gen_font "$DEJAVU" 28 "$KEYS_BIG_RANGE"   aether_keys_28
 gen_font "$DEJAVU" 18 "$KEYS_SMALL_RANGE" aether_keys_18
 
-if [ ! -f "$ROBOTO" ]; then
-    echo "error: $ROBOTO is missing." >&2
-    exit 1
-fi
 # A UI face is built from TWO sources: Roboto for the text and FontAwesome for
 # the symbols LVGL's own macros expand to. gen_font takes a single face, so this
 # one is spelled out — and it is a function because there are now four sizes of
@@ -374,8 +372,8 @@ python3 "$ROOT/tools/lvgl9-font-prune.py" "$ROOT"/components/assets/aether_*.c
 echo "Generating aether_keys.h…"
 cat > "$ROOT/components/assets/include/aether_keys.h" <<'HDR'
 /*
- * Calculator keypad faces, subset from DejaVu Sans — free/GPL-compatible, and
- * already vendored by LVGL together with its licence. Separate from the UI text
+ * Calculator keypad faces, subset from DejaVu Sans — free/GPL-compatible,
+ * checked in under components/assets/fonts with its licence. Separate from the UI text
  * font because it carries maths glyphs — a root sign, subscripts — that are
  * keypad furniture and have no business in body text.
  *

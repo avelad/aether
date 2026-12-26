@@ -19,7 +19,7 @@
 #include "aether_icons.h"
 #include "board.h"
 #include "image_decode.h"
-#include "lvgl_private.h"
+#include "lvgl.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"

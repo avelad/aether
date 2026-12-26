@@ -356,7 +356,7 @@ the ellipsis and the maths operators, and each falls back to `aether_font_16`.
 **Nothing in this OS draws with Montserrat.** Every size that can be turned off
 is off — 152 KB of flash between 20, 28 and 48, much of it FontAwesome glyphs.
 `aether_font_16` carries the 36 LVGL symbols (`LV_SYMBOL_OK`,
-`LV_SYMBOL_TRASH`…) itself, baked from the FontAwesome file LVGL vendors, so there
+`LV_SYMBOL_TRASH`…) itself, baked from FontAwesome, so there
 is no runtime fallback.
 
 Montserrat 14 is *compiled*, and only for this: LVGL hard-wires it as

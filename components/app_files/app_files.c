@@ -15,7 +15,7 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "image_decode.h"
-#include "lvgl_private.h"
+#include "lvgl.h"
 #include "os_core.h"
 #include "os_dirwalk.h"
 #include "os_empty.h"

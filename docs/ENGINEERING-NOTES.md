@@ -289,7 +289,9 @@ redistribution. Chosen by measuring: at 16 px Roboto is narrow enough that the
 UI's strings fit, while DejaVu — already in the tree — measures **11 % wider**,
 and 14 % on German compounds, the tightest strings there are. The faces carry
 typographic punctuation (the em dash, quotes, the ellipsis). Keypad faces are
-subset from **DejaVu Sans**, vendored by LVGL with its licence.
+subset from **DejaVu Sans**, and the LVGL symbols from **Font Awesome 5 Free**.
+Both sources sit beside Roboto with their licences, because the LVGL package in
+the ESP Component Registry leaves out the fonts LVGL builds its own faces from.
 
 ### Notes
 

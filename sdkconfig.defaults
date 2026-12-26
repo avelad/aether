@@ -99,7 +99,7 @@ CONFIG_LV_USE_IMGFONT=y
 # CONFIG_LV_FONT_MONTSERRAT_28 is not set
 # Every Montserrat size we can turn off IS off. Our own faces cover every label
 # in the OS: aether_font_16 for text (now carrying the 37 LVGL symbols too,
-# baked from the FontAwesome LVGL vendors) and aether_display_20/28/48 for
+# baked from FontAwesome) and aether_display_20/28/48 for
 # readouts. Montserrat cost 166 KB of flash between the four sizes, much of
 # it FontAwesome glyphs nothing drew, and it has no Latin-1 at all — which
 # is what made accented text render as empty boxes. See tools/gen-fonts.sh.
@@ -244,7 +244,7 @@ CONFIG_LV_USE_SYSMON=y
 # selects LV_USE_FLOAT, which makes lv_value_precise_t a float.
 CONFIG_LV_USE_GESTURE_RECOGNITION=y
 
-# LVGL's PPA draw unit (CONFIG_LV_USE_PPA) stays OFF. Read in 9.6.0, not assumed:
+# LVGL's PPA draw unit (CONFIG_LV_USE_PPA) stays OFF. Read in 9.6.1, not assumed:
 #
 # - It takes only fills with radius 0, no gradient and full opacity, and (with
 #   LV_USE_PPA_IMG) images that are unscaled, unrotated, opaque RGB565/888 from

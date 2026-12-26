@@ -26,7 +26,7 @@
 #include "os_power.h"
 #include "os_ui.h"
 #include "esp_attr.h"
-#include "lvgl_private.h"
+#include "lvgl.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>

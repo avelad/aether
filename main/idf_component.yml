@@ -71,7 +71,7 @@ dependencies:
   ## components/assets carry no version conditionals -- they are resolved for
   ## LVGL 9 by tools/lvgl9-font-prune.py.
   lvgl/lvgl:
-    version: "==9.6.0~1"
+    version: "==9.6.1"
 
   ## LittleFS for the `storage` partition (os_store). Not in-IDF — IDF ships
   ## SPIFFS, which corrupts on a power cut mid-write. This is a battery device
