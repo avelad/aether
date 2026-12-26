@@ -6931,15 +6931,16 @@ extern "C" void board_restart(void)
  * attempts was not often enough: qr_refine() scores a few hundred candidate
  * grids, each up to tens of milliseconds, and the watchdog caught cam_scan in
  * grid_sharpness() on a cluttered scene (V1). The scanner now
- * calls this per grid; it only sleeps once 50 ms have gone by. One scanner
- * runs at a time, so one timestamp serves. */
+ * calls this per grid; it only sleeps once 50 ms have gone by. In 32-bit
+ * milliseconds because two scanners can overlap for a moment, and a word is
+ * read and written whole. */
 extern "C" void codes_yield(void)
 {
-    static int64_t last_us;
-    const int64_t now = esp_timer_get_time();
-    if (now - last_us < 50LL * 1000) {
+    static volatile uint32_t last_ms;
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    if (now - last_ms < 50) {
         return;
     }
     vTaskDelay(1);
-    last_us = esp_timer_get_time();
+    last_ms = (uint32_t)(esp_timer_get_time() / 1000);
 }

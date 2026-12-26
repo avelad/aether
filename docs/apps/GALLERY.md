@@ -41,8 +41,10 @@ One image worker on core 1, at priority 2, reads directories, deletes files,
 decodes pictures and produces thumbnails. One separate QR worker scans a
 bounded grayscale copy. Each has one active job; a new image replaces pending
 photo/QR work rather than creating more tasks. Epochs reject results from an
-older image or an app that has closed. Workers finish their current job after
-close, free its result, and exit. A fast reopen can reuse the same workers.
+older image or an app that has closed. The image worker finishes its
+current job after close; a QR scan stops within a fraction of a second when its
+photo leaves the screen, and after 30 s in any case. Both free their result and
+exit. A fast reopen can reuse the same workers.
 
 The UI task owns widgets, descriptors and LVGL image-cache operations. It draws
 native-size RGB565 bitmaps, never encoded files or scaled image widgets. The

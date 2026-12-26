@@ -12,14 +12,18 @@
  * destroys the run-length ratios the finder search depends on -- five runs of
  * 1:1:3:1:1 become nine runs of nonsense -- and averaging over a neighbourhood
  * puts them back. It costs sharpness, which is why it is not the default: a
- * small symbol needs every edge it has. */
-static uint8_t *smoothed(const uint8_t *g, int w, int h, int stride)
+ * small symbol needs every edge it has. NULL without memory or when stopped. */
+static uint8_t *smoothed(qr_scan_t *s, const uint8_t *g, int w, int h, int stride)
 {
     uint8_t *o = malloc((size_t)w * h);
     if (!o) {
         return NULL;
     }
     for (int y = 0; y < h; y++) {
+        if ((y & 63) == 0 && qr_stopped(s)) {
+            free(o);
+            return NULL;
+        }
         for (int x = 0; x < w; x++) {
             unsigned sum = 0;
             unsigned n = 0;
@@ -40,33 +44,51 @@ static uint8_t *smoothed(const uint8_t *g, int w, int h, int stride)
     return o;
 }
 
-static int scan_once(const uint8_t *gray, int w, int h, int stride, codes_result_t *out, int max);
+static int scan_once(
+    qr_scan_t *s, const uint8_t *gray, int w, int h, int stride, codes_result_t *out, int max);
 
-int codes_scan_gray(const uint8_t *gray, int w, int h, int stride, codes_result_t *out, int max)
+bool qr_stopped(qr_scan_t *s)
+{
+    if (!s->stopped) {
+        codes_yield();
+        s->stopped = s->stop && s->stop(s->stop_ctx);
+    }
+    return s->stopped;
+}
+
+int codes_scan_gray(const uint8_t *gray, int w, int h, int stride, codes_result_t *out, int max,
+    codes_stop_fn stop, void *stop_ctx)
 {
     if (!gray || !out || max <= 0 || w <= 0 || h <= 0) {
         return 0;
     }
 
-    int n = scan_once(gray, w, h, stride, out, max);
-    if (n > 0) {
-        return n;
+    qr_scan_t *s = malloc(sizeof *s);
+    if (!s) {
+        return 0;
     }
+    s->stop = stop;
+    s->stop_ctx = stop_ctx;
+    s->stopped = false;
+
+    int n = scan_once(s, gray, w, h, stride, out, max);
 
     /* Nothing found. Try again through a blur, which is the difference between
      * reading a noisy frame and not. Only on failure, so a clean image never
      * pays for it. */
-    codes_yield();               /* the second pass is a whole detector again */
-    uint8_t *sm = smoothed(gray, w, h, stride);
-    if (!sm) {
-        return 0;
+    if (n == 0 && !s->stopped) {
+        uint8_t *sm = smoothed(s, gray, w, h, stride);
+        if (sm) {
+            n = scan_once(s, sm, w, h, w, out, max);
+            free(sm);
+        }
     }
-    n = scan_once(sm, w, h, w, out, max);
-    free(sm);
+    free(s);
     return n;
 }
 
-static int scan_once(const uint8_t *gray, int w, int h, int stride, codes_result_t *out, int max)
+static int scan_once(
+    qr_scan_t *s, const uint8_t *gray, int w, int h, int stride, codes_result_t *out, int max)
 {
     bin_t *b = bin_from_gray(gray, w, h, stride);
     if (!b) {
@@ -77,11 +99,11 @@ static int scan_once(const uint8_t *gray, int w, int h, int stride, codes_result
      * candidate grids per symbol when it finds an alignment pattern, and the
      * dedup below collapses them once one has decoded. */
     qr_symbol_t sym[16];
-    int n = qr_detect(b, sym, 16);
+    int n = qr_detect(s, b, sym, 16);
 
     int got = 0;
-    for (int i = 0; i < n && got < max; i++) {
-        if (qr_decode(b, &sym[i], &out[got])) {
+    for (int i = 0; i < n && got < max && !qr_stopped(s); i++) {
+        if (qr_decode(s, b, &sym[i], &out[got])) {
             /* The same symbol can be located twice when several finder triples
              * describe it. Same text in the same place is the same code. */
             bool dup = false;
@@ -113,16 +135,16 @@ static int scan_once(const uint8_t *gray, int w, int h, int stride, codes_result
      * pays for any of it. */
     static const int VERSION_STEP[3] = {0, 4, -4};
     for (int i = 0; i < n && got == 0; i++) {
-        for (int v = 0; v < 3 && got == 0; v++) {
+        for (int v = 0; v < 3 && got == 0 && !s->stopped; v++) {
             qr_symbol_t r = sym[i];
             r.size += VERSION_STEP[v];
             if (r.size < 21 || r.size > CODES_MAX_MODULES) {
                 continue;
             }
-            if (!qr_refine(b, &r)) {
+            if (!qr_refine(s, b, &r)) {
                 continue;
             }
-            if (qr_decode(b, &r, &out[0])) {
+            if (qr_decode(s, b, &r, &out[0])) {
                 got = 1;
                 continue;
             }
@@ -131,7 +153,7 @@ static int scan_once(const uint8_t *gray, int w, int h, int stride, codes_result
              * cannot place the far modules of a 65-module symbol under a
              * strong keystone to within a pixel; measured points around each
              * cell can. */
-            if (qr_piecewise(b, &r) && qr_decode(b, &r, &out[0])) {
+            if (qr_piecewise(s, b, &r) && qr_decode(s, b, &r, &out[0])) {
                 got = 1;
             }
         }
@@ -146,7 +168,8 @@ __attribute__((weak)) void codes_yield(void)
 {
 }
 
-int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes, codes_result_t *out, int max)
+int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes, codes_result_t *out, int max,
+    codes_stop_fn stop, void *stop_ctx)
 {
     if (!pixels || w <= 0 || h <= 0) {
         return 0;
@@ -175,7 +198,7 @@ int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes, codes_
         row += stride_bytes;
     }
 
-    int n = codes_scan_gray(g, w, h, w, out, max);
+    int n = codes_scan_gray(g, w, h, w, out, max, stop, stop_ctx);
     free(g);
     return n;
 }

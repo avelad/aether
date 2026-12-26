@@ -99,12 +99,12 @@ int main(int argc, char **argv)
             rgb[k] = (uint16_t)(((g[k] >> 3) << 11) | ((g[k] >> 2) << 5) | (g[k] >> 3));
         }
 
-        const int a = codes_scan_rgb565(rgb, w, h, w * 2, r, 1);
+        const int a = codes_scan_rgb565(rgb, w, h, w * 2, r, 1, NULL, NULL);
         /* An empty .txt is a picture with no code in it: reading nothing is
          * the right answer, and reading anything is a false positive. */
         const bool none = want[0] == 0;
         const bool pa = none ? a == 0 : (a == 1 && !strcmp(r[0].text, want));
-        const int b = codes_scan_gray(g, w, h, w, r, 1);
+        const int b = codes_scan_gray(g, w, h, w, r, 1, NULL, NULL);
         const bool pb = none ? b == 0 : (b == 1 && !strcmp(r[0].text, want));
         ok565 += pa;
         okgray += pb;

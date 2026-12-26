@@ -107,24 +107,39 @@ typedef struct {
     int16_t cx[4], cy[4];
 } codes_result_t;
 
+/* Asked every few tens of milliseconds while a scan runs, on the scanning task:
+ * true makes the scan give up and return what it has read so far.
+ *
+ * This is how a scan ends when nobody wants its answer any more, and it is the
+ * only bound on how long one takes. An image with no code in it but plenty of
+ * square clutter sends the reader through every candidate grid it can imagine,
+ * which on the P4 is minutes. So a device's scan passes one, and it looks at
+ * a clock as well as at whatever retires the caller. */
+typedef bool (*codes_stop_fn)(void *ctx);
+
 /* Scan 8-bit greyscale. `stride` is bytes per row.
  *
  * Returns how many symbols were decoded, up to `max`. Zero is the ordinary
  * answer for a picture with no code in it and is not an error.
  *
+ * `stop` may be NULL: the scan then runs to its end, however long that is.
+ *
  * The image is not modified. Working memory is allocated and freed internally;
- * on a device that means PSRAM, and roughly w*h bytes of it.
+ * on a device that means PSRAM: roughly w*h bytes, plus about 48 KB. Nothing
+ * is shared between scans, so two may run at once.
  */
-int codes_scan_gray(const uint8_t *gray, int w, int h, int stride, codes_result_t *out, int max);
+int codes_scan_gray(const uint8_t *gray, int w, int h, int stride, codes_result_t *out, int max,
+    codes_stop_fn stop, void *stop_ctx);
 
-/* The same, for the RGB565 the camera and the gallery already hold. Converts
- * to grey with the usual luma weights and hands over. */
-/* Called by the detector between decode attempts, so a scan that takes twenty
- * seconds on a cluttered frame does not hold a core for all of them. The
- * default does nothing; a platform that needs to yield defines its own. */
+/* The same, for the RGB565 the camera already holds. Converts to grey with the
+ * usual luma weights and hands over. */
+int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes, codes_result_t *out, int max,
+    codes_stop_fn stop, void *stop_ctx);
+
+/* Called throughout a scan, just before `stop` is asked, so a long one does not
+ * hold a core for all of it. The default does nothing; a platform that needs to
+ * yield defines its own. */
 void codes_yield(void);
-
-int codes_scan_rgb565(const void *pixels, int w, int h, int stride_bytes, codes_result_t *out, int max);
 
 /* --- payloads -------------------------------------------------------------
  *

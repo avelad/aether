@@ -23,7 +23,10 @@ static bool s_ready;
 
 void gf_init(void)
 {
-    if (s_ready) {
+    /* Two tasks may get here together, on different cores. Both then write the
+     * same values, so all that matters is that nobody sees the flag before the
+     * tables it vouches for. */
+    if (__atomic_load_n(&s_ready, __ATOMIC_ACQUIRE)) {
         return;
     }
     unsigned x = 1;
@@ -39,7 +42,7 @@ void gf_init(void)
         s_exp[i] = s_exp[i - 255];
     }
     s_log[0] = 0;               /* never read: gf_mul short-circuits on zero */
-    s_ready = true;
+    __atomic_store_n(&s_ready, true, __ATOMIC_RELEASE);
 }
 
 uint8_t gf_mul(uint8_t a, uint8_t b)
