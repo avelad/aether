@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/avelad/aether/compare/app-cells-v0.2.0...app-cells-v0.3.0) (2026-12-26)
+
+
+### Features
+
+* **cells:** receive 2G cells on the LR2021 ([#115](https://github.com/avelad/aether/issues/115)) ([3344c87](https://github.com/avelad/aether/commit/3344c8703e335cf926a300faff719c253a3d8ac1))
+
 ## [0.2.0](https://github.com/avelad/aether/compare/app-cells-v0.1.0...app-cells-v0.2.0) (2026-12-23)
 
 
