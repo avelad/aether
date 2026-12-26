@@ -45,7 +45,7 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_rf -I components/os_rf/include \
    -I components/board -I components/board/include -I components/os_svc/include -I "$LR20XX_INC" test/host/test_os_rf.c \
    -I components/rid_link/include \
-   components/os_rf/os_rf_ring.c components/os_rf/os_rf_check.c components/os_rf/os_rf_iq.c components/os_rf/os_rf_wmbus.c \
+   components/os_rf/os_rf_ring.c components/os_rf/os_rf_check.c components/os_rf/os_rf_cut.c components/os_rf/os_rf_iq.c components/os_rf/os_rf_wmbus.c \
    components/os_rf/os_rf_pulses.c \
    components/board/board_radio_calc.c \
    -o /tmp/aether_os_rf_test
@@ -331,12 +331,20 @@ cc -std=gnu11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined -fno-saniti
    -I test/host -I test/host/cells_stubs -I components/os_rf/include \
    -I components/os_appload/include -I $CL \
    test/host/test_cells.c test/host/cells_air.c $CL/cl_sync.c $CL/cl_lte.c $CL/cl_nr.c \
-   $CL/cl_code.c $CL/cl_dsp.c $CL/cl_tables.c $CL/cl_rrc.c -o /tmp/aether_cells_test -lm -lpthread
+   $CL/cl_code.c $CL/cl_dsp.c $CL/cl_tables.c $CL/cl_rrc.c $CL/cl_gsm.c $CL/cl_g_air.c \
+   -o /tmp/aether_cells_test -lm -lpthread
 cells_pids=
 for t in garbage empty weak deaf clock lte25 lte50 lte100 nr scan slow fast moved; do
    /tmp/aether_cells_test $t & cells_pids="$cells_pids $!"
 done
 for p in $cells_pids; do wait "$p"; done
+
+# Its 2G side: libosmocore's code vectors, TS 44.018's lists, and invented
+# beacons from a transmitter written from the specifications.
+cc -std=gnu11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined -fno-sanitize-recover=all \
+   -I test/host/cells_stubs -I components/os_rf/include -I sim -I $CL \
+   test/host/test_cells_2g.c sim/gsm_air.c $CL/cl_dsp.c -o /tmp/aether_cells_2g_test -lm
+/tmp/aether_cells_2g_test
 
 # The Drone Detector's receiver against invented drones: a transmitter written
 # from the published description, on a co-processor with virtual time.

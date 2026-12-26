@@ -4,7 +4,7 @@
 chip (LR2021 or V1's SX1262) and the keyboard accessory's CC1101 -- and with
 the co-processor's own Wi-Fi receiver. It is part of the app API from **1.2**
 (**1.3** for IQ and PULSES, **1.5** for LORA, **1.6** for `os_rf_wifi_off()`,
-[APPS-SDK §6](APPS-SDK.md)), and the
+**1.7** for the LR2021's IQ, [APPS-SDK §6](APPS-SDK.md)), and the
 built-in firmware uses the same calls. PULSES adds no names, so it brought no
 new version: a firmware has it when `os_rf_info()` lists `OS_RF_PULSES` in
 `modes`, and one without it refuses the mode with `OS_RF_E_MODE`. It receives only; nothing here
@@ -22,9 +22,9 @@ Five modes:
 - **PULSES**: the demodulated signal as runs of one level, signed
   microseconds (positive high, negative low), cut into bursts by an RSSI
   squelch, for the app's own decoders in the manner of rtl_433 (§6).
-- **IQ**: bursts of raw complex baseband from V1's ESP32-C6, 1850–2700 MHz,
-  at 80, 40 or 16 MS/s, up to 16 384 samples a burst, at once or at times on
-  the co-processor's clock (§5). The app does its own signal processing.
+- **IQ**: raw complex baseband (§5). From V1's ESP32-C6, 1850–2700 MHz at 80,
+  40 or 16 MS/s, up to 16 384 samples a burst, at once or at times on the
+  co-processor's clock. From the LR2021, 250 kS/s without a gap. The app does its own signal processing.
 - **LORA**: LoRa packets with a header, on a frequency, bandwidth, sync word
   and polarity the app chooses, on up to four spreading factors at once (§7).
 
@@ -90,13 +90,13 @@ while (os_rf_read(s, &rec, buf, sizeof buf, 1000)) { ... }
 
 An app that needs a radio says so in its manifest: `radio` (a radio with
 PACKET: any sub-GHz one), `wmbus` (a radio with the wM-Bus FRAME mode, which
-all of those have), `pulses` (a radio with PULSES), `lora` (a LoRa chip, which has LORA) or `iq` (the co-processor's bursts) (EXTERNAL-APPS §6).
+all of those have), `pulses` (a radio with PULSES), `lora` (a LoRa chip, which has LORA) or `iq` (the co-processor's bursts; an app for the LR2021's asks for `radio` and looks for its rate) (EXTERNAL-APPS §6).
 
 ## 2. The radios
 
 | | LR2021 | SX1262 (V1) | CC1101 (keyboard) |
 |---|---|---|---|
-| Modes | PACKET, FRAME (wM-Bus T1 or C1), PULSES, LORA | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES, LORA | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES |
+| Modes | PACKET, FRAME (wM-Bus T1 or C1), PULSES, LORA, IQ | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES, LORA | PACKET, FRAME (wM-Bus T1, C1 or both), PULSES |
 | Bands | 150–960 MHz | 150–960 MHz | 300–348, 387–464, 779–928 MHz |
 | Modulation | FSK, GFSK BT 0.5, BT 1.0 | FSK, GFSK BT 0.5, BT 1.0 | FSK, GFSK BT 0.5 |
 | Bitrate | 600–300 000 | 600–300 000 | 600–250 000 |
@@ -194,7 +194,9 @@ simulator's `--test-rf` (in `test/ui/run.sh`) runs the API against
 gives it, or on the wire for the decoder) and noise packets, and opens the
 SX1262 and the CC1101 at once.
 
-## 5. IQ: the co-processor's bursts
+## 5. IQ: raw samples
+
+### The co-processor's bursts
 
 The last radio in the list on V1 is `OS_RF_CHIP_C6`, "ESP32-C6": the
 co-processor's Wi-Fi receiver, its baseband copied raw into its own RAM
@@ -256,6 +258,43 @@ An LTE cell's PSS (B1, 2147.6 MHz, PCI 152) found in one burst and the grid
 moved onto it with `os_rf_iq_at()`: on a 55 ms grid every burst then held
 it at its predicted sample, drifting 0.9 sample a burst (the two clocks are
 1 ppm apart). Its MIB decodes off-board from such bursts (ESPECTRO §10.5).
+
+### The LR2021's stream
+
+Where the LoRa chip is an LR2021 it lists `OS_RF_IQ` too, at one rate:
+250 kS/s, flat to ±100 kHz, on any frequency it tunes. The co-processor is
+always the last of the list and the only one with the fast rates, so an app
+looks for the `iq_rate_hz` it needs.
+
+```c
+os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_IQ,
+                   .freq_hz = 956400000u,
+                   .iq_rate_hz = 250000u,
+                   .iq_samples = 4096,          /* 16 ms; up to 65 536 */
+                   .iq_period_ticks = 16384,    /* 4 ticks a sample: no gap */
+                   .ring_bytes = 512 * 1024,    /* half a second */
+                   .iq_gain = 11};              /* the chip's step, 1..13 */
+```
+
+- **The chip streams; the firmware cuts it into bursts** (`os_rf_cut.c`).
+  `iq_t` counts samples on a 1 MHz clock, four ticks each, so the place of any
+  sample is exact, whatever was lost before it. A period of one burst's length
+  makes them one stream.
+- **Samples are `int16` with the chip's eight bits times four.** The spectrum
+  is the right way up; there is a small DC offset.
+- **`rssi_x2` is the chip's own reading** in the filter, every 10 ms. The
+  samples cannot say how strong a signal is: their level is held about even.
+- **A new `STARTED`** comes with every `os_rf_tune()` and whenever the stream
+  is cut and starts over by itself; the clock starts over with it. A place in
+  one stream is nothing in the next.
+- **Tuning takes some 145 ms**, a reset and a calibration of the front end
+  included. That calibration hears the antenna, and the chip refuses it beside
+  a strong station (`0x0123`, error −4): next to a town's cells, nearly every
+  time from 936 to 952 MHz. It is then done 16, 32 or 48 MHz lower. Measured on
+  V1 over the 174 channels of the 900 MHz band: 46 calibrated in place, 81
+  16 MHz lower, 47 32 MHz lower, and every one started.
+- **It pauses Meshtastic** and is `os_chip` `OS_CHIP_LORA`, as the chip's other
+  modes. The Wi-Fi and the co-processor go on.
 
 ## 6. PULSES: level runs for the app's decoders
 

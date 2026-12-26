@@ -41,7 +41,7 @@
 #include <string.h>
 
 #include "board.h"
-#include "board_fm.h"
+#include "board_iq.h"
 #include "board_lora_lend.h"
 #include "board_lora_low.h"
 #include "board_lora_subghz.h"
@@ -107,7 +107,7 @@ static constexpr size_t kXferBytes = kFrameMax + 4;   /* and its command or stat
 static constexpr int64_t kRssiPeriodUs = 10000;
 
 static TaskHandle_t s_task;
-static TaskHandle_t volatile s_fm_task;                /* the broadcast FM receiver's, below */
+static TaskHandle_t volatile s_st_task;                /* the paced stream's, below */
 static volatile bool s_stop;
 static bool s_on;
 static uint32_t s_hz;
@@ -212,7 +212,7 @@ static int fast_fifo_write(const uint8_t *in, size_t n)
     return xfer(n + 2) ? 0 : LR2021_IQ_IO;
 }
 
-/* --- a paced reader (broadcast FM, the end of this file) --------------------
+/* --- a paced reader (board_iq.h, the end of this file) --------------------
  *
  * With s_paced set, the loop sleeps at every level read until the timer's next
  * tick, instead of owning core 1. */
@@ -244,13 +244,49 @@ static int status_ok(void)
                : LR2021_IQ_DATA;
 }
 
-static int h_write(void *, uint16_t op, const uint8_t *a, size_t n)
+static int command(uint16_t op, const uint8_t *a, size_t n)
 {
     const uint8_t cmd[2] = {(uint8_t)(op >> 8), (uint8_t)op};
     if (lr20xx_hal_write(ctx(), cmd, 2, a, (uint16_t)n) != LR20XX_HAL_STATUS_OK) {
         return LR2021_IQ_IO;
     }
     return status_ok();
+}
+
+/* THE FRONT END'S CALIBRATION HEARS THE ANTENNA, and the chip refuses it where
+ * a strong station is on: beside a town's cells, nearly every time from 936 to
+ * 952 MHz (measured on V1). So where it is refused it is done lower, 16 MHz at
+ * a time -- in that band, where only phones send -- and, refused there too,
+ * left as the reset had it. */
+static constexpr uint16_t kOpCalibFe = 0x0123;         /* first argument: the frequency / 4 MHz, bit 15 the HF path */
+static constexpr uint16_t kOpClearErrors = 0x0111;
+static constexpr unsigned kCalStep = 4, kCalSteps = 3;
+static constexpr unsigned kCalLowest = 150 / 4;
+
+static int calibrate_fe(const uint8_t *a, size_t n)
+{
+    uint8_t b[6];
+    if (n != sizeof b) {
+        return LR2021_IQ_ARGUMENT;
+    }
+    memcpy(b, a, n);
+    const unsigned cell = ((a[0] & 0x7Fu) << 8) | a[1];
+    int e = command(kOpCalibFe, b, n);
+    for (unsigned k = 1; e == LR2021_IQ_DATA && k <= kCalSteps && cell >= kCalLowest + k * kCalStep; k++) {
+        const unsigned lower = cell - k * kCalStep;
+        if (const int c = command(kOpClearErrors, nullptr, 0)) { /* the refusal stays among them */
+            return c;
+        }
+        b[0] = (uint8_t)((a[0] & 0x80u) | (lower >> 8));
+        b[1] = (uint8_t)lower;
+        e = command(kOpCalibFe, b, n);
+    }
+    return e == LR2021_IQ_DATA ? command(kOpClearErrors, nullptr, 0) : e;
+}
+
+static int h_write(void *, uint16_t op, const uint8_t *a, size_t n)
+{
+    return op == kOpCalibFe ? calibrate_fe(a, n) : command(op, a, n);
 }
 
 static int read_args(const uint8_t *cmd, size_t n, uint8_t *out, size_t m)
@@ -269,7 +305,7 @@ static int h_read(void *, uint16_t op, uint8_t *out, size_t n)
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
         }
         const int e = fast_read(op, out, n);
-        if (!e && op == 0x011C && !s_paced && s_prof.receiving && now_us() - s_rssi_at >= kRssiPeriodUs) {
+        if (!e && op == 0x011C && s_prof.receiving && now_us() - s_rssi_at >= kRssiPeriodUs) {
             uint8_t raw[2] = {};
             if (!fast_read(0x020B, raw, 2) && raw[0]) {
                 s_rssi = -(float)raw[0] - 0.5f * (float)(raw[1] & 1);
@@ -634,7 +670,7 @@ bool board_lora_iq_start(uint32_t frequency_hz, board_lora_iq_sink sink_fn, void
     if (s_on) {
         board_lora_iq_stop();
     }
-    if (s_task || s_fm_task || !board_lora_spectrum_available() || !board_lora_lend_chip()) {
+    if (s_task || s_st_task || !board_lora_spectrum_available() || !board_lora_lend_chip()) {
         return false;
     }
     if (!buffers()) {
@@ -958,7 +994,7 @@ bool board_lora_fsk_tx(uint32_t hz, int8_t dbm, uint32_t dev_hz, const int32_t *
     return job.ok;
 }
 
-/* --- broadcast FM: board_fm.h -------------------------------------------------
+/* --- the stream beside the system: board_iq.h --------------------------------
  *
  * The chip's routed source 0 behind an FSK receive filter, one byte each of I
  * and Q (docs/apps/FM.md §2 has the figures). 250,000 pairs a second is 500 KB/s,
@@ -969,44 +1005,45 @@ bool board_lora_fsk_tx(uint32_t hz, int8_t dbm, uint32_t dev_hz, const int32_t *
  * between reads on a timer of its own, which leaves core 1 close to half its
  * time and its idle task fed: no cut in the same conditions, the FIFO never
  * past 616 bytes. */
-static constexpr uint32_t kFmFilterHz = 250000;        /* 200 kHz loses 13 dB or more on some stations */
-static constexpr uint32_t kFmPaceUs = 640;             /* 320 bytes */
-static constexpr UBaseType_t kFmPrio = 22;
-static constexpr size_t kFmSettle = BOARD_FM_RATE_HZ * 2 * 40 / 1000; /* 40 ms that are the filters filling */
-static constexpr int kFmTries = 5;
+static constexpr uint32_t kStFilterHz = 250000;        /* 200 kHz loses 13 dB or more on some stations */
+static constexpr uint32_t kStPaceUs = 640;             /* 320 bytes */
+static constexpr UBaseType_t kStPrio = 22;
+static constexpr size_t kStSettle = BOARD_IQ_RATE_HZ * 2 * 40 / 1000; /* 40 ms that are the filters filling */
+static constexpr int kStTries = 5;
 
-static_assert(kCheckBytes + kFifoRead <= BOARD_FM_BLOCK_MAX, "a sink block outgrows board_fm.h");
+static_assert(kCheckBytes + kFifoRead <= BOARD_IQ_BLOCK_MAX, "a sink block outgrows board_iq.h");
 
-static volatile bool s_fm_stop;
-static volatile uint32_t s_fm_want;
-static uint32_t s_fm_hz;
-static volatile board_fm_state_t s_fm_state;
-static board_fm_sink s_fm_sink;
-static void *s_fm_ctx;
-static size_t s_fm_skip;
-static bool s_fm_first;
-static int s_fm_failed;                                /* sessions in a row without a block */
-static volatile uint32_t s_fm_restarts;
+static volatile bool s_st_stop;
+static volatile uint32_t s_st_want;
+static uint32_t s_st_hz;
+static uint8_t s_st_gain;
+static volatile board_iq_state_t s_st_state;
+static board_iq_sink s_st_sink;
+static void *s_st_ctx;
+static size_t s_st_skip;
+static bool s_st_first;
+static int s_st_failed;                                /* sessions in a row without a block */
+static volatile uint32_t s_st_restarts;
 
-static bool fm_stream_sink(void *, const uint8_t *d, size_t n, uint64_t)
+static bool st_stream_sink(void *, const uint8_t *d, size_t n, uint64_t)
 {
-    if (s_fm_skip >= n) {
-        s_fm_skip -= n;
+    if (s_st_skip >= n) {
+        s_st_skip -= n;
     } else {
-        s_fm_skip = 0;
-        s_fm_failed = 0;
-        s_fm_state = BOARD_FM_RUNNING;
-        s_fm_sink((const int8_t *)d, n, s_fm_hz, s_fm_first, s_fm_ctx);
-        s_fm_first = false;
+        s_st_skip = 0;
+        s_st_failed = 0;
+        s_st_state = BOARD_IQ_RUNNING;
+        s_st_sink((const int8_t *)d, n, s_st_hz, s_st_first, s_st_ctx);
+        s_st_first = false;
     }
-    return !s_fm_stop && s_fm_want == s_fm_hz;
+    return !s_st_stop && s_st_want == s_st_hz;
 }
 
 /* Lock held, the chip fresh from a reset. */
-static int fm_configure(uint32_t hz)
+static int st_configure(uint32_t hz)
 {
     lr20xx_radio_fsk_common_bw_t code;
-    if (lr20xx_radio_fsk_get_rx_bandwidth(kFmFilterHz, &code) != LR20XX_STATUS_OK) {
+    if (lr20xx_radio_fsk_get_rx_bandwidth(kStFilterHz, &code) != LR20XX_STATUS_OK) {
         return LR2021_IQ_ARGUMENT;
     }
     lr2021_iq_rx rx = {};
@@ -1015,8 +1052,8 @@ static int fm_configure(uint32_t hz)
     rx.path = LR2021_IQ_PATH_AUTO;
     rx.route = LR2021_IQ_ROUTE_SOURCE0;
     rx.input_code = (uint8_t)code;
-    rx.rate_hz = BOARD_FM_RATE_HZ;
-    rx.gain_step = LR20XX_RADIO_COMMON_GAIN_STEP_G10;  /* fixed: the AGC pumps */
+    rx.rate_hz = BOARD_IQ_RATE_HZ;
+    rx.gain_step = s_st_gain;                          /* 0: the AGC, which pumps */
     uint16_t errors = 0;
     const int e = lr2021_iq_configure(&HAL, &rx, &errors);
     s_chip_errors = errors;
@@ -1041,13 +1078,15 @@ static int fm_configure(uint32_t hz)
 }
 
 /* One frequency, until the sink ends it or the stream breaks. */
-static int fm_session(gptimer_handle_t pace, lr2021_iq_result *r)
+static int st_session(gptimer_handle_t pace, lr2021_iq_result *r)
 {
-    s_fm_hz = s_fm_want;
-    s_fm_skip = kFmSettle;
-    s_fm_first = true;
+    s_st_hz = s_st_want;
+    s_st_skip = kStSettle;
+    s_st_first = true;
+    s_rssi = -127.0f;
+    s_rssi_at = 0;
     radio_bus_lock();
-    int e = fm_configure(s_fm_hz);
+    int e = st_configure(s_st_hz);
     if (!e) {
         lr2021_iq_session ses = {};
         ses.fifo_capacity = 1024;
@@ -1058,7 +1097,7 @@ static int fm_session(gptimer_handle_t pace, lr2021_iq_result *r)
         ses.level_every = 1;
         s_paced = true;
         gptimer_start(pace);
-        e = lr2021_iq_stream_session(&HAL, &ses, fm_stream_sink, nullptr, r);
+        e = lr2021_iq_stream_session(&HAL, &ses, st_stream_sink, nullptr, r);
         gptimer_stop(pace);
         s_paced = false;
     } else {
@@ -1068,7 +1107,7 @@ static int fm_session(gptimer_handle_t pace, lr2021_iq_result *r)
     return e;
 }
 
-static gptimer_handle_t fm_pace_new(void)
+static gptimer_handle_t st_pace_new(void)
 {
     gptimer_handle_t t = nullptr;
     gptimer_config_t c = {};
@@ -1081,7 +1120,7 @@ static gptimer_handle_t fm_pace_new(void)
     gptimer_event_callbacks_t cb = {};
     cb.on_alarm = paced_tick;
     gptimer_alarm_config_t a = {};
-    a.alarm_count = kFmPaceUs;
+    a.alarm_count = kStPaceUs;
     a.flags.auto_reload_on_alarm = true;
     if (gptimer_register_event_callbacks(t, &cb, nullptr) != ESP_OK || gptimer_enable(t) != ESP_OK) {
         gptimer_del_timer(t);
@@ -1095,108 +1134,119 @@ static gptimer_handle_t fm_pace_new(void)
     return t;
 }
 
-/* Until it is stopped, or the chip has refused kFmTries times in a row. */
-static void fm_receive(gptimer_handle_t pace)
+/* Until it is stopped, or the chip has refused kStTries times in a row. */
+static void st_receive(gptimer_handle_t pace)
 {
     radio_bus_lock();
     h_reset(nullptr);
     radio_bus_unlock();
-    while (!s_fm_stop) {
+    while (!s_st_stop) {
         lr2021_iq_result r = {};
-        s_fm_failed++;                                 /* the first block takes it back */
-        const int e = fm_session(pace, &r);
+        s_st_failed++;                                 /* the first block takes it back */
+        const int e = st_session(pace, &r);
         if (!e || r.stopped_by_sink) {
-            s_fm_failed = 0;                           /* also a tune before the first block */
+            s_st_failed = 0;                           /* also a tune before the first block */
             continue;
         }
-        s_fm_restarts = s_fm_restarts + 1;
-        if (s_fm_restarts < 4 || (s_fm_restarts % 32) == 0) {
-            ESP_LOGW(TAG, "FM ended (%d, FIFO flags 0x%02X, chip errors 0x%04X, longest gap %llu us), %lu so far", e,
-                r.fifo_flags, s_chip_errors, (unsigned long long)r.max_service_gap_us, (unsigned long)s_fm_restarts);
+        s_st_restarts = s_st_restarts + 1;
+        if (s_st_restarts < 4 || (s_st_restarts % 32) == 0) {
+            ESP_LOGW(TAG, "stream ended (%d, FIFO flags 0x%02X, chip errors 0x%04X, longest gap %llu us), %lu so far",
+                e, r.fifo_flags, s_chip_errors, (unsigned long long)r.max_service_gap_us, (unsigned long)s_st_restarts);
         }
-        if (s_fm_failed >= kFmTries) {
+        if (s_st_failed >= kStTries) {
             return;
         }
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 }
 
-static void fm_task(void *)
+static void st_task(void *)
 {
-    bool ok = board_lora_lend_take(&s_fm_stop);
+    bool ok = board_lora_lend_take(&s_st_stop);
     if (ok) {
-        gptimer_handle_t pace = device() ? fm_pace_new() : nullptr;
+        gptimer_handle_t pace = device() ? st_pace_new() : nullptr;
         ok = pace != nullptr;
         if (ok) {
             s_paced_task = xTaskGetCurrentTaskHandle();
-            fm_receive(pace);
+            st_receive(pace);
             s_paced_task = nullptr;
             gptimer_disable(pace);
             gptimer_del_timer(pace);
-            ok = s_fm_stop;
+            ok = s_st_stop;
         }
         board_lora_lend_give();
     }
-    if (!ok && !s_fm_stop) {
-        ESP_LOGW(TAG, "FM: the LR2021 did not answer or could not be borrowed");
+    if (!ok && !s_st_stop) {
+        ESP_LOGW(TAG, "stream: the LR2021 did not answer or could not be borrowed");
     }
-    s_fm_state = s_fm_stop ? BOARD_FM_OFF : BOARD_FM_FAILED;
-    s_fm_task = NULL;
+    s_st_state = s_st_stop ? BOARD_IQ_OFF : BOARD_IQ_FAILED;
+    s_st_task = NULL;
     vTaskDeleteWithCaps(NULL);
+}
+
+extern "C" bool board_iq_available(void)
+{
+    return board_lora_spectrum_available();
 }
 
 extern "C" bool board_fm_available(void)
 {
-    return board_lora_spectrum_available() && board_audio_ready();
+    return board_iq_available() && board_audio_ready();
 }
 
-extern "C" bool board_fm_start(uint32_t hz, board_fm_sink sink_fn, void *sink_ctx)
+extern "C" bool board_iq_start(uint32_t hz, uint8_t gain, board_iq_sink sink_fn, void *sink_ctx)
 {
-    board_fm_stop();
-    if (s_task || s_fm_task || !sink_fn || !board_fm_available() || !board_lora_lend_chip() || !buffers()) {
+    board_iq_stop();
+    if (s_task || s_st_task || !sink_fn || !board_iq_available() || !board_lora_lend_chip() || !buffers()) {
         return false;
     }
-    s_fm_want = hz;
-    s_fm_sink = sink_fn;
-    s_fm_ctx = sink_ctx;
-    s_fm_restarts = 0;
-    s_fm_failed = 0;
-    s_fm_stop = false;
-    s_fm_state = BOARD_FM_STARTING;
+    s_st_want = hz;
+    s_st_gain = gain <= BOARD_IQ_GAIN_MAX ? gain : BOARD_IQ_GAIN_MAX;
+    s_st_sink = sink_fn;
+    s_st_ctx = sink_ctx;
+    s_st_restarts = 0;
+    s_st_failed = 0;
+    s_st_stop = false;
+    s_st_state = BOARD_IQ_STARTING;
     /* The stack out of LP RAM, where a plain xTaskCreate may put it and each
      * access is many times slower. */
-    TaskHandle_t *const task = const_cast<TaskHandle_t *>(&s_fm_task);
+    TaskHandle_t *const task = const_cast<TaskHandle_t *>(&s_st_task);
     if (xTaskCreatePinnedToCoreWithCaps(
-            fm_task, "lora_fm", 6144, NULL, kFmPrio, task, 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) != pdPASS &&
-        xTaskCreatePinnedToCoreWithCaps(fm_task, "lora_fm", 6144, NULL, kFmPrio, task, 1, MALLOC_CAP_SPIRAM) !=
+            st_task, "lora_iqs", 6144, NULL, kStPrio, task, 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) != pdPASS &&
+        xTaskCreatePinnedToCoreWithCaps(st_task, "lora_iqs", 6144, NULL, kStPrio, task, 1, MALLOC_CAP_SPIRAM) !=
             pdPASS) {
-        s_fm_task = NULL;
-        s_fm_state = BOARD_FM_OFF;
+        s_st_task = NULL;
+        s_st_state = BOARD_IQ_OFF;
         return false;
     }
     return true;
 }
 
-extern "C" void board_fm_tune(uint32_t hz)
+extern "C" void board_iq_tune(uint32_t hz)
 {
-    s_fm_want = hz;
+    s_st_want = hz;
 }
 
-extern "C" void board_fm_stop(void)
+extern "C" void board_iq_stop(void)
 {
-    s_fm_stop = true;
-    for (int i = 0; i < 300 && s_fm_task; i++) {
+    s_st_stop = true;
+    for (int i = 0; i < 300 && s_st_task; i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
-    s_fm_state = BOARD_FM_OFF;
+    s_st_state = BOARD_IQ_OFF;
 }
 
-extern "C" board_fm_state_t board_fm_state(void)
+extern "C" board_iq_state_t board_iq_state(void)
 {
-    return s_fm_state;
+    return s_st_state;
 }
 
-extern "C" uint32_t board_fm_restarts(void)
+extern "C" float board_iq_rssi(void)
 {
-    return s_fm_restarts;
+    return s_st_state == BOARD_IQ_RUNNING ? s_rssi : -127.0f;
+}
+
+extern "C" uint32_t board_iq_restarts(void)
+{
+    return s_st_restarts;
 }

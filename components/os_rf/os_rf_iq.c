@@ -56,22 +56,10 @@ os_rf_err_t os_rf_iq_check(const os_rf_iq_view_t *views, int n, const os_rf_cfg_
     if (cfg->iq_samples == 0 || cfg->iq_samples > RID_LINK_SDR_SAMPLES_LONG) {
         return OS_RF_E_SAMPLES;
     }
-    if (cfg->ring_bytes && (cfg->ring_bytes < OS_RF_RING_MIN || cfg->ring_bytes > OS_RF_RING_MAX)) {
-        return OS_RF_E_ARG;
-    }
     out->slot_bytes = cfg->iq_samples * 4u;
-    uint32_t ring = cfg->ring_bytes;
-    if (ring == 0) {
-        ring = 4u * out->slot_bytes;
-        ring = ring < OS_RF_RING_DEFAULT ? OS_RF_RING_DEFAULT : ring;
-        ring = ring > OS_RF_RING_MAX ? OS_RF_RING_MAX : ring;
-    }
-    out->slots = ring / out->slot_bytes;
-    if (out->slots == 0) {
-        return OS_RF_E_SAMPLES;
-    }
-    if (out->slots > OS_RF_IQ_SLOTS_MAX) {
-        out->slots = OS_RF_IQ_SLOTS_MAX;
+    const os_rf_err_t e = os_rf_iq_slots(cfg, &out->slots);
+    if (e != OS_RF_OK) {
+        return e;
     }
     out->req = (rid_link_sdr_req_t){
         .centre_khz = (cfg->freq_hz + 500u) / 1000u,

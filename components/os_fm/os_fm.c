@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "board.h"
-#include "board_fm.h"
+#include "board_iq.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -41,6 +41,7 @@ static const char *TAG = "os_fm";
 #define PILOT_GOOD  20.0f
 #define PILOT_WEAK  10.0f
 #define START_MS    12000
+#define RADIO_GAIN  10 /* the chip's step, fixed: its AGC moves in the middle of a sound */
 
 /* The search. */
 #define SCAN_LOOK_WINDOWS 6      /* 60 ms: enough to know there is nothing */
@@ -293,7 +294,7 @@ static bool radio_start(work_t *w, uint32_t hz)
     atomic_store(&s_iq_out, 0);
     w->seen = (uint32_t)atomic_load(&s_mark);
     w->hz = 0;
-    return board_fm_start(hz, iq_sink, NULL);
+    return board_iq_start(hz, RADIO_GAIN, iq_sink, NULL);
 }
 
 /* A figure every half second, so the screen moves without trembling. */
@@ -347,12 +348,12 @@ static bool play(work_t *w)
         const uint32_t want = (uint32_t)atomic_load(&s_want_hz);
         if (want != hz) {
             hz = want;
-            board_fm_tune(hz);
+            board_iq_tune(hz);
             atomic_store(&s_flush, true);
             since = now_ms();
         }
         if (!work_step(w)) {
-            ok = board_fm_state() != BOARD_FM_FAILED && (w->hz == hz || now_ms() - since < START_MS);
+            ok = board_iq_state() != BOARD_IQ_FAILED && (w->hz == hz || now_ms() - since < START_MS);
             vTaskDelay(pdMS_TO_TICKS(5));
             continue;
         }
@@ -368,7 +369,7 @@ static bool play(work_t *w)
         publish_signal(w);
         publish_words(w);
     }
-    board_fm_stop();
+    board_iq_stop();
     speaker_stop();
     return ok;
 }
@@ -391,7 +392,7 @@ static bool look_wait(work_t *w, uint32_t hz, uint32_t windows)
 {
     const uint32_t since = now_ms();
     while (w->hz != hz || w->demod.windows < windows) {
-        if (!wanted(DO_SCAN) || board_fm_state() == BOARD_FM_FAILED || now_ms() - since > START_MS) {
+        if (!wanted(DO_SCAN) || board_iq_state() == BOARD_IQ_FAILED || now_ms() - since > START_MS) {
             return false;
         }
         if (!work_step(w)) {
@@ -403,7 +404,7 @@ static bool look_wait(work_t *w, uint32_t hz, uint32_t windows)
 
 static bool look(work_t *w, uint32_t hz, look_t *l)
 {
-    board_fm_tune(hz);
+    board_iq_tune(hz);
     if (!look_wait(w, hz, SCAN_LOOK_WINDOWS)) {
         return false;
     }
@@ -451,7 +452,7 @@ static bool name_one(work_t *w, int i)
     s_st.freq_hz = hz;
     xSemaphoreGive(s_mu);
     w->hz = 0; /* the last step may have been this one */
-    board_fm_tune(hz);
+    board_iq_tune(hz);
     if (!look_wait(w, hz, 1)) {
         return false;
     }
@@ -461,7 +462,7 @@ static bool name_one(work_t *w, int i)
         if (ms > SCAN_NAME_MS || (ms > SCAN_NO_RDS_MS && w->rds.blocks_ok < 4)) {
             break;
         }
-        if (!wanted(DO_SCAN) || board_fm_state() == BOARD_FM_FAILED) {
+        if (!wanted(DO_SCAN) || board_iq_state() == BOARD_IQ_FAILED) {
             return false;
         }
         if (!work_step(w)) {
@@ -516,7 +517,7 @@ static bool scan(work_t *w)
     }
     const bool whole = scan_run(w);
     const bool failed = !whole && wanted(DO_SCAN);
-    board_fm_stop();
+    board_iq_stop();
     xSemaphoreTake(s_mu, portMAX_DELAY);
     s_st.scan_done = whole;
     if (whole && wanted(DO_SCAN)) {

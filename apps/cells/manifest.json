@@ -1,7 +1,7 @@
 {
   "id": "cells",
   "version": "0.2.0",
-  "api": "1.3",
+  "api": "1.7",
   "name": {
     "en": "Cell Scanner",
     "es": "Celdas",
@@ -11,16 +11,16 @@
     "pt": "Células"
   },
   "description": {
-    "en": "The 4G and 5G cells around you: whose they are, how wide, how strong and which neighbours they announce.",
-    "es": "Las celdas 4G y 5G que te rodean: de quién son, su ancho, su señal y qué vecinas anuncian.",
-    "fr": "Les cellules 4G et 5G autour de vous : leur opérateur, leur largeur, leur signal et les voisines qu'elles annoncent.",
-    "de": "Die 4G- und 5G-Zellen um Sie herum: Betreiber, Breite, Signal und die Nachbarn, die sie ankündigen.",
-    "it": "Le celle 4G e 5G intorno a te: di chi sono, quanto sono larghe, il segnale e le vicine che annunciano.",
-    "pt": "As células 4G e 5G à sua volta: de quem são, a largura, o sinal e as vizinhas que anunciam."
+    "en": "The 2G, 4G and 5G cells around you: whose they are, how wide, how strong and which neighbours they announce.",
+    "es": "Las celdas 2G, 4G y 5G que te rodean: de quién son, su ancho, su señal y qué vecinas anuncian.",
+    "fr": "Les cellules 2G, 4G et 5G autour de vous : leur opérateur, leur largeur, leur signal et les voisines qu'elles annoncent.",
+    "de": "Die 2G-, 4G- und 5G-Zellen um Sie herum: Betreiber, Breite, Signal und die Nachbarn, die sie ankündigen.",
+    "it": "Le celle 2G, 4G e 5G intorno a te: di chi sono, quanto sono larghe, il segnale e le vicine che annunciano.",
+    "pt": "As células 2G, 4G e 5G à sua volta: de quem são, a largura, o sinal e as vizinhas que anunciam."
   },
   "color": "#9a8cff",
   "category": "radio",
   "requires": [
-    "iq"
+    "radio"
   ]
 }

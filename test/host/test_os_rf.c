@@ -16,6 +16,7 @@
 
 #include "board_radio_calc.h"
 #include "os_rf_check.h"
+#include "os_rf_cut.h"
 #include "os_rf_iq.h"
 #include "os_rf_pulses.h"
 #include "os_rf_ring.h"
@@ -227,7 +228,7 @@ static void check_tests(void)
 
     os_rf_info_t info;
     os_rf_info_from_caps(BOARD_RADIO_LR2021, &caps, &info);
-    CHECK("info modes", info.modes == (OS_RF_PACKET | OS_RF_FRAME | OS_RF_PULSES | OS_RF_LORA));
+    CHECK("info modes", info.modes == (OS_RF_PACKET | OS_RF_FRAME | OS_RF_PULSES | OS_RF_LORA | OS_RF_IQ));
     CHECK("info wmbus", info.wmbus_modes == ((1u << 1) | (1u << 5)) && info.protocols == 2u);
     board_radio_caps_of(BOARD_RADIO_CC1101, &caps);
     os_rf_info_from_caps(BOARD_RADIO_CC1101, &caps, &info);
@@ -534,6 +535,171 @@ static void iq_tests(void)
     CHECK("iq: 2700 MHz itself", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_OK);
     c.mode = OS_RF_PACKET;
     CHECK("iq: not PACKET", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_MODE);
+}
+
+/* --- IQ cut from the LR2021's stream ------------------------------------------ */
+
+/* Every sample carries its number, 14 bits of it in I and Q: a burst then says
+ * itself which of the stream's it holds. */
+static int8_t cut_i(uint32_t k)
+{
+    return (int8_t)((int)(k % 101u) - 50);
+}
+static int8_t cut_q(uint32_t k)
+{
+    return (int8_t)((int)(k % 97u) - 48);
+}
+
+typedef struct {
+    int16_t slot[8][2 * 1000];
+    int used, wr, limit;
+    uint32_t t[64];
+    uint32_t bursts, lost, samples;
+    uint32_t base, wrong;
+    uint16_t clipped;
+} cut_rig_t;
+
+static int16_t *cut_slot(void *ctx)
+{
+    cut_rig_t *r = (cut_rig_t *)ctx;
+    return r->used < r->limit ? r->slot[r->wr] : NULL;
+}
+static void cut_put(void *ctx, uint32_t t, uint16_t clipped)
+{
+    cut_rig_t *r = (cut_rig_t *)ctx;
+    const uint32_t k = (t - r->base) / 4u; /* its first sample, by its time */
+    for (uint32_t i = 0; i < r->samples; i++) {
+        r->wrong += r->slot[r->wr][2 * i] != cut_i(k + i) * 4 || r->slot[r->wr][2 * i + 1] != cut_q(k + i) * 4;
+    }
+    r->t[r->bursts++ % 64] = t;
+    r->clipped = clipped;
+    r->used++;
+    r->wr = (r->wr + 1) % r->limit;
+}
+static void cut_lose(void *ctx, uint32_t bursts)
+{
+    ((cut_rig_t *)ctx)->lost += bursts;
+}
+/* Samples from..to-1 in blocks of uneven size. */
+static void cut_play(os_rf_cut_t *c, uint32_t from, uint32_t to)
+{
+    int8_t iq[2 * 640];
+    for (uint32_t k = from, turn = 0; k < to; turn++) {
+        uint32_t n = 1u + (turn * 211u) % 640u;
+        n = n > to - k ? to - k : n;
+        for (uint32_t i = 0; i < n; i++) {
+            iq[2 * i] = cut_i(k + i);
+            iq[2 * i + 1] = cut_q(k + i);
+        }
+        os_rf_cut_feed(c, iq, n);
+        k += n;
+    }
+}
+
+static void cut_tests(void)
+{
+    static cut_rig_t r;
+    os_rf_cut_t c;
+    const os_rf_cut_out_t out = {cut_slot, cut_put, cut_lose, &r};
+
+    /* The clock wraps in the middle: nothing depends on it. */
+    r = (cut_rig_t){.limit = 8, .samples = 1000, .base = 0xFFFFE000u};
+    os_rf_cut_init(&c, &out, 1000, 4, 4000);
+    os_rf_cut_start(&c, r.base);
+    bool gapless = true;
+    for (uint32_t k = 0; k < 20; k++) {
+        cut_play(&c, k * 1000, (k + 1) * 1000);
+        r.used = 0;
+        gapless = gapless && r.bursts == k + 1 && r.t[k] == r.base + 4000u * k;
+    }
+    CHECK("cut: a period of one burst has no gap", gapless && r.lost == 0 && r.wrong == 0);
+
+    /* 300 ticks past the grid's time each: 75 samples between two bursts. */
+    r = (cut_rig_t){.limit = 8, .samples = 1000, .base = 50};
+    os_rf_cut_init(&c, &out, 1000, 4, 4300);
+    os_rf_cut_start(&c, r.base);
+    cut_play(&c, 0, 3 * 1075);
+    CHECK("cut: a longer period leaves its gap",
+        r.bursts == 3 && r.t[1] - r.t[0] == 4300 && r.t[2] - r.t[1] == 4300 && !r.wrong && !r.lost);
+
+    /* A time asked for in the middle of a burst is the next one's. */
+    r = (cut_rig_t){.limit = 8, .samples = 1000, .base = 1000};
+    os_rf_cut_init(&c, &out, 1000, 4, 0);
+    os_rf_cut_start(&c, r.base);
+    cut_play(&c, 0, 500);
+    os_rf_cut_at(&c, r.base + 4u * 3000u);
+    cut_play(&c, 500, 4999);
+    CHECK("cut: a timed burst starts on its sample",
+        r.bursts == 2 && r.t[1] == r.base + 12000u && !r.wrong && !r.lost);
+    /* Between two samples: the one after. */
+    os_rf_cut_at(&c, r.base + 4u * 6000u + 1u);
+    cut_play(&c, 4999, 8000);
+    CHECK("cut: between two samples it takes the later", r.bursts == 4 && r.t[3] == r.base + 4u * 6001u);
+
+    /* Its time gone by: lost, and without a period the next is at once. */
+    r = (cut_rig_t){.limit = 8, .samples = 1000, .base = 0};
+    os_rf_cut_init(&c, &out, 1000, 4, 0);
+    os_rf_cut_start(&c, 0);
+    cut_play(&c, 0, 1000);
+    os_rf_cut_at(&c, 100);
+    cut_play(&c, 1000, 2000);
+    CHECK("cut: a time gone by is lost, not taken late", r.bursts == 2 && r.lost == 1 && r.t[1] == 4000);
+
+    /* The app holds both slots over three bursts of a grid. */
+    r = (cut_rig_t){.limit = 2, .samples = 1000, .base = 0};
+    os_rf_cut_init(&c, &out, 1000, 4, 4000);
+    os_rf_cut_start(&c, 0);
+    cut_play(&c, 0, 5000);
+    const bool held = r.bursts == 2 && r.lost == 3;
+    r.used = 0;
+    cut_play(&c, 5000, 6000);
+    CHECK("cut: with no slot free the grid goes on and counts",
+        held && r.bursts == 3 && r.lost == 3 && r.t[2] == 20000 && !r.wrong);
+
+    /* Another frequency: the burst begun is not finished with other samples. */
+    cut_play(&c, 6000, 6400);
+    r.base = 900000;
+    os_rf_cut_start(&c, r.base);
+    r.used = 0;
+    cut_play(&c, 0, 1000);
+    CHECK("cut: a new start drops what was begun", r.bursts == 4 && r.lost == 4 && r.t[3] == 900000 && !r.wrong);
+
+    r = (cut_rig_t){.limit = 1, .samples = 4, .base = 0};
+    os_rf_cut_init(&c, &out, 4, 4, 0);
+    os_rf_cut_start(&c, 0);
+    os_rf_cut_feed(&c, (const int8_t[]){127, 0, 5, -128, 1, 126, -126, 2}, 4);
+    CHECK("cut: clipped samples are counted", r.bursts == 1 && r.clipped == 2 && r.slot[0][0] == 508);
+
+    /* What the LR2021 takes. */
+    board_radio_caps_t caps;
+    os_rf_info_t info;
+    uint32_t slots;
+    board_radio_caps_of(BOARD_RADIO_LR2021, &caps);
+    os_rf_info_from_caps(BOARD_RADIO_LR2021, &caps, &info);
+    CHECK("cut: the LR2021 lists IQ at 250 kS/s",
+        (info.modes & OS_RF_IQ) && info.iq_rate_count == 1 && info.iq_rate_hz[0] == 250000u &&
+            info.iq_flat_hz[0] == 100000u && info.iq_samples_max == 65536u && info.iq_clock_hz == 1000000u);
+    os_rf_cfg_t q = {.size = sizeof q, .mode = OS_RF_IQ, .freq_hz = 947400000u, .iq_rate_hz = 250000u,
+                     .iq_samples = 4096u, .ring_bytes = 1024u * 1024u, .iq_gain = 11};
+    CHECK("cut: a session of 64 bursts", os_rf_cut_check(&caps, &q, &slots) == OS_RF_OK && slots == 64);
+    q.iq_samples = 65537u;
+    CHECK("cut: a burst too long", os_rf_cut_check(&caps, &q, &slots) == OS_RF_E_SAMPLES);
+    q.iq_samples = 65536u;
+    q.ring_bytes = 200000u;
+    CHECK("cut: a ring too small for one", os_rf_cut_check(&caps, &q, &slots) == OS_RF_E_SAMPLES);
+    q.ring_bytes = 0;
+    CHECK("cut: four of the longest by default", os_rf_cut_check(&caps, &q, &slots) == OS_RF_OK && slots == 4);
+    q.iq_gain = 14;
+    CHECK("cut: a gain past the top", os_rf_cut_check(&caps, &q, &slots) == OS_RF_E_GAIN);
+    q.iq_gain = 0;
+    q.iq_rate_hz = 16000000u;
+    CHECK("cut: the co-processor's rate is not its own", os_rf_cut_check(&caps, &q, &slots) == OS_RF_E_RATE);
+    q.iq_rate_hz = 250000u;
+    q.freq_hz = 1842600000u;
+    CHECK("cut: out of its band", os_rf_cut_check(&caps, &q, &slots) == OS_RF_E_FREQ);
+    q.freq_hz = 947400000u;
+    board_radio_caps_of(BOARD_RADIO_SX1262, &caps);
+    CHECK("cut: the SX1262 has none", os_rf_cut_check(&caps, &q, &slots) == OS_RF_E_MODE);
 }
 
 /* --- PULSES ------------------------------------------------------------------ */
@@ -889,6 +1055,7 @@ int main(void)
     check_tests();
     wmbus_tests();
     iq_tests();
+    cut_tests();
     pulses_tests();
     lora_tests();
     if (s_fail) {

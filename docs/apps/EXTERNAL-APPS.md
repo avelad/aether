@@ -211,7 +211,8 @@ radio that IQ and the Wi-Fi share (RADIO §5), and
 `lv_obj_get_scroll_y`, so an app can pin a heading over a list. 1.7 added
 `os_http.h` (`os_http_get`, `_result`, `_stop`, §13) and `os_fm.h`
 (`os_fm_play`, `_scan`, `_stop`, `_status`, `_found`, `_levels`: broadcast FM on
-the LR2021, [FM.md](FM.md)). A minor version adds names; a major one may remove or change them. The rules, and the CI check
+the LR2021, [FM.md](FM.md)), and I/Q from the LR2021 with no new name
+(RADIO §5). A minor version adds names; a major one may remove or change them. The rules, and the CI check
 that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
 
 An app opens when its major is the firmware's and its minor is no newer, both

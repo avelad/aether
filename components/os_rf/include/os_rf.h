@@ -1,5 +1,5 @@
 /*
- * os_rf -- receiving with the board's radios, for apps (API 1.6).
+ * os_rf -- receiving with the board's radios, for apps (API 1.7).
  *
  * An app opens a session on a radio, one per radio and as many radios as
  * the board has at once. It describes the signal, not the chip: a
@@ -15,10 +15,12 @@
  * so a slow app loses records -- counted -- and never stalls the radio. A
  * session the app leaves open is closed when the app closes.
  *
- * IQ (API 1.3) is the co-processor's own receiver, 1850-2700 MHz: bursts of
- * raw complex baseband, at once or at times on the co-processor's clock, for
- * an app to do its own signal processing. While an IQ session is open the
- * co-processor does nothing else -- no Remote ID, no Bluetooth scan -- and it
+ * IQ (API 1.3) is bursts of raw complex baseband, for an app to do its own
+ * signal processing: up to 80 MS/s from the co-processor's own receiver,
+ * 1850-2700 MHz, at once or at times on its clock; and from 1.7 a continuous
+ * 250 kS/s from the LR2021, on any frequency it tunes, for signals up to
+ * 200 kHz wide. os_rf_info_t.iq_rate_hz tells them apart: look for the rate.
+ * While a session is open on the co-processor it does nothing else -- no Remote ID, no Bluetooth scan -- and it
  * does not open while the Wi-Fi station is on (os_rf_wifi_off()).
  *
  * PULSES is the demodulated signal as the time it spends at each
@@ -196,7 +198,10 @@ typedef struct {
     /* 0: each burst as soon as the last was read out. Otherwise a burst every
      * this many ticks of info.iq_clock_hz on the co-processor's clock, the
      * first as soon as it can (or at os_rf_iq_at()); a burst whose time has
-     * gone by is not taken late but counted in os_rf_rec_t.lost. */
+     * gone by is not taken late but counted in os_rf_rec_t.lost. On the
+     * LR2021 the clock counts its own samples, four ticks each, and a period
+     * of exactly one burst leaves no sample out between two; there the
+     * bursts have the signal's rssi_x2. */
     uint32_t iq_period_ticks;
     uint8_t iq_gain;        /* OS_RF_IQ_GAIN_AGC, or a fixed index 1..info.iq_gain_max */
 

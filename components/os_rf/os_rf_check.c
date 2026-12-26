@@ -3,7 +3,11 @@
 
 #include <string.h>
 
+#include "board_iq.h"
+#include "os_rf_iq.h"
 #include "os_svc.h"
+
+_Static_assert(OS_RF_CUT_RATE_HZ == BOARD_IQ_RATE_HZ, "the board's own rate");
 
 void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *caps, os_rf_info_t *out)
 {
@@ -14,7 +18,7 @@ void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *cap
     /* Every radio here takes wM-Bus: the LR2021 one mode at a time on its
      * modem, the others both at once through the firmware's decoder. */
     out->modes = OS_RF_PACKET | OS_RF_FRAME | (caps->pulse_mods ? (uint32_t)OS_RF_PULSES : 0u) |
-                 (caps->lora_sfs ? (uint32_t)OS_RF_LORA : 0u);
+                 (caps->lora_sfs ? (uint32_t)OS_RF_LORA : 0u) | (caps->iq ? (uint32_t)OS_RF_IQ : 0u);
     out->mods = caps->mods;
     out->protocols = 1u << OS_RF_PROTO_WMBUS;
     out->wmbus_modes = (1u << OS_RF_WMBUS_T1) | (1u << OS_RF_WMBUS_C1) |
@@ -42,6 +46,14 @@ void os_rf_info_from_caps(board_radio_chip_t chip, const board_radio_caps_t *cap
     out->lora_bw_count = caps->lora_bw_count;
     for (uint8_t i = 0; i < caps->lora_bw_count && i < OS_RF_LORA_BWS_MAX; i++) {
         out->lora_bw_hz[i] = caps->lora_bw_hz[i];
+    }
+    if (caps->iq) {
+        out->iq_rate_count = 1;
+        out->iq_rate_hz[0] = OS_RF_CUT_RATE_HZ;
+        out->iq_flat_hz[0] = OS_RF_CUT_FLAT_HZ;
+        out->iq_samples_max = out->iq_samples_quick = OS_RF_CUT_SAMPLES_MAX;
+        out->iq_gain_max = BOARD_IQ_GAIN_MAX;
+        out->iq_clock_hz = OS_RF_CUT_CLOCK_HZ;
     }
 }
 
@@ -190,6 +202,43 @@ static os_rf_err_t check_packet(
     out->sync_bits = cfg->sync_bits;
     out->length = cfg->length;
     return OS_RF_OK;
+}
+
+os_rf_err_t os_rf_iq_slots(const os_rf_cfg_t *cfg, uint32_t *slots)
+{
+    if (cfg->ring_bytes && (cfg->ring_bytes < OS_RF_RING_MIN || cfg->ring_bytes > OS_RF_RING_MAX)) {
+        return OS_RF_E_ARG;
+    }
+    const uint32_t burst = cfg->iq_samples * 4u;
+    uint32_t ring = cfg->ring_bytes;
+    if (ring == 0) {
+        ring = 4u * burst;
+        ring = ring < OS_RF_RING_DEFAULT ? OS_RF_RING_DEFAULT : ring;
+        ring = ring > OS_RF_RING_MAX ? OS_RF_RING_MAX : ring;
+    }
+    const uint32_t n = ring / burst;
+    *slots = n > OS_RF_IQ_SLOTS_MAX ? OS_RF_IQ_SLOTS_MAX : n;
+    return n ? OS_RF_OK : OS_RF_E_SAMPLES;
+}
+
+os_rf_err_t os_rf_cut_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, uint32_t *slots)
+{
+    if (cfg->mode != OS_RF_IQ || !caps->iq) {
+        return OS_RF_E_MODE;
+    }
+    if (!in_band(caps, cfg->freq_hz)) {
+        return OS_RF_E_FREQ;
+    }
+    if (cfg->iq_rate_hz != OS_RF_CUT_RATE_HZ) {
+        return OS_RF_E_RATE;
+    }
+    if (cfg->iq_gain > BOARD_IQ_GAIN_MAX) {
+        return OS_RF_E_GAIN;
+    }
+    if (cfg->iq_samples == 0 || cfg->iq_samples > OS_RF_CUT_SAMPLES_MAX) {
+        return OS_RF_E_SAMPLES;
+    }
+    return os_rf_iq_slots(cfg, slots);
 }
 
 os_rf_err_t os_rf_check(const board_radio_caps_t *caps, const os_rf_cfg_t *cfg, board_radio_rx_cfg_t *out,

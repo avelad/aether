@@ -62,7 +62,7 @@ of board, radio and accessory carries is the table in the
 | 27 | [Walkie Talkie](#walkie-talkie) | LoRa radio + audio |
 | 28 | [wM-Bus](#wm-bus) | microSD (an external app); a radio with wM-Bus |
 | 29 | [Sensors](#sensors) | microSD (an external app); a radio with level runs |
-| 30 | [Cell Scanner](#cell-scanner) | microSD (an external app); V1 |
+| 30 | [Cell Scanner](#cell-scanner) | microSD (an external app); V1, or any board with the LR2021 |
 | 31 | [LoRaWAN](#lorawan) | microSD (an external app); a LoRa radio |
 | 32 | [Drone Detector](#drone-detector) | microSD (an external app); V1 |
 | 33 | [APRS](#aprs) | microSD (an external app); a LoRa radio |
@@ -1042,8 +1042,8 @@ it listens.
 
 ## Cell Scanner
 
-The 4G and 5G cells around you between 1850 and 2700 MHz, as an external app,
-from what each one broadcasts. It only listens.
+The 2G cells around you at 900 MHz and the 4G and 5G ones between 1850 and
+2700 MHz, as an external app, from what each one broadcasts. It only listens.
 
 **What it does**
 - Lists the cells by operator with their frequency, width, who shares them and
@@ -1051,20 +1051,22 @@ from what each one broadcasts. It only listens.
 - Reads a cell on opening it: band, networks, tracking area, cell number,
   physical code, access, whether it offers 5G, reference power and neighbours;
   then follows its signal with a graph of the last minute.
+- For a 2G cell, its channels, area, number, code and the beacons it announces.
 - Draws a cell's neighbours, 2G to 5G, telling those received here from those
   only announced.
 - Shows the spectrum of each band with the cells over it.
 
 **What it does not do**
-- Receive 2G, 3G, or anything below 1850 or above 2700 MHz: those appear only
-  as neighbours.
+- Receive 3G, 2G outside 900 MHz, or 4G and 5G below 1850 or above 2700 MHz:
+  those appear only as neighbours.
 - Read TDD cells, or 5G with 30 kHz synchronisation signals.
 - Place cells on a map: they do not broadcast where they are.
 - Read paging, follow phones, join a network or send anything.
 
-**Needs** the card and a T-Display-P4 V1, whose ESP32-C6 is the receiver
-(`iq`), with the Wi-Fi connection off. Meshtastic, Bluetooth and the Wi-Fi
-scans pause while it receives.
+**Needs** the card; for 2G, a board with the LR2021; for 4G and 5G, a
+T-Display-P4 V1, whose ESP32-C6 is their receiver, with the Wi-Fi connection
+off (the app has a button for it). Meshtastic, Bluetooth and the Wi-Fi scans
+pause while it receives.
 **An external app**: installed from its own release onto the microSD
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)), not part of the firmware.
 **Status** [E](../ROADMAP.md#e--external-apps) · **Design**
