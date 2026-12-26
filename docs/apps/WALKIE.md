@@ -14,8 +14,8 @@ released on its own (tag `app-walkie-v<version>`) and installed by copying
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)). The radio and audio halves it calls,
 `board_walkie.h`, stay in the firmware and are part of the app API.
 
-**Status: validated on V1 + LR2021 hardware and field-tested against analogue
-PMR446 walkie-talkies.** The status marker lives in [ROADMAP](../ROADMAP.md)
+**Status: validated on V1 hardware, with the LR2021 and the SX1262, and tried
+against analogue PMR446 walkie-talkies on both.** The status marker lives in [ROADMAP](../ROADMAP.md)
 (section K). The signal engine has host tests (`test/host/test_walkie_engine.c`);
 the UI passes the font audit and the smoke sweep on both panels and orientations.
 
@@ -149,7 +149,10 @@ button pressed: speech is understood in both directions (STOI 0.84-0.92 sending,
 so reception has more background noise than the LR2021's. With the driver alone,
 CTCSS 01 is found every time, a wrong code and a carrier one channel away stay
 silent, and reception holds from -73 to -95 dBm and with the carrier 1.5 kHz off
-either way. **Owed:** an analogue walkie.
+either way.
+
+With an analogue walkie-talkie set to CTCSS 01, it is heard on the board and
+hears the board only when the app sends that code. **Owed:** range.
 
 ## 5. The radio is lent
 

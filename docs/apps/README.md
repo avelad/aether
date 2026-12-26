@@ -955,7 +955,8 @@ Twelve reference sheets for radio, hardware and the field, as an external app.
 ![Walkie Talkie in landscape](../images/apps/walkie-landscape.png)
 
 Push-to-talk voice on the licence-free PMR446 band, compatible with ordinary
-analogue walkie-talkies. Verified on V1 + LR2021 hardware and in the field.
+analogue walkie-talkies. Verified on V1 with either radio, against
+analogue walkie-talkies.
 
 **What it does**
 - 16 channels (446.00625–446.09375 MHz), CTCSS (38 tones), a squelch with a
