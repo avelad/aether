@@ -57,7 +57,7 @@ typedef struct {
 /* Adds what a message says; false when it is none of those above. */
 bool cl_gsm_parse(const uint8_t *msg, cl_gsm_info_t *o);
 /* A frequency list's channels (TS 44.018 10.5.2.13), 16 octets, ascending. */
-int cl_gsm_channels(const uint8_t *list, uint16_t *out, int max);
+int cl_gsm_channels(const uint8_t *b, uint16_t *out, int max);
 
 /* A channel's downlink frequency, 0 for none of 900, 1800 or 850 MHz. */
 uint32_t cl_arfcn_khz(int arfcn);

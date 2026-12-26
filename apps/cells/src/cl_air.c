@@ -327,7 +327,10 @@ static void clock_seen(const cl_hit_t *h, double hz, float base_ppm)
 
 static int rate_of(const cl_cell_t *c)
 {
-    return c->gsm ? 0 : !c->nr && c->nrb > 50 ? 40 : 16;
+    if (c->gsm) {
+        return 0;
+    }
+    return !c->nr && c->nrb > 50 ? 40 : 16;
 }
 /* Where a part's burst starts, from its subframe. */
 static int32_t part_off(int msps, int part)
@@ -1106,6 +1109,13 @@ static void elsewhere(void (*fn)(int lane));
 
 static cl_gsm_info_t s_g;
 static cl_cell_t *s_g_cell;
+static uint16_t gsm_band(uint32_t khz)
+{
+    if (khz < 900000) {
+        return 850;
+    }
+    return khz < 1800000 ? 900 : 1800;
+}
 /* What the messages have said so far, into the cell. */
 static void gsm_put(void)
 {
@@ -1128,7 +1138,7 @@ static void gsm_put(void)
         const uint32_t khz = cl_arfcn_khz(s_g.near[i]);
         if (khz && khz != c->khz) {
             s_info.nb[s_info.nb_count++] = (cl_nb_t){.tech = 2,
-                .band = khz < 900000 ? 850 : khz < 1800000 ? 900 : 1800,
+                .band = gsm_band(khz),
                 .khz = khz,
                 .khz_top = khz,
                 .channels = 1};

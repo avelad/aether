@@ -79,8 +79,9 @@ static int next(uint32_t ms)
     const int64_t until = esp_timer_get_time() + ms * 1000LL;
     while (s_ses && !s_gone()) {
         const int64_t left = (until - esp_timer_get_time()) / 1000;
+        const uint32_t wait = left > 0 ? (uint32_t)(left < 100 ? left : 100) : 0;
         os_rf_rec_t r = {.size = sizeof r};
-        if (!os_rf_read(s_ses, &r, s_rec, sizeof s_rec, (uint32_t)(left < 0 ? 0 : left > 100 ? 100 : left))) {
+        if (!os_rf_read(s_ses, &r, s_rec, sizeof s_rec, wait)) {
             if (left <= 0) {
                 return -1;
             }
@@ -200,7 +201,7 @@ cl_g_err_t cl_g_tune(uint32_t khz)
                 return e;
             }
         }
-        const int64_t until = esp_timer_get_time() + 2 * WAIT_MS * 1000LL;
+        const int64_t until = esp_timer_get_time() + 2000LL * WAIT_MS;
         while (s_ses && !s_gone() && !s_started && esp_timer_get_time() < until) {
             if (next(WAIT_MS) != 1) {
                 continue;

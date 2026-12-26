@@ -19,7 +19,8 @@
 /* Mixed down by the tone's frequency and summed by eights: 32 us a step. */
 #define LUMP  8
 #define SPAN  16 /* steps: 512 us of the burst's 546 */
-#define BINS  17
+#define MID   8 /* the bin of no error */
+#define BINS  (2 * MID + 1)
 #define STEPS 4096 /* 131 ms */
 static cf s_step[STEPS];
 static float s_energy[STEPS];
@@ -30,7 +31,7 @@ static float tone_at(int k, float *off, float *level)
     if (turn[0][0].re == 0) {
         for (int b = 0; b < BINS; b++) {
             for (int i = 0; i < SPAN; i++) {
-                const double hz = (b - BINS / 2) * (double)CL_G_PULL / (BINS / 2.0);
+                const double hz = (b - MID) * (double)CL_G_PULL / (BINS / 2.0);
                 turn[b][i] = rot(-CL_2PI * hz * i * LUMP / CL_G_RATE);
             }
         }
@@ -51,7 +52,7 @@ static float tone_at(int k, float *off, float *level)
         p[b] = mag2(sum);
         best = p[b] > p[best] ? b : best;
     }
-    float at = (float)(best - BINS / 2);
+    float at = (float)(best - MID);
     float peak = p[best];
     if (peak < 0.25f * energy * SPAN * LUMP) {
         return 0; /* nothing like a tone: most of the time */
@@ -271,16 +272,9 @@ static void channel(const cf *y, const int8_t *t, int n, int at, chan_t *c)
     }
 }
 
-/* The burst's soft bits, positive for 0: forward and backward over the
- * channel's sixteen states, the best path taken for all of them. */
-static void equalise(const cf *y, const chan_t *c, float *soft)
+/* What the channel makes of each symbol sent from each state. */
+static void expected(const chan_t *c, cf out[SPS][2][ST])
 {
-    enum {
-        K = NSYM + TAPS - 1
-    };
-    static float g[K][2][ST];
-    static float a[K + 1][ST];
-    cf expect[SPS][2][ST];
     for (int p = 0; p < SPS; p++) {
         for (int x = 0; x < 2; x++) {
             for (int s = 0; s < ST; s++) { /* the state's lowest bit is the last symbol */
@@ -291,42 +285,65 @@ static void equalise(const cf *y, const chan_t *c, float *soft)
                     v.re += sign * c->h[p][j].re;
                     v.im += sign * c->h[p][j].im;
                 }
-                expect[p][x][s] = v;
+                out[p][x][s] = v;
             }
         }
     }
+}
+/* How well a symbol's samples fit each of them. */
+static void fits(const cf *v, cf expect[SPS][2][ST], float scale, float g[2][ST])
+{
+    for (int x = 0; x < 2; x++) {
+        for (int s = 0; s < ST; s++) {
+            float d = 0;
+            for (int p = 0; p < SPS; p++) {
+                const cf e = {v[p].re - expect[p][x][s].re, v[p].im - expect[p][x][s].im};
+                d += mag2(e);
+            }
+            g[x][s] = -d * scale;
+        }
+    }
+}
+/* One symbol forward: the best path into each state. */
+static void forward(const float *a, float g[2][ST], float *to)
+{
+    float top = -1e18f;
+    for (int t = 0; t < ST; t++) {
+        /* Into t: its lowest bit was sent, from either value of the oldest. */
+        const int x = t & 1;
+        const int s = t >> 1;
+        const float u = a[s] + g[x][s];
+        const float w = a[s + ST / 2] + g[x][s + ST / 2];
+        to[t] = u > w ? u : w;
+        top = to[t] > top ? to[t] : top;
+    }
+    for (int t = 0; t < ST; t++) {
+        to[t] -= top;
+    }
+}
+
+/* The burst's soft bits, positive for 0: forward and backward over the
+ * channel's sixteen states, the best path taken for all of them. */
+static void equalise(const cf *y, const chan_t *c, float *soft)
+{
+    enum {
+        K = NSYM + TAPS - 1
+    };
+    static float g[K][2][ST];
+    static float a[K + 1][ST];
+    cf expect[SPS][2][ST];
+    expected(c, expect);
     const float scale = 1 / c->noise;
     for (int k = 0; k < K; k++) {
         cf v[SPS];
         for (int p = 0; p < SPS; p++) {
             v[p] = quarter(y[SLIDE + c->shift + p + SPS * k], -k);
         }
-        for (int x = 0; x < 2; x++) {
-            for (int s = 0; s < ST; s++) {
-                float d = 0;
-                for (int p = 0; p < SPS; p++) {
-                    const cf e = {v[p].re - expect[p][x][s].re, v[p].im - expect[p][x][s].im};
-                    d += mag2(e);
-                }
-                g[k][x][s] = -d * scale;
-            }
-        }
+        fits(v, expect, scale, g[k]);
     }
     memset(a[0], 0, sizeof a[0]);
     for (int k = 0; k < K; k++) {
-        float top = -1e18f;
-        for (int t = 0; t < ST; t++) {
-            /* Into t: its lowest bit was sent, from either value of the oldest. */
-            const int x = t & 1;
-            const int s = t >> 1;
-            const float u = a[k][s] + g[k][x][s];
-            const float w = a[k][s + ST / 2] + g[k][x][s + ST / 2];
-            a[k + 1][t] = u > w ? u : w;
-            top = a[k + 1][t] > top ? a[k + 1][t] : top;
-        }
-        for (int t = 0; t < ST; t++) {
-            a[k + 1][t] -= top;
-        }
+        forward(a[k], g[k], a[k + 1]);
     }
     float b[ST] = {0};
     for (int k = K - 1; k >= 0; k--) {
@@ -598,7 +615,7 @@ static void range_list(const uint8_t *b, int at, int width, int origin, uint16_t
         int v = w[k];
         int node = k;
         int depth = 0;
-        while (node >> (depth + 1)) {
+        while (depth < width && node >> (depth + 1)) {
             depth++;
         }
         while (depth) {

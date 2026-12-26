@@ -472,6 +472,15 @@ static int announced(lv_obj_t *list, int tech)
     return shown;
 }
 
+/* The words for what this board's radios search. */
+static int by_radio(int wide, int both, int gsm)
+{
+    if (!s.has_2g) {
+        return wide;
+    }
+    return s.has_4g ? both : gsm;
+}
+
 /* The search's progress in the middle of the list, until there is a first cell.
  * The figure is s_status, so it moves as the line it stands for does. */
 static void build_seeking(lv_obj_t *list)
@@ -497,38 +506,13 @@ static void build_seeking(lv_obj_t *list)
     const lv_flex_align_t side = s_wide ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER;
     lv_obj_set_flex_align(words, LV_FLEX_ALIGN_START, side, side);
     text(words, T(T_SEEKING), &aether_font_32, C_TEXT);
-    text(words, T(!s.has_2g ? T_SEEKING_SUB : s.has_4g ? T_SEEKING_BOTH : T_SEEKING_2G), &aether_font_20,
+    text(words, T(by_radio(T_SEEKING_SUB, T_SEEKING_BOTH, T_SEEKING_2G)), &aether_font_20,
         C_DIM);
 }
 
-static void build_list(lv_obj_t *list)
+/* By operator, in the order they were found; those not read yet last. */
+static void list_rows(lv_obj_t *list)
 {
-    if (seeking()) {
-        build_seeking(list);
-        return;
-    }
-    if (!s.count) {
-        lv_obj_t *c = card(list);
-        if (s.scanned) {
-            wrap_text(c, T(T_NONE_FOUND), &aether_font_26, C_TEXT);
-        } else {
-            wrap_text(c, T(T_EMPTY), &aether_font_32, C_TEXT);
-        }
-        wrap_text(c, T(!s.has_2g ? T_EMPTY_SUB : s.has_4g ? T_EMPTY_BOTH : T_EMPTY_2G), &aether_font_20, C_DIM);
-        return;
-    }
-    if (s_filter && !listed_count()) {
-        if (s_filter > 3 || (s_filter == 2 && s.has_2g && s.job == CL_SCAN)) {
-            wrap_text(card(list), T(T_NONE_YET), &aether_font_26, C_TEXT);
-            return;
-        }
-        wrap_text(list, T(T_OLD_TECH), &aether_font_20, C_DIM);
-        if (!announced(list, s_filter)) {
-            wrap_text(card(list), T(T_NONE_HERE), &aether_font_26, C_TEXT);
-        }
-        return;
-    }
-    /* By operator, in the order they were found; those not read yet last. */
     bool done[CL_CELLS_MAX] = {false};
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < s.count; i++) {
@@ -558,6 +542,36 @@ static void build_list(lv_obj_t *list)
             }
         }
     }
+}
+
+static void build_list(lv_obj_t *list)
+{
+    if (seeking()) {
+        build_seeking(list);
+        return;
+    }
+    if (!s.count) {
+        lv_obj_t *c = card(list);
+        if (s.scanned) {
+            wrap_text(c, T(T_NONE_FOUND), &aether_font_26, C_TEXT);
+        } else {
+            wrap_text(c, T(T_EMPTY), &aether_font_32, C_TEXT);
+        }
+        wrap_text(c, T(by_radio(T_EMPTY_SUB, T_EMPTY_BOTH, T_EMPTY_2G)), &aether_font_20, C_DIM);
+        return;
+    }
+    if (s_filter && !listed_count()) {
+        if (s_filter > 3 || (s_filter == 2 && s.has_2g && s.job == CL_SCAN)) {
+            wrap_text(card(list), T(T_NONE_YET), &aether_font_26, C_TEXT);
+            return;
+        }
+        wrap_text(list, T(T_OLD_TECH), &aether_font_20, C_DIM);
+        if (!announced(list, s_filter)) {
+            wrap_text(card(list), T(T_NONE_HERE), &aether_font_26, C_TEXT);
+        }
+        return;
+    }
+    list_rows(list);
 }
 
 /* -------------------------------------------------------------- one cell's */
@@ -768,12 +782,39 @@ static void cell_place(const cl_cell_t *c, lv_obj_t *right)
     }
 }
 
+/* Whose it is: networks, area and number. */
+static void cell_identity(const cl_cell_t *c, lv_obj_t *right)
+{
+    const cl_info_t *o = &c->info;
+    char v[96];
+    char a[24];
+    for (int i = 0; i < o->plmn_count; i++) {
+        char name[32];
+        cl_network(o->plmn[i].mcc, o->plmn[i].mnc, o->plmn[i].mnc_digits, a, sizeof a);
+        fmt_operator(c, i, name, sizeof name);
+        snprintf(v, sizeof v, strcmp(a, name) ? "%s (%s)" : "%s", a, name);
+        pair(right, i ? "" : T(T_NETWORK), v, C_TEXT);
+    }
+    if (o->has_tac) {
+        snprintf(v, sizeof v, "%lu", (unsigned long)o->tac);
+        pair(right, T(c->gsm ? T_AREA_2G : T_AREA), v, C_TEXT);
+    }
+    if (o->sib1) {
+        if (c->nr || c->gsm) {
+            snprintf(v, sizeof v, "%llu", (unsigned long long)o->cell_id);
+        } else {
+            /* The base station and its sector. */
+            snprintf(
+                v, sizeof v, "%lu-%lu", (unsigned long)(o->cell_id >> 8), (unsigned long)(o->cell_id & 255));
+        }
+        pair(right, T(T_CELL), v, C_TEXT);
+    }
+}
 static void build_cell(lv_obj_t *list)
 {
     const cl_cell_t *c = &s.cells[s_cell];
     const cl_info_t *o = &c->info;
     char v[96];
-    char a[24];
     const bool reading = s.job == CL_READ && s.cell == s_cell;
     if ((s.job == CL_SCAN || (s.job == CL_READ && s.all)) && !c->complete) {
         wrap_text(list, T(T_WAITING), &aether_font_20, C_DIM);
@@ -801,27 +842,7 @@ static void build_cell(lv_obj_t *list)
         wrap_text(right, T(T_CONFIRMED), &aether_font_20, C_GOOD);
     }
     cell_place(c, right);
-    for (int i = 0; i < o->plmn_count; i++) {
-        char name[32];
-        cl_network(o->plmn[i].mcc, o->plmn[i].mnc, o->plmn[i].mnc_digits, a, sizeof a);
-        fmt_operator(c, i, name, sizeof name);
-        snprintf(v, sizeof v, strcmp(a, name) ? "%s (%s)" : "%s", a, name);
-        pair(right, i ? "" : T(T_NETWORK), v, C_TEXT);
-    }
-    if (o->has_tac) {
-        snprintf(v, sizeof v, "%lu", (unsigned long)o->tac);
-        pair(right, T(c->gsm ? T_AREA_2G : T_AREA), v, C_TEXT);
-    }
-    if (o->sib1) {
-        if (c->nr || c->gsm) {
-            snprintf(v, sizeof v, "%llu", (unsigned long long)o->cell_id);
-        } else {
-            /* The base station and its sector. */
-            snprintf(
-                v, sizeof v, "%lu-%lu", (unsigned long)(o->cell_id >> 8), (unsigned long)(o->cell_id & 255));
-        }
-        pair(right, T(T_CELL), v, C_TEXT);
-    }
+    cell_identity(c, right);
     snprintf(v, sizeof v, "%u", c->pci);
     pair(right, T(c->gsm ? T_BSIC : T_PCI), v, C_TEXT);
     if (o->sib1 && c->nr) {
