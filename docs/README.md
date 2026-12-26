@@ -56,7 +56,7 @@ Documents about one app each live in [`apps/`](apps/README.md).
 - [NFC](apps/NFC.md) — the ST25R3916 on Flipper Zero's ported stack.
 - [Sub-GHz](apps/SUBGHZ.md) — the CC1101 on Flipper Zero's ported stack, over RMT.
 - [Espectro](apps/ESPECTRO.md) — 2.4 GHz and sub-GHz occupancy on the accessory's radios or the LR2021.
-- [Walkie Talkie](apps/WALKIE.md) — PMR446 voice on the LR2021.
+- [Walkie Talkie](apps/WALKIE.md) — PMR446 voice on the LoRa radio.
 - [Infrared](apps/INFRARED.md) — the AIR's IR transmitter and receiver, with Flipper's codecs.
 - [Network](apps/NETWORK.md) — IPv4 tools, DNS/mDNS/NetBIOS names, SSDP devices, and simulator tests.
 - [Updates](apps/UPDATES.md) — firmware for both chips from the microSD or the Internet, and rollback.

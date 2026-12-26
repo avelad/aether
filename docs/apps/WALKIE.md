@@ -1,11 +1,12 @@
-# Walkie Talkie — PMR446 on the LR2021
+# Walkie Talkie — PMR446 on the LoRa radio
 
 A push-to-talk voice app for the licence-free PMR446 band, compatible with ordinary
-analogue walkie-talkies: 16 channels and CTCSS codes. It runs on the **LR2021** of
-the T-Display-P4 **V1** (the board with an Aether audio path) and borrows that chip
+analogue walkie-talkies: 16 channels and CTCSS codes. It runs on the
+T-Display-P4's LoRa radio, the **LR2021** or V1's **SX1262**, and borrows that chip
 the way Espectro does ([ESPECTRO §8.3](ESPECTRO.md#83-meshtastics-radio-is-lent)).
-The CC1101 cannot do it: it has no analogue audio path, and its FIFO and packet
-format make a 2.5 kHz-deviation voice link impractical.
+The CC1101 is not supported: it has no analogue audio path, though the chip can
+carry PMR voice from board to board when its carrier is moved and its
+discriminator read by hand, as the SX1262 is here.
 
 **An external app.** Walkie is not in the firmware: it is built from `apps/walkie/`,
 released on its own (tag `app-walkie-v<version>`) and installed by copying
@@ -118,9 +119,41 @@ Capture and playback share one I2S channel and cannot run together: half-duplex,
 which fits push-to-talk. A time-out (default 1 min) ends a stuck transmission.
 Transmit power steps are the chip's −5 / 3 / 9 dBm.
 
+### On V1's SX1262
+
+The chip has no FM demodulator and no I/Q, so `board_sx1262_fm.cpp` works
+another way and hands the app the same FM16 samples (arithmetic:
+`sx1262_fm_dsp.c`, host test `test/host/test_sx1262_fm.c`).
+
+- **Receive** is slope detection: with the 9.7 kHz filter tuned 3-7 kHz above
+  the carrier, deviation becomes level, and the P4 reads the RSSI 12,500 times
+  a second. The offset is found from each carrier (levels at +3 to +9 kHz), so
+  the crystals' error does not matter, and a neighbour is rejected. While
+  nobody talks it looks 2 ms in every 10. Between carriers it delivers silence:
+  squelch 0 plays no noise.
+- **Transmit** is a plain carrier moved by `SetRfFrequency` every 60 us, from
+  the same 100 kbit/s stream, low-passed.
+- **A timer's interrupt sends those commands** (`sx1262_paced.c`), writing the
+  SPI peripheral's registers from internal RAM; tasks only fill or empty its
+  ring, 60 ms ahead when sending. The SPI driver, called from a task, runs from
+  PSRAM, which the display saturates: with the whole system up a command took
+  up to 0.6 ms and the voice broke up. A radio change is only proven with the
+  shell and the card app running.
+
+The filter's loss against how far above the carrier it is tuned: 1.75 dB at
+3 kHz, 6 at 5, 15.75 at 7, 40 at 9.
+
+Measured on V1 against a V1 with an LR2021, the card app open and its own talk
+button pressed: speech is understood in both directions (STOI 0.84-0.92 sending,
+0.85-0.88 receiving). In-band SINAD is 14-21 dB sending and 9-11 dB receiving,
+so reception has more background noise than the LR2021's. With the driver alone,
+CTCSS 01 is found every time, a wrong code and a carrier one channel away stay
+silent, and reception holds from -73 to -95 dBm and with the carrier 1.5 kHz off
+either way. **Owed:** an analogue walkie.
+
 ## 5. The radio is lent
 
-While the app is open it owns the LR2021 and **Meshtastic is paused**; it resumes when
+While the app is open it owns the LoRa radio and **Meshtastic is paused**; it resumes when
 the app is left. This is the same lending Espectro uses. The app claims the chip
 (`os_chip_claim`), so a running ADS-B receiver waits too, and the status bar shows
 the Walkie in teal while it listens and red on air, with Meshtastic dimmed beside it;
@@ -155,9 +188,9 @@ measured.
 
 ## 8. The gate
 
-Hidden unless the LR2021 and the audio path are present (`"requires": ["walkie"]`
+Hidden unless the LoRa radio and the audio path are present (`"requires": ["walkie"]`
 in its manifest, the capability `board_walkie_available()` answers):
-V1 with an LR2021, V2 (ES8389) and the AIR (ES8390); V2/AIR are unverified on
+V1 with either chip, V2 (ES8389) and the AIR (ES8390); V2/AIR are unverified on
 hardware.
 
 ## 9. Code
@@ -168,6 +201,9 @@ hardware.
   the chip's FM receiver (`board_lora_fm.cpp`, falling back to the I/Q stream) and
   runs the GFSK transmit chain; stubs elsewhere. The receiver hands the app
   `BOARD_WALKIE_RX_FM16` audio or `BOARD_WALKIE_RX_IQ16` pairs.
+- `components/board/board_sx1262_fm.cpp`: the SX1262 behind the same interface;
+  `sx1262_fm_dsp.c` is its arithmetic, `sx1262_paced.c` the interrupt that talks
+  to the chip, `board_sx1262_spi.cpp` its two commands through the SPI driver.
 - `components/board/pram/fm_rx.h`: the chip's half of the receive chain, built
   into `radio.bin` (`pram/build.sh`) and by the host tests.
 - `apps/walkie/src`: `walkie_radio.c` (DSP, TX and mic tasks, PTT handshake with

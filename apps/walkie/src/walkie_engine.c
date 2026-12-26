@@ -466,7 +466,7 @@ void walkie_tx_init(walkie_tx_t *tx, int ctcss)
 
     int dhz = walkie_ctcss_dhz(ctcss);
     tx->tone_amp = dhz ? TX_TONE_LEVEL : 0;
-    tx->tone_step = 2.0 * (double)PI_F * (dhz / 10.0) / WALKIE_BIT_RATE;
+    tx->tone_step = 2.0f * PI_F * ((float)dhz / 10.0f) / WALKIE_AUDIO_RATE;
     tx->vmax = TX_PEAK - tx->tone_amp;
 }
 
@@ -499,41 +499,62 @@ int walkie_tx_queued(const walkie_tx_t *tx)
     return tx->count;
 }
 
+/* The next voice sample with the tone on it. The tone is at most 250 Hz: one
+ * sine a sample and a straight line between them is as good as one a bit. */
+static float tx_next(walkie_tx_t *tx)
+{
+    float v = 0;
+    if (tx->count) {
+        v = tx->ring[tx->head];
+        tx->head = (tx->head + 1) % WALKIE_TX_RING;
+        tx->count--;
+    } else {
+        tx->underruns++;
+    }
+    if (tx->tone_amp > 0) {
+        v += tx->tone_amp * sinf(tx->tone_phase);
+        tx->tone_phase += tx->tone_step;
+        if (tx->tone_phase > 2.0f * PI_F) {
+            tx->tone_phase -= 2.0f * PI_F;
+        }
+    }
+    return v;
+}
+
 void walkie_tx_pull(walkie_tx_t *tx, uint8_t *out, size_t nbytes)
 {
     const float inc = (float)WALKIE_AUDIO_RATE / WALKIE_BIT_RATE;
+    /* 100,000 rounds a second: the state stays in registers. */
+    float phase = tx->phase;
+    float prev = tx->prev;
+    float cur = tx->cur;
+    float s1 = tx->s1;
+    float s2 = tx->s2;
+    float y = tx->y;
 
     for (size_t b = 0; b < nbytes; b++) {
-        uint8_t byte = 0;
+        uint32_t byte = 0;
         for (int bit = 0; bit < 8; bit++) {
-            tx->phase += inc;
-            while (tx->phase >= 1.0f) {
-                tx->phase -= 1.0f;
-                tx->prev = tx->cur;
-                if (tx->count) {
-                    tx->cur = tx->ring[tx->head];
-                    tx->head = (tx->head + 1) % WALKIE_TX_RING;
-                    tx->count--;
-                } else {
-                    tx->cur = 0;
-                    tx->underruns++;
-                }
+            phase += inc;
+            if (phase >= 1.0f) {        /* inc < 1: never two samples a bit */
+                phase -= 1.0f;
+                prev = cur;
+                cur = tx_next(tx);
             }
-            float x = tx->prev + (tx->cur - tx->prev) * tx->phase;
-            if (tx->tone_amp) {
-                x += tx->tone_amp * sinf((float)tx->tone_phase);
-                tx->tone_phase += tx->tone_step;
-                if (tx->tone_phase > 2.0 * (double)PI_F) {
-                    tx->tone_phase -= 2.0 * (double)PI_F;
-                }
-            }
-
             /* Second-order sigma-delta, one bit out. */
-            tx->s1 += x - tx->y;
-            tx->s2 += tx->s1 - tx->y;
-            tx->y = tx->s2 >= 0 ? 1.0f : -1.0f;
-            byte = (uint8_t)((byte << 1) | (tx->y > 0 ? 1 : 0));
+            s1 += prev + (cur - prev) * phase - y;
+            s2 += s1 - y;
+            const bool up = s2 >= 0;
+            y = up ? 1.0f : -1.0f;
+            byte = byte << 1 | (uint32_t)up;
         }
-        out[b] = byte;
+        out[b] = (uint8_t)byte;
     }
+
+    tx->phase = phase;
+    tx->prev = prev;
+    tx->cur = cur;
+    tx->s1 = s1;
+    tx->s2 = s2;
+    tx->y = y;
 }

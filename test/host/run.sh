@@ -250,6 +250,14 @@ cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -O1 \
    -o /tmp/aether_walkie_test -lm
 /tmp/aether_walkie_test
 
+# The walkie on V1's SX1262: slope detection against the chip's measured filter
+# curve, and the sigma-delta stream as synthesizer steps.
+cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -O1 \
+   -I components/board \
+   test/host/test_sx1262_fm.c components/board/sx1262_fm_dsp.c \
+   -o /tmp/aether_sx1262_fm_test -lm
+/tmp/aether_sx1262_fm_test
+
 # 2048's slides, merges, score and save file, against positions worked by
 # hand from the game's rules.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/2048/src \

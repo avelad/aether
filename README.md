@@ -93,7 +93,7 @@ Settings** and **Power**. The rest depend on which radios are fitted:
 | [Sub-GHz](docs/apps/README.md#sub-ghz) | ✅ SX1262 | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
 | [Espectro](docs/apps/README.md#espectro) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
 | [NFC](docs/apps/README.md#nfc) | — | ✅ | — | ✅ | — | ● | ● onboard |
-| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | — | — | ✅ | ✅ | ● | ● | ● |
+| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | 🟡 SX1262 | 🟡 SX1262 | ✅ | ✅ | ● | ● | ● |
 | [wM-Bus](docs/apps/README.md#wm-bus) meters | ✅ SX1262 | ✅ CC1101 + SX1262 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
 | [LoRaWAN](docs/apps/README.md#lorawan) monitor | ✅ SX1262 | ✅ SX1262 | ✅ LR2021 | ✅ LR2021 | ● LR2021 | ● LR2021 | ● LR2021 |
 | [APRS](docs/apps/README.md#aprs) receiver | ✅ SX1262 | ✅ SX1262 | ✅ LR2021 | ✅ LR2021 | ● LR2021 | ● LR2021 | ● LR2021 |

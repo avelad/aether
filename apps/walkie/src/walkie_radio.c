@@ -261,7 +261,7 @@ static void dsp_follow_format(dsp_state_t *st)
     walkie_rx_init(s_rx);
     st->p_valid = false;
     __atomic_store_n(&s_iq_rd, __atomic_load_n(&s_iq_wr, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
-    ESP_LOGI(TAG, "receiving %s", st->fmt == BOARD_WALKIE_RX_FM16 ? "on the LR2021" : "I/Q");
+    ESP_LOGI(TAG, "receiving %s", st->fmt == BOARD_WALKIE_RX_FM16 ? "FM" : "I/Q");
 }
 /* The voice branch has the sub-audible tone filtered out, and a voice peak
  * can make the detector blink, so a match is held for a moment. */

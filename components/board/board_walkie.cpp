@@ -1,4 +1,6 @@
-/* The LR2021 as a PMR446 walkie talkie radio: board_walkie.h has the contract. */
+/* The LoRa radio as a PMR446 walkie talkie: board_walkie.h has the contract.
+ * The LR2021 is driven from here and board_lora_fm.cpp; V1's SX1262, which
+ * takes a different method both ways, from board_sx1262_fm.cpp. */
 #include "board_walkie.h"
 
 #include "board.h"
@@ -13,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lilygo_device_driver.h"
+#include "sdkconfig.h"
 
 extern "C" {
 #include "lr20xx_radio_common.h"
@@ -20,6 +23,15 @@ extern "C" {
 #include "lr20xx_radio_fsk.h"
 #include "lr20xx_system.h"
 }
+
+/* Only V1 can carry an SX1262. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && \
+    !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#include "board_sx1262_fm.h"
+#define WALKIE_SX1262 1
+#else
+#define WALKIE_SX1262 0
+#endif
 
 using usp_cpp_bus_driver::Lr20xx;
 
@@ -34,7 +46,8 @@ static constexpr int64_t kHardLimitUs = 10ll * 60 * 1000000;
 
 bool board_walkie_available(void)
 {
-    return board_lora_spectrum_available() && board_audio_ready();
+    return (board_lora_spectrum_available() || (WALKIE_SX1262 && board_lora_kind() == BOARD_LORA_SX1262)) &&
+           board_audio_ready();
 }
 
 bool board_walkie_mesh_paused(void)
@@ -87,6 +100,11 @@ bool board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx)
     s_pw_n = 0;
     portEXIT_CRITICAL(&s_pw_mux);
     s_fm = true;
+#if WALKIE_SX1262
+    if (board_lora_kind() == BOARD_LORA_SX1262) {
+        return board_sx1262_fm_rx_start(hz, fm_sink, nullptr);
+    }
+#endif
     if (board_lora_fm_rx_start(hz, fm_sink, nullptr, fm_fallback)) {
         return true;
     }
@@ -96,6 +114,9 @@ bool board_walkie_rx_start(uint32_t hz, board_walkie_rx_sink sink, void *ctx)
 
 void board_walkie_rx_stop(void)
 {
+#if WALKIE_SX1262
+    board_sx1262_fm_rx_stop();
+#endif
     board_lora_fm_rx_stop();
     board_lora_iq_stop();
     s_rx_sink = nullptr;
@@ -103,14 +124,29 @@ void board_walkie_rx_stop(void)
 
 bool board_walkie_rx_running(void)
 {
+#if WALKIE_SX1262
+    if (board_sx1262_fm_rx_running()) {
+        return true;
+    }
+#endif
     return board_lora_fm_rx_running() || board_lora_iq_running();
 }
 float board_walkie_rssi(void)
 {
+#if WALKIE_SX1262
+    if (board_lora_kind() == BOARD_LORA_SX1262) {
+        return board_sx1262_fm_rx_rssi();
+    }
+#endif
     return board_lora_fm_rx_running() ? board_lora_fm_rx_rssi() : board_lora_iq_rssi();
 }
 uint32_t board_walkie_rx_restarts(void)
 {
+#if WALKIE_SX1262
+    if (board_lora_kind() == BOARD_LORA_SX1262) {
+        return board_sx1262_fm_rx_restarts();
+    }
+#endif
     return board_lora_fm_rx_restarts() + board_lora_iq_restarts();
 }
 
@@ -235,6 +271,11 @@ bool board_walkie_transmit(uint32_t hz, int dbm, board_walkie_tx_source src, voi
     }
 
     board_walkie_rx_stop();
+#if WALKIE_SX1262
+    if (board_lora_kind() == BOARD_LORA_SX1262) {
+        return board_sx1262_fm_tx(hz, dbm, src, ctx, keep, stats);
+    }
+#endif
     if (!board_lora_lend_take(nullptr)) {
         ESP_LOGW(TAG, "the LR2021 could not be taken");
         return false;

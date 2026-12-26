@@ -6180,7 +6180,7 @@ static void ls_give_back_locked(void)
 {
     auto &d = Driver::GetInstance();
 #if BOARD_IS_BASE
-    /* The SX1262's one borrower, the ADS-B receiver, resets the chip and runs
+    /* One of the SX1262's borrowers, the ADS-B receiver, resets the chip and runs
      * its own program in it (board_sx1262_adsb.cpp). Start it over the way
      * the driver first did -- reset, regulator, RF switch, TCXO -- so what
      * follows lands on a chip in a known state, not the sampler's. */
@@ -6222,8 +6222,7 @@ static void ls_give_back_locked(void)
 /* --- lending the radio (board_lora_lend.h) ---------------------------------
  *
  * One borrower at a time -- Espectro's sweep, the Walkie, the Sub-GHz receiver
- * when there is no CC1101, or the ADS-B receiver (the one borrower of V1's
- * SX1262) -- and every one the same way:
+ * when there is no CC1101, or the ADS-B receiver -- and every one the same way:
  * a transmit in flight finishes first (cutting it would be a frame nobody
  * hears the end of), the chip is woken, and giving it back recalibrates at
  * Meshtastic's carrier and configures it, or puts it to sleep if Meshtastic
@@ -6250,7 +6249,7 @@ bool board_lora_lend_take(volatile bool *cancel)
 {
     auto &d = Driver::GetInstance();
 #if BOARD_IS_BASE
-    /* V1's SX1262 lends to Espectro's sweep, its one foreground borrower. */
+    /* V1's SX1262 is lent the same way. */
     const bool lr = s_lora_kind == BOARD_LORA_LR2021 && d.chip().lr2021;
     const bool sx = s_lora_kind == BOARD_LORA_SX1262 && d.chip().sx1262;
     if (!lr && !sx) {

@@ -23,29 +23,24 @@
 #include "board_sx1262_ook.h"
 
 #include <math.h>
-#include <string.h>
 
 #include <algorithm>
 
 #include "board.h"
 #include "board_lora_lend.h"
-#include "driver/gpio.h"
+#include "board_sx1262_spi.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
-#include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
-#include "sdkconfig.h"
-#include "sx126x.h"
 #include "sx126x/sx126x_context.h"
 #include "sx126x/sx126x_driver.h"
 
 static const char *TAG = "sx1262_ook";
 
 static constexpr uint32_t kFilterHz = 234300;
-static constexpr size_t kDmaAlign = CONFIG_CACHE_L1_CACHE_LINE_SIZE;
 static constexpr int kFloorSamples = 2000;          /* ~0.1 s to learn the floor */
 static constexpr float kOnDb = 12.0f, kOffDb = 9.0f;
 static constexpr float kQuietDb = 6.0f;             /* readings the floor may follow */
@@ -64,31 +59,6 @@ static uint32_t s_hz;
 static board_lora_run_sink s_sink;
 static void *s_ctx;
 static volatile float s_rssi = -127.0f;
-static uint8_t *s_tx, *s_rx;
-
-/* Internal, DMA-capable, and a whole cache line: a read of any other shape
- * makes ESP-IDF allocate a DMA bounce buffer for every transfer (135 us a
- * read, measured on V1). */
-static bool dma_buffers(void)
-{
-    if (!s_tx) {
-        s_tx = static_cast<uint8_t *>(
-            heap_caps_aligned_calloc(kDmaAlign, 1, kDmaAlign, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-    }
-    if (!s_rx) {
-        s_rx = static_cast<uint8_t *>(
-            heap_caps_aligned_calloc(kDmaAlign, 1, kDmaAlign, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-    }
-    return s_tx && s_rx;
-}
-
-static usp_cpp_bus_driver::Sx126xContext *chip_context(void)
-{
-    auto *r = board_lora_lend_sx1262();
-    return r ? const_cast<usp_cpp_bus_driver::Sx126xContext *>(
-                   static_cast<const usp_cpp_bus_driver::Sx126xContext *>(r->context()))
-             : nullptr;
-}
 
 static bool setup_locked(const void *c, uint32_t hz)
 {
@@ -112,22 +82,6 @@ static bool setup_locked(const void *c, uint32_t hz)
            sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC) == SX126X_STATUS_OK &&
            sx126x_set_rf_freq(c, hz) == SX126X_STATUS_OK &&
            sx126x_set_rx_with_timeout_in_rtc_step(c, SX126X_RX_CONTINUOUS) == SX126X_STATUS_OK;
-}
-
-/* GetRssiInst straight to the bus: no wake-up (the chip is in receive) and a
- * bounded wait on BUSY instead of the HAL's. dBm, or NAN on a failed read. */
-static float read_rssi_locked(usp_cpp_bus_driver::Sx126xContext *c)
-{
-    if (c->busy_pin >= 0) {
-        for (int i = 0; i < 100 && gpio_get_level((gpio_num_t)c->busy_pin); i++) {
-            esp_rom_delay_us(1);
-        }
-    }
-    s_tx[0] = 0x15; /* GetRssiInst; the rest of the line clocks NOPs */
-    if (!c->bus->WriteRead(s_tx, s_rx, kDmaAlign)) {
-        return NAN;
-    }
-    return -(float)s_rx[2] / 2.0f;
 }
 
 /* Runs out through a one-run delay, so a glitch shorter than kFoldUs can be
@@ -164,7 +118,7 @@ static void rx_task(void *)
     bool ready = false;
     usp_cpp_bus_driver::Sx126xContext *c = nullptr;
     if (board_lora_lend_take(&s_stop)) {
-        c = chip_context();
+        c = sx1262_chip();
         board_lora_lend_lock();
         ready = c && setup_locked(c, s_hz);
         board_lora_lend_unlock();
@@ -187,7 +141,7 @@ static void rx_task(void *)
         board_lora_lend_lock();
     }
     while (ready && !s_stop) {
-        const float dbm = read_rssi_locked(c);
+        const float dbm = sx1262_read_rssi_locked(c);
         const int64_t now = esp_timer_get_time();
         if (isnan(dbm)) {
             failed++;
@@ -246,7 +200,7 @@ bool board_sx1262_ook_rx_start(uint32_t frequency_hz, board_lora_run_sink sink, 
     if (s_on || s_task || !sink || board_lora_kind() != BOARD_LORA_SX1262) {
         return false;
     }
-    if (!dma_buffers()) {
+    if (!sx1262_spi_ready()) {
         return false;
     }
     s_hz = frequency_hz;
@@ -310,7 +264,6 @@ float board_sx1262_ook_rx_rssi(void)
  * edge's instant on esp_timer and sends the command then; both edges are the
  * same command, so its latency shifts them alike. Long runs sleep until 2 ms
  * before their end. */
-static constexpr uint8_t kSetRfFrequency = 0x86;
 static constexpr uint32_t kParkHz = 869525000u, kParkNearHz = 433920000u;
 static constexpr uint32_t kParkClearHz = 20000000u;
 static constexpr int8_t kParkNearMaxDbm = 10;
@@ -328,29 +281,6 @@ struct TxJob {
 static uint32_t park_hz(uint32_t hz)
 {
     return (hz > kParkHz ? hz - kParkHz : kParkHz - hz) > kParkClearHz ? kParkHz : kParkNearHz;
-}
-
-/* SetRfFrequency's argument: the frequency in steps of 32 MHz / 2^25. */
-static void frequency_command(uint8_t out[5], uint32_t hz)
-{
-    const uint32_t word = (uint32_t)(((uint64_t)hz << 25) / 32000000u);
-    out[0] = kSetRfFrequency;
-    out[1] = (uint8_t)(word >> 24);
-    out[2] = (uint8_t)(word >> 16);
-    out[3] = (uint8_t)(word >> 8);
-    out[4] = (uint8_t)word;
-}
-
-static bool command_locked(usp_cpp_bus_driver::Sx126xContext *c, const uint8_t cmd[5])
-{
-    memcpy(s_tx, cmd, 5);
-    const bool ok = c->bus->Write(s_tx, 5);
-    if (c->busy_pin >= 0) {
-        for (int i = 0; i < 50 && gpio_get_level((gpio_num_t)c->busy_pin); i++) {
-            esp_rom_delay_us(1);
-        }
-    }
-    return ok;
 }
 
 /* Ends in TX, the carrier parked. */
@@ -388,12 +318,10 @@ static void tx_task(void *arg)
     job->ok = false;
     job->late_max = 0;
     if (board_lora_lend_take(nullptr)) {
-        usp_cpp_bus_driver::Sx126xContext *c = chip_context();
+        usp_cpp_bus_driver::Sx126xContext *c = sx1262_chip();
         const uint32_t park = park_hz(job->hz);
-        uint8_t on_cmd[5];
-        uint8_t off_cmd[5];
-        frequency_command(on_cmd, job->hz);
-        frequency_command(off_cmd, park);
+        const uint32_t on_word = sx1262_freq_word(job->hz);
+        const uint32_t off_word = sx1262_freq_word(park);
         board_lora_lend_lock();
         bool ok = c && tx_setup_locked(c, park, job->dbm);
         if (ok) {
@@ -411,14 +339,14 @@ static void tx_task(void *arg)
                     if (late > job->late_max) {
                         job->late_max = late;
                     }
-                    ok = command_locked(c, want ? on_cmd : off_cmd);
+                    ok = sx1262_set_freq_locked(c, want ? on_word : off_word);
                     on = want;
                 }
                 t += run > 0 ? run : -run;
             }
             if (on) {
                 wait_until(t);
-                command_locked(c, off_cmd);
+                sx1262_set_freq_locked(c, off_word);
             }
         }
         if (c) {
@@ -434,7 +362,7 @@ static void tx_task(void *arg)
 
 bool board_sx1262_ook_tx(uint32_t frequency_hz, int8_t dbm, const int32_t *pulses, size_t count)
 {
-    if (!pulses || count < 2 || s_on || board_lora_kind() != BOARD_LORA_SX1262 || !dma_buffers()) {
+    if (!pulses || count < 2 || s_on || board_lora_kind() != BOARD_LORA_SX1262 || !sx1262_spi_ready()) {
         return false;
     }
     int64_t total = 0;
