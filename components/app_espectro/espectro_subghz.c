@@ -46,7 +46,9 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "os_i18n.h"
+#include "os_palette.h"
 #include "os_ui.h"
+#include "os_fmt.h"
 #include "spec_acc.h"
 #include "svc_sdr.h"
 
@@ -337,7 +339,13 @@ const char *sg_band_label(int band)
     case ESP_BAND_LR24:
         return T(T_BAND_24_DB);
     case ESP_BAND_LRSUB:
-        return kbd ? "87.5–1500 MHz" : T(T_PANORAMA);
+        if (kbd) {
+            static char lf[24];
+            os_fmt_num(lf, sizeof lf, 87.5, 1, 1);
+            snprintf(lf + strlen(lf), sizeof lf - strlen(lf), "–1500 MHz");
+            return lf;
+        }
+        return T(T_PANORAMA);
     case ESP_BAND_SXSUB:
         return kbd ? "100–1100 MHz" : T(T_PANORAMA);
     case ESP_BAND_LRHF:
@@ -814,13 +822,13 @@ static uint32_t db_colour(int dbm)
 {
     dbm = axis_db(dbm);
     if (dbm > -55) {
-        return C_RED;
+        return OS_C_BAD;
     }
     if (dbm > -75) {
         return C_YELLOW;
     }
     if (dbm > -90) {
-        return C_GREEN;
+        return OS_C_GOOD;
     }
     return 0x1668c0;
 }
@@ -828,7 +836,7 @@ static uint32_t db_colour(int dbm)
 static uint32_t db_thermal(int dbm)
 {
     if (dbm <= -128) {
-        return C_CARD;
+        return OS_C_CARD;
     }
     dbm = axis_db(dbm);
     /* -100 -> 0, -40 -> 8. The bottom sits just under the clean floor
@@ -847,28 +855,6 @@ static uint32_t db_thermal(int dbm)
 
 /* ----------------------------------------------------------------- format */
 
-static void fmt_freq(char *out, size_t cap, uint32_t hz)
-{
-    const uint32_t khz = hz / 1000u;
-    snprintf(out, cap, "%u.%03u MHz", (unsigned)(khz / 1000u), (unsigned)(khz % 1000u));
-}
-
-/* An axis label: MHz with only the decimals it needs -- 433.25, 433.5, 434. */
-static void fmt_mhz(char *out, size_t cap, uint32_t khz)
-{
-    unsigned frac = (unsigned)(khz % 1000u);
-    unsigned digits = 3;
-    if (frac == 0) {
-        snprintf(out, cap, "%u", (unsigned)(khz / 1000u));
-        return;
-    }
-    while (frac % 10u == 0) {
-        frac /= 10u;
-        digits--;
-    }
-    snprintf(out, cap, "%u.%0*u", (unsigned)(khz / 1000u), (int)digits, frac);
-}
-
 static void fmt_db(char *out, size_t cap, int dbm)
 {
     if (dbm <= -128) {
@@ -884,10 +870,10 @@ static void fmt_db(char *out, size_t cap, int dbm)
  * must not look like a quiet band. */
 static void hatch(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 {
-    esp_fill(layer, x1, y1, x2, y2, 0x11151b, LV_OPA_COVER);
+    esp_fill(layer, x1, y1, x2, y2, OS_C_CARD, LV_OPA_COVER);
     for (int32_t y = y1; y <= y2; y += 3) {
         for (int32_t x = x1 + (int32_t)((y - y1) % 12); x <= x2; x += 12) {
-            esp_fill(layer, x, y, x + 2 > x2 ? x2 : x + 2, y + 1 > y2 ? y2 : y + 1, C_BORDER, LV_OPA_COVER);
+            esp_fill(layer, x, y, x + 2 > x2 ? x2 : x + 2, y + 1 > y2 ? y2 : y + 1, OS_C_LINE, LV_OPA_COVER);
         }
     }
 }
@@ -901,7 +887,8 @@ static void bars_scale_draw(lv_layer_t *layer, const geom_t *g)
         const int v = s_src == ESP_SRC_SDR ? d + SDR_DB_SHIFT : d;
         esp_fill(layer, g->px1, db_y(g, v), g->px2, db_y(g, v), C_GRID, LV_OPA_COVER);
         snprintf(buf, sizeof buf, "%d", v);
-        esp_draw_text(layer, buf, g->px1 - 8, db_y(g, v) - 10, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        esp_draw_text(
+            layer, buf, g->px1 - 8, db_y(g, v) - 10, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
     }
     /* With the Wi-Fi lane the unit sits in the gutter beside it, clear of
      * the -40 tick and of the brackets (which start at px1). */
@@ -913,7 +900,7 @@ static void bars_scale_draw(lv_layer_t *layer, const geom_t *g)
     } else {
         unit_y = g->py1 - 4;
     }
-    esp_draw_text(layer, db_unit(), g->px1 - 8, unit_y, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+    esp_draw_text(layer, db_unit(), g->px1 - 8, unit_y, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
 }
 
 /* One column of bars: the last sweep, the floor and the held maximum. */
@@ -942,7 +929,7 @@ static void column_draw(lv_layer_t *layer, const geom_t *g, int col)
     /* The floor every other step, so it reads as a dashed line. */
     if (floor > SPEC_NONE && (col & 1) == 0) {
         const int32_t y = db_y(g, floor);
-        esp_fill(layer, x, y, x + g->bw - 1, y + 1, C_MUTED, LV_OPA_COVER);
+        esp_fill(layer, x, y, x + g->bw - 1, y + 1, OS_C_DIM, LV_OPA_COVER);
     }
     /* The held maximum only where it stands out from the floor --
      * spec_acc's own margin. Over plain noise it sits a few dB above
@@ -950,7 +937,7 @@ static void column_draw(lv_layer_t *layer, const geom_t *g, int col)
      * stipple across the whole band that meant nothing. */
     if (maximum > last) {
         const int32_t y = db_y(g, maximum);
-        esp_fill(layer, x, y, x + g->bw - 1, y + 1, C_WHITE, 220);
+        esp_fill(layer, x, y, x + g->bw - 1, y + 1, OS_C_WHITE, 220);
     }
 }
 
@@ -968,7 +955,7 @@ static void waterfall_clock_draw(lv_layer_t *layer, const geom_t *g)
             snprintf(buf, sizeof buf, "-%ds", span_s * q / 4);
         }
         esp_draw_text(layer, buf, g->px1 - 8, g->py1 + (g->py2 - g->py1) * q / 4 - (q ? 10 : 0),
-            q ? C_DIM : C_TEXT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+            q ? OS_C_FAINT : OS_C_TEXT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
     }
 }
 
@@ -979,10 +966,11 @@ static void segment_labels_draw(lv_layer_t *layer, const geom_t *g, const band_t
         const int first = s_seg_first[sgi];
         const int last = sgi + 1 < b->nseg ? s_seg_first[sgi + 1] - 1 : s_n - 1;
         snprintf(buf, sizeof buf, "%u", (unsigned)(b->seg[sgi].lo_khz / 1000u));
-        esp_draw_text(layer, buf, step_x(g, first), g->py2 + 6, C_DIM, &aether_font_16, LV_TEXT_ALIGN_LEFT);
-        snprintf(buf, sizeof buf, "%u", (unsigned)(b->seg[sgi].hi_khz / 1000u));
         esp_draw_text(
-            layer, buf, step_x(g, last) + g->pitch, g->py2 + 6, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+            layer, buf, step_x(g, first), g->py2 + 6, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_LEFT);
+        snprintf(buf, sizeof buf, "%u", (unsigned)(b->seg[sgi].hi_khz / 1000u));
+        esp_draw_text(layer, buf, step_x(g, last) + g->pitch, g->py2 + 6, OS_C_FAINT, &aether_font_16,
+            LV_TEXT_ALIGN_RIGHT);
     }
 }
 
@@ -1007,16 +995,16 @@ static void fine_ticks_draw(lv_layer_t *layer, const geom_t *g, const band_t *b)
             break;
         }
         const int32_t x = step_x(g, i);
-        esp_fill(layer, x, g->py2 + 1, x, g->py2 + 5, C_AXIS, LV_OPA_COVER);
-        fmt_mhz(buf, sizeof buf, k);
-        esp_draw_text(layer, buf, axis_text_left(g, x, axis_text_width(buf)), g->py2 + 6, C_DIM,
+        esp_fill(layer, x, g->py2 + 1, x, g->py2 + 5, OS_C_OFF, LV_OPA_COVER);
+        os_fmt_num(buf, sizeof buf, k / 1000.0, 0, 3); /* only the decimals it needs */
+        esp_draw_text(layer, buf, axis_text_left(g, x, axis_text_width(buf)), g->py2 + 6, OS_C_FAINT,
             &aether_font_16, LV_TEXT_ALIGN_LEFT);
     }
     if (!g->landmark_count) {
         /* Step and filter, because they change what one bar means. */
         snprintf(buf, sizeof buf, T(T_STEP_RBW), (unsigned)b->step_khz, (unsigned)rbw_khz_of(b));
-        esp_draw_text(layer, buf, g->px1, g->py2 + 26, 0x4a525e, &aether_font_16, LV_TEXT_ALIGN_LEFT);
-        esp_draw_text(layer, "MHz", g->px2, g->py2 + 26, 0x4a525e, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        esp_draw_text(layer, buf, g->px1, g->py2 + 26, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_LEFT);
+        esp_draw_text(layer, "MHz", g->px2, g->py2 + 26, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
     }
 }
 
@@ -1025,7 +1013,7 @@ static void landmarks_draw(lv_layer_t *layer, const geom_t *g)
 {
     if (g->landmark_count) {
         esp_draw_text(
-            layer, "MHz", g->px2, g->py1 - UNIT_HEADER_H, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+            layer, "MHz", g->px2, g->py1 - UNIT_HEADER_H, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
         for (int k = 0; k < g->landmark_count; k++) {
             const int32_t x = g->landmark[k].x;
             const int32_t y = g->py2 + 24 + g->landmark[k].row * LANDMARK_ROW_H;
@@ -1067,9 +1055,9 @@ static void stage_draw(lv_event_t *ev)
         const int32_t x = hole_x(&g, h);
         hatch(layer, x + 1, g.py1, x + g.gap - 2, g.py2);
         if (s_cursor == -2 - h) {
-            esp_fill(layer, x, g.py1, x + g.gap - 1, g.py1 + 1, C_WHITE, LV_OPA_COVER);
-            esp_fill(layer, x, g.py1, x, g.py2, C_WHITE, 200);
-            esp_fill(layer, x + g.gap - 1, g.py1, x + g.gap - 1, g.py2, C_WHITE, 200);
+            esp_fill(layer, x, g.py1, x + g.gap - 1, g.py1 + 1, OS_C_WHITE, LV_OPA_COVER);
+            esp_fill(layer, x, g.py1, x, g.py2, OS_C_WHITE, 200);
+            esp_fill(layer, x + g.gap - 1, g.py1, x + g.gap - 1, g.py2, OS_C_WHITE, 200);
         }
     }
 
@@ -1079,7 +1067,7 @@ static void stage_draw(lv_event_t *ev)
         const int first = s_seg_first[sgi];
         const int last = sgi + 1 < b->nseg ? s_seg_first[sgi + 1] - 1 : s_n - 1;
         esp_fill(
-            layer, step_x(&g, first), g.py2, step_x(&g, last) + g.pitch - 1, g.py2, C_AXIS, LV_OPA_COVER);
+            layer, step_x(&g, first), g.py2, step_x(&g, last) + g.pitch - 1, g.py2, OS_C_OFF, LV_OPA_COVER);
     }
 
     if (holes) {
@@ -1093,9 +1081,9 @@ static void stage_draw(lv_event_t *ev)
 
     if (s_cursor >= 0 && s_cursor < s_n) {
         const int32_t x = step_x(&g, s_cursor);
-        esp_fill(layer, x - 1, g.py1, x + g.bw, g.py1 + 1, C_WHITE, LV_OPA_COVER);
-        esp_fill(layer, x - 1, g.py1, x - 1, g.py2, C_WHITE, 200);
-        esp_fill(layer, x + g.bw, g.py1, x + g.bw, g.py2, C_WHITE, 200);
+        esp_fill(layer, x - 1, g.py1, x + g.bw, g.py1 + 1, OS_C_WHITE, LV_OPA_COVER);
+        esp_fill(layer, x - 1, g.py1, x - 1, g.py2, OS_C_WHITE, 200);
+        esp_fill(layer, x + g.bw, g.py1, x + g.bw, g.py2, OS_C_WHITE, 200);
     }
 }
 
@@ -1212,9 +1200,9 @@ static void wf_paint(int fresh)
     for (int l = 0; l < 9; l++) {
         k.pal[l] = lv_color_to_u16(lv_color_hex(ESP_THERMAL[l]));
     }
-    k.card = lv_color_to_u16(lv_color_hex(C_CARD));
-    k.hatch_line = lv_color_to_u16(lv_color_hex(C_BORDER));
-    k.hatch_bg = lv_color_to_u16(lv_color_hex(0x11151b));
+    k.card = lv_color_to_u16(lv_color_hex(OS_C_CARD));
+    k.hatch_line = lv_color_to_u16(lv_color_hex(OS_C_LINE));
+    k.hatch_bg = lv_color_to_u16(lv_color_hex(OS_C_CARD));
     for (int col = 0; col < g.ncols; col++) {
         s_col_first[col] = (uint16_t)column_first(&g, col);
         s_col_end[col] = (uint16_t)column_end(&g, col);
@@ -1357,7 +1345,7 @@ static void telemetry_hole(void)
     snprintf(big, sizeof big, "%u – %u MHz", (unsigned)(bd->seg[h].hi_khz / 1000u),
         (unsigned)(bd->seg[h + 1].lo_khz / 1000u));
     set_text(s_big, big);
-    lv_obj_set_style_text_color(s_big, lv_color_hex(C_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_big, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     set_text_if(s_note, T(T_NO_TUNE));
     set_text_if(s_sub, T(T_NO_TUNE));
 }
@@ -1372,7 +1360,7 @@ static void telemetry_step_paint(void)
     char sub[96];
     const int i = telemetry_step();
     if (i < s_n) {
-        fmt_freq(big, sizeof big, s_freq[i]);
+        os_fmt_mhz(big, sizeof big, s_freq[i], 3, 3);
     } else {
         snprintf(big, sizeof big, "—");
     }
@@ -1381,7 +1369,7 @@ static void telemetry_step_paint(void)
     const int mx = i < s_snap.n ? s_snap.max[i] : -128;
     const int fl = i < s_snap.n ? s_snap.floor[i] : -128;
     lv_obj_set_style_text_color(
-        s_big, lv_color_hex(s_cursor >= 0 || mx <= -128 ? C_TEXT : db_colour(mx)), LV_PART_MAIN);
+        s_big, lv_color_hex(s_cursor >= 0 || mx <= -128 ? OS_C_TEXT : db_colour(mx)), LV_PART_MAIN);
     fmt_db(a, sizeof a, last);
     fmt_db(b, sizeof b, mx);
     fmt_db(c, sizeof c, fl);
@@ -1421,7 +1409,7 @@ static void telemetry_paint(void)
     const char *refused = sdr_refusal();
     if (refused) {
         set_text(s_big, refused);
-        lv_obj_set_style_text_color(s_big, lv_color_hex(C_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_big, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         set_text_if(s_sub, "");
     } else if (in_hole) {
         telemetry_hole();
@@ -1441,15 +1429,14 @@ static void telemetry_paint(void)
     if (s_rate) {
         char r[24];
         if (s_snap.running && s_snap.rate_x10) {
-            snprintf(
-                r, sizeof r, "%u.%u Hz", (unsigned)(s_snap.rate_x10 / 10), (unsigned)(s_snap.rate_x10 % 10));
+            os_fmt_unit(r, sizeof r, s_snap.rate_x10 / 10.0, 1, "Hz");
         } else {
             snprintf(r, sizeof r, "—");
         }
         set_text(s_rate, r);
     }
     if (s_dot) {
-        lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_snap.running ? C_GREEN : C_DIM), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_snap.running ? OS_C_GOOD : OS_C_FAINT), LV_PART_MAIN);
     }
 }
 
@@ -1588,7 +1575,7 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
         os_ui_label_scroll_circular(s_sub);
         lv_obj_set_width(s_sub, LV_PCT(100));
         lv_obj_set_style_text_font(s_sub, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_sub, lv_color_hex(C_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         if (s_band == ESP_BAND_LR24) {
             s_net = lv_label_create(left);
             lv_label_set_text(s_net, "");
@@ -1607,7 +1594,7 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
         s_floor_col = esp_stat_col(tel, false);
         esp_stat_tag(s_floor_col, T(T_FLOOR));
         s_floor = value_label(s_floor_col, &aether_font_26);
-        lv_obj_set_style_text_color(s_floor, lv_color_hex(C_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_floor, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
         s_note_col = esp_stat_col(tel, true);
         esp_stat_tag(s_note_col, T(T_NO_COVER));
@@ -1616,7 +1603,7 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
         os_ui_label_scroll_circular(s_note);
         lv_obj_set_width(s_note, LV_PCT(100));
         lv_obj_set_style_text_font(s_note, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_note, lv_color_hex(C_TEXT), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_note, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
         lv_obj_set_hidden(s_note_col, true);
 
         /* What is left of the strip goes before the rate, so the rate and the

@@ -12,8 +12,8 @@ with nearly thirty apps, not a phone.
 
 Part 1 (§1–§9) is metrics: how big a thing has to be. Part 2 (§10–§17) is
 ownership: which of these things an app should not be building at all. Part 3
-(§18–§27) is the specification of individual screens and of the long-list
-mechanism. Open audit findings are reported by `--audit-touch` and
+(§18–§32) is the specification of individual screens, of the long-list
+mechanism and of the shared colours and controls. Open audit findings are reported by `--audit-touch` and
 `--audit-fonts` themselves, not written down here.
 
 ---
@@ -530,6 +530,10 @@ than a modal card, and pins its own font.
 
 ## 13. The shared components
 
+Which component answers which need, with examples, is [COMPONENTS](COMPONENTS.md).
+This section is the reasoning behind three of them; signal and figures are in
+§29, colours in §30, choices in §31 and tabs in §32.
+
 ### `os_modal`
 
 It owns the scrim, the card, the font, the dismissal and the teardown, and
@@ -561,7 +565,7 @@ top-right anchor and its 210 px) without a third enum value.
 ### `os_empty`
 
 ```c
-void os_empty(lv_obj_t *parent, const char *title, const char *hint);
+lv_obj_t *os_empty(lv_obj_t *parent, const char *title, const char *hint);
 ```
 
 The reason for the component is the second line. Most empty states say "No
@@ -575,8 +579,7 @@ look identical — the receiver is listening and the air is quiet, or there is n
 receiver — and it asks `svc_scan_source()` which, so a board with no
 co-processor does not say "give it a moment".
 
-Notes, Contacts, the Recorder, the Calculator's history, Gallery, Wi-Fi, Remote
-ID and BLE use it, each checked against an empty store. An empty state lives
+An empty state lives
 **inside the list**, not beside it: `os_list_create()` takes `flex_grow 1`, so a
 sibling added after the list is pushed off the bottom of the screen, and one
 built in `on_create` does not follow navigation into an empty folder. Labels
@@ -644,9 +647,7 @@ reveals, which takes the height of the row it hangs off. Content is centred per
 caller, not inside `os_swipe`: lists that flow as **columns** (Notes,
 Meshtastic) centre on the main axis, the others on the cross axis.
 
-**Tab bars and chip rows** follow §2's chip metrics and §7's `body` or `caption`
-type: Wi-Fi's tabs and band chips, Meshtastic's sections, the Timer's presets,
-Calendar's month arrows and its "Today" chip, BLE's filter and sort.
+**Tab bars and chip rows** are `os_tabs` (§32) and `os_chips` (§31).
 
 **The lock screen's PIN keys are 112 px**, §2's *comfortable*, because a PIN is
 typed one-handed in a hurry and a wrong digit costs the whole entry; three
@@ -1089,3 +1090,95 @@ languages with isolated NVS/store/card fixtures. It checks six-digit PIN
 confirmation, calendar validation, conditional card routing, insertion during
 the wizard, calibration entry/skip, final persistence and process restarts at
 intermediate checkpoints and after completion. Screenshots remain outside the repository.
+
+## 29. Signal, figures and the volume
+
+One reading looks the same in every app, so a glance learnt in one works in
+the next. Two shared components own it, and card apps get both (API 2.0).
+
+**Signal** is `os_signal`: four bars over the reading with its unit, in a
+row's right-hand column. An app names the kind of radio and gives the value;
+the component decides bars and colour.
+
+| Kind | 2 bars from | 3 from | 4 from |
+| --- | --- | --- | --- |
+| Wi-Fi | −75 dBm | −67 | −55 |
+| Bluetooth | −85 dBm | −75 | −60 |
+| LoRa | −105 dBm | −90 | −75 |
+| FSK packets | −95 dBm | −85 | −70 |
+| OOK remotes and sensors | −80 dBm | −70 | −60 |
+| GNSS | 25 dB-Hz | 35 | 40 |
+
+- **Three and four bars are green, two amber, one grey.** Weak is not an
+  error, so it is never red.
+- **The number always goes with the bars**, with its unit. Nothing heard is an
+  em dash over empty bars, never zero.
+- A reading that is none of these (a level over noise, a share of what the
+  radio can tell apart) sets its own level with `os_signal_set_level()`, with
+  its own unit in the text; the colours stay.
+- A plot against time or frequency is not a reading: it keeps its own form.
+
+**Figures** come from `os_fmt`: numbers, units, percentages, MHz, distances,
+sizes, coordinates and ages, each in the person's language. An app never picks
+a decimal mark, joins a unit by hand or keeps its own "5 min ago".
+
+| What | Reads |
+| --- | --- |
+| Under five seconds | *now* |
+| Older | *12 s ago*, *5 min ago*, *2 h ago*, *3 days ago*: one unit |
+| Never, or not known | — |
+| Distance | metres under 1 km, then kilometres |
+
+**The volume is the person's.** It is set in the control centre, in Settings ›
+Sound & haptics and with the volume keys, and nowhere else: no app carries a
+volume control, and the app API has no call to set it.
+
+## 30. The palette
+
+`os_palette.h` holds the neutrals and the states of the whole system. Each step
+has one use, so two screens cannot differ by a shade:
+
+- **Four surfaces**, darkest first: the ground, a well (what is sunk into a
+  card), a card, a sheet over the screen. A button is lighter than all of them.
+- **Three greys for text**: what is read, what goes with it, and what is barely
+  needed. The last is under 4.5:1 on a card, so nothing a person needs is in it.
+- **Three states**: good, attention and wrong, each as an ink, as a fill dark
+  enough for white text, and as a dim ground.
+
+An app adds one accent, which is its colour in the launcher; the tabs, the lit
+chips and its main button wear it. `os_palette_on()` picks dark or white text
+for a fill by its luminance, because accents go from yellow to violet.
+
+The ground is painted by the shell and not by the app: black on AMOLED, where a
+black pixel is off, and the well's near-black on the TFT, whose backlight shows
+through black.
+
+## 31. Chips, filter and sort
+
+A chip is drawn 64 px tall and tapped at 88 (§2); a row's 24 px gaps are where
+the reaches of two neighbours meet.
+
+**Filter and sort are one design in every list.** Two chips, in that order. At
+rest they are dim and say what they do. In use they are lit and say what is
+chosen, which answers the question an unexpected list raises, *why is that not
+here?*, without a tap. The sheet they open has the same title, the same chips
+and the same way to close everywhere.
+
+**What hides rows goes behind Filter; what splits the content in parts stays in
+view.** Bands, sources and shelves are places a person goes back and forth
+between, so each is one tap away. A generation of cell, a kind of meter or
+*only favourites* is set once and left.
+
+## 32. Tabs
+
+Underlined words over a hairline. They look nothing like chips on purpose: with
+both as pills, a screen with sections, a filter and an order shows two rows of
+the same shape that do different things.
+
+The word in view is white rather than the accent, because a dark accent (the
+violet of Meshtastic) does not reach 4.5:1 as text; the line under it carries
+the colour. The bar is 88 px tall, §2's floor, with no invisible reach.
+
+German and French need up to 40 % more width than English. The bar tries, in
+this order: equal widths at 26 px, widths in proportion at 26 px, the same at
+20 px, and scrolling sideways.

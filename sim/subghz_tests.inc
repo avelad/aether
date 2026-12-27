@@ -22,7 +22,7 @@ static const char *SG_T[2][12] = {
     {"Remotes", "Cancel", "Files", "RAW laboratory", "Listening…", "Capture", "Listen", "Record RAW",
         "Review signal", "Stop", "Discard", "+ Add remote"},
     {"Mandos", "Cancelar", "Archivos", "Laboratorio RAW", "Escuchando…", "Capturar", "Escuchar", "Grabar RAW",
-        "Revisar señal", "Detener", "Descartar", "+ Añadir mando"}};
+        "Revisar señal", "Parar", "Descartar", "+ Añadir mando"}};
 extern unsigned board_sim_subghz_tx_count(void);
 static const char *sg_w(int id)
 {

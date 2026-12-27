@@ -23,11 +23,14 @@
 #include "nvs.h"
 #include "os_appdata.h"
 #include "os_audio.h"
+#include "os_chips.h"
 #include "os_core.h"
+#include "os_fmt.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
 #include "os_modal.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "walkie_engine.h"
 #include "walkie_radio.h"
@@ -40,16 +43,7 @@ static const char *T(int id)
     return s ? s : T_STR[OS_LANG_EN][id];
 }
 
-#define C_BG    0x0e1116
-#define C_CARD  0x101821
-#define C_EDGE  0x1c2733
-#define C_BLUE  0x186def
-#define C_GREEN 0x31d35a
-#define C_RED   0xff453a
-#define C_AMBER 0xffb020
-#define C_DIM   0x7d8896
-#define C_TEXT  0xe6edf3
-#define C_TRACK 0x26303c
+#define C_BLUE OS_C_BLUE
 
 /* The deviation and level bars span this many dB. */
 #define BAR_DB 40
@@ -69,7 +63,7 @@ static lv_timer_t *s_tick;
 /* The face. All of these are rebuilt together, so all are cleared together. */
 static lv_obj_t *s_chan_num, *s_chan_freq, *s_code_val, *s_sq_val;
 static lv_obj_t *s_dot, *s_name, *s_big, *s_unit, *s_sub, *s_foot, *s_bar;
-static lv_obj_t *s_vol_val, *s_ptt, *s_ptt_title, *s_ptt_sub;
+static lv_obj_t *s_ptt, *s_ptt_title, *s_ptt_sub;
 static lv_obj_t *s_heard_lbl;          /* the "heard now" row of the code sheet */
 
 static const int TIMEOUTS[] = {0, 30, 60, 180};
@@ -216,14 +210,14 @@ static void code_text(char *out, size_t n, int ctcss)
         snprintf(out, n, "%s", T(T_CODE_NONE));
         return;
     }
-    const int d = walkie_ctcss_dhz(ctcss);
-    snprintf(out, n, "CTCSS %02d · %d.%d Hz", ctcss, d / 10, d % 10);
+    char tone[16];
+    os_fmt_unit(tone, sizeof tone, walkie_ctcss_dhz(ctcss) / 10.0, 1, "Hz");
+    snprintf(out, n, "CTCSS %02d · %s", ctcss, tone);
 }
 
 static void freq_text(char *out, size_t n, int channel)
 {
-    const uint32_t hz = walkie_channel_hz(channel);
-    snprintf(out, n, "%u.%05u", (unsigned)(hz / 1000000u), (unsigned)((hz % 1000000u) / 10u));
+    os_fmt_num(out, n, walkie_channel_hz(channel) / 1e6, 5, 5);
 }
 
 static const char *sq_label(int sq)
@@ -257,10 +251,10 @@ static lv_obj_t *plain(lv_obj_t *parent)
 static lv_obj_t *card_make(lv_obj_t *parent)
 {
     lv_obj_t *o = plain(parent);
-    lv_obj_set_style_bg_color(o, lv_color_hex(C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(o, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(o, lv_color_hex(C_EDGE), LV_PART_MAIN);
+    lv_obj_set_style_border_color(o, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_radius(o, 28, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 16, LV_PART_MAIN);
     return o;
@@ -338,9 +332,7 @@ static void face_values(void)
         lv_label_set_text(s_chan_num, t);
     }
     if (s_chan_freq) {
-        char f[16];
-        freq_text(f, sizeof f, s_cfg.channel);
-        snprintf(t, sizeof t, "%s MHz", f);
+        os_fmt_mhz(t, sizeof t, walkie_channel_hz(s_cfg.channel), 5, 5);
         lv_label_set_text(s_chan_freq, t);
     }
     if (s_code_val) {
@@ -378,7 +370,7 @@ static void step_cb(lv_event_t *ev)
 
 static void sheet_title(lv_obj_t *card, const char *txt)
 {
-    lv_obj_t *l = label(card, txt, &aether_font_32, C_TEXT);
+    lv_obj_t *l = label(card, txt, &aether_font_32, OS_C_TEXT);
     lv_obj_set_style_pad_bottom(l, 8, LV_PART_MAIN);
 }
 
@@ -417,19 +409,19 @@ static void channel_open(lv_event_t *ev)
 
     for (int n = 1; n <= WALKIE_CHANNELS; n++) {
         const bool sel = n == s_cfg.channel;
-        lv_obj_t *b = button(grid, sel ? C_BLUE : C_CARD, 28);
+        lv_obj_t *b = button(grid, sel ? C_BLUE : OS_C_CARD, 28);
         lv_obj_set_grid_cell(
             b, LV_GRID_ALIGN_STRETCH, (n - 1) % cols, 1, LV_GRID_ALIGN_STRETCH, (n - 1) / cols, 1);
         lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         char t[16];
         snprintf(t, sizeof t, "%d", n);
-        label(b, t, &aether_font_32, 0xffffff);
+        label(b, t, &aether_font_32, OS_C_WHITE);
         freq_text(t, sizeof t, n);
-        label(b, t, &aether_font_16, sel ? 0xd8e4fb : C_DIM);
+        label(b, t, &aether_font_16, sel ? 0xd8e4fb : OS_C_DIM);
         lv_obj_add_event_cb(b, chan_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)n);
     }
-    label(card, T(T_CH_FOOT), &aether_font_20, C_DIM);
+    label(card, T(T_CH_FOOT), &aether_font_20, OS_C_DIM);
 }
 
 static void code_pick_cb(lv_event_t *ev)
@@ -472,12 +464,12 @@ static void code_open(lv_event_t *ev)
     lv_obj_set_flex_grow(col, 1);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
     column(col, 2);
-    label(col, T(T_HEARD), &aether_font_20, C_DIM);
-    s_heard_lbl = label(col, "–", &aether_font_26, C_GREEN);
+    label(col, T(T_HEARD), &aether_font_20, OS_C_DIM);
+    s_heard_lbl = label(col, "–", &aether_font_26, OS_C_GOOD);
     lv_obj_add_event_cb(hr, heard_gone, LV_EVENT_DELETE, NULL);
-    lv_obj_t *use = button(hr, 0x16202b, 38);
+    lv_obj_t *use = button(hr, OS_C_BTN, 38);
     lv_obj_set_size(use, 170, 72);
-    lv_obj_t *ul = label(use, T(T_USE_IT), &aether_font_26, C_TEXT);
+    lv_obj_t *ul = label(use, T(T_USE_IT), &aether_font_26, OS_C_TEXT);
     lv_obj_center(ul);
     lv_obj_add_event_cb(use, code_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
 
@@ -490,20 +482,19 @@ static void code_open(lv_event_t *ev)
 
     for (int n = 0; n <= WALKIE_CTCSS_TONES; n++) {
         const bool sel = n == s_cfg.ctcss;
-        lv_obj_t *b = button(list, sel ? 0x12306a : C_CARD, 24);
+        lv_obj_t *b = button(list, sel ? OS_C_BLUE_DIM : OS_C_CARD, 24);
         lv_obj_set_width(b, LV_PCT(100));
         lv_obj_set_height(b, 88);
         row(b, 16, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_hor(b, 24, LV_PART_MAIN);
         char t[32];
         if (n == 0) {
-            label(b, T(T_OFF), &aether_font_26, C_TEXT);
+            label(b, T(T_OFF), &aether_font_26, OS_C_TEXT);
         } else {
-            const int d = walkie_ctcss_dhz(n);
             snprintf(t, sizeof t, "%02d", n);
-            label(b, t, &aether_font_26, C_TEXT);
-            snprintf(t, sizeof t, "%d.%d Hz", d / 10, d % 10);
-            label(b, t, &aether_font_26, sel ? C_TEXT : C_DIM);
+            label(b, t, &aether_font_26, OS_C_TEXT);
+            os_fmt_unit(t, sizeof t, walkie_ctcss_dhz(n) / 10.0, 1, "Hz");
+            label(b, t, &aether_font_26, sel ? OS_C_TEXT : OS_C_DIM);
         }
         if (sel) {
             lv_obj_t *sp = plain(b);
@@ -516,7 +507,7 @@ static void code_open(lv_event_t *ev)
             lv_obj_scroll_to_view(b, LV_ANIM_OFF);
         }
     }
-    label(card, T(T_CODE_FOOT), &aether_font_20, C_DIM);
+    label(card, T(T_CODE_FOOT), &aether_font_20, OS_C_DIM);
 }
 
 /* The options sheet: one row of chips per setting, the way Espectro does it. */
@@ -551,16 +542,6 @@ static bool chip_on(uint8_t grp, int val)
     }
 }
 
-static void chip_paint(lv_obj_t *c, bool on)
-{
-    lv_obj_set_style_bg_color(c, lv_color_hex(on ? C_BLUE : C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(c, on ? 0 : 2, LV_PART_MAIN);
-    lv_obj_t *l = lv_obj_get_child(c, 0);
-    if (l) {
-        lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : C_DIM), LV_PART_MAIN);
-    }
-}
-
 static void chip_cb(lv_event_t *ev)
 {
     const int packed = (int)(intptr_t)lv_event_get_user_data(ev);
@@ -590,7 +571,7 @@ static void chip_cb(lv_event_t *ev)
     radio_apply();
     for (int i = 0; i < s_nchips; i++) {
         if (s_chips[i].grp == grp) {
-            chip_paint(s_chips[i].obj, chip_on(grp, s_chips[i].val));
+            os_chip_set(s_chips[i].obj, chip_on(grp, s_chips[i].val));
         }
     }
     face_values();
@@ -607,25 +588,11 @@ static void chips_gone(lv_event_t *ev)
 static void chip_group(
     lv_obj_t *card, const char *title, uint8_t grp, const char *const *labels, const int *vals, int n)
 {
-    label(card, title, &aether_font_20, C_DIM);
-    lv_obj_t *r = plain(card);
-    lv_obj_set_width(r, LV_PCT(100));
-    lv_obj_set_height(r, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_column(r, OS_CHIP_GAP, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(r, OS_CHIP_GAP, LV_PART_MAIN);
-
+    label(card, title, &aether_font_20, OS_C_DIM);
+    lv_obj_t *r = os_chips(card);
     for (int i = 0; i < n && s_nchips < CHIPS_MAX; i++) {
-        lv_obj_t *c = button(r, C_CARD, OS_CHIP_H / 2);
-        lv_obj_set_height(c, OS_CHIP_H);
-        lv_obj_set_ext_click_area(c, OS_CHIP_EXT);
-        lv_obj_set_style_pad_hor(c, 22, LV_PART_MAIN);
-        lv_obj_set_style_border_color(c, lv_color_hex(C_EDGE), LV_PART_MAIN);
-        lv_obj_t *l = label(c, labels[i], &aether_font_20, C_DIM);
-        lv_obj_center(l);
-        chip_paint(c, chip_on(grp, vals[i]));
-        lv_obj_add_event_cb(
-            c, chip_cb, LV_EVENT_CLICKED, (void *)(intptr_t)(((int)grp << 16) | (vals[i] & 0xffff)));
+        lv_obj_t *c = os_chip(r, labels[i], chip_on(grp, vals[i]), C_BLUE, chip_cb,
+            (void *)(intptr_t)(((int)grp << 16) | (vals[i] & 0xffff)));
         s_chips[s_nchips].obj = c;
         s_chips[s_nchips].grp = grp;
         s_chips[s_nchips].val = vals[i];
@@ -695,40 +662,28 @@ static void ptt_cb(lv_event_t *ev)
     }
 }
 
-static void vol_cb(lv_event_t *ev)
-{
-    lv_obj_t *sl = lv_event_get_target_obj(ev);
-    const int v = lv_slider_get_value(sl);
-    os_audio_set_volume(v);
-    if (s_vol_val) {
-        char t[8];
-        snprintf(t, sizeof t, "%d%%", v);
-        lv_label_set_text(s_vol_val, t);
-    }
-}
-
 /* ---------------------------------------------------------------- building */
 
 static lv_obj_t *tile_make(lv_obj_t *parent, const char *cap, lv_obj_t **val, int h)
 {
-    lv_obj_t *b = button(parent, C_CARD, 28);
+    lv_obj_t *b = button(parent, OS_C_CARD, 28);
     lv_obj_set_style_border_width(b, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(b, lv_color_hex(C_EDGE), LV_PART_MAIN);
+    lv_obj_set_style_border_color(b, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_height(b, h);
     lv_obj_set_style_pad_hor(b, 20, LV_PART_MAIN);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    label(b, cap, &aether_font_20, C_DIM);
-    *val = label(b, "", &aether_font_26, C_TEXT);
+    label(b, cap, &aether_font_20, OS_C_DIM);
+    *val = label(b, "", &aether_font_26, OS_C_TEXT);
     lv_label_set_long_mode(*val, LV_LABEL_LONG_CLIP);
     return b;
 }
 
 static lv_obj_t *arrow_make(lv_obj_t *parent, const char *glyph, int dir, int h)
 {
-    lv_obj_t *b = button(parent, 0x16202b, 28);
+    lv_obj_t *b = button(parent, OS_C_BTN, 28);
     lv_obj_set_size(b, 96, h);
-    lv_obj_t *g = label(b, glyph, &aether_icons_40, C_TEXT);
+    lv_obj_t *g = label(b, glyph, &aether_icons_40, OS_C_TEXT);
     lv_obj_center(g);
     lv_obj_add_event_cb(b, step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)dir);
     return b;
@@ -744,13 +699,13 @@ static void stepper_make(lv_obj_t *parent, int h)
 
     arrow_make(c, AETHER_SYM_CHEVRON_LEFT, -1, h - 24 - 4);
 
-    lv_obj_t *mid = button(c, C_CARD, 20);
+    lv_obj_t *mid = button(c, OS_C_CARD, 20);
     lv_obj_set_flex_grow(mid, 1);
     lv_obj_set_height(mid, h - 24 - 4);
     lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_chan_num = label(mid, "", &aether_display_64, C_TEXT);
-    s_chan_freq = label(mid, "", &aether_font_20, C_DIM);
+    s_chan_num = label(mid, "", &aether_display_64, OS_C_TEXT);
+    s_chan_freq = label(mid, "", &aether_font_20, OS_C_DIM);
     lv_obj_add_event_cb(mid, channel_open, LV_EVENT_CLICKED, NULL);
 
     arrow_make(c, AETHER_SYM_CHEVRON, 1, h - 24 - 4);
@@ -772,13 +727,13 @@ static void status_make(lv_obj_t *parent, int h)
     lv_obj_set_size(s_dot, 22, 22);
     lv_obj_set_style_radius(s_dot, 11, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_dot, LV_OPA_COVER, LV_PART_MAIN);
-    s_name = label(top, "", &aether_font_32, C_TEXT);
+    s_name = label(top, "", &aether_font_32, OS_C_TEXT);
     lv_obj_set_flex_grow(s_name, 1);
     lv_label_set_long_mode(s_name, LV_LABEL_LONG_CLIP);
-    s_big = label(top, "", &aether_display_28, C_TEXT);
-    s_unit = label(top, "", &aether_font_20, C_DIM);
+    s_big = label(top, "", &aether_display_28, OS_C_TEXT);
+    s_unit = label(top, "", &aether_font_20, OS_C_DIM);
 
-    s_sub = label(c, "", &aether_font_20, C_DIM);
+    s_sub = label(c, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_width(s_sub, LV_PCT(100));
     lv_label_set_long_mode(s_sub, LV_LABEL_LONG_WRAP);
 
@@ -786,42 +741,17 @@ static void status_make(lv_obj_t *parent, int h)
     lv_obj_set_width(s_bar, LV_PCT(100));
     lv_obj_set_height(s_bar, s_wide ? 18 : 26);
     lv_bar_set_range(s_bar, 0, BAR_DB);
-    lv_obj_set_style_bg_color(s_bar, lv_color_hex(C_TRACK), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_bar, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_radius(s_bar, 6, LV_PART_MAIN);
     lv_obj_set_style_radius(s_bar, 6, LV_PART_INDICATOR);
     lv_obj_set_style_anim_duration(s_bar, 0, LV_PART_MAIN);
 
     s_foot = NULL;
     if (!s_wide) {
-        s_foot = label(c, "", &aether_font_20, C_DIM);
+        s_foot = label(c, "", &aether_font_20, OS_C_DIM);
         lv_obj_set_width(s_foot, LV_PCT(100));
         lv_label_set_long_mode(s_foot, LV_LABEL_LONG_WRAP);
     }
-}
-
-static void volume_make(lv_obj_t *parent)
-{
-    lv_obj_t *c = card_make(parent);
-    lv_obj_set_width(c, LV_PCT(100));
-    lv_obj_set_height(c, 96);
-    lv_obj_set_style_pad_hor(c, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(c, 0, LV_PART_MAIN);
-    row(c, 28, LV_FLEX_ALIGN_CENTER);
-    label(c, AETHER_SYM_VOLUME, &aether_icons_28, C_DIM);
-
-    lv_obj_t *sl = lv_slider_create(c);
-    lv_obj_set_flex_grow(sl, 1);
-    lv_slider_set_range(sl, 0, 100);
-    lv_obj_set_height(sl, 16);
-    lv_obj_set_ext_click_area(sl, (OS_ROW_MIN - 16) / 2);
-    lv_slider_set_value(sl, os_audio_volume(), LV_ANIM_OFF);
-    lv_obj_add_event_cb(sl, vol_cb, LV_EVENT_VALUE_CHANGED, NULL);
-
-    char t[8];
-    snprintf(t, sizeof t, "%d%%", os_audio_volume());
-    s_vol_val = label(c, t, &aether_font_20, C_TEXT);
-    lv_obj_set_width(s_vol_val, 64);
-    lv_obj_set_style_text_align(s_vol_val, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
 }
 
 static void ptt_make(lv_obj_t *parent)
@@ -833,8 +763,8 @@ static void ptt_make(lv_obj_t *parent)
     lv_obj_set_flex_align(s_ptt, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_ptt, 6, LV_PART_MAIN);
     lv_obj_set_scroll_chain(s_ptt, false);
-    label(s_ptt, AETHER_SYM_RECORDER, &aether_icons_40, 0xffffff);
-    s_ptt_title = label(s_ptt, "", &aether_font_32, 0xffffff);
+    label(s_ptt, AETHER_SYM_RECORDER, &aether_icons_40, OS_C_WHITE);
+    s_ptt_title = label(s_ptt, "", &aether_font_32, OS_C_WHITE);
     s_ptt_sub = label(s_ptt, "", &aether_font_20, 0xd8e4fb);
     lv_obj_add_event_cb(s_ptt, ptt_cb, LV_EVENT_ALL, NULL);
 }
@@ -843,14 +773,13 @@ static void faces_forget(void)
 {
     s_chan_num = s_chan_freq = s_code_val = s_sq_val = NULL;
     s_dot = s_name = s_big = s_unit = s_sub = s_foot = s_bar = NULL;
-    s_vol_val = s_ptt = s_ptt_title = s_ptt_sub = NULL;
+    s_ptt = s_ptt_title = s_ptt_sub = NULL;
 }
 
 static void build_face(lv_obj_t *root)
 {
     faces_forget();
     lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(root, lv_color_hex(C_BG), LV_PART_MAIN);
     lv_obj_set_scrollable(root, false);
 
     lv_obj_t *left = root;
@@ -884,7 +813,6 @@ static void build_face(lv_obj_t *root)
     lv_obj_add_event_cb(sq, options_open, LV_EVENT_CLICKED, NULL);
 
     status_make(left, s_wide ? 172 : 224);
-    volume_make(right);
     ptt_make(right);
     face_values();
 }
@@ -925,7 +853,7 @@ static void squelch_sub(char *sub, size_t size, int code_id, int any_id, const c
 static void ptt_paint(const walkie_status_t *st, bool tx)
 {
     const bool busy = !tx && st->open && st->audible && s_cfg.squelch > 0;
-    lv_obj_set_style_bg_color(s_ptt, lv_color_hex(tx ? C_RED : C_BLUE), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_ptt, lv_color_hex(tx ? OS_C_BAD_FILL : C_BLUE), LV_PART_MAIN);
     const char *title;
     if (tx) {
         title = T(T_TRANSMITTING);
@@ -958,14 +886,14 @@ static void paint(const walkie_status_t *st)
     char code[48];
     const char *name;
     const char *unit = "";
-    uint32_t col = C_DIM;
+    uint32_t col = OS_C_DIM;
     int bar = 0;
     code_text(code, sizeof code, s_cfg.ctcss);
     const bool tx = st->tx != WALKIE_TX_NONE;
     os_chip_set_tx("walkie", st->tx == WALKIE_TX_ON_AIR);
 
     if (st->tx == WALKIE_TX_ON_AIR) {
-        col = C_RED;
+        col = OS_C_BAD_FILL;
         name = T(T_TRANSMITTING);
         const unsigned s = st->tx_ms / 1000u;
         snprintf(big, sizeof big, "%u:%02u", s / 60u, s % 60u);
@@ -980,7 +908,7 @@ static void paint(const walkie_status_t *st)
                 (unsigned)s_cfg.timeout_s % 60u);
         }
     } else if (st->tx == WALKIE_TX_PREPARING) {
-        col = C_AMBER;
+        col = OS_C_WARN;
         name = T(T_PREPARING);
     } else if (!st->radio_ok) {
         name = T(T_NO_RADIO);
@@ -990,11 +918,11 @@ static void paint(const walkie_status_t *st)
         unit = " dBFS";
         bar = (int)(st->level_db - st->floor_db);
         if (st->open && st->audible) {
-            col = C_GREEN;
+            col = OS_C_GOOD;
             name = T(T_RECEIVING);
             squelch_sub(sub, sizeof sub, T_RX_CODE, T_RX_ANY, code);
         } else if (st->open) {
-            col = C_AMBER;
+            col = OS_C_WARN;
             name = T(T_BUSY);
             snprintf(sub, sizeof sub, "%s", T(T_BUSY_SUB));
         } else {
@@ -1021,7 +949,7 @@ static void paint(const walkie_status_t *st)
 
     bar_color(col);
     if (s_name) {
-        lv_obj_set_style_text_color(s_name, lv_color_hex(col == C_DIM ? C_TEXT : col), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_name, lv_color_hex(col == OS_C_DIM ? OS_C_TEXT : col), LV_PART_MAIN);
     }
     text_set(s_name, name);
     text_set(s_big, big);
@@ -1092,8 +1020,8 @@ static void notice_cancel(lv_event_t *ev)
 static void notice_open(void)
 {
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    label(card, T(T_NOTICE_TITLE), &aether_font_32, C_TEXT);
-    lv_obj_t *body = label(card, T(T_NOTICE_BODY), &aether_font_20, C_DIM);
+    label(card, T(T_NOTICE_TITLE), &aether_font_32, OS_C_TEXT);
+    lv_obj_t *body = label(card, T(T_NOTICE_BODY), &aether_font_20, OS_C_DIM);
     lv_obj_set_width(body, LV_PCT(100));
     lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
 
@@ -1101,17 +1029,17 @@ static void notice_open(void)
     lv_obj_set_width(r, LV_PCT(100));
     lv_obj_set_height(r, 96);
     row(r, 16, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *no = button(r, C_CARD, 48);
+    lv_obj_t *no = button(r, OS_C_CARD, 48);
     lv_obj_set_flex_grow(no, 1);
     lv_obj_set_height(no, 88);
     lv_obj_set_style_border_width(no, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(no, lv_color_hex(C_EDGE), LV_PART_MAIN);
-    lv_obj_center(label(no, T(T_CANCEL), &aether_font_26, C_DIM));
+    lv_obj_set_style_border_color(no, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
+    lv_obj_center(label(no, T(T_CANCEL), &aether_font_26, OS_C_DIM));
     lv_obj_add_event_cb(no, notice_cancel, LV_EVENT_CLICKED, NULL);
     lv_obj_t *ok = button(r, C_BLUE, 48);
     lv_obj_set_flex_grow(ok, 1);
     lv_obj_set_height(ok, 88);
-    lv_obj_center(label(ok, T(T_NOTICE_OK), &aether_font_26, 0xffffff));
+    lv_obj_center(label(ok, T(T_NOTICE_OK), &aether_font_26, OS_C_WHITE));
     lv_obj_add_event_cb(ok, notice_go, LV_EVENT_CLICKED, NULL);
 }
 
@@ -1167,9 +1095,6 @@ static void on_destroy(void)
     if (s_tick) {
         lv_timer_delete(s_tick);
         s_tick = NULL;
-    }
-    if (os_modal_is_open()) {
-        os_modal_close();
     }
     if (s_radio_on) {
         ptt(false);

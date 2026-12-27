@@ -64,7 +64,7 @@ test("the repository's table and header parse", () => {
   const rows = parseTable(readFileSync("sdk/api_symbols.csv", "utf8"));
   const version = parseVersion(readFileSync("sdk/include/aether/app.h", "utf8"));
   assert.ok(rows.size > 200);
-  assert.equal(rows.get("malloc"), "1.0");
+  assert.equal(rows.get("malloc"), "2.0");
   // The header names the newest version the table adds names in.
   const newest = [...rows.values()].map((s) => s.split(".").map(Number)).reduce((a, b) =>
     a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1]) ? a : b);

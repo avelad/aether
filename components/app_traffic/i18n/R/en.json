@@ -4,7 +4,6 @@
   "T_ACC_SPEED": "Speed",
   "T_ACC_TIME": "Timestamp",
   "T_ACC_V": "Vertical",
-  "T_AGO_FMT": "%lu s ago",
   "T_ALT_BARO": "Barometric altitude",
   "T_ALT_GEO": "Geodetic altitude",
   "T_CATEGORY": "Category",

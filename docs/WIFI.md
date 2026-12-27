@@ -72,8 +72,8 @@ Settings › Network › Wi-Fi answers three questions in the order they are ask
 | Known networks | Saved networks in range, strongest first, then saved networks not heard now ("Saved · not in range"). A hidden network is always in the second group: its beacons never carry the name it was saved under. |
 | Other networks | Everything else, then **Join a hidden network…** (§3.4). |
 
-Each row is two lines: signal bars, the name, and the security and dBm under
-it — a hidden network adds its channel, which is the only other thing that tells
+Each row is two lines, the name and the security under it, with the signal's
+bars and dBm at the right ([UI-DESIGN §29](UI-DESIGN.md)) — a hidden network adds its channel, which is the only other thing that tells
 two of them apart. Tapping a row joins; the (i) opens §2.1. The joined network is
 not listed again under the card. The list is built when the screen opens; the
 card is rewritten every second.

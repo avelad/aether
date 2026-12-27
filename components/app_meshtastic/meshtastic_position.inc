@@ -35,15 +35,9 @@ static void position_precision_label(char *out, size_t cap, uint8_t bits)
         return;
     }
     const uint64_t cm = mesh_position_bucket_cm(bits);
-    const uint32_t metres = (uint32_t)(cm / 100u);
-    if (metres >= 1000 && metres < 2000) {
-        const unsigned tenths = (unsigned)((cm + 5000) / 10000);
-        snprintf(out, cap, "~%u%c%u km", tenths / 10, os_i18n_lang() == OS_LANG_EN ? '.' : ',', tenths % 10);
-    } else if (metres >= 1000) {
-        snprintf(out, cap, "~%u km", (unsigned)((metres + 500) / 1000));
-    } else {
-        snprintf(out, cap, "~%u m", (unsigned)metres);
-    }
+    char size[24];
+    os_fmt_distance(size, sizeof size, (double)cm / 100);
+    snprintf(out, cap, "~%s", size);
 }
 
 /* Dropdowns live in a detail view that can be narrower than the view they
@@ -131,7 +125,7 @@ static void position_dropdown_options(lv_obj_t *dd, const char *options)
 static lv_obj_t *position_dropdown_row(
     lv_obj_t *card, const char *sym, const char *label, lv_event_cb_t callback)
 {
-    lv_obj_t *row = info_row(card, sym, label, NULL, C_T1, NULL);
+    lv_obj_t *row = info_row(card, sym, label, NULL, OS_C_TEXT, NULL);
     lv_obj_t *dd = lv_dropdown_create(row);
     lv_obj_set_width(dd, 110);
     lv_obj_set_style_text_font(dd, &aether_font_20, LV_PART_MAIN);
@@ -362,7 +356,7 @@ static lv_obj_t *position_ui_dropdown(
 static void position_ui_error(position_ui_t *ui, lv_obj_t *parent)
 {
     ui->error = config_caption(parent, "");
-    lv_obj_set_style_text_color(ui->error, lv_color_hex(C_BAD), 0);
+    lv_obj_set_style_text_color(ui->error, lv_color_hex(OS_C_BAD), 0);
     lv_obj_set_hidden(ui->error, true);
 }
 
@@ -385,7 +379,7 @@ static void position_schedule_create(lv_obj_t *root)
     config_caption(left, N(N_EFFECTIVE_NOTE));
     card = group_card(right);
     ui->smart = position_ui_switch(
-        ui, info_row(card, AETHER_SYM_ROUTE, N(N_POS_MOVE), N(N_POS_MOVE_NOTE), C_T1, NULL));
+        ui, info_row(card, AETHER_SYM_ROUTE, N(N_POS_MOVE), N(N_POS_MOVE_NOTE), OS_C_TEXT, NULL));
     ui->distance =
         position_ui_dropdown(ui, card, AETHER_SYM_COMPASS, N(N_POS_DIST), "50 m\n100 m\n250 m\n500 m\n1 km");
     position_ui_error(ui, right);
@@ -415,7 +409,7 @@ static void position_channel_create(lv_obj_t *root)
     split_create(body, &left, &right);
     lv_obj_t *card = group_card(left);
     ui->share = position_ui_switch(
-        ui, info_row(card, AETHER_SYM_PIN, N(N_POS_ALLOW), N(N_POS_ONLY_CHANNEL), C_T1, NULL));
+        ui, info_row(card, AETHER_SYM_PIN, N(N_POS_ALLOW), N(N_POS_ONLY_CHANNEL), OS_C_TEXT, NULL));
     char options[192] = {0};
     size_t used = 0;
     for (int i = 0; i < POSITION_PRECISION_COUNT; i++) {
@@ -434,8 +428,8 @@ static void position_channel_create(lv_obj_t *root)
     config_caption(
         left, N(mesh_channel_position_precision(ch, 32) <= 15 ? N_POS_PUBLIC_NOTE : N_POS_PRIVATE_NOTE));
     card = group_card(right);
-    position_row_wrap(
-        info_row(card, AETHER_SYM_CLOCK, N(N_POS_SCHEDULE), N(N_POS_COMMON), C_T1, position_schedule_open));
+    position_row_wrap(info_row(
+        card, AETHER_SYM_CLOCK, N(N_POS_SCHEDULE), N(N_POS_COMMON), OS_C_TEXT, position_schedule_open));
     ui->state = config_caption(right, "");
     config_caption(right, N(N_POS_QUERY_NOTE));
     position_ui_error(ui, right);
@@ -459,16 +453,18 @@ static void location_create(lv_obj_t *root)
     lv_obj_t *right;
     split_create(body, &left, &right);
     lv_obj_t *card = group_card(left);
-    ui->share = position_ui_switch(ui, info_row(card, AETHER_SYM_PIN, N(N_POS), N(N_POS_NOTE), C_T1, NULL));
+    ui->share =
+        position_ui_switch(ui, info_row(card, AETHER_SYM_PIN, N(N_POS), N(N_POS_NOTE), OS_C_TEXT, NULL));
     card = group_card(left);
-    position_row_wrap(
-        info_row(card, AETHER_SYM_CLOCK, N(N_POS_SCHEDULE), N(N_POS_COMMON), C_T1, position_schedule_open));
+    position_row_wrap(info_row(
+        card, AETHER_SYM_CLOCK, N(N_POS_SCHEDULE), N(N_POS_COMMON), OS_C_TEXT, position_schedule_open));
     config_caption(right, N(N_POS_CHANNELS));
     card = group_card(right);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         if (s_position_cfg.channels[i].enabled) {
-            lv_obj_t *row = info_row(card, AETHER_SYM_PIN,
-                mesh_channel_effective_name(&s_position_cfg.channels[i]), "", C_T1, position_channel_open);
+            lv_obj_t *row =
+                info_row(card, AETHER_SYM_PIN, mesh_channel_effective_name(&s_position_cfg.channels[i]), "",
+                    OS_C_TEXT, position_channel_open);
         /* info_row's callback has no user data; replace it with the indexed one. */
             lv_obj_remove_event_cb(row, position_channel_open);
             lv_obj_add_event_cb(row, position_channel_open, LV_EVENT_CLICKED, (void *)(intptr_t)i);

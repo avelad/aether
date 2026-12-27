@@ -92,11 +92,13 @@ export function localized(field, lang) {
   return field[lang] ?? field.en ?? Object.values(field)[0] ?? "";
 }
 
-/** Can this device open it? "ok", "api" (needs a newer Aether) or "caps" (hardware it lacks). */
+/** Can this device open it? "ok", "api" (needs a newer Aether), "old" (made for
+ *  an older major: it needs a version of its own) or "caps" (hardware it lacks). */
 export function fits(m, device) {
   const [maj, min] = String(m.api ?? "1.0").split(".").map(Number);
   const [dmaj, dmin] = String(device.api ?? "0.0").split(".").map(Number);
-  if (maj !== dmaj || min > dmin) return "api";
+  if (maj < dmaj) return "old";
+  if (maj > dmaj || min > dmin) return "api";
   const caps = new Set(device.caps ?? []);
   return (m.requires ?? []).every((c) => caps.has(c)) ? "ok" : "caps";
 }

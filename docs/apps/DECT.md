@@ -3,7 +3,7 @@
 The bases of the cordless phones around the device: who each one is, on which
 channel, how strong it comes in and what it announces. An external app: it
 lives on the microSD, is released apart from Aether (`app-dect-v<version>`),
-needs API 1.6 and receives through the app radio API, `os_rf.h` IQ
+needs API 2.0 and receives through the app radio API, `os_rf.h` IQ
 ([RADIO.md](../RADIO.md) §5). Its sources are `apps/dect/`. It only listens.
 
 ## 1. Screens

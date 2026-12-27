@@ -143,17 +143,3 @@ bool os_dirwalk_ext_is(const char *name, const char *ext)
     const char *dot = strrchr(name, '.');
     return dot != NULL && strcasecmp(dot, ext) == 0;
 }
-
-void os_dirwalk_size_text(long bytes, char *out, size_t max)
-{
-    if (out == NULL || max == 0) {
-        return;
-    }
-    if (bytes < 1024) {
-        snprintf(out, max, "%ld B", bytes);
-    } else if (bytes < 1024 * 1024) {
-        snprintf(out, max, "%.1f KB", bytes / 1024.0);
-    } else {
-        snprintf(out, max, "%.1f MB", bytes / (1024.0 * 1024.0));
-    }
-}

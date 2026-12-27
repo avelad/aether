@@ -1,5 +1,4 @@
 {
-  "T_APS": "AP",
   "T_BAND_ALL": "Tutte",
   "T_BEST": "Canali migliori",
   "T_CHANNEL": "canale",
@@ -9,9 +8,8 @@
   "T_HIDDEN": "nascosta",
   "T_LOAD": "occupazione",
   "T_NAME": "Wi-Fi",
-  "T_NOW": "adesso",
+  "T_NOW": "ora",
   "T_OPEN_WARN": "rete aperta",
-  "T_SECURITY": "Sicurezza",
   "T_TAB_CHAN": "Canali",
   "T_TAB_LIST": "Reti",
   "T_TAB_RATE": "Valutazione",

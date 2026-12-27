@@ -56,7 +56,9 @@ their own; *Measure again* takes only that band.
 
 The screen stays on while the app is open, searching or not.
 
-The signal is relative: it compares places and moments, and is not dBm.
+The signal is relative, in dB at the receiver's fixed gain, with the system's
+four bars (two from 20 dB, three from 28, four from 38): it compares places and
+moments, and is not dBm.
 
 ## 2. What can be received
 

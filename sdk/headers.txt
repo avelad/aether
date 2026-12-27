@@ -16,13 +16,18 @@ board_walkie.h
 aether_font.h
 aether_icons.h
 os_audio.h
+os_chips.h
+os_empty.h
+os_tabs.h
 os_core.h
 os_fm.h
+os_fmt.h
 os_haptic.h
 os_i18n.h
 os_input.h
 os_modal.h
 os_notify.h
+os_palette.h
 os_power.h
 os_svc.h
 os_metrics.h
@@ -31,4 +36,5 @@ os_http.h
 os_location.h
 os_map.h
 os_rf.h
+os_signal.h
 os_time.h

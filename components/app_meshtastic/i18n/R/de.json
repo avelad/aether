@@ -140,7 +140,7 @@
   "R_KIND_HEALTH": "Gesundheit",
   "R_KIND_HOST": "Hostsystem",
   "R_KIND_LOCAL": "Funkstatistik",
-  "R_KIND_POSITION": "Position",
+  "R_KIND_POSITION": "Standort",
   "R_KIND_POWER": "Stromversorgung",
   "R_KIND_SOIL": "Boden und Wasser",
   "R_KIND_TRAFFIC": "Verkehrsverwaltung",

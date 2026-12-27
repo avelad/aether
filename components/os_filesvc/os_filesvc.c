@@ -64,6 +64,7 @@
 #include "os_lock.h"
 #include "os_metrics.h"
 #include "os_modal.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_ui.h"
 #include "os_update.h"
@@ -81,10 +82,7 @@
 #define FULL_MAX    (sizeof ROOT + FILESVC_PATH_MAX + 1) /* "/sdcard/" and a path */
 #define OUT_MAX     (FILESVC_DATA_MAX + 256)
 
-#define C_TEXT   0xe6edf3
-#define C_MUTED  0x7d8590
-#define C_ACCENT 0x1f6feb
-#define C_LINK   0x58a6ff
+#define C_ACCENT OS_C_BLUE
 
 static const char *TAG = "filesvc";
 
@@ -324,7 +322,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *str, bool primary, int ans
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, str);
     lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(primary ? 0xffffff : C_LINK), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(primary ? OS_C_WHITE : OS_C_LINK), LV_PART_MAIN);
     lv_obj_center(l);
     lv_obj_add_event_cb(b, answer_cb, LV_EVENT_CLICKED, (void *)(intptr_t)answer);
     return b;
@@ -369,9 +367,9 @@ static void question_install(lv_obj_t *c)
     char body[256];
     snprintf(title, sizeof title, T(F_INST_TITLE), s_inst.info.version);
     snprintf(body, sizeof body, T(s_inst.bluetooth ? F_INST_BLE : F_INST_USB), esp_app_get_description()->version);
-    label(c, AETHER_SYM_UPDATE, &aether_icons_40, C_LINK);
-    label(c, title, &aether_font_32, C_TEXT);
-    label(c, body, &aether_font_20, C_MUTED);
+    label(c, AETHER_SYM_UPDATE, &aether_icons_40, OS_C_LINK);
+    label(c, title, &aether_font_32, OS_C_TEXT);
+    label(c, body, &aether_font_20, OS_C_DIM);
     button(c, T(F_INSTALL), true, 1);
     button(c, T(F_CANCEL), false, 0);
 }
@@ -386,9 +384,9 @@ static void show_question(void)
         question_install(c);
         return;
     }
-    label(c, AETHER_SYM_SDCARD, &aether_icons_40, C_LINK);
-    label(c, T(F_ASK_TITLE), &aether_font_32, C_TEXT);
-    label(c, T(F_ASK_BODY), &aether_font_20, C_MUTED);
+    label(c, AETHER_SYM_SDCARD, &aether_icons_40, OS_C_LINK);
+    label(c, T(F_ASK_TITLE), &aether_font_32, OS_C_TEXT);
+    label(c, T(F_ASK_BODY), &aether_font_20, OS_C_DIM);
     button(c, T(F_ALLOW), true, 1);
     button(c, T(F_DENY), false, 0);
 }

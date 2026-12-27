@@ -12,6 +12,7 @@
 #include "esp_err.h"
 #include "lvgl.h"
 #include "board.h"
+#include "os_palette.h"
 #ifndef AETHER_SIM
 #include "sdkconfig.h"
 #endif
@@ -83,15 +84,7 @@ static inline int32_t os_ui_cutout_top(void)
 
 static inline uint32_t os_ui_color_bg(void)
 {
-    return os_ui_panel_amoled() ? 0x000000 : 0x0e1116;
-}
-static inline uint32_t os_ui_color_bar(void)
-{
-    return os_ui_panel_amoled() ? 0x000000 : 0x0b0e12;
-}
-static inline uint32_t os_ui_color_nav(void)
-{
-    return os_ui_panel_amoled() ? 0x000000 : 0x10151c;
+    return os_ui_panel_amoled() ? OS_C_BG : OS_C_WELL;
 }
 
 /* Audio shares LVGL's core and runs first when both have work. Keep these

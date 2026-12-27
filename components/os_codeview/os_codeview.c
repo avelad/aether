@@ -10,6 +10,7 @@
 #include "lvgl.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "os_palette.h"
 #include "os_power.h"
 
 /* Correction level M: the usual choice, and the right one here. A symbol on a
@@ -133,9 +134,9 @@ static void on_create(lv_obj_t *root)
     int budget = (cw < ch - 120 ? cw : ch - 120);
 
     if (!s_payload || !codes_qr_encode(s_payload, CODE_ECC, &q) || !render(&q, budget)) {
-        centred_label(root, T(T_TOO_LONG), 0xf0b429);
+        centred_label(root, T(T_TOO_LONG), OS_C_WARN);
         if (s_caption) {
-            centred_label(root, s_caption, 0x8b949e);
+            centred_label(root, s_caption, OS_C_DIM);
         }
         return;
     }
@@ -144,7 +145,7 @@ static void on_create(lv_obj_t *root)
      * in the bitmap; this is what keeps the corner rounding off the modules. */
     lv_obj_t *plate = lv_obj_create(root);
     lv_obj_set_size(plate, s_dsc.header.w + 16, s_dsc.header.h + 16);
-    lv_obj_set_style_bg_color(plate, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(plate, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_radius(plate, 12, LV_PART_MAIN);
     lv_obj_set_style_border_width(plate, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(plate, 0, LV_PART_MAIN);
@@ -156,9 +157,9 @@ static void on_create(lv_obj_t *root)
     lv_obj_center(img);
 
     if (s_caption && s_caption[0]) {
-        centred_label(root, s_caption, 0xe6edf3);
+        centred_label(root, s_caption, OS_C_TEXT);
     }
-    centred_label(root, T(T_HINT), 0x6e7681);
+    centred_label(root, T(T_HINT), OS_C_FAINT);
 
     /* Bright, and awake.
      *

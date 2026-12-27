@@ -1,5 +1,6 @@
 #include "os_modal.h"
 #include "os_input.h"
+#include "os_palette.h"
 
 #include "aether_font.h"
 
@@ -45,7 +46,6 @@ void os_modal_set_bottom_inset(int32_t px)
  * than invented: 16 is the largest of the four radii in use, 1c2128 is the card
  * colour three of the five already had, and 60 % is the middle scrim. */
 #define MODAL_RADIUS    16
-#define MODAL_BG        0x1c2128
 #define MODAL_SCRIM_OPA LV_OPA_60
 
 static void scrim_clicked(lv_event_t *e)
@@ -85,7 +85,7 @@ lv_obj_t *os_modal_open(os_modal_pos_t pos)
     lv_obj_set_width(card, LV_PCT(MODAL_PCT_W));
     lv_obj_set_style_max_width(card, MODAL_MAX_W, LV_PART_MAIN);
     lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(card, lv_color_hex(MODAL_BG), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_SHEET), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(card, MODAL_RADIUS, LV_PART_MAIN);

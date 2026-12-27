@@ -8,9 +8,9 @@
   "CONV_LENGTH": "Länge",
   "CONV_MASS": "Masse",
   "CONV_POWER": "Leistung",
-  "CONV_PRESSURE": "Druck",
+  "CONV_PRESSURE": "Luftdruck",
   "CONV_SPEED": "Geschw.",
   "CONV_TEMP": "Temperatur",
   "CONV_TIME": "Zeit",
-  "CONV_VOLUME": "Volumen"
+  "CONV_VOLUME": "Lautstärke"
 }

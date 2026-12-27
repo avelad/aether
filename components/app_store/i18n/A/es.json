@@ -32,6 +32,7 @@
   "A_NEWER": "Necesita un Aether más reciente",
   "A_NONE_INSTALLED": "No hay apps instaladas",
   "A_NONE_INSTALLED_HINT": "Aquí aparecen las apps que instales desde la tienda o copies en /apps de la tarjeta.",
+  "A_OLDER": "Aún no hay versión para este Aether",
   "A_OPEN": "Abrir",
   "A_RETRY": "Reintentar",
   "A_SIGNED": "Los paquetes van firmados. La firma se comprueba antes de instalar la app y cada vez que se abre.",

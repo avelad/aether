@@ -1,3 +1,4 @@
+#include "os_palette.h"
 #include "os_ring.h"
 
 #include <stdio.h>
@@ -183,7 +184,7 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
     s_root = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(s_root,
-        d->message ? lv_obj_get_style_bg_color(lv_screen_active(), LV_PART_MAIN) : lv_color_hex(0x0b0e12),
+        d->message ? lv_obj_get_style_bg_color(lv_screen_active(), LV_PART_MAIN) : lv_color_hex(OS_C_WELL),
         LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_root, 0, LV_PART_MAIN);
@@ -226,7 +227,7 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
     s_big = lv_label_create(info);
     lv_label_set_text(s_big, "");
     lv_obj_set_style_text_font(s_big, &aether_digits_88, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_big, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_big, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     if (d->message) {
         lv_obj_set_width(s_big, LV_PCT(100));
         lv_obj_set_style_text_align(s_big, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -238,13 +239,13 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
     lv_label_set_long_mode(s_sub, d->message ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(s_sub, LV_PCT(100));
     lv_obj_set_style_text_align(s_sub, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_sub, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     if (d->detail) {
         s_detail = lv_label_create(info);
         lv_label_set_text(s_detail, "");
         lv_obj_set_style_text_font(s_detail, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_detail, lv_color_hex(0xb0bec8), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_detail, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         lv_obj_set_width(s_detail, LV_PCT(100));
         lv_obj_set_style_text_align(s_detail, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     }
@@ -257,9 +258,9 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
     }
 
     s_button_label[0] =
-        ring_button(actions, d->label[0] ? d->label[0]() : "", 0x21262d, 0xe6edf3, wide, d->action[0]);
+        ring_button(actions, d->label[0] ? d->label[0]() : "", OS_C_BTN, OS_C_TEXT, wide, d->action[0]);
     s_button_label[1] = ring_button(actions, d->label[1] ? d->label[1]() : "",
-        d->action_color ? d->action_color : 0xe5484d, 0xffffff, wide, d->action[1]);
+        d->action_color ? d->action_color : OS_C_BAD, OS_C_WHITE, wide, d->action[1]);
 
     /* What is waiting behind this one, so the screen that appears after it is
      * not a surprise. Not a control: it is not tappable, and the source behind
@@ -270,7 +271,7 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
         lv_obj_set_floating(s_chip, true);
         lv_obj_set_clickable(s_chip, false);
         lv_obj_set_size(s_chip, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_color(s_chip, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_chip, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
         lv_obj_set_style_border_width(s_chip, 0, LV_PART_MAIN);
         lv_obj_set_style_radius(s_chip, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(s_chip, 20, LV_PART_MAIN);
@@ -288,7 +289,7 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
         lv_obj_t *ct = lv_label_create(s_chip);
         lv_label_set_text(ct, "");
         lv_obj_set_style_text_font(ct, &aether_font_20, LV_PART_MAIN);   /* §7 caption */
-        lv_obj_set_style_text_color(ct, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+        lv_obj_set_style_text_color(ct, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         s_chip_src = waiting_src;
     }
 

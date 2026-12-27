@@ -119,7 +119,3 @@ int cs_wifi_channels(cs_band_t band, int width, bool eu, cs_wifi_ch_t *out, int 
  * 1-32 on the 6.25 kHz plan (dPMR). 0 when `n` is out of range. */
 uint32_t cs_pmr_hz(int n);
 uint32_t cs_dpmr_hz(int n);
-
-/* Hz as MHz with at least 3 decimals and no more than needed: 446006250 gives
- * "446.00625", 446100000 gives "446.100". */
-void cs_fmt_mhz(uint32_t hz, char *out, size_t out_len);

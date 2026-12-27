@@ -1,3 +1,4 @@
+#include "os_palette.h"
 #include "os_powermenu.h"
 
 #include "aether_font.h"
@@ -47,7 +48,7 @@ static void curtain(const char *what, const char *why, uint32_t colour)
     lv_obj_t *o = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(o);
     lv_obj_set_size(o, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(o, lv_color_hex(0x0b0e12), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
     /* Nothing under this may be reached; it is the last screen. */
     lv_obj_set_clickable(o, true);
@@ -63,12 +64,12 @@ static void curtain(const char *what, const char *why, uint32_t colour)
     lv_obj_t *t = lv_label_create(o);
     lv_label_set_text(t, what);
     lv_obj_set_style_text_font(t, &aether_font_32, LV_PART_MAIN);   /* §7: title */
-    lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
     lv_obj_t *s = lv_label_create(o);
     lv_label_set_text(s, why);
     lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_obj_set_style_text_color(s, lv_color_hex(0x6b7480), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 }
 
 /* The curtain has to be ON THE PANEL before the rails start going away, and
@@ -158,7 +159,7 @@ static void disarm(lv_timer_t *t)
 {
     (void)t;
     if (s_armed) {
-        row_set(s_armed, T(P_OFF), "", 0xe6edf3, 0x8e2a2a);
+        row_set(s_armed, T(P_OFF), "", OS_C_TEXT, OS_C_BAD_FILL);
         lv_obj_set_style_bg_opa(s_armed, LV_OPA_TRANSP, LV_PART_MAIN);
     }
     forget_armed();
@@ -171,7 +172,7 @@ static void off_cb(lv_event_t *e)
     if (s_armed == row) {                       /* second tap: go */
         forget_armed();
         os_haptic_click();
-        curtain(T(P_OFFING), T(P_OFFING_SUB), 0xe5484d);
+        curtain(T(P_OFFING), T(P_OFFING_SUB), OS_C_BAD);
         lv_timer_create(do_power_off, 60, NULL);
         return;
     }
@@ -179,8 +180,8 @@ static void off_cb(lv_event_t *e)
     /* First tap: arm, and say so in the row itself. */
     os_haptic_tick();
     s_armed = row;
-    row_set(row, T(P_OFF_ARM), T(P_OFF_ARM_SUB), 0xff8b8f, 0xe5484d);
-    lv_obj_set_style_bg_color(row, lv_color_hex(0x3a1418), LV_PART_MAIN);
+    row_set(row, T(P_OFF_ARM), T(P_OFF_ARM_SUB), OS_C_BAD, OS_C_BAD_FILL);
+    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_BAD_DIM), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
     if (s_disarm) {
         lv_timer_delete(s_disarm);
@@ -194,7 +195,7 @@ static void restart_cb(lv_event_t *e)
     (void)e;
     forget_armed();
     os_haptic_click();
-    curtain(T(P_RESTARTING), T(P_RESTARTING_SUB), 0x8a949e);
+    curtain(T(P_RESTARTING), T(P_RESTARTING_SUB), OS_C_DIM);
     lv_timer_create(do_restart, 60, NULL);
 }
 
@@ -208,7 +209,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg, const ch
     lv_obj_set_style_radius(r, 10, LV_PART_MAIN);
     lv_obj_set_style_border_width(r, last ? 0 : 1, LV_PART_MAIN);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-    lv_obj_set_style_border_color(r, lv_color_hex(0x262d37), LV_PART_MAIN);
+    lv_obj_set_style_border_color(r, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(r, 24, LV_PART_MAIN);   /* §6: `m` */
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
@@ -226,7 +227,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg, const ch
     lv_obj_t *si = lv_label_create(ico);
     lv_label_set_text(si, sym);
     lv_obj_set_style_text_font(si, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(si, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(si, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_center(si);
 
     lv_obj_t *col = lv_obj_create(r);
@@ -245,7 +246,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg, const ch
     lv_obj_t *t = lv_label_create(col);
     lv_label_set_text(t, title);
     lv_obj_set_style_text_font(t, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
     lv_obj_t *s = lv_label_create(col);
     lv_label_set_text(s, sub);
@@ -253,7 +254,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg, const ch
         lv_obj_set_hidden(s, true);
     }
     lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_obj_set_style_text_color(s, lv_color_hex(0x6b7480), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
     return r;
 }
 
@@ -278,11 +279,11 @@ void os_powermenu_open(void)
     lv_obj_t *h = lv_label_create(card);
     lv_label_set_text(h, T(P_TITLE));
     lv_obj_set_style_text_font(h, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
+    lv_obj_set_style_text_color(h, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
     lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
 
-    row(card, AETHER_SYM_POWER, 0x8e2a2a, T(P_OFF), "", off_cb, false);
-    row(card, AETHER_SYM_RESTART, 0x21262d, T(P_RESTART), T(P_RESTART_SUB), restart_cb, true);
+    row(card, AETHER_SYM_POWER, OS_C_BAD_FILL, T(P_OFF), "", off_cb, false);
+    row(card, AETHER_SYM_RESTART, OS_C_BTN, T(P_RESTART), T(P_RESTART_SUB), restart_cb, true);
 }
 
 bool os_powermenu_is_open(void)

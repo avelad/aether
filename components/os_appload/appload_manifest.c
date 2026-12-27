@@ -4,7 +4,7 @@
  *     {
  *       "id": "walkie",                       lower-case [a-z0-9_-], 1-31 chars
  *       "version": "1.2.0",
- *       "api": "1.0",                         the SDK it was built against
+ *       "api": "2.0",                         the SDK it was built against
  *       "name": {"en": "Walkie", "es": "Walkie"},     or one plain string
  *       "description": {"en": "PMR446 hand-held"},     optional, same shapes
  *       "color": "#2f9e44",                   optional tile accent
@@ -12,7 +12,7 @@
  *                                             the store's, not read here
  *       "requires": ["walkie", "audio"],      optional os_caps names, all needed
  *       "uses": ["gps"]                       optional, what it does more with:
- *                                             it opens without them (API 1.5)
+ *                                             it opens without them
  *     }
  *
  * Keys this firmware does not know are skipped, so a newer manifest still

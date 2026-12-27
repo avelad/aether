@@ -22,9 +22,11 @@
 
 #include "aether_font.h"
 #include "board.h"
+#include "os_chips.h"
 #include "os_core.h"
 #include "os_appload.h"
 #include "os_metrics.h"
+#include "os_palette.h"
 
 static lv_obj_t *s_int, *s_ext;
 
@@ -50,8 +52,8 @@ static void paint(void)
         return;
     }
     const bool ext = board_lora_antenna() == BOARD_ANT_EXTERNAL;
-    lv_obj_set_style_bg_color(s_int, lv_color_hex(ext ? 0x21262d : 0x1f6feb), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_ext, lv_color_hex(ext ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+    os_chip_set(s_int, !ext);
+    os_chip_set(s_ext, ext);
 }
 
 static void pick_cb(lv_event_t *e)
@@ -62,20 +64,7 @@ static void pick_cb(lv_event_t *e)
 
 static lv_obj_t *chip(lv_obj_t *bar, const char *text, board_lora_ant_t which)
 {
-    lv_obj_t *b = lv_button_create(bar);
-    lv_obj_set_height(b, OS_CHIP_H);
-    lv_obj_set_width(b, 0);
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
-    lv_obj_set_style_radius(b, OS_CHIP_H / 2, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_center(l);
-    return b;
+    return os_chip(bar, text, false, OS_C_BLUE, pick_cb, (void *)(intptr_t)which);
 }
 
 /* A built-in app on this antenna. Sub-GHz only while it is the LoRa chip that
@@ -166,7 +155,7 @@ void settings_antenna_detail(lv_obj_t *root)
         lv_label_set_text(users_label, users);
         lv_obj_set_width(users_label, LV_PCT(100));
         lv_label_set_long_mode(users_label, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_style_text_color(users_label, lv_color_hex(0x7d8590), LV_PART_MAIN);
+        lv_obj_set_style_text_color(users_label, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     }
 
     /* Said before the switch is touched: what goes out through the socket. */
@@ -175,8 +164,8 @@ void settings_antenna_detail(lv_obj_t *root)
     lv_label_set_long_mode(warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(warn, LV_PCT(100));
     lv_obj_set_style_text_font(warn, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
+    lv_obj_set_style_text_color(warn, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(warn, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(warn, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(warn, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(warn, 16, LV_PART_MAIN);

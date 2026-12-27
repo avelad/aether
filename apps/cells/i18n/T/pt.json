@@ -70,7 +70,7 @@
   "T_SEEKING_SUB": "Demora cerca de cinco minutos",
   "T_SIGNAL": "Sinal, último minuto",
   "T_SIGNAL_SUB": "Relativo: serve para comparar locais e momentos, não são dBm.",
-  "T_SPECTRUM": "Espectro",
+  "T_SPECTRUM": "Espetro",
   "T_SPEC_NONE": "Nenhuma célula encontrada nesta banda.",
   "T_SPEC_SUB": "Toque numa célula para a ver.",
   "T_STOP": "Parar",

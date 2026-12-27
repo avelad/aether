@@ -17,6 +17,7 @@
 #include "os_haptic.h"
 #include "os_modal.h"
 #include "os_i18n.h"
+#include "os_palette.h"
 #include "os_time.h"
 #include "os_glyph.h"
 #include "os_ui.h"
@@ -391,7 +392,7 @@ static void page_dots_refresh(void)
     int cur = page_current();
     for (uint32_t i = 0; i < lv_obj_get_child_count(s_dots); i++) {
         lv_obj_t *d = lv_obj_get_child(s_dots, i);
-        lv_obj_set_style_bg_color(d, lv_color_hex((int)i == cur ? 0xe6edf3 : 0x484f58), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(d, lv_color_hex((int)i == cur ? OS_C_TEXT : OS_C_FAINT), LV_PART_MAIN);
     }
 }
 
@@ -560,7 +561,7 @@ static void tile_long_press_cb(lv_event_t *e)
     lv_label_set_text(sym, lv_label_get_text(src_sym));
     lv_obj_set_style_text_font(sym, &aether_icons_40, LV_PART_MAIN);
     lv_obj_set_style_transform_scale(sym, 288, LV_PART_MAIN);
-    lv_obj_set_style_text_color(sym, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(sym, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_center(sym);
 
     /* The cell it came from becomes the gap. */
@@ -685,13 +686,13 @@ static void why_show(const os_app_t *a)
 
     lv_obj_t *title = lv_label_create(card);
     lv_label_set_text(title, os_app_name(a));
-    lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
 
     lv_obj_t *l = lv_label_create(card);
     lv_label_set_text(l, msg);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_obj_set_style_text_color(l, lv_color_hex(0xadbac7), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     /* No lv_obj_set_style_text_font() calls here — the point is that
      * forgetting one is not possible. */
@@ -894,12 +895,12 @@ static void build_home(lv_obj_t *root)
         lv_obj_t *icon = lv_obj_create(cell);
         lv_obj_set_size(icon, s_icon_size, s_icon_size);
         lv_obj_set_style_radius(icon, 24, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(icon, lv_color_hex(a->color ? a->color : 0x30363d), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(icon, lv_color_hex(a->color ? a->color : OS_C_LINE), LV_PART_MAIN);
         lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
         lv_obj_set_clickable(icon, false);
         lv_obj_set_scrollable(icon, false);
 
-        lv_obj_t *sym = os_glyph_create(icon, a->icon ? a->icon : LV_SYMBOL_DUMMY, a->icon_img, &aether_icons_40, 0xffffff);
+        lv_obj_t *sym = os_glyph_create(icon, a->icon ? a->icon : LV_SYMBOL_DUMMY, a->icon_img, &aether_icons_40, OS_C_WHITE);
         lv_obj_set_style_transform_scale(sym, 288, LV_PART_MAIN);
         lv_obj_center(sym);
 
@@ -912,7 +913,7 @@ static void build_home(lv_obj_t *root)
         os_ui_label_scroll_circular(label);
         lv_obj_set_height(label, lv_font_get_line_height(&aether_font_20));
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_color(label, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     }
 
     build_dots(root, pages);

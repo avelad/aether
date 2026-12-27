@@ -214,7 +214,7 @@ static int run_files_test(void)
         gallery_wait(120);
         files_reopen();
         gallery_check("Files loads the real card asynchronously", files_wait_ready("00 Ops portrait"));
-        gallery_check("sorting has one visible entry", files_label_count(lv_screen_active(), "Name") == 1);
+        gallery_check("sorting has one visible entry", files_label_count(lv_screen_active(), "Sort") == 1);
         gallery_check("Files has no preset locations", !gallery_find_label(lv_screen_active(), "Locations") &&
                                                            !gallery_find_label(lv_screen_active(), "Photos"));
         files_shot(wide ? "files-home-wide" : "files-home");

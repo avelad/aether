@@ -28,6 +28,7 @@
 #include "svc_adsb.h"
 
 #include "os_core.h"
+#include "os_palette.h"
 #include "os_svc.h"
 #include "svc_net.h"
 #ifndef AETHER_SIM
@@ -206,7 +207,7 @@ static void chevron(lv_obj_t *row)
 {
     lv_obj_t *ch = lv_label_create(row);
     lv_label_set_text(ch, LV_SYMBOL_RIGHT);
-    lv_obj_set_style_text_color(ch, lv_color_hex(0x484f58), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ch, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
     /* OUT OF THE FLOW, OR FLEX PLACES IT. The two transport rows are flex
      * COLUMNS -- a name with a live line under it -- so a chevron added to one
      * became a third line, left-aligned under the status text, and lv_obj_align
@@ -224,7 +225,7 @@ static lv_obj_t *link_row(lv_obj_t *card, const char *name, lv_event_cb_t cb)
      * that does not exist. */
     lv_obj_t *r = settings_stacked(card, name);
     lv_obj_t *st = lv_label_create(r);
-    lv_obj_set_style_text_color(st, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(st, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_label_set_text(st, "…");
 
     lv_obj_set_clickable(r, true);

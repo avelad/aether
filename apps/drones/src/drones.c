@@ -19,9 +19,12 @@
 #include "os_appdata.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_rf.h"
 #include "os_time.h"
+#include "os_fmt.h"
+#include "os_signal.h"
 
 #include "drones_i18n_T.inc"
 
@@ -31,16 +34,7 @@ static const char *T(int id)
     return s ? s : T_STR[OS_LANG_EN][id];
 }
 
-#define C_CARD   0x161b22
-#define C_BTN    0x26303b
-#define C_LINE   0x3a4654
-#define C_TEXT   0xe6edf3
-#define C_DIM    0x9da7b3
 #define C_ACCENT 0x3fb6e8
-#define C_DARK   0x04141c
-#define C_GOOD   0x31d35a
-#define C_WARN   0xffb020
-#define C_BLACK  0x000000
 
 #define RING    248
 #define DOTS    12
@@ -127,9 +121,9 @@ static struct {
     uint32_t id;
 } s_live[DR_DRONES * 2 + 16];
 static int s_live_count;
-/* Each row's four signal bars, and the detail's graph. */
+/* Each row's signal, and the detail's graph. */
 static struct {
-    lv_obj_t *bar[4];
+    lv_obj_t *signal;
     uint32_t id;
 } s_bars[DR_DRONES + 1];
 static int s_bars_count;
@@ -173,27 +167,18 @@ static bool flying(const dr_drone_t *d)
 static uint32_t colour_of(const dr_drone_t *d)
 {
     if (!here(d)) {
-        return C_DIM;
+        return OS_C_DIM;
     }
     if (is_link(d)) {
-        return C_WARN;
+        return OS_C_WARN;
     }
-    return flying(d) ? C_GOOD : C_TEXT;
+    return flying(d) ? OS_C_GOOD : OS_C_TEXT;
 }
 
-static void fmt_ago(int seconds, char *out, size_t cap)
-{
-    snprintf(out, cap, T(seconds < 60 ? T_AGO_S : T_AGO_MIN), seconds < 60 ? seconds : seconds / 60);
-}
 static const char *fmt_mhz(uint32_t khz)
 {
     static char t[24];
-    const char point = os_i18n_lang() == OS_LANG_EN ? '.' : ',';
-    if (khz % 1000) {
-        snprintf(t, sizeof t, "%u%c%u MHz", (unsigned)(khz / 1000), point, (unsigned)(khz % 1000 / 100));
-    } else {
-        snprintf(t, sizeof t, "%u MHz", (unsigned)(khz / 1000));
-    }
+    os_fmt_mhz(t, sizeof t, khz * 1000, 0, 1);
     return t;
 }
 static void fmt_name(const dr_drone_t *d, char *out, size_t cap)
@@ -215,7 +200,7 @@ static void fmt_clock(int seconds, char *out, size_t cap)
 {
     char t[48];
     if (!os_time_is_set()) {
-        fmt_ago(seconds, out, cap);
+        os_fmt_ago(out, cap, seconds);
         return;
     }
     os_time_stamp(os_time_now() - seconds, t, sizeof t);
@@ -264,7 +249,7 @@ static void fmt_radio_ago(const dr_drone_t *d, char *out, size_t cap)
 {
     char ago[32];
     const char *r = is_link(d) ? T(T_VIDEO_LINK) : radio(d, true);
-    fmt_ago(age(d->last), ago, sizeof ago);
+    os_fmt_ago(ago, sizeof ago, age(d->last));
     snprintf(out, cap, "%s%s%s%s%s", r, r[0] ? " · " : "",
         here(d) && d->msg.kind == DR_MSG_ENCRYPTED ? T(T_CIPHERED) : "",
         here(d) && d->msg.kind == DR_MSG_ENCRYPTED ? " · " : "", ago);
@@ -286,7 +271,7 @@ static void fmt_figure(figure_t what, const dr_drone_t *d, char *out, size_t cap
         return;
     }
     if (what == F_WHERE) {
-        snprintf(out, cap, "2%c4 GHz · %s", os_i18n_lang() == OS_LANG_EN ? '.' : ',',
+        snprintf(out, cap, "2%c4 GHz · %s", os_fmt_mark(),
             s.round ? T(T_VIDEO_LINK) : fmt_mhz(s_cfg.khz));
         return;
     }
@@ -299,10 +284,10 @@ static void fmt_figure(figure_t what, const dr_drone_t *d, char *out, size_t cap
         fmt_radio_ago(d, out, cap);
         break;
     case F_DB:
-        snprintf(out, cap, "%d dB", (int)lrintf(d->snr_db));
+        os_fmt_unit(out, cap, d->snr_db, 0, "dB");
         break;
     case F_LAST:
-        fmt_ago(age(d->last), out, cap);
+        os_fmt_ago(out, cap, age(d->last));
         break;
     case F_FIRST:
         fmt_clock(age(d->first), out, cap);
@@ -323,21 +308,14 @@ static void fmt_figure(figure_t what, const dr_drone_t *d, char *out, size_t cap
         snprintf(out, cap, "%d km/h", (int)lrintf(m->speed_ms * 3.6f));
         break;
     case F_DRONE:
-        snprintf(out, cap, "%.5f, %.5f", m->lat, m->lon);
+        os_fmt_coords(out, cap, m->lat, m->lon, 5);
         break;
     case F_PILOT:
-        snprintf(out, cap, "%.5f, %.5f", m->pilot_lat, m->pilot_lon);
+        os_fmt_coords(out, cap, m->pilot_lat, m->pilot_lon, 5);
         break;
-    case F_BETWEEN: {
-        const float far = dr_distance_m(m->lat, m->lon, m->pilot_lat, m->pilot_lon);
-        if (far < 1000) {
-            snprintf(out, cap, "%d m", (int)far);
-        } else {
-            snprintf(out, cap, "%d%c%d km", (int)far / 1000, os_i18n_lang() == OS_LANG_EN ? '.' : ',',
-                (int)far / 100 % 10);
-        }
+    case F_BETWEEN:
+        os_fmt_distance(out, cap, dr_distance_m(m->lat, m->lon, m->pilot_lat, m->pilot_lon));
         break;
-    }
     default:
         break;
     }
@@ -349,7 +327,8 @@ static lv_obj_t *box(lv_obj_t *parent, uint32_t bg, int radius)
 {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_set_style_bg_color(o, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
+    /* The ground is the shell's: it differs with the panel. */
+    lv_obj_set_style_bg_opa(o, bg == OS_C_BG ? LV_OPA_TRANSP : LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(o, radius, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
@@ -375,8 +354,7 @@ static lv_obj_t *wrap_text(lv_obj_t *parent, const char *t, const lv_font_t *fon
 }
 static lv_obj_t *flex(lv_obj_t *parent, lv_flex_flow_t flow, int gap)
 {
-    lv_obj_t *o = box(parent, C_BLACK, 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_t *o = box(parent, OS_C_BG, 0);
     lv_obj_set_width(o, lv_pct(100));
     lv_obj_set_height(o, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(o, flow);
@@ -398,7 +376,7 @@ static lv_obj_t *grow_column(lv_obj_t *row)
 }
 static lv_obj_t *card(lv_obj_t *parent)
 {
-    lv_obj_t *c = box(parent, C_CARD, 16);
+    lv_obj_t *c = box(parent, OS_C_CARD, 16);
     lv_obj_set_width(c, lv_pct(100));
     lv_obj_set_height(c, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(c, 24, LV_PART_MAIN);
@@ -422,8 +400,8 @@ static lv_obj_t *live(lv_obj_t *l, figure_t what, uint32_t id)
 static lv_obj_t *pair(lv_obj_t *parent, const char *k, const char *v)
 {
     lv_obj_t *r = middle(flex(parent, LV_FLEX_FLOW_ROW, 16));
-    text(r, k, &aether_font_20, C_DIM);
-    lv_obj_t *l = text(r, v, &aether_font_26, C_TEXT);
+    text(r, k, &aether_font_20, OS_C_DIM);
+    lv_obj_t *l = text(r, v, &aether_font_26, OS_C_TEXT);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_set_flex_grow(l, 1);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
@@ -434,7 +412,7 @@ static lv_obj_t *pair(lv_obj_t *parent, const char *k, const char *v)
 static void drone_icon(lv_obj_t *parent, uint32_t colour)
 {
     static const lv_point_precise_t ARM[2][2] = {{{24, 24}, {56, 56}}, {{56, 24}, {24, 56}}};
-    lv_obj_t *o = box(parent, C_BLACK, ICON / 2);
+    lv_obj_t *o = box(parent, OS_C_BG, ICON / 2);
     lv_obj_set_size(o, ICON, ICON);
     for (int i = 0; i < 2; i++) {
         lv_obj_t *l = lv_line_create(o);
@@ -443,7 +421,7 @@ static void drone_icon(lv_obj_t *parent, uint32_t colour)
         lv_line_set_points(l, ARM[i], 2);
     }
     for (int i = 0; i < 4; i++) {
-        lv_obj_t *r = box(o, C_BLACK, 10);
+        lv_obj_t *r = box(o, OS_C_BG, 10);
         lv_obj_set_size(r, 20, 20);
         lv_obj_set_style_border_width(r, 4, LV_PART_MAIN);
         lv_obj_set_style_border_color(r, lv_color_hex(colour), LV_PART_MAIN);
@@ -500,25 +478,16 @@ static int bars_of(float db)
 static void set_bars(int i)
 {
     const dr_drone_t *d = drone(s_bars[i].id);
-    for (int k = 0; d && k < 4; k++) {
-        const bool on = k < bars_of(d->snr_db);
-        const uint32_t lit = is_link(d) ? C_WARN : C_GOOD;
-        lv_obj_set_style_bg_color(s_bars[i].bar[k], lv_color_hex(on ? lit : C_LINE), LV_PART_MAIN);
+    if (d) {
+        char t[16];
+        os_fmt_unit(t, sizeof t, d->snr_db, 0, "dB");
+        os_signal_set_level(s_bars[i].signal, bars_of(d->snr_db), t);
     }
 }
 static void signal_bars(lv_obj_t *row, uint32_t id)
 {
-    lv_obj_t *o = box(row, C_BLACK, 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_size(o, 44, 44);
     s_bars[s_bars_count].id = id;
-    for (int k = 0; k < 4; k++) {
-        lv_obj_t *b = box(o, C_LINE, 2);
-        const int h = 14 + 10 * k;
-        lv_obj_set_size(b, 8, h);
-        lv_obj_set_pos(b, 12 * k, 44 - h);
-        s_bars[s_bars_count].bar[k] = b;
-    }
+    s_bars[s_bars_count].signal = os_signal_create(row);
     set_bars(s_bars_count++);
 }
 
@@ -526,7 +495,7 @@ static void drone_row(lv_obj_t *list, const dr_drone_t *d)
 {
     char t[64];
     const bool now = here(d);
-    lv_obj_t *row = press(list, s_wide && d->id == s_open ? C_BTN : C_CARD, d->id);
+    lv_obj_t *row = press(list, s_wide && d->id == s_open ? OS_C_BTN : OS_C_CARD, d->id);
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_hor(row, 20, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
@@ -534,17 +503,17 @@ static void drone_row(lv_obj_t *list, const dr_drone_t *d)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     if (is_link(d)) {
         lv_obj_set_style_border_width(row, 2, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row, lv_color_hex(C_WARN), LV_PART_MAIN);
+        lv_obj_set_style_border_color(row, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
     }
     middle(row);
     drone_icon(row, colour_of(d));
     lv_obj_t *mid = grow_column(row);
     fmt_name(d, t, sizeof t);
-    wrap_text(mid, t, &aether_font_26, now ? C_TEXT : C_DIM);
+    wrap_text(mid, t, &aether_font_26, now ? OS_C_TEXT : OS_C_DIM);
     if (now) {
         live(wrap_text(mid, "", &aether_font_20, colour_of(d)), F_STATE, d->id);
     }
-    live(wrap_text(mid, "", &aether_font_20, C_DIM), F_RADIO_AGO, d->id);
+    live(wrap_text(mid, "", &aether_font_20, OS_C_DIM), F_RADIO_AGO, d->id);
     if (now) {
         signal_bars(row, d->id);
     }
@@ -575,19 +544,18 @@ static int section(uint8_t *order, bool now)
 static void turn_ring(void)
 {
     if (s_dot[0]) {
-        lv_obj_set_style_bg_color(s_dot[s_lit], lv_color_hex(C_BTN), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_dot[s_lit], lv_color_hex(OS_C_BTN), LV_PART_MAIN);
         s_lit = (s_lit + 1) % DOTS;
         lv_obj_set_style_bg_color(s_dot[s_lit], lv_color_hex(C_ACCENT), LV_PART_MAIN);
     }
 }
 static void ring(lv_obj_t *parent)
 {
-    lv_obj_t *o = box(parent, C_BLACK, 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_t *o = box(parent, OS_C_BG, 0);
     lv_obj_set_size(o, RING, RING);
     for (int i = 0; i < DOTS; i++) {
         const float a = 6.2831853f * (float)i / DOTS;
-        s_dot[i] = box(o, C_BTN, DOT / 2);
+        s_dot[i] = box(o, OS_C_BTN, DOT / 2);
         lv_obj_set_size(s_dot[i], DOT, DOT);
         lv_obj_set_pos(s_dot[i], (int32_t)((RING - DOT) * (1 + sinf(a)) / 2),
             (int32_t)((RING - DOT) * (1 - cosf(a)) / 2));
@@ -600,18 +568,18 @@ static void ring(lv_obj_t *parent)
 static void heading(lv_obj_t *page, const char *title, bool state)
 {
     lv_obj_t *head = middle(flex(page, LV_FLEX_FLOW_ROW, 16));
-    lv_obj_t *l = wrap_text(head, title, &aether_font_32, C_TEXT);
+    lv_obj_t *l = wrap_text(head, title, &aether_font_32, OS_C_TEXT);
     lv_obj_set_width(l, 0);
     lv_obj_set_flex_grow(l, 1);
     if (state) {
-        text(head, T(s.listening ? T_LISTENING : T_PAUSED), &aether_font_20, s.listening ? C_ACCENT : C_DIM);
+        text(head, T(s.listening ? T_LISTENING : T_PAUSED), &aether_font_20, s.listening ? C_ACCENT : OS_C_DIM);
     }
-    lv_obj_t *b = press(head, C_BLACK, ACT_SETTINGS);
+    lv_obj_t *b = press(head, OS_C_BG, ACT_SETTINGS);
     lv_obj_set_size(b, GEAR_W, OS_ROW_MIN);
     lv_obj_set_ext_click_area(b, (OS_ROW_MIN - GEAR_W) / 2);
     lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_align(text(b, LV_SYMBOL_SETTINGS, &aether_font_32, C_TEXT), LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_align(text(b, LV_SYMBOL_SETTINGS, &aether_font_32, OS_C_TEXT), LV_ALIGN_RIGHT_MID, 0, 0);
 }
 static void build_searching(lv_obj_t *page)
 {
@@ -627,20 +595,20 @@ static void build_searching(lv_obj_t *page)
     const bool failed = !s.listening && s.err != DR_OK;
     const int looking = s.first ? T_SEARCHING_NEAR : T_SEARCHING;
     lv_obj_t *l[4] = {wrap_text(words, failed ? error_text() : T(s.listening ? looking : T_PAUSED),
-        failed ? &aether_font_26 : &aether_font_32, failed ? C_WARN : C_TEXT)};
+        failed ? &aether_font_26 : &aether_font_32, failed ? OS_C_WARN : OS_C_TEXT)};
     int n = 1;
     if (s.listening) {
         l[n++] = live(wrap_text(words, "", &aether_font_26, C_ACCENT), s.first ? F_LEFT : F_ELAPSED, 0);
         if (!s.first) {
-            l[n++] = live(wrap_text(words, "", &aether_font_20, C_DIM), F_WHERE, 0);
+            l[n++] = live(wrap_text(words, "", &aether_font_20, OS_C_DIM), F_WHERE, 0);
         }
     }
     if (s.listening && s.first) {
         char t[200];
         snprintf(t, sizeof t, T(T_SEARCHING_NEAR_SUB), fmt_mhz(s_cfg.khz));
-        l[n++] = wrap_text(words, t, &aether_font_20, C_DIM);
+        l[n++] = wrap_text(words, t, &aether_font_20, OS_C_DIM);
     } else if (!failed) {
-        l[n++] = wrap_text(words, T(s_cfg.links ? T_SEARCHING_SUB_LINKS : T_SEARCHING_SUB), &aether_font_20, C_DIM);
+        l[n++] = wrap_text(words, T(s_cfg.links ? T_SEARCHING_SUB_LINKS : T_SEARCHING_SUB), &aether_font_20, OS_C_DIM);
     }
     for (int i = 0; i < n && !s_wide; i++) {
         lv_obj_set_style_text_align(l[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -659,7 +627,7 @@ static void link_cards(lv_obj_t *list)
     if (s.listening) {
         lv_obj_t *c = card(list);
         wrap_text(c, T(T_IDENTIFYING), &aether_font_26, C_ACCENT);
-        wrap_text(c, T(T_IDENTIFYING_SUB), &aether_font_20, C_DIM);
+        wrap_text(c, T(T_IDENTIFYING_SUB), &aether_font_20, OS_C_DIM);
     }
     for (int i = 0; pair_up && i < 2; i++) {
         lv_obj_set_width(lv_obj_get_child(list, i), 0);
@@ -675,7 +643,7 @@ static void build_list(lv_obj_t *list)
     snprintf(t, sizeof t, T(n > 1 ? T_NOW_MANY : few), n);
     heading(list, s.link.id ? T(T_LINK_NEAR) : t, !s_wide || !s_open);
     if (!s.listening && s.err != DR_OK) {
-        wrap_text(list, error_text(), &aether_font_20, C_WARN);
+        wrap_text(list, error_text(), &aether_font_20, OS_C_WARN);
     }
     if (s.link.id) {
         link_cards(list);
@@ -685,7 +653,7 @@ static void build_list(lv_obj_t *list)
     }
     n = section(order, false);
     if (n) {
-        lv_obj_set_style_pad_top(wrap_text(list, T(T_BEFORE), &aether_font_20, C_DIM), 12, LV_PART_MAIN);
+        lv_obj_set_style_pad_top(wrap_text(list, T(T_BEFORE), &aether_font_20, OS_C_DIM), 12, LV_PART_MAIN);
     }
     for (int i = 0; i < n; i++) {
         drone_row(list, &s.track.drone[order[i]]);
@@ -736,20 +704,20 @@ static void signal_card(lv_obj_t *list, const dr_drone_t *d)
 {
     lv_obj_t *c = card(list);
     lv_obj_t *r = middle(flex(c, LV_FLEX_FLOW_ROW, 16));
-    lv_obj_t *k = text(r, T(T_SIGNAL), &aether_font_20, C_DIM);
+    lv_obj_t *k = text(r, T(T_SIGNAL), &aether_font_20, OS_C_DIM);
     lv_obj_set_flex_grow(k, 1);
-    live(text(r, "", &aether_font_32, C_TEXT), F_DB, d->id);
+    live(text(r, "", &aether_font_32, OS_C_TEXT), F_DB, d->id);
     lv_obj_update_layout(list);
     s_graph_w = lv_obj_get_width(c) - 48;
-    lv_obj_t *frame = box(c, C_BLACK, 8);
+    lv_obj_t *frame = box(c, OS_C_WELL, 8);
     lv_obj_set_size(frame, s_graph_w, GRAPH_H);
     for (int i = 1; i < 4; i++) {
-        lv_obj_t *l = box(frame, C_BTN, 0);
+        lv_obj_t *l = box(frame, OS_C_BTN, 0);
         lv_obj_set_size(l, s_graph_w, 1);
         lv_obj_set_pos(l, 0, GRAPH_H * i / 4);
     }
-    const uint32_t good = is_link(d) ? C_WARN : C_GOOD;
-    const uint32_t line = here(d) ? good : C_DIM;
+    const uint32_t good = is_link(d) ? OS_C_WARN : OS_C_GOOD;
+    const uint32_t line = here(d) ? good : OS_C_DIM;
     for (int i = 0; i < RUNS; i++) {
         s_run[i] = lv_line_create(frame);
         lv_obj_set_style_line_width(s_run[i], 4, LV_PART_MAIN);
@@ -757,8 +725,8 @@ static void signal_card(lv_obj_t *list, const dr_drone_t *d)
     }
     graph_points();
     r = flex(c, LV_FLEX_FLOW_ROW, 16);
-    lv_obj_set_flex_grow(text(r, "-5 min", &aether_font_20, C_DIM), 1);
-    text(r, T(T_NOW), &aether_font_20, C_DIM);
+    lv_obj_set_flex_grow(text(r, "-5 min", &aether_font_20, OS_C_DIM), 1);
+    text(r, T(T_NOW), &aether_font_20, OS_C_DIM);
 }
 static void build_detail(lv_obj_t *list, const dr_drone_t *d)
 {
@@ -768,7 +736,7 @@ static void build_detail(lv_obj_t *list, const dr_drone_t *d)
     drone_icon(r, colour_of(d));
     lv_obj_t *mid = grow_column(r);
     fmt_name(d, t, sizeof t);
-    wrap_text(mid, t, &aether_font_32, C_TEXT);
+    wrap_text(mid, t, &aether_font_32, OS_C_TEXT);
     live(wrap_text(mid, "", &aether_font_26, colour_of(d)), F_STATE, d->id);
 
     signal_card(list, d);
@@ -779,7 +747,7 @@ static void build_detail(lv_obj_t *list, const dr_drone_t *d)
         live(pair(c, T(T_LAST_SIGNAL), ""), F_LAST, d->id);
         live(pair(c, T(T_SINCE_WHEN), ""), F_FIRST, d->id);
         live(pair(c, T(T_FREQUENCY), ""), F_MHZ, d->id);
-        wrap_text(card(list), T(T_LINK_SUB), &aether_font_20, C_DIM);
+        wrap_text(card(list), T(T_LINK_SUB), &aether_font_20, OS_C_DIM);
         return;
     }
     pair(c, T(T_RADIO), radio(d, false));
@@ -795,7 +763,7 @@ static void build_detail(lv_obj_t *list, const dr_drone_t *d)
 
     if (m->kind != DR_MSG_OPEN) {
         if (m->kind == DR_MSG_ENCRYPTED || d->empty) {
-            wrap_text(card(list), T(m->kind == DR_MSG_ENCRYPTED ? T_LOCKED : T_EMPTY_SUB), &aether_font_20, C_DIM);
+            wrap_text(card(list), T(m->kind == DR_MSG_ENCRYPTED ? T_LOCKED : T_EMPTY_SUB), &aether_font_20, OS_C_DIM);
         }
         return;
     }
@@ -832,7 +800,7 @@ static lv_obj_t *setting(lv_obj_t *list, const char *title)
     if (s_wide) {
         lv_obj_set_width(c, lv_pct(49));
     }
-    wrap_text(c, title, &aether_font_26, C_TEXT);
+    wrap_text(c, title, &aether_font_26, OS_C_TEXT);
     return c;
 }
 /* The choices of a setting, in seconds, the one in force lit. */
@@ -842,7 +810,7 @@ static void choices(lv_obj_t *c, const uint16_t *seconds, int n, uint16_t now, u
     for (int i = 0; i < n; i++) {
         char t[16];
         const bool on = seconds[i] == now;
-        lv_obj_t *b = press(r, on ? C_ACCENT : C_BTN, act + (uint32_t)i);
+        lv_obj_t *b = press(r, on ? C_ACCENT : OS_C_BTN, act + (uint32_t)i);
         lv_obj_set_width(b, 0);
         lv_obj_set_flex_grow(b, 1);
         lv_obj_set_style_pad_hor(b, 0, LV_PART_MAIN);
@@ -851,39 +819,39 @@ static void choices(lv_obj_t *c, const uint16_t *seconds, int n, uint16_t now, u
         } else {
             snprintf(t, sizeof t, "%d min", seconds[i] / 60);
         }
-        lv_obj_center(text(b, seconds[i] ? t : T(T_NEVER), &aether_font_20, on ? C_DARK : C_TEXT));
+        lv_obj_center(text(b, seconds[i] ? t : T(T_NEVER), &aether_font_20, on ? OS_C_DARK : OS_C_TEXT));
     }
 }
 /* A row that is pressed: two lines, and at its end a chevron or a mark. */
 static lv_obj_t *option(lv_obj_t *list, const char *title, const char *sub, uint32_t act)
 {
-    lv_obj_t *row = press(list, C_CARD, act);
+    lv_obj_t *row = press(list, OS_C_CARD, act);
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(row, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     middle(row);
     lv_obj_t *mid = grow_column(row);
-    wrap_text(mid, title, &aether_font_26, C_TEXT);
-    wrap_text(mid, sub, &aether_font_20, C_DIM);
+    wrap_text(mid, title, &aether_font_26, OS_C_TEXT);
+    wrap_text(mid, sub, &aether_font_20, OS_C_DIM);
     return row;
 }
 static void build_settings(lv_obj_t *list)
 {
-    wrap_text(list, T(T_SETTINGS), &aether_font_32, C_TEXT);
+    wrap_text(list, T(T_SETTINGS), &aether_font_32, OS_C_TEXT);
     lv_obj_t *o = flex(list, s_wide ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
     if (s_wide) {
         lv_obj_set_flex_align(o, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     }
-    lv_obj_t *c = box(o, C_CARD, 16);
+    lv_obj_t *c = box(o, OS_C_CARD, 16);
     lv_obj_set_size(c, lv_pct(s_wide ? 49 : 100), LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(c, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_column(c, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
     middle(c);
     lv_obj_t *mid = grow_column(c);
-    wrap_text(mid, T(T_WARN_LINKS), &aether_font_26, C_TEXT);
-    wrap_text(mid, T(T_WARN_LINKS_SUB), &aether_font_20, C_DIM);
+    wrap_text(mid, T(T_WARN_LINKS), &aether_font_26, OS_C_TEXT);
+    wrap_text(mid, T(T_WARN_LINKS_SUB), &aether_font_20, OS_C_DIM);
     lv_obj_t *sw = lv_switch_create(c);
     lv_obj_set_size(sw, 96, 52);
     lv_obj_set_ext_click_area(sw, 24);
@@ -896,29 +864,29 @@ static void build_settings(lv_obj_t *list)
         choices(setting(o, T(T_FIRST)), FIRST_S, COUNT_OF(FIRST_S), s_cfg.first_s, ACT_FIRST(0));
         c = setting(o, T(T_AGAIN));
         choices(c, AGAIN_S, COUNT_OF(AGAIN_S), s_cfg.again_s, ACT_AGAIN(0));
-        wrap_text(c, T(T_AGAIN_SUB), &aether_font_20, C_DIM);
+        wrap_text(c, T(T_AGAIN_SUB), &aether_font_20, OS_C_DIM);
     }
     lv_obj_t *row = option(o, T(T_DRONEID_CHANNEL), fmt_mhz(s_cfg.khz), ACT_CHANNELS);
     if (s_wide) {
         lv_obj_set_width(row, lv_pct(49));
     }
-    text(row, LV_SYMBOL_RIGHT, &aether_font_26, C_DIM);
-    lv_obj_t *b = press(list, C_BTN, ACT_RESET);
-    lv_obj_center(text(b, T(T_RESET), &aether_font_26, C_TEXT));
+    text(row, LV_SYMBOL_RIGHT, &aether_font_26, OS_C_DIM);
+    lv_obj_t *b = press(list, OS_C_BTN, ACT_RESET);
+    lv_obj_center(text(b, T(T_RESET), &aether_font_26, OS_C_TEXT));
 }
 static void build_channels(lv_obj_t *list)
 {
-    wrap_text(list, T(T_DRONEID_CHANNEL), &aether_font_32, C_TEXT);
+    wrap_text(list, T(T_DRONEID_CHANNEL), &aether_font_32, OS_C_TEXT);
     for (int i = 0; i < COUNT_OF(CHANNEL_KHZ); i++) {
         const bool on = CHANNEL_KHZ[i] == s_cfg.khz;
         const bool both = CHANNEL_KHZ[i] == DR_CHANNEL_KHZ;
         lv_obj_t *row = option(list, fmt_mhz(CHANNEL_KHZ[i]), T(both ? T_ALL_KINDS : T_NEWER_KINDS), ACT_CHANNEL(i));
-        lv_obj_t *mark = box(row, C_CARD, 18);
+        lv_obj_t *mark = box(row, OS_C_CARD, 18);
         lv_obj_set_size(mark, 36, 36);
         lv_obj_set_style_border_width(mark, on ? 11 : 4, LV_PART_MAIN);
-        lv_obj_set_style_border_color(mark, lv_color_hex(on ? C_ACCENT : C_LINE), LV_PART_MAIN);
+        lv_obj_set_style_border_color(mark, lv_color_hex(on ? C_ACCENT : OS_C_OFF), LV_PART_MAIN);
     }
-    wrap_text(card(list), T(T_CHANNEL_SUB), &aether_font_20, C_DIM);
+    wrap_text(card(list), T(T_CHANNEL_SUB), &aether_font_20, OS_C_DIM);
 }
 
 /* ------------------------------------------------------------------- render */
@@ -963,9 +931,9 @@ static void footer(lv_obj_t *page)
 {
     const bool wifi = !s.listening && s.err == DR_WIFI_ON;
     const int listen = wifi ? T_WIFI_TURN_OFF : T_LISTEN;
-    lv_obj_t *b = press(page, s.listening ? C_BTN : C_ACCENT, wifi ? ACT_WIFI : ACT_LISTEN);
+    lv_obj_t *b = press(page, s.listening ? OS_C_BTN : C_ACCENT, wifi ? ACT_WIFI : ACT_LISTEN);
     lv_obj_center(
-        text(b, T(s.listening ? T_STOP : listen), &aether_font_26, s.listening ? C_TEXT : C_DARK));
+        text(b, T(s.listening ? T_STOP : listen), &aether_font_26, s.listening ? OS_C_TEXT : OS_C_DARK));
 }
 
 /* What a scroller holds, built anew inside it: it stays where it was. */

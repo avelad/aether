@@ -34,6 +34,7 @@
 #include "os_notify.h"
 #include "os_ui.h"
 #include "os_svc.h"
+#include "os_fmt.h"
 #include "svc_scan.h"
 
 #if __has_include("hal/efuse_hal.h")
@@ -838,7 +839,7 @@ static void curtain_render(os_update_op_t op, os_update_phase_t ph, int pct)
 
     char size[24];
     char line[160];
-    os_update_fmt_size(s_what_size, size, sizeof size);
+    os_fmt_bytes(size, sizeof size, s_what_size > 0 ? (uint64_t)s_what_size : 0);
     if (ph == OS_UPD_VERIFY) {
         os_busy_progress(pct, U(U_CHECKING));
         return;
@@ -1272,18 +1273,6 @@ int os_update_scan(os_update_file_t *out, int max)
     n = scan_dir("/sdcard", &run, out, n, max);
     qsort(out, (size_t)n, sizeof *out, by_rank);
     return n;
-}
-
-/* --- formatting ------------------------------------------------------------- */
-
-void os_update_fmt_size(long bytes, char *out, size_t cap)
-{
-    if (bytes >= 1024 * 1024) {
-        const long tenths = (bytes * 10 + 512 * 1024) / (1024 * 1024);
-        snprintf(out, cap, "%ld%s%ld MB", tenths / 10, U(U_DEC), tenths % 10);
-    } else {
-        snprintf(out, cap, "%ld KB", (bytes + 512) / 1024);
-    }
 }
 
 const char *os_update_chip_name(uint16_t chip)

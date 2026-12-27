@@ -25,12 +25,15 @@
 #include "calc_engine.h"
 #include "conv_engine.h"
 #include "nvs.h"
+#include "os_chips.h"
 #include "os_empty.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_modal.h"
 #include "os_i18n.h"
+#include "os_fmt.h"
 #include "os_input.h"
+#include "os_palette.h"
 #include "board.h"
 
 /* --- i18n ------------------------------------------------------------- */
@@ -41,12 +44,6 @@ static const char *T(int id)
 {
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
-}
-
-/* Comma for every language we ship except English. */
-static const char *dec_sep(void)
-{
-    return os_i18n_lang() == OS_LANG_EN ? "." : ",";
 }
 
 /* --- key tables ------------------------------------------------------- */
@@ -494,7 +491,7 @@ static void do_equals(void)
         return;
     }
 
-    calc_format(v, s_shown, sizeof s_shown, dec_sep()[0]);
+    calc_format(v, s_shown, sizeof s_shown, os_fmt_mark());
     s_last = v;
     s_has_result = true;
 
@@ -755,7 +752,7 @@ static bool calculator_key(int key, char ch)
 static void style_key(lv_obj_t *b, kstyle_t st, bool big)
 {
     uint32_t bg = 0x2c2c2e;
-    uint32_t fg = 0xffffff;
+    uint32_t fg = OS_C_WHITE;
     switch (st) {
     case K_FN:
         bg = 0xa5a5a5;
@@ -797,7 +794,8 @@ static lv_obj_t *make_row(lv_obj_t *parent)
 
 static void add_key(lv_obj_t *row, const calc_key_t *k, bool big)
 {
-    const char *lbl = (!strcmp(k->lbl, ",")) ? dec_sep() : k->lbl;
+    const char mark[2] = {os_fmt_mark(), '\0'};
+    const char *lbl = (!strcmp(k->lbl, ",")) ? mark : k->lbl;
 
     lv_obj_t *b = lv_button_create(row);
     lv_obj_set_flex_grow(b, 1);
@@ -926,7 +924,7 @@ static void open_history(lv_event_t *ev)
     lv_obj_set_floating(s_histpanel, true);
     lv_obj_set_size(s_histpanel, LV_PCT(100), LV_PCT(100));
     lv_obj_align(s_histpanel, LV_ALIGN_TOP_MID, 0, 0);
-    lv_obj_set_style_bg_color(s_histpanel, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_histpanel, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_histpanel, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_histpanel, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_histpanel, LV_FLEX_FLOW_COLUMN);
@@ -944,10 +942,10 @@ static void open_history(lv_event_t *ev)
 
     lv_obj_t *title = lv_label_create(bar);
     lv_label_set_text(title, T(T_HISTORY));
-    lv_obj_set_style_text_color(title, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
     lv_obj_t *close = lv_button_create(bar);
-    lv_obj_set_style_bg_color(close, lv_color_hex(0x2c2c2e), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(close, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(close, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(close, close_history, LV_EVENT_CLICKED, NULL);
     lv_obj_t *cl = lv_label_create(close);
@@ -976,7 +974,7 @@ static void open_history(lv_event_t *ev)
         lv_obj_t *row = lv_button_create(list);
         lv_obj_set_width(row, LV_PCT(100));
         lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(row, 8, LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
@@ -984,11 +982,11 @@ static void open_history(lv_event_t *ev)
 
         lv_obj_t *e = lv_label_create(row);
         lv_label_set_text(e, s_hist[i].expr);
-        lv_obj_set_style_text_color(e, lv_color_hex(0x8a949e), LV_PART_MAIN);
+        lv_obj_set_style_text_color(e, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
         lv_obj_t *r = lv_label_create(row);
         lv_label_set_text_fmt(r, "= %s", s_hist[i].result);
-        lv_obj_set_style_text_color(r, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_color(r, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     }
 }
 
@@ -1013,7 +1011,7 @@ static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, lv_event_cb_t c
     lv_obj_set_size(b, 40, 40);
     os_touch_reach(b, 40, 40);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x1c1c1e), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_SHEET), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
@@ -1021,7 +1019,7 @@ static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, lv_event_cb_t c
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, sym);
     lv_obj_set_style_text_font(l, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_center(l);
     return b;
 }
@@ -1061,7 +1059,7 @@ static void cv_recompute(void)
     double out = conv_apply(s_cvcat, from, to, in);
 
     char buf[40];
-    conv_format(out, buf, sizeof buf, dec_sep()[0]);
+    conv_format(out, buf, sizeof buf, os_fmt_mark());
 
     lv_obj_t *active_val = s_cvactive == 0 ? s_cv_top : s_cv_bot;
     lv_obj_t *other_val = s_cvactive == 0 ? s_cv_bot : s_cv_top;
@@ -1072,8 +1070,8 @@ static void cv_recompute(void)
     lv_label_set_text(s_cv_botu, conv_unit_symbol(s_cvcat, s_cvto));
 
     /* The row being typed is bright; the computed one is dimmed. */
-    lv_obj_set_style_text_color(active_val, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_text_color(other_val, lv_color_hex(0x6b6b6e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(active_val, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
+    lv_obj_set_style_text_color(other_val, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 }
 
 static void cv_on_key(const char *k)
@@ -1168,7 +1166,7 @@ static void cv_build_picker(int which)
      * everything. */
     s_cv_picker = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_cv_picker, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_cv_picker, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_cv_picker, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_cv_picker, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_cv_picker, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_cv_picker, 0, LV_PART_MAIN);
@@ -1189,7 +1187,7 @@ static void cv_build_picker(int which)
     lv_obj_set_style_pad_column(hdr, 10, LV_PART_MAIN);
     lv_obj_set_scrollable(hdr, false);
     lv_obj_t *back = lv_button_create(hdr);
-    lv_obj_set_style_bg_color(back, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(back, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(back, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(back, cv_picker_back_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *bl = lv_label_create(back);
@@ -1203,27 +1201,13 @@ static void cv_build_picker(int which)
 
     /* Category tabs — a horizontal scroll of chips. Built once; a category
      * change only recolours them, so the horizontal scroll survives. */
-    s_cv_tabs = lv_obj_create(s_cv_picker);
-    lv_obj_set_width(s_cv_tabs, LV_PCT(100));
-    lv_obj_set_height(s_cv_tabs, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(s_cv_tabs, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_cv_tabs, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_cv_tabs, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(s_cv_tabs, 6, LV_PART_MAIN);
+    s_cv_tabs = os_chips(s_cv_picker);
     lv_obj_set_flex_flow(s_cv_tabs, LV_FLEX_FLOW_ROW);
+    lv_obj_set_scrollable(s_cv_tabs, true);
     lv_obj_set_scroll_dir(s_cv_tabs, LV_DIR_HOR);
+    lv_obj_set_scrollbar_mode(s_cv_tabs, LV_SCROLLBAR_MODE_OFF);
     for (int c = 0; c < conv_category_count(); c++) {
-        lv_obj_t *chip = lv_button_create(s_cv_tabs);
-        lv_obj_set_height(chip, 30);
-        lv_obj_set_style_radius(chip, 15, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(chip, 0, LV_PART_MAIN);
-        bool on = (c == s_cvcat);
-        lv_obj_set_style_bg_color(chip, lv_color_hex(on ? 0xf59f0b : 0x21262d), LV_PART_MAIN);
-        lv_obj_add_event_cb(chip, cv_pick_cat_cb, LV_EVENT_CLICKED, (void *)(intptr_t)c);
-        lv_obj_t *l = lv_label_create(chip);
-        lv_label_set_text(l, cvcat_name(c));
-        lv_obj_set_style_text_color(l, lv_color_hex(on ? 0x000000 : 0xc9d1d9), LV_PART_MAIN);
-        lv_obj_center(l);
+        os_chip(s_cv_tabs, cvcat_name(c), c == s_cvcat, OS_C_WARN, cv_pick_cat_cb, (void *)(intptr_t)c);
     }
 
     s_cv_list = lv_obj_create(s_cv_picker);
@@ -1260,7 +1244,7 @@ static void cv_fill_list(void)
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_border_color(row, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
         lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
@@ -1271,11 +1255,11 @@ static void cv_fill_list(void)
 
         lv_obj_t *nm = lv_label_create(row);
         lv_label_set_text(nm, cvunit_name(s_cvcat, u));
-        lv_obj_set_style_text_color(nm, lv_color_hex(sel ? 0xf59f0b : 0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_color(nm, lv_color_hex(sel ? OS_C_WARN : OS_C_TEXT), LV_PART_MAIN);
 
         lv_obj_t *sym = lv_label_create(row);
         lv_label_set_text(sym, conv_unit_symbol(s_cvcat, u));
-        lv_obj_set_style_text_color(sym, lv_color_hex(sel ? 0xf59f0b : 0x6b7480), LV_PART_MAIN);
+        lv_obj_set_style_text_color(sym, lv_color_hex(sel ? OS_C_WARN : OS_C_FAINT), LV_PART_MAIN);
     }
 }
 
@@ -1295,14 +1279,8 @@ static void cv_pick_cat_cb(lv_event_t *e)
 
     /* Only the chip colours and the unit list change — the tabs stay put, so
      * the horizontal scroll does not jump back to the start. */
-    for (uint32_t i = 0; i < lv_obj_get_child_count(s_cv_tabs); i++) {
-        lv_obj_t *chip = lv_obj_get_child(s_cv_tabs, i);
-        bool on = ((int)i == s_cvcat);
-        lv_obj_set_style_bg_color(chip, lv_color_hex(on ? 0xf59f0b : 0x21262d), LV_PART_MAIN);
-        lv_obj_t *lbl = lv_obj_get_child(chip, 0);
-        if (lbl) {
-            lv_obj_set_style_text_color(lbl, lv_color_hex(on ? 0x000000 : 0xc9d1d9), LV_PART_MAIN);
-        }
+    for (int i = 0; i < (int)lv_obj_get_child_count(s_cv_tabs); i++) {
+        os_chip_set(lv_obj_get_child(s_cv_tabs, i), i == s_cvcat);
     }
     cv_fill_list();
 }
@@ -1349,10 +1327,10 @@ static lv_obj_t *cv_row(lv_obj_t *parent, lv_obj_t **out_val, lv_obj_t **out_uni
     lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(chip, 3, LV_PART_MAIN);
     lv_obj_t *unit = lv_label_create(chip);
-    lv_obj_set_style_text_color(unit, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(unit, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_t *chev = lv_label_create(chip);
     lv_label_set_text(chev, LV_SYMBOL_UP LV_SYMBOL_DOWN);
-    lv_obj_set_style_text_color(chev, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(chev, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     *out_val = val;
     *out_unit = unit;
@@ -1382,12 +1360,12 @@ static void build_converter(void)
     lv_obj_add_event_cb(swap, cv_swap_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *si = lv_label_create(swap);
     lv_label_set_text(si, LV_SYMBOL_UP LV_SYMBOL_DOWN);
-    lv_obj_set_style_text_color(si, lv_color_hex(0xf59f0b), LV_PART_MAIN);
+    lv_obj_set_style_text_color(si, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
     lv_obj_center(si);
     lv_obj_t *line = lv_obj_create(mid);
     lv_obj_set_height(line, 1);
     lv_obj_set_flex_grow(line, 1);
-    lv_obj_set_style_bg_color(line, lv_color_hex(0x2c2c2e), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(line, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_border_width(line, 0, LV_PART_MAIN);
 
     cv_row(s_root, &s_cv_bot, &s_cv_botu, cv_unit_bot_cb);
@@ -1452,7 +1430,7 @@ static void open_mode_menu(lv_event_t *e)
         lv_obj_set_width(it, LV_PCT(100));
         lv_obj_set_height(it, OS_ROW_MIN);
         lv_obj_set_style_bg_opa(it, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(it, lv_color_hex(0x3a3a3c), LV_PART_MAIN | LV_STATE_PRESSED);
+        lv_obj_set_style_bg_color(it, lv_color_hex(OS_C_OFF), LV_PART_MAIN | LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(it, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
         lv_obj_set_style_shadow_width(it, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(it, 0, LV_PART_MAIN);
@@ -1463,7 +1441,7 @@ static void open_mode_menu(lv_event_t *e)
         lv_obj_t *l = lv_label_create(it);
         lv_label_set_text(l, labels[i]);
         lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_mode ? 0x4c8dff : 0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_mode ? OS_C_LINK : OS_C_TEXT), LV_PART_MAIN);
     }
 }
 
@@ -1507,25 +1485,10 @@ static void build(void)
         lv_obj_set_scrollable(spacer, false);
     }
 
-    lv_obj_t *mode = lv_button_create(bar);
-    lv_obj_set_height(mode, OS_CHIP_H);
-    lv_obj_set_width(mode, LV_SIZE_CONTENT);
-    lv_obj_set_ext_click_area(mode, OS_CHIP_EXT);
-    lv_obj_set_style_radius(mode, OS_CHIP_H / 2, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(mode, lv_color_hex(0x1c2128), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(mode, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(mode, 20, LV_PART_MAIN);
-    lv_obj_set_flex_flow(mode, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(mode, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(mode, 12, LV_PART_MAIN);
-    lv_obj_add_event_cb(mode, open_mode_menu, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *label = lv_label_create(mode);
     const char *labels[] = {T(T_MODE_BASIC), T(T_MODE_SCI), T(T_MODE_CONV)};
-    lv_label_set_text(label, labels[s_mode]);
-    lv_obj_set_style_text_font(label, &aether_font_26, LV_PART_MAIN);
-    lv_obj_t *arrow = lv_label_create(mode);
-    lv_label_set_text(arrow, LV_SYMBOL_DOWN);
-    lv_obj_set_style_text_font(arrow, &aether_font_20, LV_PART_MAIN);
+    char mode[64];
+    snprintf(mode, sizeof mode, "%s " LV_SYMBOL_DOWN, labels[s_mode]);
+    os_chip(bar, mode, false, OS_C_WARN, open_mode_menu, NULL);
 
     if (s_mode == MODE_CONV) {
         build_converter();
@@ -1536,12 +1499,12 @@ static void build(void)
     lv_obj_set_width(s_display, LV_PCT(100));
     lv_obj_set_style_text_align(s_display, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_display, &aether_display_48, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_display, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_display, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_label_set_text(s_display, "0");
 
     s_modelbl = lv_label_create(s_root);
     lv_obj_set_width(s_modelbl, LV_PCT(100));
-    lv_obj_set_style_text_color(s_modelbl, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_modelbl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_opa(s_modelbl, s_scientific ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
 
     s_keys = lv_obj_create(s_root);
@@ -1571,8 +1534,6 @@ static void on_create(lv_obj_t *root)
     os_input_set_key_sink(calculator_key);
     s_was_landscape = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 
-    lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_scrollable(root, false);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
 

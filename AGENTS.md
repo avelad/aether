@@ -69,6 +69,13 @@ docs hold the *why*.
   simulator** (screenshot, compare to the mockup). See `docs/UI-DESIGN.md`
   (**1 dp = 2 px**, so 48 dp = 96 px) and `docs/APP-PATTERN.md` (read before writing any
   app — fonts and i18n bite).
+- **Build every screen from the shared components**, as `docs/COMPONENTS.md`
+  says: which one, when, with examples. Read it before writing or changing a
+  screen. No app draws its own tabs, chips, filter, sort, empty state, signal,
+  figures or colours. When none fits, extend the component or add one and
+  document it there; never make a private copy. **Run `npm run lint:ui` before
+  every commit** that touches an app or a text; it must print `check-ui: ok`,
+  and CI runs it.
 - **Docs describe the present.** What the system is, how it works, why it is
   designed that way, and what was measured (and on which board). No history and
   no test dates: no "used to", "legacy", "the old …", "now … instead of …",
@@ -426,7 +433,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 (board facts, driver history), `ENGINEERING-NOTES.md` (cross-cutting lessons).
 Building: `BUILD-AND-FLASH.md`, `RELEASES.md` (versions, CI, release assets),
 `sim/README.md`. Apps and UI:
-`APP-PATTERN.md`, `UI-DESIGN.md`, `APPS-SDK.md` (writing and publishing a card app). System: `COPROCESSOR.md`, `SCANNERS.md`,
+`APP-PATTERN.md`, `COMPONENTS.md` (which shared component, when), `UI-DESIGN.md`, `APPS-SDK.md` (writing and publishing a card app). System: `COPROCESSOR.md`, `SCANNERS.md`,
 `WIFI.md`, `FILE-SERVICE.md` (the card over USB, the web page's Apps and
 Files tabs). **One document per app lives in `docs/apps/`**: `README.md` (every
 app and its on-screen limits), `TRAFFIC.md`, `MESHTASTIC.md`, `NFC.md`,

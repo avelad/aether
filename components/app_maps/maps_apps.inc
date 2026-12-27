@@ -119,7 +119,7 @@ static void app_age(int64_t heard, char *out, size_t cap)
     out[0] = '\0';
     if (os_time_is_set() && heard > 0 && now >= heard) {
         const int64_t age = now - heard;
-        svc_mesh_fmt_age(out, cap, age > UINT32_MAX ? UINT32_MAX : (uint32_t)age);
+        os_fmt_ago(out, cap, age > UINT32_MAX ? UINT32_MAX : (uint32_t)age);
     }
 }
 
@@ -167,7 +167,7 @@ static void app_name_draw(lv_layer_t *layer, const char *name, const lv_area_t *
     for (size_t i = 0; i < sizeof edge / sizeof edge[0]; i++) {
         lv_area_t a = *at;
         lv_area_move(&a, edge[i][0], edge[i][1]);
-        d.color = i + 1 < sizeof edge / sizeof edge[0] ? lv_color_white() : lv_color_hex(0x0d1117);
+        d.color = i + 1 < sizeof edge / sizeof edge[0] ? lv_color_white() : lv_color_hex(OS_C_WELL);
         lv_draw_label(layer, &d, &a);
     }
 }
@@ -220,7 +220,7 @@ static void app_point_draw(lv_layer_t *layer, const os_map_layer_t *l, const os_
         lv_draw_rect(layer, &d, &ring);
     }
     d.bg_color = lv_color_hex(color);
-    d.border_color = lv_color_hex(0x0d1117);
+    d.border_color = lv_color_hex(OS_C_WELL);
     d.border_width = icon ? 3 : 2;
     d.border_opa = LV_OPA_COVER;
     const lv_area_t disc = {x - r, y - r, x + r, y + r};
@@ -231,7 +231,7 @@ static void app_point_draw(lv_layer_t *layer, const os_map_layer_t *l, const os_
         t.font = &aether_icons_28;
         t.text = icon;
         t.align = LV_TEXT_ALIGN_CENTER;
-        t.color = lv_color_hex(lv_color_brightness(lv_color_hex(color)) > 110 ? 0x0d1117 : 0xffffff);
+        t.color = lv_color_hex(lv_color_brightness(lv_color_hex(color)) > 110 ? OS_C_WELL : OS_C_WHITE);
         const int32_t h = aether_icons_28.line_height;
         const lv_area_t at = {x - 20, y - h / 2, x + 20, y - h / 2 + h - 1};
         lv_draw_label(layer, &t, &at);
@@ -350,7 +350,7 @@ static void card_update_app(void)
         const int32_t po = (int32_t)llround(p->lon * 1e7);
         const uint32_t m = mesh_position_distance_m(la, lo, pa, po);
         char far[24];
-        svc_mesh_fmt_distance(far, sizeof far, m);
+        os_fmt_distance(far, sizeof far, m);
         snprintf(away, sizeof away, "%s%s%s", far, m ? " " : "",
             m ? mesh_position_compass8(mesh_position_bearing_deg(la, lo, pa, po)) : "");
     }
@@ -363,7 +363,7 @@ static void card_update_app(void)
         snprintf(heard, sizeof heard, T(M_APP_HEARD), age);
     }
     lv_label_set_text_fmt(s_card_trk, "%s%s%s", heard, heard[0] && p->via[0] ? " \xC2\xB7 " : "", p->via);
-    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(OS_C_DIM), 0);
     lv_label_set_text(s_card_rssi, p->detail);
     lv_obj_set_hidden(s_card_rssi, !p->detail[0]);
     lv_label_set_text_fmt(lv_obj_get_child(s_card_go, 0), T(M_VIEW_APP), l->name);

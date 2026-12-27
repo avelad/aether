@@ -1,5 +1,4 @@
 {
-  "T_APS": "APs",
   "T_BAND_ALL": "All",
   "T_BEST": "Best channels",
   "T_CHANNEL": "channel",
@@ -11,7 +10,6 @@
   "T_NAME": "Wi-Fi",
   "T_NOW": "now",
   "T_OPEN_WARN": "open network",
-  "T_SECURITY": "Security",
   "T_TAB_CHAN": "Channels",
   "T_TAB_LIST": "Networks",
   "T_TAB_RATE": "Rating",

@@ -191,37 +191,6 @@ size_t os_storage_dir_bytes(const char *dir, int *files_out)
     return total;
 }
 
-void os_storage_format_bytes(size_t bytes, char *out, size_t cap)
-{
-    if (out == NULL || cap == 0) {
-        return;
-    }
-    /* One decimal from a megabyte up, none below: "1,4 MB" is a useful number
-     * and "18,3 kB" is noise. Integer arithmetic — the tenth is computed
-     * separately rather than trusting a float to round a size that can be
-     * several gigabytes. */
-    if (bytes >= 1024u * 1024u) {
-        const size_t unit = (bytes >= 1024u * 1024u * 1024u) ? 1024u * 1024u * 1024u : 1024u * 1024u;
-        const char *suffix = (unit == 1024u * 1024u) ? "MB" : "GB";
-        size_t whole = bytes / unit;
-        /* Rounded to nearest, not truncated. Truncation always understates —
-         * 2.7999 GB of tiles would read "2,7 GB", which is a tenth of a
-         * gigabyte the person cannot account for. */
-        size_t tenth = ((bytes % unit) * 10u + unit / 2u) / unit;
-        /* And the carry that rounding creates: 1.97 GB rounds to ten tenths,
-         * which must become 2,0 rather than "1,10". */
-        if (tenth >= 10u) {
-            whole++;
-            tenth = 0;
-        }
-        snprintf(out, cap, "%zu,%zu %s", whole, tenth, suffix);
-    } else if (bytes >= 1024u) {
-        snprintf(out, cap, "%zu kB", bytes / 1024u);
-    } else {
-        snprintf(out, cap, "%zu B", bytes);
-    }
-}
-
 bool os_storage_export_file(const char *dir, const char *stem, const char *ext, const void *data, size_t len,
     char *name_out, size_t cap)
 {

@@ -146,6 +146,8 @@ Portrait works and is checked by `--smoke`, but almost nobody will see it.
   neighbours two, which turns a legible band into speckle. Rows nothing has been
   measured into yet are painted in the **card** colour, not the palette's black,
   because "not yet" and "empty" are different claims.
+- **The app always opens on Bars.** The band and the options are remembered;
+  the view is not.
 - **Tap a channel** to pin a cursor; the telemetry box then reads that channel
   instead of the peak. Tap it again to let go.
 - **The bar is one row, the same both ways up**: the views share one

@@ -1,5 +1,5 @@
 /*
- * os_location — where the board is, for an app from the card (API 1.5).
+ * os_location — where the board is, for an app from the card.
  *
  * For an app whose manifest names "gps", in `requires` (it cannot work
  * without the position: Home refuses to open it while the location is off)

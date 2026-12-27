@@ -1,5 +1,4 @@
 {
-  "T_APS": "PA",
   "T_BAND_ALL": "Toutes",
   "T_BEST": "Meilleurs canaux",
   "T_CHANNEL": "canal",
@@ -11,7 +10,6 @@
   "T_NAME": "Wi-Fi",
   "T_NOW": "maintenant",
   "T_OPEN_WARN": "réseau ouvert",
-  "T_SECURITY": "Sécurité",
   "T_TAB_CHAN": "Canaux",
   "T_TAB_LIST": "Réseaux",
   "T_TAB_RATE": "Évaluation",

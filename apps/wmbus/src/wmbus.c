@@ -23,11 +23,17 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "os_appdata.h"
+#include "os_chips.h"
+#include "os_empty.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
 #include "os_modal.h"
+#include "os_palette.h"
 #include "os_rf.h"
 #include "os_svc.h"
+#include "os_fmt.h"
+#include "os_signal.h"
+#include "os_tabs.h"
 #include "wm_frame.h"
 
 #include "wmbus_i18n_T.inc"
@@ -38,15 +44,7 @@ static const char *T(int id)
     return s ? s : T_STR[OS_LANG_EN][id];
 }
 
-#define C_CARD   0x161b22
-#define C_BTN    0x26303b
-#define C_TEXT   0xe6edf3
-#define C_DIM    0x9da7b3
 #define C_ACCENT 0x3fb6e8
-#define C_DARK   0x04141c
-#define C_GOOD   0x31d35a
-#define C_WARN   0xffb020
-#define C_BAD    0xff7c8a
 
 #define OWNER        "wmbus"
 #define METERS_MAX   200
@@ -93,17 +91,37 @@ typedef struct {
     os_rf_err_t err;      /* the last open's answer */
 } sess_t;
 
-enum { TAB_METERS, TAB_FRAMES, TAB_KEYS };
-enum { LR_C1, LR_T1, LR_ALT };
-typedef enum { SORT_FIRST, SORT_SIGNAL, SORT_RECENT, SORT_KIND, SORT_NUMBER, SORT_COUNT } sort_t;
-typedef enum { SHOW_ALL, SHOW_READ, SHOW_LOCKED, SHOW_COUNT } show_t;
+enum {
+    TAB_METERS,
+    TAB_FRAMES,
+    TAB_KEYS
+};
+enum {
+    LR_C1,
+    LR_T1,
+    LR_ALT
+};
+typedef enum {
+    SORT_FIRST,
+    SORT_SIGNAL,
+    SORT_RECENT,
+    SORT_KIND,
+    SORT_NUMBER,
+    SORT_COUNT
+} sort_t;
+typedef enum {
+    SHOW_ALL,
+    SHOW_READ,
+    SHOW_LOCKED,
+    SHOW_COUNT
+} show_t;
 
 /* A row of the list. Rows stay where they are and are filled with whichever
  * meter comes there, so the list grows and is put in order without moving
  * under the finger: the app API can neither move a widget nor read how far
  * a list has scrolled. */
 typedef struct {
-    lv_obj_t *row, *bar, *title, *sub, *rssi, *state;
+    lv_obj_t *row, *bar, *title, *sub, *signal, *state;
     int meter;
     int drawn;      /* the state its last label shows, or -1 */
     uint32_t named; /* a hash of the title it shows */
@@ -150,9 +168,6 @@ static row_t *s_rows;    /* METERS_MAX, from the heap */
 static int s_row_count;
 static int s_pressed = -1; /* the meter under the finger when it came down */
 static int s_return_to = -1; /* the meter to come back to from its detail */
-static lv_obj_t *s_sheet; /* the filter or the order, while open */
-static lv_obj_t *s_medium_chip[WM_MEDIUM_COUNT + 1];
-static lv_obj_t *s_show_chip[SHOW_COUNT];
 
 /* -------------------------------------------------------------- settings */
 
@@ -228,76 +243,72 @@ static void take_apart(const uint8_t *raw, size_t len, wm_frame_t *f)
 
 /* -------------------------------------------------------------- formatting */
 
-/* v with `dec` decimals, trailing zeros dropped, the language's decimal mark. */
-static void fmt_num(double v, int dec, char *out, size_t cap)
-{
-    dec = dec > 6 ? 6 : dec;
-    int64_t scale = 1;
-    for (int i = 0; i < dec; i++) {
-        scale *= 10;
-    }
-    const bool neg = v < 0;
-    const int64_t x = (int64_t)((neg ? -v : v) * (double)scale + 0.5);
-    const int64_t whole = x / scale;
-    int64_t frac = x % scale;
-    int fd = dec;
-    while (fd > 0 && frac % 10 == 0) {
-        frac /= 10;
-        fd--;
-    }
-    if (fd == 0) {
-        snprintf(out, cap, "%s%lld", neg ? "-" : "", (long long)whole);
-    } else {
-        snprintf(out, cap, "%s%lld%c%0*lld", neg ? "-" : "", (long long)whole,
-            os_i18n_lang() == OS_LANG_EN ? '.' : ',', fd, (long long)frac);
-    }
-}
-
-static void fmt_ago(int64_t us, char *out, size_t cap)
-{
-    const int64_t s = (esp_timer_get_time() - us) / 1000000;
-    if (s < 60) {
-        snprintf(out, cap, T(T_AGO_S), (int)s);
-    } else if (s < 3600) {
-        snprintf(out, cap, T(T_AGO_M), (int)(s / 60));
-    } else {
-        snprintf(out, cap, T(T_AGO_H), (int)(s / 3600));
-    }
-}
-
-static void fmt_rssi(int16_t x2, char *out, size_t cap)
-{
-    char n[16];
-    fmt_num(x2 / 2.0, 1, n, sizeof n);
-    snprintf(out, cap, "%s dBm", n);
-}
-
 static const char *mode_name(uint8_t mode)
 {
     return mode == OS_RF_WMBUS_T1 ? "T1" : "C1";
 }
 
 static const int MEDIUM_T[WM_MEDIUM_COUNT] = {
-    T_M_OTHER, T_M_ELECTRICITY, T_M_GAS, T_M_HEAT, T_M_WARM_WATER, T_M_WATER,
-    T_M_HCA, T_M_COOLING, T_M_SMOKE, T_M_CONVERTER, T_M_REPEATER, T_M_SENSOR,
+    T_M_OTHER,
+    T_M_ELECTRICITY,
+    T_M_GAS,
+    T_M_HEAT,
+    T_M_WARM_WATER,
+    T_M_WATER,
+    T_M_HCA,
+    T_M_COOLING,
+    T_M_SMOKE,
+    T_M_CONVERTER,
+    T_M_REPEATER,
+    T_M_SENSOR,
 };
 
 static const uint32_t MEDIUM_C[WM_MEDIUM_COUNT] = {
-    0x7d8896, 0xf5c542, 0xff8a65, 0xff6b4a, 0xff9f43, 0x3fb6e8,
-    0xd4537e, 0x6cc3ff, 0xbbbbbb, 0x9a8cff, 0x9a8cff, 0x31d35a,
+    0x7d8896,
+    0xf5c542,
+    0xff8a65,
+    0xff6b4a,
+    0xff9f43,
+    0x3fb6e8,
+    0xd4537e,
+    0x6cc3ff,
+    0xbbbbbb,
+    0x9a8cff,
+    0x9a8cff,
+    OS_C_GOOD,
 };
 
 static const struct {
     char code[4];
     const char *name;
 } MFCT[] = {
-    {"APA", "Apator"},      {"BMT", "BMETERS"},  {"DME", "Diehl"},     {"EFE", "Engelmann"},
-    {"ELS", "Elster"},      {"HYD", "Hydrometer"}, {"ITW", "Itron"},   {"KAM", "Kamstrup"},
-    {"LUG", "Landis+Gyr"},  {"QDS", "Qundis"},   {"SEN", "Sensus"},    {"SON", "Sontex"},
-    {"TCH", "Techem"},      {"ZRI", "Zenner"},   {"ZRM", "Zenner"},    {"IST", "ista"},
-    {"BHG", "Brunata"},     {"MAD", "Maddalena"}, {"WEH", "Wehrle"},   {"AMT", "Aquametro"},
-    {"APT", "Apator"},      {"BMP", "BMETERS"},  {"BFW", "BFW"},       {"GWF", "GWF"},
-    {"LSE", "Landis & Staefa"}, {"SAP", "Sappel"}, {"SPL", "Sappel"},
+    {"APA", "Apator"},
+    {"BMT", "BMETERS"},
+    {"DME", "Diehl"},
+    {"EFE", "Engelmann"},
+    {"ELS", "Elster"},
+    {"HYD", "Hydrometer"},
+    {"ITW", "Itron"},
+    {"KAM", "Kamstrup"},
+    {"LUG", "Landis+Gyr"},
+    {"QDS", "Qundis"},
+    {"SEN", "Sensus"},
+    {"SON", "Sontex"},
+    {"TCH", "Techem"},
+    {"ZRI", "Zenner"},
+    {"ZRM", "Zenner"},
+    {"IST", "ista"},
+    {"BHG", "Brunata"},
+    {"MAD", "Maddalena"},
+    {"WEH", "Wehrle"},
+    {"AMT", "Aquametro"},
+    {"APT", "Apator"},
+    {"BMP", "BMETERS"},
+    {"BFW", "BFW"},
+    {"GWF", "GWF"},
+    {"LSE", "Landis & Staefa"},
+    {"SAP", "Sappel"},
+    {"SPL", "Sappel"},
 };
 
 static const char *mfct_name(uint16_t m, char code[4])
@@ -317,7 +328,14 @@ static wm_medium_t meter_medium(const meter_t *mt)
     return wm_frame_medium(&mt->f);
 }
 
-typedef enum { ST_READABLE, ST_ENCRYPTED, ST_KEY_OK, ST_BAD_KEY, ST_UNKNOWN, ST_DAMAGED } state_t;
+typedef enum {
+    ST_READABLE,
+    ST_ENCRYPTED,
+    ST_KEY_OK,
+    ST_BAD_KEY,
+    ST_UNKNOWN,
+    ST_DAMAGED
+} state_t;
 
 static state_t meter_state(const meter_t *mt)
 {
@@ -327,16 +345,23 @@ static state_t meter_state(const meter_t *mt)
     }
     switch (f->sec) {
     case WM_ENCRYPTED:
-    case WM_UNSUPPORTED: return ST_ENCRYPTED;
-    case WM_BAD_KEY: return ST_BAD_KEY;
-    case WM_DECRYPTED: return ST_KEY_OK;
+    case WM_UNSUPPORTED:
+        return ST_ENCRYPTED;
+    case WM_BAD_KEY:
+        return ST_BAD_KEY;
+    case WM_DECRYPTED:
+        return ST_KEY_OK;
     case WM_PLAIN:
-    default: return (f->tch.model != WM_TCH_NONE || f->layout != WM_L_NONE || f->records || f->status[0]) ? ST_READABLE : ST_UNKNOWN;
+    default:
+        return (f->tch.model != WM_TCH_NONE || f->layout != WM_L_NONE || f->records || f->status[0])
+                   ? ST_READABLE
+                   : ST_UNKNOWN;
     }
 }
 
-static const int STATE_T[] = {T_ST_READABLE, T_ST_ENCRYPTED, T_ST_KEY_OK, T_ST_BAD_KEY, T_ST_UNKNOWN, T_ST_DAMAGED};
-static const uint32_t STATE_C[] = {C_GOOD, C_WARN, C_GOOD, C_BAD, C_DIM, C_WARN};
+static const int STATE_T[] = {
+    T_ST_READABLE, T_ST_ENCRYPTED, T_ST_KEY_OK, T_ST_BAD_KEY, T_ST_UNKNOWN, T_ST_DAMAGED};
+static const uint32_t STATE_C[] = {OS_C_GOOD, OS_C_WARN, OS_C_GOOD, OS_C_BAD, OS_C_DIM, OS_C_WARN};
 
 /* ------------------------------------------------------------------ radio */
 
@@ -547,7 +572,8 @@ static void heard(const os_rf_rec_t *rec, const uint8_t *raw, size_t len)
         mt->f.m = mt->m;
         memcpy(mt->f.a, mt->a, sizeof mt->a);
     }
-    s_dirty = s_dirty || (created && s_meter_count == 1) || s_tab == TAB_FRAMES || s_detail == (int)(mt - s_meters);
+    s_dirty =
+        s_dirty || (created && s_meter_count == 1) || s_tab == TAB_FRAMES || s_detail == (int)(mt - s_meters);
 }
 
 static void radio_tick(void)
@@ -642,7 +668,7 @@ static lv_obj_t *flex(lv_obj_t *parent, lv_flex_flow_t flow, int gap)
 
 static lv_obj_t *card(lv_obj_t *parent)
 {
-    lv_obj_t *c = box(parent, C_CARD, 16);
+    lv_obj_t *c = box(parent, OS_C_CARD, 16);
     lv_obj_set_clickable(c, false);
     lv_obj_set_width(c, lv_pct(100));
     lv_obj_set_height(c, LV_SIZE_CONTENT);
@@ -654,43 +680,29 @@ static lv_obj_t *card(lv_obj_t *parent)
 
 static void group(lv_obj_t *parent, const char *s)
 {
-    lv_obj_t *l = text(parent, s, &aether_font_20, C_DIM);
+    lv_obj_t *l = text(parent, s, &aether_font_20, OS_C_DIM);
     lv_obj_set_style_pad_top(l, 16, LV_PART_MAIN);
 }
 
 typedef enum {
-    A_TAB, A_METER, A_LRMODE, A_ALSO, A_RELOAD, A_FILTER, A_ORDER, A_MEDIUM, A_SHOW, A_SORT, A_CLEAR
+    A_TAB,
+    A_METER,
+    A_LRMODE,
+    A_ALSO,
+    A_RELOAD,
+    A_FILTER,
+    A_ORDER,
+    A_CLEAR
 } action_t;
 
 #define ACT(a, v) ((void *)(uintptr_t)(((uintptr_t)(a) << 16) | (uintptr_t)(v)))
 
 static void act_cb(lv_event_t *e);
+static void request_render(void);
 
 static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bool active)
 {
-    lv_obj_t *c = lv_button_create(parent);
-    lv_obj_set_style_bg_color(c, lv_color_hex(active ? C_ACCENT : C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(c, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(c, OS_CHIP_H / 2, LV_PART_MAIN);
-    lv_obj_set_style_min_height(c, OS_CHIP_H, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(c, 24, LV_PART_MAIN);
-    lv_obj_set_ext_click_area(c, OS_CHIP_EXT);
-    lv_obj_add_event_cb(c, act_cb, LV_EVENT_CLICKED, ACT(a, v));
-    lv_obj_center(text(c, label, &aether_font_26, active ? C_DARK : C_TEXT));
-    return c;
-}
-
-static void chip_paint(lv_obj_t *c, bool active)
-{
-    lv_obj_set_style_bg_color(c, lv_color_hex(active ? C_ACCENT : C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_text_color(lv_obj_get_child(c, 0), lv_color_hex(active ? C_DARK : C_TEXT), LV_PART_MAIN);
-}
-
-static lv_obj_t *chips(lv_obj_t *parent)
-{
-    lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW_WRAP, OS_CHIP_GAP);
-    lv_obj_set_style_pad_ver(r, OS_CHIP_EXT, LV_PART_MAIN);
-    return r;
+    return os_chip(parent, label, active, C_ACCENT, act_cb, ACT(a, v));
 }
 
 /* A label and its value, side by side. */
@@ -698,8 +710,8 @@ static void pair(lv_obj_t *parent, const char *k, const char *v)
 {
     lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW, 16);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    text(r, k, &aether_font_20, C_DIM);
-    lv_obj_t *l = text(r, v, &aether_font_26, C_TEXT);
+    text(r, k, &aether_font_20, OS_C_DIM);
+    lv_obj_t *l = text(r, v, &aether_font_26, OS_C_TEXT);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_set_flex_grow(l, 1);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
@@ -711,10 +723,10 @@ static void reading(lv_obj_t *parent, const char *k, const char *v)
 {
     lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW, 16);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *name = text(r, k, &aether_font_20, C_DIM);
+    lv_obj_t *name = text(r, k, &aether_font_20, OS_C_DIM);
     lv_obj_set_flex_grow(name, 1);
     lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
-    text(r, v, &aether_font_26, C_TEXT);
+    text(r, v, &aether_font_26, OS_C_TEXT);
 }
 
 static lv_obj_t *scroller(lv_obj_t *parent)
@@ -739,9 +751,12 @@ static bool passes_show(const meter_t *mt, show_t show)
 {
     const state_t st = meter_state(mt);
     switch (show) {
-    case SHOW_READ: return st == ST_READABLE || st == ST_KEY_OK;
-    case SHOW_LOCKED: return st == ST_ENCRYPTED || st == ST_BAD_KEY;
-    default: return true;
+    case SHOW_READ:
+        return st == ST_READABLE || st == ST_KEY_OK;
+    case SHOW_LOCKED:
+        return st == ST_ENCRYPTED || st == ST_BAD_KEY;
+    default:
+        return true;
     }
 }
 
@@ -881,7 +896,7 @@ static void row_sub_text(const meter_t *mt, char *out, size_t cap)
     char ids[48];
     char ago[24];
     meter_ids(mt, ids, sizeof ids);
-    fmt_ago(mt->last_us, ago, sizeof ago);
+    os_fmt_ago(ago, sizeof ago, (esp_timer_get_time() - mt->last_us) / 1000000);
     snprintf(out, cap, "%s · %s · %s", ids, mode_name(mt->mode), ago);
 }
 
@@ -897,7 +912,7 @@ static void set_text(lv_obj_t *l, const char *s)
 static void row_create(row_t *r, int slot)
 {
     lv_obj_t *row = lv_button_create(s_list);
-    lv_obj_set_style_bg_color(row, lv_color_hex(C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
     lv_obj_set_width(row, lv_pct(100));
@@ -919,18 +934,18 @@ static void row_create(row_t *r, int slot)
     lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
     lv_obj_set_width(mid, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(mid, 1);
-    r->title = text(mid, "", &aether_font_26, C_TEXT);
+    r->title = text(mid, "", &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(r->title, lv_pct(100));
     lv_label_set_long_mode(r->title, LV_LABEL_LONG_DOT);
-    r->sub = text(mid, "", &aether_font_20, C_DIM);
+    r->sub = text(mid, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_width(r->sub, lv_pct(100));
     lv_label_set_long_mode(r->sub, LV_LABEL_LONG_WRAP);
 
     lv_obj_t *right = flex(row, LV_FLEX_FLOW_COLUMN, 4);
     lv_obj_set_width(right, LV_SIZE_CONTENT);
     lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    r->rssi = text(right, "", &aether_font_26, C_TEXT);
-    r->state = text(right, "", &aether_font_20, C_DIM);
+    r->signal = os_signal_create(right);
+    r->state = text(right, "", &aether_font_20, OS_C_DIM);
     r->row = row;
     r->meter = -1;
     r->drawn = -1;
@@ -955,9 +970,7 @@ static void row_fill(row_t *r, int meter)
     }
     row_sub_text(mt, s, sizeof s);
     set_text(r->sub, s);
-    fmt_num(mt->rssi_x2 / 2.0, 0, s, sizeof s);
-    snprintf(s + strlen(s), sizeof s - strlen(s), " dBm");
-    set_text(r->rssi, s);
+    os_signal_set(r->signal, OS_SIGNAL_FSK, mt->rssi_x2 / 2.0f);
     const state_t st = meter_state(mt);
     if ((int)st != r->drawn) {
         r->drawn = (int)st;
@@ -982,42 +995,29 @@ static void list_fill(void)
 
 static int kind_name(void)
 {
-    static const int SHOW_T[SHOW_COUNT] = {T_FILTER, T_F_READ, T_F_LOCKED};
+    static const int SHOW_T[SHOW_COUNT] = {T_F_ALL, T_F_READ, T_F_LOCKED};
     return s_medium >= 0 ? MEDIUM_T[s_medium] : SHOW_T[s_show];
 }
 
 /* The filter and the order in force, each on the chip that changes it. */
 static void list_chips(lv_obj_t *r)
 {
-    static const int SHORT_T[SORT_COUNT] = {T_SORT, T_S_SIGNAL, T_S_RECENT, T_S_KIND, T_S_NUMBER};
+    static const int SORT_T[SORT_COUNT] = {T_BY_FIRST, T_BY_SIGNAL, T_BY_RECENT, T_BY_KIND, T_BY_NUMBER};
     char s[96];
-    if (s_medium >= 0 && s_show != SHOW_ALL) {
-        snprintf(s, sizeof s, "%s +1", T(kind_name()));
-    } else {
-        snprintf(s, sizeof s, "%s", T(kind_name()));
-    }
-    lv_obj_set_style_pad_hor(chip(r, s, A_FILTER, 0, filtering()), 16, LV_PART_MAIN);
-    if (s_sort == SORT_FIRST) {
-        snprintf(s, sizeof s, "%s", T(T_SORT));
-    } else {
-        snprintf(s, sizeof s, T(T_SORTED), T(SHORT_T[s_sort]));
-    }
-    lv_obj_set_style_pad_hor(chip(r, s, A_ORDER, 0, s_sort != SORT_FIRST), 16, LV_PART_MAIN);
+    snprintf(s, sizeof s, "%s%s", T(kind_name()), s_medium >= 0 && s_show != SHOW_ALL ? " +1" : "");
+    os_chip_filter(r, filtering() ? s : NULL, C_ACCENT, act_cb, ACT(A_FILTER, 0));
+    os_chip_sort(r, s_sort == SORT_FIRST ? NULL : T(SORT_T[s_sort]), C_ACCENT, act_cb, ACT(A_ORDER, 0));
 }
 
 static void build_meters(lv_obj_t *page)
 {
     lv_obj_t *list = scroller(page);
     if (s_meter_count == 0) {
-        lv_obj_t *c = card(list);
-        text(c, T(T_LISTENING), &aether_font_26, C_TEXT);
-        wrap_text(c, T(T_LISTENING_SUB), &aether_font_20, C_DIM);
+        os_empty(list, T(T_LISTENING), T(T_LISTENING_SUB));
         return;
     }
     if (s_shown == 0) {
-        lv_obj_t *c = card(list);
-        wrap_text(c, T(T_F_NONE), &aether_font_26, C_TEXT);
-        chip(chips(c), T(T_F_CLEAR), A_CLEAR, 0, false);
+        os_chip_filter_clear(os_empty(list, T(T_F_NONE), NULL), C_ACCENT, act_cb, ACT(A_CLEAR, 0));
         return;
     }
     s_list = list;
@@ -1031,31 +1031,18 @@ static void build_meters(lv_obj_t *page)
     s_return_to = -1;
 }
 
-static void sheet_gone(lv_event_t *e)
-{
-    (void)e;
-    s_sheet = NULL;
-}
+/* The kinds the filter offers, by their place in it; -1 is all of them. */
+static int8_t s_medium_at[WM_MEDIUM_COUNT + 1];
 
-static lv_obj_t *sheet_open(int heading)
+static void filter_cb(int group, int index, void *user_data)
 {
-    lv_obj_t *c = os_modal_open(OS_MODAL_SHEET);
-    s_sheet = c; /* after the open: it closes the one before */
-    lv_obj_add_event_cb(c, sheet_gone, LV_EVENT_DELETE, NULL);
-    text(c, T(heading), &aether_font_26, C_TEXT);
-    return c;
-}
-
-static void filter_paint(void)
-{
-    for (int i = 0; i <= WM_MEDIUM_COUNT; i++) {
-        if (s_medium_chip[i]) {
-            chip_paint(s_medium_chip[i], s_medium == i - 1);
-        }
+    (void)user_data;
+    if (group == 0) {
+        s_medium = s_medium_at[index];
+    } else {
+        s_show = (show_t)index;
     }
-    for (int i = 0; i < SHOW_COUNT; i++) {
-        chip_paint(s_show_chip[i], (int)s_show == i);
-    }
+    request_render();
 }
 
 /* What there is to choose from: the kinds heard so far, each with how many. */
@@ -1069,35 +1056,45 @@ static void filter_open(void)
             by_show[k] += passes_show(&s_meters[i], (show_t)k);
         }
     }
-    lv_obj_t *c = sheet_open(T_FILTER);
-    char s[96];
-    group(c, T(T_F_KIND));
-    lv_obj_t *r = chips(c);
-    snprintf(s, sizeof s, "%s · %d", T(T_F_ALL), s_meter_count);
-    s_medium_chip[0] = chip(r, s, A_MEDIUM, 0, s_medium < 0);
+    const char *kind[WM_MEDIUM_COUNT + 1] = {T(T_F_ALL)};
+    int by_kind[WM_MEDIUM_COUNT + 1] = {s_meter_count};
+    int kinds = 1;
+    int chosen = 0;
+    s_medium_at[0] = -1;
     for (int i = 0; i < WM_MEDIUM_COUNT; i++) {
-        s_medium_chip[i + 1] = NULL;
         if (count[i] || s_medium == i) {
-            snprintf(s, sizeof s, "%s · %d", T(MEDIUM_T[i]), count[i]);
-            s_medium_chip[i + 1] = chip(r, s, A_MEDIUM, i + 1, s_medium == i);
+            chosen = s_medium == i ? kinds : chosen;
+            kind[kinds] = T(MEDIUM_T[i]);
+            by_kind[kinds] = count[i];
+            s_medium_at[kinds++] = (int8_t)i;
         }
     }
-    group(c, T(T_F_STATE));
-    r = chips(c);
-    static const int SHOW_T[SHOW_COUNT] = {T_F_ALL, T_F_READ, T_F_LOCKED};
-    for (int i = 0; i < SHOW_COUNT; i++) {
-        snprintf(s, sizeof s, "%s · %d", T(SHOW_T[i]), by_show[i]);
-        s_show_chip[i] = chip(r, s, A_SHOW, i, (int)s_show == i);
-    }
+    const char *show[SHOW_COUNT] = {T(T_F_ALL), T(T_F_READ), T(T_F_LOCKED)};
+    const os_choice_group_t g[] = {
+        {.heading = T(T_F_KIND), .names = kind, .counts = by_kind, .count = kinds, .chosen = chosen},
+        {.heading = T(T_F_STATE),
+            .names = show,
+            .counts = by_show,
+            .count = SHOW_COUNT,
+            .chosen = (int)s_show}};
+    os_choice_open(OS_CHOICE_FILTER, g, 2, C_ACCENT, NULL, filter_cb, NULL);
+}
+
+static void sort_picked(int group, int index, void *user_data)
+{
+    (void)group;
+    (void)user_data;
+    s_sort = (sort_t)index;
+    settings_save();
+    request_render();
 }
 
 static void sort_open(void)
 {
-    static const int SORT_T[SORT_COUNT] = {T_BY_FIRST, T_BY_SIGNAL, T_BY_RECENT, T_BY_KIND, T_BY_NUMBER};
-    lv_obj_t *r = chips(sheet_open(T_SORT));
-    for (int i = 0; i < SORT_COUNT; i++) {
-        chip(r, T(SORT_T[i]), A_SORT, i, (int)s_sort == i);
-    }
+    const char *names[SORT_COUNT] = {
+        T(T_BY_FIRST), T(T_BY_SIGNAL), T(T_BY_RECENT), T(T_BY_KIND), T(T_BY_NUMBER)};
+    const os_choice_group_t g = {.names = names, .count = SORT_COUNT, .chosen = (int)s_sort};
+    os_choice_open(OS_CHOICE_SORT, &g, 1, C_ACCENT, NULL, sort_picked, NULL);
 }
 
 static void hex_text(const uint8_t *b, size_t n, size_t max, char *out, size_t cap)
@@ -1115,9 +1112,7 @@ static void build_frames(lv_obj_t *page)
 {
     lv_obj_t *list = scroller(page);
     if (s_heard_count == 0) {
-        lv_obj_t *c = card(list);
-        text(c, T(T_LISTENING), &aether_font_26, C_TEXT);
-        wrap_text(c, T(T_FRAMES_SUB), &aether_font_20, C_DIM);
+        os_empty(list, T(T_LISTENING), T(T_FRAMES_SUB));
         return;
     }
     for (int k = 0; k < s_heard_count; k++) {
@@ -1131,19 +1126,19 @@ static void build_frames(lv_obj_t *page)
         char line[128];
         wm_mfct((uint16_t)(h->raw[1] | (h->raw[2] << 8)), code);
         wm_id_text(h->raw + 3, id);
-        fmt_rssi(h->rssi_x2, rssi, sizeof rssi);
+        os_fmt_dbm(rssi, sizeof rssi, h->rssi_x2 / 2.0);
         snprintf(line, sizeof line, "%s · %s %s · %u B · %s", mode_name(h->mode), code, id, h->len, rssi);
-        text(c, line, &aether_font_26, C_TEXT);
-        fmt_ago(h->t_us, ago, sizeof ago);
+        text(c, line, &aether_font_26, OS_C_TEXT);
+        os_fmt_ago(ago, sizeof ago, (esp_timer_get_time() - h->t_us) / 1000000);
         if (h->crc_bad) {
             snprintf(line, sizeof line, "%s · %s", ago, T(T_CRC_BAD_BLOCKS));
         } else {
             snprintf(line, sizeof line, "%s · %s", ago, T(T_CRC_OK));
         }
-        text(c, line, &aether_font_20, h->crc_bad ? C_WARN : C_DIM);
+        text(c, line, &aether_font_20, h->crc_bad ? OS_C_WARN : OS_C_DIM);
         char hx[160];
         hex_text(h->raw, h->len, 40, hx, sizeof hx);
-        wrap_text(c, hx, &aether_font_20, C_DIM);
+        wrap_text(c, hx, &aether_font_20, OS_C_DIM);
     }
 }
 
@@ -1152,12 +1147,12 @@ static void lr_options(lv_obj_t *c, const os_rf_info_t *lora, bool alone)
     char s[96];
     if (alone) {
         snprintf(s, sizeof s, T(T_LR_LISTENS), lora->name);
-        text(c, s, &aether_font_26, C_TEXT);
-        wrap_text(c, T(T_PAUSES_MESH), &aether_font_20, C_DIM);
+        text(c, s, &aether_font_26, OS_C_TEXT);
+        wrap_text(c, T(T_PAUSES_MESH), &aether_font_20, OS_C_DIM);
     }
     snprintf(s, sizeof s, T(T_LR_ONE_MODE), lora->name);
-    wrap_text(c, s, &aether_font_20, C_DIM);
-    lv_obj_t *r = chips(c);
+    wrap_text(c, s, &aether_font_20, OS_C_DIM);
+    lv_obj_t *r = os_chips(c);
     chip(r, "C1", A_LRMODE, LR_C1, s_lr_mode == LR_C1);
     chip(r, "T1", A_LRMODE, LR_T1, s_lr_mode == LR_T1);
     chip(r, T(T_ALTERNATE), A_LRMODE, LR_ALT, s_lr_mode == LR_ALT);
@@ -1174,8 +1169,8 @@ static void build_keys(lv_obj_t *page)
     group(list, T(T_LISTEN));
     lv_obj_t *c = card(list);
     if (cc) {
-        text(c, T(T_CC_LISTENS), &aether_font_26, C_TEXT);
-        wrap_text(c, T(T_CC_LISTENS_SUB), &aether_font_20, C_DIM);
+        text(c, T(T_CC_LISTENS), &aether_font_26, OS_C_TEXT);
+        wrap_text(c, T(T_CC_LISTENS_SUB), &aether_font_20, OS_C_DIM);
         if (has_lora) {
             lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 16);
             lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1185,8 +1180,8 @@ static void build_keys(lv_obj_t *page)
             lv_obj_set_flex_grow(col, 1);
             char s[96];
             snprintf(s, sizeof s, T(T_ALSO_LORA), lora.name);
-            wrap_text(col, s, &aether_font_26, C_TEXT);
-            wrap_text(col, T(T_ALSO_LORA_SUB), &aether_font_20, C_DIM);
+            wrap_text(col, s, &aether_font_26, OS_C_TEXT);
+            wrap_text(col, T(T_ALSO_LORA_SUB), &aether_font_20, OS_C_DIM);
             lv_obj_t *sw = lv_switch_create(r);
             lv_obj_set_size(sw, 96, 52);
             lv_obj_set_ext_click_area(sw, 24);
@@ -1203,14 +1198,14 @@ static void build_keys(lv_obj_t *page)
     } else if (has_lora) {
         char s[96];
         snprintf(s, sizeof s, T(T_SX_LISTENS), lora.name);
-        text(c, s, &aether_font_26, C_TEXT);
-        wrap_text(c, T(T_PAUSES_MESH), &aether_font_20, C_DIM);
+        text(c, s, &aether_font_26, OS_C_TEXT);
+        wrap_text(c, T(T_PAUSES_MESH), &aether_font_20, OS_C_DIM);
     }
 
     group(list, T(T_KEYS_GROUP));
     lv_obj_t *k = card(list);
     if (s_key_count == 0) {
-        text(k, T(T_NO_KEYS), &aether_font_26, C_TEXT);
+        text(k, T(T_NO_KEYS), &aether_font_26, OS_C_TEXT);
     }
     for (int i = 0; i < s_key_count; i++) {
         char id[9];
@@ -1219,8 +1214,8 @@ static void build_keys(lv_obj_t *page)
         wm_id_text(a, id);
         pair(k, id, s_keys[i].label[0] ? s_keys[i].label : T(T_KEY_AES));
     }
-    wrap_text(k, T(T_KEYS_HOW), &aether_font_20, C_DIM);
-    lv_obj_t *r = chips(k);
+    wrap_text(k, T(T_KEYS_HOW), &aether_font_20, OS_C_DIM);
+    lv_obj_t *r = os_chips(k);
     chip(r, T(T_RELOAD), A_RELOAD, 0, false);
 }
 
@@ -1269,7 +1264,8 @@ static const struct {
 
 static void date_text(uint32_t d, char *out, size_t cap)
 {
-    snprintf(out, cap, "%04u-%02u-%02u", (unsigned)(d / 10000), (unsigned)(d / 100 % 100), (unsigned)(d % 100));
+    snprintf(
+        out, cap, "%04u-%02u-%02u", (unsigned)(d / 10000), (unsigned)(d / 100 % 100), (unsigned)(d % 100));
 }
 
 static void record_value(const wm_record_t *r, char *out, size_t cap)
@@ -1284,7 +1280,7 @@ static void record_value(const wm_record_t *r, char *out, size_t cap)
         }
         return;
     }
-    fmt_num(r->value / QUANTITY[r->q].div, QUANTITY[r->q].dec, n, sizeof n);
+    os_fmt_num(n, sizeof n, r->value / QUANTITY[r->q].div, 0, QUANTITY[r->q].dec);
     if (r->q == WM_Q_YEARS) {
         snprintf(out, cap, T(T_YEARS), n);
     } else if (r->q == WM_Q_DAYS) {
@@ -1307,7 +1303,8 @@ static int quantity_text(const wm_record_t *r, wm_medium_t medium)
             return T_ROOM;
         }
     }
-    const bool heating = medium == WM_MEDIUM_HEAT || medium == WM_MEDIUM_WARM_WATER || medium == WM_MEDIUM_COOLING;
+    const bool heating =
+        medium == WM_MEDIUM_HEAT || medium == WM_MEDIUM_WARM_WATER || medium == WM_MEDIUM_COOLING;
     return r->q == WM_Q_FLOW_TEMP && !heating ? T_Q_TEMP : QUANTITY[r->q].name;
 }
 
@@ -1316,13 +1313,27 @@ static int quantity_text(const wm_record_t *r, wm_medium_t medium)
 static bool tag_text(const wm_record_t *r, char *out, size_t cap)
 {
     switch (r->tag) {
-    case WM_TAG_LEAK: snprintf(out, cap, "%s", T(T_TAG_LEAK)); return true;
-    case WM_TAG_TAMPER: snprintf(out, cap, "%s", T(T_TAG_TAMPER)); return true;
-    case WM_TAG_SEASON: snprintf(out, cap, "%s", T(T_TAG_SEASON)); return true;
-    case WM_TAG_BATTERY: snprintf(out, cap, "%s", T(T_TAG_BATTERY)); return true;
-    case WM_TAG_TX_PERIOD: snprintf(out, cap, "%s", T(T_TAG_TX_PERIOD)); return true;
-    case WM_TAG_OPERATING: snprintf(out, cap, "%s", T(T_TAG_OPERATING)); return true;
-    case WM_TAG_TOTAL: snprintf(out, cap, "%s", T(T_TOTAL)); return true;
+    case WM_TAG_LEAK:
+        snprintf(out, cap, "%s", T(T_TAG_LEAK));
+        return true;
+    case WM_TAG_TAMPER:
+        snprintf(out, cap, "%s", T(T_TAG_TAMPER));
+        return true;
+    case WM_TAG_SEASON:
+        snprintf(out, cap, "%s", T(T_TAG_SEASON));
+        return true;
+    case WM_TAG_BATTERY:
+        snprintf(out, cap, "%s", T(T_TAG_BATTERY));
+        return true;
+    case WM_TAG_TX_PERIOD:
+        snprintf(out, cap, "%s", T(T_TAG_TX_PERIOD));
+        return true;
+    case WM_TAG_OPERATING:
+        snprintf(out, cap, "%s", T(T_TAG_OPERATING));
+        return true;
+    case WM_TAG_TOTAL:
+        snprintf(out, cap, "%s", T(T_TOTAL));
+        return true;
     case WM_TAG_TARGET:
         if (is_date(r)) {
             snprintf(out, cap, "%s", T(T_PERIOD_END));
@@ -1337,16 +1348,36 @@ static bool tag_text(const wm_record_t *r, char *out, size_t cap)
             snprintf(out, cap, "%s", T(r->n ? T_TAG_MONTH_AGO : T_TAG_MONTH_NOW));
         }
         return false;
-    case WM_TAG_YEARS_AGO: snprintf(out, cap, T(T_TAG_YEARS_AGO), (unsigned)r->n); return false;
-    case WM_TAG_MONTH: snprintf(out, cap, T(T_TAG_MONTH), (unsigned)r->n); return false;
-    case WM_TAG_BACKFLOW: snprintf(out, cap, "%s", T(T_TAG_BACKFLOW)); return false;
-    case WM_TAG_ON: snprintf(out, cap, "%s", T(T_TAG_ON)); return true;
-    case WM_TAG_ALARM: snprintf(out, cap, "%s", T(is_date(r) ? T_TAG_LAST_ALARM : T_TAG_ALARMS)); return true;
-    case WM_TAG_REMOVED: snprintf(out, cap, "%s", T(is_date(r) ? T_TAG_LAST_REMOVAL : T_TAG_REMOVALS)); return true;
-    case WM_TAG_TEST: snprintf(out, cap, "%s", T(is_date(r) ? T_TAG_LAST_TEST : T_TAG_TESTS)); return true;
-    case WM_TAG_PERIOD: snprintf(out, cap, "%s", T(T_TAG_PERIOD)); return false;
-    case WM_TAG_INPUT: snprintf(out, cap, T(T_TAG_INPUT), (unsigned)r->n); return false;
-    default: out[0] = '\0'; return false;
+    case WM_TAG_YEARS_AGO:
+        snprintf(out, cap, T(T_TAG_YEARS_AGO), (unsigned)r->n);
+        return false;
+    case WM_TAG_MONTH:
+        snprintf(out, cap, T(T_TAG_MONTH), (unsigned)r->n);
+        return false;
+    case WM_TAG_BACKFLOW:
+        snprintf(out, cap, "%s", T(T_TAG_BACKFLOW));
+        return false;
+    case WM_TAG_ON:
+        snprintf(out, cap, "%s", T(T_TAG_ON));
+        return true;
+    case WM_TAG_ALARM:
+        snprintf(out, cap, "%s", T(is_date(r) ? T_TAG_LAST_ALARM : T_TAG_ALARMS));
+        return true;
+    case WM_TAG_REMOVED:
+        snprintf(out, cap, "%s", T(is_date(r) ? T_TAG_LAST_REMOVAL : T_TAG_REMOVALS));
+        return true;
+    case WM_TAG_TEST:
+        snprintf(out, cap, "%s", T(is_date(r) ? T_TAG_LAST_TEST : T_TAG_TESTS));
+        return true;
+    case WM_TAG_PERIOD:
+        snprintf(out, cap, "%s", T(T_TAG_PERIOD));
+        return false;
+    case WM_TAG_INPUT:
+        snprintf(out, cap, T(T_TAG_INPUT), (unsigned)r->n);
+        return false;
+    default:
+        out[0] = '\0';
+        return false;
     }
 }
 
@@ -1459,14 +1490,14 @@ static void flags_line(lv_obj_t *c, const char *status)
         pair(c, T(T_FLAGS), T(T_FLAGS_OK));
         return;
     }
-    text(c, T(T_FLAGS), &aether_font_20, C_DIM);
+    text(c, T(T_FLAGS), &aether_font_20, OS_C_DIM);
     char s[WM_STATUS_MAX];
     size_t i = 0;
     for (; status[i] && i + 1 < sizeof s; i++) {
         s[i] = status[i] == ' ' ? '\n' : status[i]; /* one flag a line */
     }
     s[i] = '\0';
-    wrap_text(c, s, &aether_font_20, C_WARN);
+    wrap_text(c, s, &aether_font_20, OS_C_WARN);
 }
 
 /* A Techem layout's readings: this period large, then what else it sends. */
@@ -1483,30 +1514,30 @@ static void techem_card(lv_obj_t *c, const wm_tch_t *t)
     char n[32];
     if (t->model == WM_TCH_TSD2) {
         if (t->status == 0x00) {
-            text(c, T(T_SMOKE_OK), &aether_font_32, C_GOOD);
+            text(c, T(T_SMOKE_OK), &aether_font_32, OS_C_GOOD);
         } else if (t->status == 0x01) {
-            text(c, T(T_SMOKE_ALARM), &aether_font_32, C_BAD);
+            text(c, T(T_SMOKE_ALARM), &aether_font_32, OS_C_BAD);
         } else if (t->status == 0x80) {
-            text(c, T(T_SMOKE_DEFECT), &aether_font_32, C_WARN);
+            text(c, T(T_SMOKE_DEFECT), &aether_font_32, OS_C_WARN);
         } else {
             snprintf(s, sizeof s, T(T_SMOKE_STATUS), (unsigned)t->status);
-            text(c, s, &aether_font_32, C_WARN);
+            text(c, s, &aether_font_32, OS_C_WARN);
         }
     } else {
         const double big = t->has_periods ? t->current : t->total;
-        text(c, T(t->has_periods ? T_THIS_PERIOD : T_TOTAL), &aether_font_20, C_DIM);
+        text(c, T(t->has_periods ? T_THIS_PERIOD : T_TOTAL), &aether_font_20, OS_C_DIM);
         lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 12);
         lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-        fmt_num(big, dec, n, sizeof n);
-        text(r, n, &aether_display_48, C_TEXT);
-        text(r, unit, &aether_font_26, C_DIM);
+        os_fmt_num(n, sizeof n, big, 0, dec);
+        text(r, n, &aether_display_48, OS_C_TEXT);
+        text(r, unit, &aether_font_26, OS_C_DIM);
     }
     if (t->has_periods) {
-        fmt_num(t->previous, dec, n, sizeof n);
+        os_fmt_num(n, sizeof n, t->previous, 0, dec);
         snprintf(s, sizeof s, "%s %s", n, unit);
         pair(c, T(T_LAST_PERIOD), s);
         if (t->has_total) {
-            fmt_num(t->total, dec, n, sizeof n);
+            os_fmt_num(n, sizeof n, t->total, 0, dec);
             snprintf(s, sizeof s, "%s %s", n, unit);
             pair(c, T(T_TOTAL), s);
         }
@@ -1515,16 +1546,16 @@ static void techem_card(lv_obj_t *c, const wm_tch_t *t)
     const int labels[2] = {T_PERIOD_END, T_VALUE_DATE};
     for (int i = 0; i < 2; i++) {
         if (dates[i]) {
-            snprintf(s, sizeof s, "%04u-%02u-%02u", (unsigned)(dates[i] / 10000), (unsigned)(dates[i] / 100 % 100),
-                (unsigned)(dates[i] % 100));
+            snprintf(s, sizeof s, "%04u-%02u-%02u", (unsigned)(dates[i] / 10000),
+                (unsigned)(dates[i] / 100 % 100), (unsigned)(dates[i] % 100));
             pair(c, T(labels[i]), s);
         }
     }
     if (t->has_temps) {
-        fmt_num(t->t_room, 2, n, sizeof n);
+        os_fmt_num(n, sizeof n, t->t_room, 0, 2);
         snprintf(s, sizeof s, "%s °C", n);
         pair(c, T(T_ROOM), s);
-        fmt_num(t->t_radiator, 2, n, sizeof n);
+        os_fmt_num(n, sizeof n, t->t_radiator, 0, 2);
         snprintf(s, sizeof s, "%s °C", n);
         pair(c, T(T_RADIATOR), s);
     }
@@ -1537,11 +1568,12 @@ static void detail_reading(lv_obj_t *c, const meter_t *mt)
     const state_t st = meter_state(mt);
     const wm_medium_t medium = meter_medium(mt);
     if (st == ST_DAMAGED) {
-        text(c, T(T_DAMAGED), &aether_font_26, C_WARN);
-        wrap_text(c, T(T_DAMAGED_SUB), &aether_font_20, C_DIM);
+        text(c, T(T_DAMAGED), &aether_font_26, OS_C_WARN);
+        wrap_text(c, T(T_DAMAGED_SUB), &aether_font_20, OS_C_DIM);
     } else if (f->tch.model != WM_TCH_NONE) {
         techem_card(c, &f->tch);
-    } else if ((f->records > 0 || f->layout != WM_L_NONE || f->status[0]) && (st == ST_READABLE || st == ST_KEY_OK)) {
+    } else if ((f->records > 0 || f->layout != WM_L_NONE || f->status[0]) &&
+               (st == ST_READABLE || st == ST_KEY_OK)) {
         for (int i = 0; i < f->records; i++) {
             if (is_date(&f->rec[i]) && date_told(f, &f->rec[i])) {
                 continue;
@@ -1557,23 +1589,23 @@ static void detail_reading(lv_obj_t *c, const meter_t *mt)
         }
     } else if (st == ST_ENCRYPTED) {
         if (f->sec == WM_UNSUPPORTED || (f->sec_mode != 5 && f->sec_mode != 7)) {
-            text(c, T(T_ENCRYPTED_OTHER), &aether_font_26, C_WARN);
+            text(c, T(T_ENCRYPTED_OTHER), &aether_font_26, OS_C_WARN);
         } else {
             char s[160];
             snprintf(s, sizeof s, T(T_ENCRYPTED_MODE), (int)f->sec_mode);
-            text(c, s, &aether_font_26, C_WARN);
+            text(c, s, &aether_font_26, OS_C_WARN);
         }
-        wrap_text(c, T(T_ENCRYPTED_SUB), &aether_font_20, C_DIM);
+        wrap_text(c, T(T_ENCRYPTED_SUB), &aether_font_20, OS_C_DIM);
     } else if (st == ST_BAD_KEY) {
-        text(c, T(T_BAD_KEY), &aether_font_26, C_BAD);
-        wrap_text(c, T(T_BAD_KEY_SUB), &aether_font_20, C_DIM);
+        text(c, T(T_BAD_KEY), &aether_font_26, OS_C_BAD);
+        wrap_text(c, T(T_BAD_KEY_SUB), &aether_font_20, OS_C_DIM);
     } else if (f->compact_unread) {
-        text(c, T(T_COMPACT), &aether_font_26, C_TEXT);
-        wrap_text(c, T(T_COMPACT_SUB), &aether_font_20, C_DIM);
+        text(c, T(T_COMPACT), &aether_font_26, OS_C_TEXT);
+        wrap_text(c, T(T_COMPACT_SUB), &aether_font_20, OS_C_DIM);
     } else {
         /* Plain or opened, and in a layout of the manufacturer's own. */
-        text(c, T(T_UNKNOWN), &aether_font_26, C_TEXT);
-        wrap_text(c, T(T_UNKNOWN_SUB), &aether_font_20, C_DIM);
+        text(c, T(T_UNKNOWN), &aether_font_26, OS_C_TEXT);
+        wrap_text(c, T(T_UNKNOWN_SUB), &aether_font_20, OS_C_DIM);
     }
 }
 
@@ -1605,17 +1637,17 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
     char code[4];
 
     meter_title(mt, s, sizeof s);
-    wrap_text(list, s, &aether_font_32, C_TEXT);
+    wrap_text(list, s, &aether_font_32, OS_C_TEXT);
     wm_id_text(a, id);
     wm_mfct(m, code);
     snprintf(s, sizeof s, T(T_DETAIL_SUB), code, id, (unsigned)a[4], (unsigned)a[5], mode_name(mt->mode));
-    wrap_text(list, s, &aether_font_20, C_DIM);
+    wrap_text(list, s, &aether_font_20, OS_C_DIM);
     if (f->tpl_long && (m != mt->m || memcmp(a, mt->a, 4) != 0)) {
         char link[9];
         wm_mfct(mt->m, code);
         wm_id_text(mt->a, link);
         snprintf(s, sizeof s, T(T_VIA_CONVERTER), code, link);
-        wrap_text(list, s, &aether_font_20, C_DIM);
+        wrap_text(list, s, &aether_font_20, OS_C_DIM);
     }
 
     detail_reading(card(list), mt);
@@ -1628,7 +1660,7 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
         pair(d, T(T_MESSAGE_NO), s);
     }
     char rssi[24];
-    fmt_rssi(mt->rssi_x2, rssi, sizeof rssi);
+    os_fmt_dbm(rssi, sizeof rssi, mt->rssi_x2 / 2.0);
     if (mt->lqi) {
         snprintf(s, sizeof s, "%s · LQI %u", rssi, mt->lqi);
     } else {
@@ -1650,7 +1682,7 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
         }
         pair(d, T(T_INTERVAL), s);
     }
-    fmt_ago(mt->last_us, s, sizeof s);
+    os_fmt_ago(s, sizeof s, (esp_timer_get_time() - mt->last_us) / 1000000);
     pair(d, T(T_LAST), s);
 
     layers_text(f, s, sizeof s);
@@ -1662,7 +1694,7 @@ static void build_detail(lv_obj_t *page, const meter_t *mt)
     lv_obj_t *h = card(list);
     char hx[WM_FRAME_MAX * 3 + 8];
     hex_text(mt->raw, mt->len, WM_FRAME_MAX, hx, sizeof hx);
-    wrap_text(h, hx, &aether_font_20, C_DIM);
+    wrap_text(h, hx, &aether_font_20, OS_C_DIM);
 }
 
 static void render(void)
@@ -1698,34 +1730,40 @@ static void render(void)
     }
     s_detail = -1;
     order_meters(true);
-    lv_obj_t *tabs = chips(page);
-    lv_obj_set_style_pad_top(tabs, 0, LV_PART_MAIN);
-    /* Tighter than an option chip, so the three fit one row on the TFT's
-     * narrower portrait in every language. */
+    const bool looking = s_tab == TAB_METERS && s_meter_count > 0;
+    lv_obj_t *bar = page;
+    if (s_wide && looking) {
+        /* Sideways the height is short: the tabs and the chips share a row. */
+        bar = os_chips(page);
+        lv_obj_set_style_pad_ver(bar, 0, LV_PART_MAIN);
+    }
+    lv_obj_t *tabs = os_tabs(bar, C_ACCENT);
     const int tab_v[] = {TAB_METERS, TAB_FRAMES, TAB_KEYS};
     const int tab_t[] = {T_TAB_METERS, T_TAB_FRAMES, T_TAB_KEYS};
     for (int i = 0; i < 3; i++) {
-        lv_obj_t *t = chip(tabs, T(tab_t[i]), A_TAB, tab_v[i], s_tab == tab_v[i]);
-        lv_obj_set_style_pad_hor(t, 16, LV_PART_MAIN);
+        os_tab(tabs, T(tab_t[i]), s_tab == tab_v[i], act_cb, ACT(A_TAB, tab_v[i]));
     }
-    const bool looking = s_tab == TAB_METERS && s_meter_count > 0;
     if (looking && s_wide) {
-        /* Sideways the height is short: on the tabs' row, at its far end. */
-        lv_obj_t *gap = flex(tabs, LV_FLEX_FLOW_ROW, 0);
-        lv_obj_set_width(gap, 1);
-        lv_obj_set_flex_grow(gap, 1);
-        list_chips(tabs);
+        lv_obj_set_width(tabs, 0);
+        lv_obj_set_flex_grow(tabs, 1);
+        list_chips(bar);
     }
     char st[160];
     status_text(st, sizeof st);
-    s_status = wrap_text(page, st, &aether_font_20, C_DIM);
+    s_status = wrap_text(page, st, &aether_font_20, OS_C_DIM);
     if (looking && !s_wide) {
-        list_chips(chips(page));
+        list_chips(os_chips(page));
     }
     switch (s_tab) {
-    case TAB_FRAMES: build_frames(page); break;
-    case TAB_KEYS: build_keys(page); break;
-    default: build_meters(page); break;
+    case TAB_FRAMES:
+        build_frames(page);
+        break;
+    case TAB_KEYS:
+        build_keys(page);
+        break;
+    default:
+        build_meters(page);
+        break;
     }
 }
 
@@ -1806,22 +1844,9 @@ static void act_cb(lv_event_t *e)
     case A_ORDER:
         sort_open();
         return;
-    case A_MEDIUM:
-        s_medium = v - 1;
-        filter_paint();
-        break;
-    case A_SHOW:
-        s_show = (show_t)v;
-        filter_paint();
-        break;
     case A_CLEAR:
         s_medium = -1;
         s_show = SHOW_ALL;
-        break;
-    case A_SORT:
-        s_sort = (sort_t)v;
-        settings_save();
-        os_modal_close();
         break;
     case A_LRMODE:
         s_lr_mode = v;
@@ -1889,9 +1914,6 @@ static void on_destroy(void)
     if (s_pending) {
         lv_async_call_cancel(render_async, NULL);
         s_pending = false;
-    }
-    if (s_sheet) {
-        os_modal_close();
     }
     radios_stop();
     free(s_meters);

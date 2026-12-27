@@ -1,6 +1,5 @@
 {
   "T_ADSB_FMT": "%lu mensajes · %lu/min",
-  "T_AGO_FMT": "hace %lu s",
   "T_AIRCRAFT": "Aeronaves",
   "T_ANTENNA": "Antena",
   "T_ANT_EXT": "Externa",

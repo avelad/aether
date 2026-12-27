@@ -117,7 +117,7 @@ static void run_mesh_beacon_ui_test(void)
             os_view_pop();
             settle(40);
             char span[40], summary[120];
-            svc_mesh_fmt_span(span, sizeof span, 86400);
+            os_fmt_span(span, sizeof span, 86400);
             snprintf(summary, sizeof summary, "%s · %s", B_STR[lang][B_PERIODIC], span);
             step("beacon UI: My node summary reflects the accepted schedule",
                 find_by_text(lv_screen_active(), summary) != NULL);

@@ -1,7 +1,6 @@
 {
   "G_ALERTS": "Zonenmeldungen",
   "G_ALERT_NOTE": "Diese Einstellungen bleiben auf deinem Gerät. Der Empfang oder das Teilen einer Zone aktiviert keine Meldungen auf anderen Knoten.",
-  "G_ALL_NODES": "Alle Knoten dieses Profils",
   "G_BOTH": "Mein Knoten und andere",
   "G_BOX": "Rechteck",
   "G_CIRCLE": "Kreis",
@@ -18,7 +17,6 @@
   "G_FILTER_ALL": "Alle",
   "G_FILTER_POINTS": "Punkte",
   "G_FILTER_ZONES": "Zonen",
-  "G_GEOMETRY": "Zonengeometrie",
   "G_GPS_NOTE": "Die Überwachung des eigenen Knotens hält GPS im Hintergrund aktiv und benötigt Strom. Dein Standort wird nicht geteilt.",
   "G_GPS_OFF": "Eigener Knoten pausiert · GPS aus",
   "G_GPS_OK": "Eigener Knoten · GPS aktiv",

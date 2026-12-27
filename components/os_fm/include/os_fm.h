@@ -1,5 +1,5 @@
 /*
- * os_fm — broadcast FM radio, 87.5 to 108 MHz (API 1.7).
+ * os_fm — broadcast FM radio, 87.5 to 108 MHz.
  *
  * For an app whose manifest names "fm" in `requires`: a board with an LR2021.
  * The firmware tunes the radio, turns the signal into sound, reads the name

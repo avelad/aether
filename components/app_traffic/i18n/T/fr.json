@@ -1,6 +1,5 @@
 {
   "T_ADSB_FMT": "%lu messages · %lu/min",
-  "T_AGO_FMT": "il y a %lu s",
   "T_AIRCRAFT": "Aéronefs",
   "T_ANTENNA": "Antenne",
   "T_ANT_EXT": "Externe",
@@ -45,7 +44,7 @@
   "T_SIGNAL_RANGE": "Plage du signal",
   "T_SINCE_FMT": "Comptage depuis %lu min",
   "T_SOURCES": "À écouter",
-  "T_STATE_OFF": "Désactivé",
+  "T_STATE_OFF": "Éteint",
   "T_STATE_ON": "À l'écoute",
   "T_STATE_PAUSED": "En pause",
   "T_TRAFFIC": "Trafic",

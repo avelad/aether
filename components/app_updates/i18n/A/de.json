@@ -21,7 +21,6 @@
   "A_CP_PINNED": "von Hand gewählt",
   "A_DONE_CP": "Coprozessor installiert: %s",
   "A_DOWNLOAD": "Laden und installieren",
-  "A_DOWNLOADING": "Lädt · %s von %s",
   "A_EMPTY": "Keine Updates auf der Karte",
   "A_EMPTY_HINT": "Kopiere sie nach /update. Sie kommen aus dem Web-Flasher oder aus npm run build.",
   "A_E_BUSY": "Es läuft bereits eine Installation.",

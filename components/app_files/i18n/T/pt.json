@@ -6,7 +6,7 @@
   "T_COPIED": "%d prontos para colar",
   "T_COPY": "Copiar",
   "T_CREATE": "Criar pasta",
-  "T_DELETE": "Eliminar",
+  "T_DELETE": "Apagar",
   "T_DELETE_QUESTION": "Eliminar os elementos selecionados?",
   "T_DELETE_WARNING": "Não é possível desfazer. As pastas incluem o seu conteúdo.",
   "T_EMPTY": "Esta pasta está vazia",
@@ -36,7 +36,7 @@
   "T_SELECT": "Selecionar elementos",
   "T_SELECTED": "%d selecionados",
   "T_SORT_NAME": "Nome",
-  "T_SORT_RECENT": "Recentes",
+  "T_SORT_RECENT": "Mais recentes",
   "T_SORT_SIZE": "Tamanho",
   "T_TRUNC": "… (pré-visualização truncada)"
 }

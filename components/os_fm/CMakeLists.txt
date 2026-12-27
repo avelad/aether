@@ -1,4 +1,4 @@
-# Broadcast FM radio, for apps (os_fm.h, API 1.7).
+# Broadcast FM radio, for apps (os_fm.h).
 idf_component_register(
     SRCS "os_fm.c" "fm_demod.c" "fm_rds.c"
     INCLUDE_DIRS "include"

@@ -26,6 +26,8 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_fmt.h"
+#include "os_palette.h"
 #include "svc_adsb.h"
 
 #ifndef M_PI
@@ -42,32 +44,9 @@ static const char *T(int id)
 
 /* --------------------------------------------------------------- palette */
 
-#define C_TEXT   0xe6edf3
-#define C_DIM    0x98a5b4
-#define C_CARD   0x161b22
-#define C_EDGE   0x29323e
-#define C_ACCENT 0x1f6feb
-#define C_AMBER  0xf0b849
-#define C_RED    0xff7b72
+#define C_ACCENT OS_C_BLUE
 
 /* ------------------------------------------------------------- formatting */
-
-static char dec_sep(void)
-{
-    return os_i18n_lang() == OS_LANG_EN ? '.' : ',';
-}
-
-static void localise(char *s)
-{
-    if (dec_sep() == '.') {
-        return;
-    }
-    for (; *s; s++) {
-        if (*s == '.') {
-            *s = dec_sep();
-        }
-    }
-}
 
 /* Thousands with a no-break space: "37 350 ft" reads the same way in all six
  * languages, where a comma or a period would mean opposite things. U+00A0,
@@ -123,16 +102,6 @@ static void fmt_alt(char *out, size_t cap, const adsb_aircraft_t *a, bool compac
     } else {
         fmt_ft_m(out, cap, a->alt_ft);
     }
-}
-
-static void fmt_km(char *out, size_t cap, double m)
-{
-    if (m < 10000) {
-        snprintf(out, cap, "%.1f km", m / 1000.0);
-    } else {
-        snprintf(out, cap, "%.0f km", m / 1000.0);
-    }
-    localise(out);
 }
 
 static const char *compass8(double deg)
@@ -245,7 +214,7 @@ static lv_obj_t *detail_field(lv_obj_t *grid, int caption, bool wide)
 {
     lv_obj_t *cell = lv_obj_create(grid);
     lv_obj_set_size(cell, wide ? LV_PCT(100) : LV_PCT(48), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(cell, lv_color_hex(C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(cell, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(cell, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(cell, 16, LV_PART_MAIN);
@@ -253,11 +222,11 @@ static lv_obj_t *detail_field(lv_obj_t *grid, int caption, bool wide)
     lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(cell, false);
     lv_obj_set_clickable(cell, false);
-    lv_obj_t *c = text(cell, &aether_font_20, C_DIM);
+    lv_obj_t *c = text(cell, &aether_font_20, OS_C_DIM);
     lv_label_set_text(c, T(caption));
     lv_obj_set_width(c, LV_PCT(100));
     lv_label_set_long_mode(c, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *v = text(cell, &aether_font_26, C_TEXT);
+    lv_obj_t *v = text(cell, &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(v, LV_PCT(100));
     lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(v, "");
@@ -309,7 +278,7 @@ static void airline_cell(const adsb_aircraft_t *a, char *buf, size_t size)
 {
     adsb_operator_t op;
     if (a->callsign[0] && svc_adsb_operator(a->callsign, &op)) {
-        detail_cell(F_AIRLINE, op.radio[0] ? op.radio : op.name, C_TEXT);
+        detail_cell(F_AIRLINE, op.radio[0] ? op.radio : op.name, OS_C_TEXT);
         snprintf(buf, size, "%s%s%s", op.radio[0] ? op.name : "",
             op.radio[0] && op.country[0] ? " \xC2\xB7 " : "", op.country);
         set_text(s_detail_airline_sub, buf);
@@ -325,26 +294,27 @@ static void motion_cells(const adsb_aircraft_t *a, char *buf, size_t size)
     if (a->has_speed) {
         snprintf(buf, size, "%.0f kt \xC2\xB7 %.0f km/h%s", a->speed_kt, a->speed_kt * 1.852,
             a->speed_is_air ? " (TAS)" : "");
-        detail_cell(F_SPEED, buf, C_TEXT);
+        detail_cell(F_SPEED, buf, OS_C_TEXT);
     } else {
         detail_cell(F_SPEED, NULL, 0);
     }
     if (a->has_track) {
         snprintf(buf, size, "%03.0f\xC2\xB0 %s", a->track_deg, compass8(a->track_deg));
-        detail_cell(F_TRACK, buf, C_TEXT);
+        detail_cell(F_TRACK, buf, OS_C_TEXT);
     } else {
         detail_cell(F_TRACK, NULL, 0);
     }
     if (a->has_vrate) {
-        snprintf(buf, size, "%+d ft/min \xC2\xB7 %+.1f m/s", (int)a->vrate_fpm, a->vrate_fpm * 0.3048 / 60.0);
-        localise(buf);
+        char ms[24];
+        os_fmt_unit(ms, sizeof ms, a->vrate_fpm * 0.3048 / 60.0, 1, "m/s");
+        snprintf(buf, size, "%+d ft/min \xC2\xB7 %s%s", (int)a->vrate_fpm, a->vrate_fpm > 0 ? "+" : "", ms);
         uint32_t color;
         if (a->vrate_fpm > 256) {
-            color = 0x7ee2a0;
+            color = OS_C_GOOD;
         } else if (a->vrate_fpm < -256) {
-            color = C_AMBER;
+            color = OS_C_WARN;
         } else {
-            color = C_TEXT;
+            color = OS_C_TEXT;
         }
         detail_cell(F_VRATE, buf, color);
     } else {
@@ -352,13 +322,13 @@ static void motion_cells(const adsb_aircraft_t *a, char *buf, size_t size)
     }
     if (a->squawk[0]) {
         const bool e = emergency_squawk(a->squawk) || a->emergency;
-        detail_cell(F_SQUAWK, a->squawk, e ? C_RED : C_TEXT);
+        detail_cell(F_SQUAWK, a->squawk, e ? OS_C_BAD : OS_C_TEXT);
     } else {
         detail_cell(F_SQUAWK, NULL, 0);
     }
     if (a->has_sel_alt) {
         fmt_ft_m(buf, size, a->sel_alt_ft);
-        detail_cell(F_SEL, buf, C_TEXT);
+        detail_cell(F_SEL, buf, OS_C_TEXT);
     } else {
         detail_cell(F_SEL, NULL, 0);
     }
@@ -373,22 +343,17 @@ static void position_cells(const adsb_aircraft_t *a, char *buf, size_t size)
     if (a->has_pos && svc_adsb_reference(&rlat, &rlon)) {
         const double d = adsb_distance_m(rlat, rlon, a->lat, a->lon);
         const double b = adsb_bearing_deg(rlat, rlon, a->lat, a->lon);
-        fmt_km(b2, sizeof b2, d);
+        os_fmt_distance(b2, sizeof b2, d);
         snprintf(buf, size, "%s \xC2\xB7 %03.0f\xC2\xB0 %s", b2, b, compass8(b));
-        detail_cell(F_DIST, buf, C_TEXT);
+        detail_cell(F_DIST, buf, OS_C_TEXT);
     } else {
         detail_cell(F_DIST, NULL, 0);
     }
     if (a->has_pos) {
-        snprintf(buf, size, "%.4f, %.4f", a->lat, a->lon);
-        if (dec_sep() != '.') {
-            /* Two numbers with decimal commas need a different separator. */
-            snprintf(buf, size, "%.4f; %.4f", a->lat, a->lon);
-            localise(buf);
-        }
-        detail_cell(F_POS, buf, C_TEXT);
+        os_fmt_coords(buf, size, a->lat, a->lon, 4);
+        detail_cell(F_POS, buf, OS_C_TEXT);
     } else {
-        detail_cell(F_POS, T(T_NO_POS), C_AMBER);
+        detail_cell(F_POS, T(T_NO_POS), OS_C_WARN);
     }
 }
 
@@ -422,7 +387,7 @@ static void detail_refresh(void)
     detail_cell(F_ALT, buf, air_mark_adsb_colour(a));
     if (a->has_gnss_alt) {
         fmt_ft_m(buf, sizeof buf, a->gnss_alt_ft);
-        detail_cell(F_GNSS, buf, C_TEXT);
+        detail_cell(F_GNSS, buf, OS_C_TEXT);
     } else {
         detail_cell(F_GNSS, NULL, 0);
     }
@@ -432,9 +397,8 @@ static void detail_refresh(void)
     position_cells(a, buf, sizeof buf);
 
     snprintf(
-        buf, sizeof buf, "%.1f dBm \xC2\xB7 %lu %s", a->rssi_x2 / 2.0, (unsigned long)a->msgs, T(T_MSGS));
-    localise(buf);
-    detail_cell(F_SIGNAL, buf, C_TEXT);
+        buf, sizeof buf, "%.0f dBm \xC2\xB7 %lu %s", a->rssi_x2 / 2.0, (unsigned long)a->msgs, T(T_MSGS));
+    detail_cell(F_SIGNAL, buf, OS_C_TEXT);
 
     if (s_detail_map) {
         lv_obj_set_hidden(s_detail_map, !a->has_pos || s_detail_from_map);
@@ -455,7 +419,8 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(root, OS_MARGIN, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(root, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
 
     s_detail_from_map = s_map_origin && app_maps_has_return();
@@ -468,11 +433,11 @@ static void detail_create(lv_obj_t *root)
         lv_obj_center(l);
     }
 
-    s_detail_title = text(root, &aether_font_32, 0xffffff);
+    s_detail_title = text(root, &aether_font_32, OS_C_WHITE);
     lv_obj_set_width(s_detail_title, LV_PCT(100));
     lv_label_set_long_mode(s_detail_title, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(s_detail_title, "");
-    s_detail_sub = text(root, &aether_font_20, C_DIM);
+    s_detail_sub = text(root, &aether_font_20, OS_C_DIM);
     lv_obj_set_width(s_detail_sub, LV_PCT(100));
     lv_label_set_long_mode(s_detail_sub, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(s_detail_sub, "");
@@ -489,7 +454,7 @@ static void detail_create(lv_obj_t *root)
         s_detail_vals[i] = detail_field(s_detail_grid, CAPS[i], i >= F_DIST || i == F_AIRLINE);
     }
     /* Under the airline's radio name, who it is: registered name and state. */
-    s_detail_airline_sub = text(lv_obj_get_parent(s_detail_vals[F_AIRLINE]), &aether_font_20, C_DIM);
+    s_detail_airline_sub = text(lv_obj_get_parent(s_detail_vals[F_AIRLINE]), &aether_font_20, OS_C_DIM);
     lv_obj_set_width(s_detail_airline_sub, LV_PCT(100));
     lv_label_set_long_mode(s_detail_airline_sub, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(s_detail_airline_sub, "");
@@ -579,7 +544,7 @@ static void item_paint(
 
     if (a->has_pos && ref) {
         const double d = adsb_distance_m(rlat, rlon, a->lat, a->lon);
-        fmt_km(b2, sizeof b2, d);
+        os_fmt_distance(b2, sizeof b2, d);
         const char *dir = compass8(adsb_bearing_deg(rlat, rlon, a->lat, a->lon));
         if (a->has_speed) {
             snprintf(it->where, sizeof it->where, "%s %s \xC2\xB7 %.0f kt", b2, dir, a->speed_kt);
@@ -591,9 +556,11 @@ static void item_paint(
     } else if (a->has_speed) {
         snprintf(it->where, sizeof it->where, "%.0f kt", a->speed_kt);
     } else {
-        snprintf(it->where, sizeof it->where, T(T_AGO_FMT), (unsigned long)((now - a->last_ms) / 1000u));
+        os_fmt_ago(it->where, sizeof it->where, (now - a->last_ms) / 1000u);
     }
     it->where_warn = !a->has_pos;
+    it->signal = OS_SIGNAL_OOK;
+    it->rssi = a->rssi_x2 / 2.0f;
     /* An emergency squawk is the one thing on this screen worth shouting. */
     it->alarm = (a->squawk[0] && emergency_squawk(a->squawk)) || a->emergency;
 

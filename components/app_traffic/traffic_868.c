@@ -23,6 +23,8 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_fmt.h"
+#include "os_palette.h"
 #include "svc_air.h"
 
 #include "app_traffic_i18n_F.inc"
@@ -33,39 +35,8 @@ static const char *T(int id)
     return s ? s : F_STR[OS_LANG_EN][id];
 }
 
-#define C_TEXT  0xe6edf3
-#define C_DIM   0x98a5b4
-#define C_CARD  0x161b22
-#define C_AMBER 0xf0b849
 static const char *const PROTO_NAME[SVC_AIR_PROTO_COUNT] = {"FLARM", "ADS-L", "FANET"};
 /* Match the protocol markers on the map. */
-
-static char dec_sep(void)
-{
-    return os_i18n_lang() == OS_LANG_EN ? '.' : ',';
-}
-
-static void localise(char *s)
-{
-    if (dec_sep() == '.') {
-        return;
-    }
-    for (; *s; s++) {
-        if (*s == '.') {
-            *s = dec_sep();
-        }
-    }
-}
-
-static void fmt_km(char *out, size_t cap, double m)
-{
-    if (m < 10000) {
-        snprintf(out, cap, "%.1f km", m / 1000.0);
-    } else {
-        snprintf(out, cap, "%.0f km", m / 1000.0);
-    }
-    localise(out);
-}
 
 static const char *compass8(double deg)
 {
@@ -124,21 +95,22 @@ size_t traffic_868_items(tr_item_t *out, size_t cap, bool ref, double rlat, doub
         }
         if (a->has_alt) {
             snprintf(it->alt, sizeof it->alt, "%ld m", (long)a->alt_m);
-            it->alt_colour = C_TEXT;
+            it->alt_colour = OS_C_TEXT;
         }
         char km[24];
         if (a->has_pos && ref) {
             const double d = adsb_distance_m(rlat, rlon, a->lat, a->lon);
-            fmt_km(km, sizeof km, d);
-            snprintf(it->where, sizeof it->where, "%s %s \xC2\xB7 %.0f dBm", km,
-                compass8(adsb_bearing_deg(rlat, rlon, a->lat, a->lon)), a->rssi_x2 / 2.0);
-        } else if (!a->has_pos) {
-            snprintf(it->where, sizeof it->where, "%.0f dBm", a->rssi_x2 / 2.0);
+            os_fmt_distance(km, sizeof km, d);
+            snprintf(it->where, sizeof it->where, "%s %s", km,
+                compass8(adsb_bearing_deg(rlat, rlon, a->lat, a->lon)));
+        } else if (!a->has_pos && a->proto != SVC_AIR_FLARM) {
             /* FLARM never says where it is: that is not a fault to flag. */
-            it->where_warn = a->proto != SVC_AIR_FLARM;
-        } else {
-            snprintf(it->where, sizeof it->where, "%.0f dBm", a->rssi_x2 / 2.0);
+            snprintf(it->where, sizeof it->where, "%s", T(T_NO_POS));
+            it->where_warn = true;
         }
+        /* FANET is LoRa; the other two are FSK. */
+        it->signal = a->proto == SVC_AIR_FANET ? OS_SIGNAL_LORA : OS_SIGNAL_FSK;
+        it->rssi = a->rssi_x2 / 2.0f;
         it->has_pos = a->has_pos;
         it->lat = a->lat;
         it->lon = a->lon;
@@ -203,7 +175,7 @@ static lv_obj_t *field(lv_obj_t *grid, int caption, bool wide)
 {
     lv_obj_t *cell = lv_obj_create(grid);
     lv_obj_set_size(cell, wide ? LV_PCT(100) : LV_PCT(48), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(cell, lv_color_hex(C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(cell, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(cell, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(cell, 16, LV_PART_MAIN);
@@ -211,8 +183,8 @@ static lv_obj_t *field(lv_obj_t *grid, int caption, bool wide)
     lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(cell, false);
     lv_obj_set_clickable(cell, false);
-    lv_label_set_text(label(cell, &aether_font_20, C_DIM), T(caption));
-    return label(cell, &aether_font_26, C_TEXT);
+    lv_label_set_text(label(cell, &aether_font_20, OS_C_DIM), T(caption));
+    return label(cell, &aether_font_26, OS_C_TEXT);
 }
 
 static void cell(int f, const char *v)
@@ -269,29 +241,29 @@ static void refresh(void)
     double rlon;
     if (a->has_pos && traffic_reference(&rlat, &rlon)) {
         const double b = adsb_bearing_deg(rlat, rlon, a->lat, a->lon);
-        fmt_km(km, sizeof km, adsb_distance_m(rlat, rlon, a->lat, a->lon));
+        os_fmt_distance(km, sizeof km, adsb_distance_m(rlat, rlon, a->lat, a->lon));
         snprintf(buf, sizeof buf, "%s \xC2\xB7 %03.0f\xC2\xB0 %s", km, b, compass8(b));
         cell(V_DIST, buf);
     } else {
         cell(V_DIST, NULL);
     }
     if (a->has_pos) {
-        snprintf(buf, sizeof buf, dec_sep() == '.' ? "%.5f, %.5f" : "%.5f; %.5f", a->lat, a->lon);
-        localise(buf);
+        os_fmt_coords(buf, sizeof buf, a->lat, a->lon, 5);
         cell(V_POS, buf);
     } else {
         cell(V_POS, NULL);
     }
     if (a->proto == SVC_AIR_FANET) {
-        snprintf(buf, sizeof buf, "%.1f dBm \xC2\xB7 SNR %.1f dB \xC2\xB7 %lu %s", a->rssi_x2 / 2.0,
-            a->snr_x4 / 4.0, (unsigned long)a->frames, T(T_MSGS));
+        char snr[16];
+        os_fmt_unit(snr, sizeof snr, a->snr_x4 / 4.0, 1, "dB");
+        snprintf(buf, sizeof buf, "%.0f dBm \xC2\xB7 SNR %s \xC2\xB7 %lu %s", a->rssi_x2 / 2.0, snr,
+            (unsigned long)a->frames, T(T_MSGS));
     } else {
-        snprintf(buf, sizeof buf, "%.1f dBm \xC2\xB7 %lu %s", a->rssi_x2 / 2.0, (unsigned long)a->frames,
+        snprintf(buf, sizeof buf, "%.0f dBm \xC2\xB7 %lu %s", a->rssi_x2 / 2.0, (unsigned long)a->frames,
             T(T_MSGS));
     }
-    localise(buf);
     cell(V_SIGNAL, buf);
-    snprintf(buf, sizeof buf, T(T_AGO_FMT), (unsigned long)((svc_air_now_ms() - a->last_ms) / 1000u));
+    os_fmt_ago(buf, sizeof buf, (svc_air_now_ms() - a->last_ms) / 1000u);
     cell(V_LAST, buf);
 
     lv_obj_set_hidden(s_map, !a->has_pos || s_from_map);
@@ -329,7 +301,8 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 24, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(root, OS_MARGIN, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(root, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
 
     s_from_map = s_map_origin && app_maps_has_return();
@@ -342,13 +315,13 @@ static void detail_create(lv_obj_t *root)
         lv_obj_center(bl);
     }
 
-    s_title = label(root, &aether_font_32, 0xffffff);
-    s_sub = label(root, &aether_font_20, C_DIM);
+    s_title = label(root, &aether_font_32, OS_C_WHITE);
+    s_sub = label(root, &aether_font_20, OS_C_DIM);
 
     /* Said once, in the place the position would be. */
     s_enc = lv_obj_create(root);
     lv_obj_set_size(s_enc, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(s_enc, lv_color_hex(0x2a2210), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_enc, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_enc, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_enc, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_enc, 16, LV_PART_MAIN);
@@ -356,8 +329,8 @@ static void detail_create(lv_obj_t *root)
     lv_obj_set_flex_flow(s_enc, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(s_enc, false);
     lv_obj_set_clickable(s_enc, false);
-    lv_label_set_text(label(s_enc, &aether_font_26, C_AMBER), T(T_POS_ENC));
-    lv_label_set_text(label(s_enc, &aether_font_20, C_DIM), T(T_POS_ENC_HINT));
+    lv_label_set_text(label(s_enc, &aether_font_26, OS_C_WARN), T(T_POS_ENC));
+    lv_label_set_text(label(s_enc, &aether_font_20, OS_C_DIM), T(T_POS_ENC_HINT));
 
     s_grid = lv_obj_create(root);
     lv_obj_set_size(s_grid, LV_PCT(100), LV_SIZE_CONTENT);

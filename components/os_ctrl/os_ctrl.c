@@ -8,6 +8,7 @@
 #include "os_audio.h"
 #include "os_i18n.h"
 #include "os_notify.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_screenshot.h"
 #include "os_nowplaying.h"
@@ -43,7 +44,7 @@ static void refresh_ringer(lv_obj_t *tile)
         style_tile(tile, AETHER_SYM_VIBRATE, T(L_VIBRATE), true, 0xb8860b);
         break;
     case OS_RINGER_SILENT:
-        style_tile(tile, AETHER_SYM_SILENT, T(L_SILENT), true, 0x484f58);
+        style_tile(tile, AETHER_SYM_SILENT, T(L_SILENT), true, OS_C_FAINT);
         break;
         /* THE SAME ICON AS SOUND, AND A DIFFERENT WORD. There is no glyph for
          * "sound but no buzz" and inventing one would be a symbol nobody could
@@ -51,10 +52,10 @@ static void refresh_ringer(lv_obj_t *tile)
          * both of these are modes in which the device will make a noise, which
          * is what the colour is telling you at a glance. */
     case OS_RINGER_SOUND_ONLY:
-        style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND_ONLY), true, 0x1f6feb);
+        style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND_ONLY), true, OS_C_BLUE);
         break;
     default:
-        style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND), true, 0x1f6feb);
+        style_tile(tile, AETHER_SYM_VOLUME, T(L_SOUND), true, OS_C_BLUE);
         break;
     }
 }
@@ -93,10 +94,10 @@ static void refresh_radios(void)
             s_t_traffic, AETHER_SYM_ADSB, T(paused ? L_PAUSED : L_TRAFFIC), on, paused ? 0x9a6a00 : 0x1a8a7d);
     }
     if (s_t_wifi) {
-        style_tile(s_t_wifi, AETHER_SYM_WIFI_ON, T(L_WIFI), os_radio_on(OS_RADIO_WIFI), 0x1f6feb);
+        style_tile(s_t_wifi, AETHER_SYM_WIFI_ON, T(L_WIFI), os_radio_on(OS_RADIO_WIFI), OS_C_BLUE);
     }
     if (s_t_bt) {
-        style_tile(s_t_bt, AETHER_SYM_BT_ON, T(L_BT), os_radio_on(OS_RADIO_BT), 0x4c8dff);
+        style_tile(s_t_bt, AETHER_SYM_BT_ON, T(L_BT), os_radio_on(OS_RADIO_BT), OS_C_BLUE);
     }
     /* ON IS NOT IN USE. Switched on with its LR2021 lent out, Meshtastic is
      * deaf and silent, and the tile says so in amber rather than in the same
@@ -108,7 +109,7 @@ static void refresh_radios(void)
             s_t_mesh, AETHER_SYM_MESH, T(paused ? L_PAUSED : L_MESH), on, paused ? 0x9a6a00 : 0x7048e8);
     }
     if (s_t_air) {
-        style_tile(s_t_air, AETHER_SYM_AIRPLANE, T(L_AIRPLANE), os_airplane(), 0xe3902b);
+        style_tile(s_t_air, AETHER_SYM_AIRPLANE, T(L_AIRPLANE), os_airplane(), OS_C_WARN);
     }
 }
 
@@ -167,7 +168,7 @@ static void gps_cb(lv_event_t *e)
 {
     bool on = !svc_gnss_enabled();
     svc_gnss_set_enabled(on);
-    style_tile(lv_obj_get_parent(lv_event_get_target(e)), AETHER_SYM_GPS, T(L_GPS), on, 0x1f6feb);
+    style_tile(lv_obj_get_parent(lv_event_get_target(e)), AETHER_SYM_GPS, T(L_GPS), on, OS_C_BLUE);
 }
 
 static lv_obj_t *make_grid(lv_obj_t *box)
@@ -211,13 +212,13 @@ static void style_tile(lv_obj_t *cell, const char *icon, const char *text, bool 
     lv_obj_t *btn = lv_obj_get_child(cell, 0);
     lv_obj_t *ic = lv_obj_get_child(btn, 0);
     lv_obj_t *tx = lv_obj_get_child(cell, 1);
-    lv_obj_set_style_bg_color(btn, lv_color_hex(on ? color : 0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(on ? color : OS_C_BTN), LV_PART_MAIN);
     lv_label_set_text(ic, icon);
-    lv_obj_set_style_text_color(ic, lv_color_hex(on ? 0xffffff : 0x8b98a5), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ic, lv_color_hex(on ? OS_C_WHITE : OS_C_DIM), LV_PART_MAIN);
     lv_label_set_text(tx, text);
     /* The caption stays legible whichever way the circle went: dimming it with
      * the button made the off state hard to read at this size. */
-    lv_obj_set_style_text_color(tx, lv_color_hex(on ? 0xe6edf3 : 0x8b98a5), LV_PART_MAIN);
+    lv_obj_set_style_text_color(tx, lv_color_hex(on ? OS_C_TEXT : OS_C_DIM), LV_PART_MAIN);
 }
 
 static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
@@ -298,7 +299,7 @@ static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_even
     lv_obj_t *r = lv_obj_create(box);
     lv_obj_set_width(r, LV_PCT(100));
     lv_obj_set_height(r, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(r, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(r, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(r, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(r, 11, LV_PART_MAIN);
@@ -312,7 +313,7 @@ static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_even
 
     lv_obj_t *ic = lv_label_create(r);
     lv_label_set_text(ic, icon);
-    lv_obj_set_style_text_color(ic, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ic, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
     lv_obj_t *sl = lv_slider_create(r);
     lv_obj_set_flex_grow(sl, 1);
@@ -433,7 +434,7 @@ void os_ctrl_build(lv_obj_t *parent)
             refresh_ringer(make_tile(g, ringer_cb));
             break;
         case OS_CTRL_GNSS:
-            style_tile(make_tile(g, gps_cb), AETHER_SYM_GPS, T(L_GPS), svc_gnss_enabled(), 0x1f6feb);
+            style_tile(make_tile(g, gps_cb), AETHER_SYM_GPS, T(L_GPS), svc_gnss_enabled(), OS_C_BLUE);
             break;
         case OS_CTRL_SCREENSHOT:
             style_tile(make_tile(g, shot_cb), AETHER_SYM_SCREENSHOT, T(L_SHOT), false, 0);

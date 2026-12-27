@@ -19,6 +19,8 @@
 #include <time.h>
 
 #include "settings_internal.h"
+#include "os_fmt.h"
+#include "os_palette.h"
 #include "aether_font.h"
 #include "svc_adsb.h"
 
@@ -64,15 +66,15 @@ static const char *state_text(const svc_adsb_db_job_t *j, const svc_adsb_db_inst
 static uint32_t state_colour(const svc_adsb_db_job_t *j, const svc_adsb_db_installed_t *inst)
 {
     if (j->state == SVC_ADSB_DB_FAILED) {
-        return 0xe5484d;
+        return OS_C_BAD;
     }
     if (j->state == SVC_ADSB_DB_DONE) {
-        return 0x2f9e44;
+        return OS_C_GOOD;
     }
     if (svc_adsb_db_busy()) {
-        return 0x1f6feb;
+        return OS_C_BLUE;
     }
-    return inst->present ? 0x2f9e44 : 0x8a949e;
+    return inst->present ? OS_C_GOOD : OS_C_DIM;
 }
 
 static void update_cb(lv_event_t *e)
@@ -143,13 +145,15 @@ static void tick_cb(lv_timer_t *t)
         if (inst.operators) {
             lv_label_set_text_fmt(s_ops_val, "%lu", (unsigned long)inst.operators);
         } else {
-            lv_label_set_text(s_ops_val, "-");
+            lv_label_set_text(s_ops_val, "\xE2\x80\x94");
         }
-        lv_label_set_text_fmt(s_size_val, "%lu KB", (unsigned long)(inst.bytes / 1024));
+        char size[24];
+        os_fmt_bytes(size, sizeof size, inst.bytes);
+        lv_label_set_text(s_size_val, size);
     } else {
-        lv_label_set_text(s_count_val, "-");
-        lv_label_set_text(s_ops_val, "-");
-        lv_label_set_text(s_size_val, "-");
+        lv_label_set_text(s_count_val, "\xE2\x80\x94");
+        lv_label_set_text(s_ops_val, "\xE2\x80\x94");
+        lv_label_set_text(s_size_val, "\xE2\x80\x94");
     }
 
     if (busy) {
@@ -157,19 +161,11 @@ static void tick_cb(lv_timer_t *t)
         lv_obj_set_hidden(s_bar_pct, false);
         lv_obj_set_hidden(s_bar_bytes, false);
         lv_bar_set_value(s_bar, j.pct, LV_ANIM_OFF);
-        lv_label_set_text_fmt(s_bar_pct, "%d%%", j.pct);
+        char pct[16];
+        os_fmt_percent(pct, sizeof pct, j.pct, 0);
+        lv_label_set_text(s_bar_pct, pct);
         char line[80];
-        int n = snprintf(line, sizeof line, "%lu", (unsigned long)(j.bytes / 1024));
-        if (j.total) {
-            n += snprintf(line + n, sizeof line - n, "/%lu", (unsigned long)(j.total / 1024));
-        }
-        n += snprintf(line + n, sizeof line - n, " KB");
-        if (j.rate_bps) {
-            n += snprintf(line + n, sizeof line - n, " · %lu kB/s", (unsigned long)(j.rate_bps / 1024));
-        }
-        if (j.eta_s >= 0) {
-            snprintf(line + n, sizeof line - n, " · %lds", (long)j.eta_s);
-        }
+        os_fmt_transfer(line, sizeof line, j.bytes, j.total, j.rate_bps);
         lv_label_set_text(s_bar_bytes, line);
     } else {
         lv_obj_set_hidden(s_bar, true);
@@ -188,9 +184,9 @@ static void tick_cb(lv_timer_t *t)
     } else {
         lv_obj_add_state(s_update, LV_STATE_DISABLED);
     }
-    const uint32_t color = armed && !busy ? 0x1f6feb : 0x21262d;
+    const uint32_t color = armed && !busy ? OS_C_BLUE : OS_C_BTN;
     lv_obj_set_style_bg_color(s_update, lv_color_hex(color), LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_update_lbl, lv_color_hex(armed ? 0xffffff : 0x6e7681), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_update_lbl, lv_color_hex(armed ? OS_C_WHITE : OS_C_FAINT), LV_PART_MAIN);
 
     const bool can_delete = inst.present && !busy;
     if (can_delete) {
@@ -204,7 +200,7 @@ static void tick_cb(lv_timer_t *t)
     if (!lv_obj_has_state(s_del, LV_STATE_USER_1)) {
         lv_label_set_text(s_del_lbl, settings_d(D_VDB_DELETE));
     }
-    lv_obj_set_style_text_color(s_del_lbl, lv_color_hex(can_delete ? 0xf0645f : 0x6e7681), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_del_lbl, lv_color_hex(can_delete ? OS_C_BAD : OS_C_FAINT), LV_PART_MAIN);
 }
 
 static void destroy_cb(lv_event_t *e)
@@ -241,7 +237,7 @@ static lv_obj_t *dim_value(lv_obj_t *c, int key)
 {
     lv_obj_t *r = settings_row(c, settings_d(key));
     lv_obj_t *v = lv_label_create(r);
-    lv_obj_set_style_text_color(v, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(v, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     return v;
 }
 
@@ -271,8 +267,8 @@ void settings_aircraft_detail(lv_obj_t *root)
     lv_obj_set_flex_align(line, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_bar_pct = lv_label_create(line);
     s_bar_bytes = lv_label_create(line);
-    lv_obj_set_style_text_color(s_bar_pct, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_bar_bytes, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_bar_pct, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_bar_bytes, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_bar_pct, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_bar_bytes, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_hidden(s_bar_pct, true);
@@ -285,16 +281,16 @@ void settings_aircraft_detail(lv_obj_t *root)
     lv_label_set_long_mode(s_warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_warn, LV_PCT(100));
     lv_obj_set_style_text_font(s_warn, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_warn, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_warn, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_warn, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(s_warn, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_warn, 16, LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_warn, 8, LV_PART_MAIN);
     lv_obj_set_hidden(s_warn, true);
 
-    s_update = action(c, update_cb, 0x1f6feb, &s_update_lbl);
-    s_del = action(c, delete_cb, 0x21262d, &s_del_lbl);
+    s_update = action(c, update_cb, OS_C_BLUE, &s_update_lbl);
+    s_del = action(c, delete_cb, OS_C_BTN, &s_del_lbl);
 
     settings_hint(c, settings_d(D_ADB_NOTE));
 

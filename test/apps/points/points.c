@@ -1,5 +1,5 @@
 /*
- * API 1.5's test app, never published: the board's position (os_location.h),
+ * A test app, never published: the board's position (os_location.h),
  * points on Maps (os_map.h) and LoRa receive (os_rf.h), with the shape of
  * data an APRS receiver has -- stations, a repeater object, weather, a moving
  * car -- and a full layer of OS_MAP_POINTS_MAX. What it draws is text for a

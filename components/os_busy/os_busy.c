@@ -5,6 +5,8 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "lvgl.h"
+#include "os_fmt.h"
+#include "os_palette.h"
 #include "os_power.h"
 
 /* One curtain, and everything it owns. NULL is the whole of "not busy": the
@@ -54,7 +56,7 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
     s_root = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_root);
     lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_root, lv_color_hex(0x0b0e12), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_root, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_clickable(s_root, true);
     lv_obj_add_event_cb(s_root, eat_cb, LV_EVENT_ALL, NULL);
@@ -70,7 +72,7 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
     s_icon = lv_label_create(s_root);
     lv_label_set_text(s_icon, icon ? icon : AETHER_SYM_COPROC);
     lv_obj_set_style_text_font(s_icon, &aether_icons_40, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_icon, lv_color_hex(0xe3902b), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_icon, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
 
     s_title = lv_label_create(s_root);
     lv_label_set_text(s_title, title ? title : "");
@@ -78,7 +80,7 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
     lv_obj_set_width(s_title, LV_PCT(100));
     lv_obj_set_style_text_align(s_title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_title, &aether_font_32, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_title, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_title, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_title, 48, LV_PART_MAIN);
 
     s_detail = lv_label_create(s_root);
@@ -86,7 +88,7 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
     lv_label_set_long_mode(s_detail, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(s_detail, LV_PCT(100));
     lv_obj_set_style_text_align(s_detail, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_detail, lv_color_hex(0x6b7480), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_detail, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_detail, 12, LV_PART_MAIN);
 
     /* aether_font_32 and not the display face: that one is a deliberate subset
@@ -94,7 +96,7 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
     s_pct = lv_label_create(s_root);
     lv_label_set_text(s_pct, "");
     lv_obj_set_style_text_font(s_pct, &aether_font_32, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_pct, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_pct, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_pct, 48, LV_PART_MAIN);
 
     s_bar = lv_bar_create(s_root);
@@ -109,8 +111,8 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
     lv_label_set_long_mode(s_warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_warn, LV_PCT(100));
     lv_obj_set_style_text_align(s_warn, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_warn, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_warn, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_warn, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(s_warn, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_warn, 24, LV_PART_MAIN);
@@ -133,7 +135,9 @@ void os_busy_progress(int pct, const char *detail)
             pct = 100;
         }
         lv_bar_set_value(s_bar, pct, LV_ANIM_OFF);
-        lv_label_set_text_fmt(s_pct, "%d%%", pct);
+        char s[16];
+        os_fmt_percent(s, sizeof s, pct, 0);
+        lv_label_set_text(s_pct, s);
     } else {
         /* Unmeasurable rather than zero. The bar keeps whatever it reached, so
          * a stage with no percentage does not look like a transfer that has

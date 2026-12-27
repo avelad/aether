@@ -54,7 +54,7 @@ the tile shows the microSD symbol.
 {
   "id": "walkie",
   "version": "1.4.0",
-  "api": "1.0",
+  "api": "2.0",
   "name": {"en": "Walkie", "es": "Walkie"},
   "description": {"en": "Talk to PMR446 radios."},
   "color": "#8957e5",
@@ -73,7 +73,7 @@ the tile shows the microSD symbol.
 | `color` | no | Tile colour, `"#rrggbb"` |
 | `category` | no | The store's shelf: one id from `sdk/categories.txt` (`games`, `utilities`, `radio`, `nfc`, `infrared`, `media`). The list grows by adding ids and never renames one; `pack` refuses an id not in it, and a store that does not know an id shows it as it is |
 | `requires` | no | Capabilities, all needed (§6); at most 8 |
-| `uses` | no | Capabilities the app does more with but opens without (§6, API 1.5); at most 8 |
+| `uses` | no | Capabilities the app does more with but opens without (§6); at most 8 |
 
 Unknown keys are skipped, so a newer manifest still reads. The reader is
 `appload_manifest.c` (no allocation, UTF-8 from `\u` escapes, surrogate pairs
@@ -225,7 +225,7 @@ table does not have is refused at load, and the screen names the symbol.
 ## 5. Building an app
 
 ```bash
-python3 aether-sdk-1.0/build-app.py aether-sdk-1.0 out/app.elf src/main.c [-D NAME=VALUE] [--api 1.0]
+python3 aether-sdk-2.0/build-app.py aether-sdk-2.0 out/app.elf src/main.c [-D NAME=VALUE] [--api 2.0]
 ```
 
 The author's guide is [APPS-SDK.md](../APPS-SDK.md); this section is what the
@@ -400,8 +400,8 @@ scratch card:
   tries a name outside its directory, opens its own NVS namespace and the
   firmware's, and binds a name field it leaves bound when it closes;
 - **missing** imports a name outside the API;
-- **newer** asks for API 1.9;
-- **older** is built for API 0.9, an older major;
+- **newer** asks for API 2.9;
+- **older** is built for API 1.9, an older major;
 - **crasher** is the target of the safe-mode pass, which starts with
   `AETHER_SIM_RESET_REASON=panic` and the opening mark left for it;
 - **2048**, the published game, built from its own sources and strings;

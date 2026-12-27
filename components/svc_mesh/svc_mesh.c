@@ -43,6 +43,7 @@
 #include "os_storage.h"
 #include "os_i18n.h"
 #include "os_svc.h"
+#include "os_fmt.h"
 #include "nvs.h"
 #include "esp_attr.h"
 
@@ -990,20 +991,6 @@ static void refresh_notes(bool interrupt)
 static char s_wp_note_ref[16];
 static bool s_wp_summary;
 
-void svc_mesh_fmt_distance(char *out, size_t cap, uint32_t m)
-{
-    /* Metres below a kilometre, then one decimal, with the language's own
-     * separator: English uses a point, the other five a comma. */
-    const char sep = os_i18n_lang() == 0 ? '.' : ',';
-    if (m < 1000) {
-        snprintf(out, cap, "%u m", (unsigned)m);
-    } else if (m < 100000) {
-        snprintf(out, cap, "%u%c%u km", (unsigned)(m / 1000), sep, (unsigned)((m % 1000) / 100));
-    } else {
-        snprintf(out, cap, "%u km", (unsigned)(m / 1000));
-    }
-}
-
 /* N NE E SE S SW W NW. West is O (oeste, ouest) in four of the six languages
  * and NE/NW/SW/SE become NO/SO in the ones that spell east O or Ost. */
 static const char *compass_name(uint16_t deg)
@@ -1031,7 +1018,7 @@ bool svc_mesh_fmt_relative(char *out, size_t cap, int32_t lat, int32_t lon)
     }
     char dist[24];
     const uint32_t m = mesh_position_distance_m(mlat, mlon, lat, lon);
-    svc_mesh_fmt_distance(dist, sizeof dist, m);
+    os_fmt_distance(dist, sizeof dist, m);
     /* Below what a consumer GNSS fix can resolve a bearing is noise. */
     if (m < 20) {
         snprintf(out, cap, "%s", dist);
@@ -1040,29 +1027,6 @@ bool svc_mesh_fmt_relative(char *out, size_t cap, int32_t lat, int32_t lon)
     const uint16_t b = mesh_position_bearing_deg(mlat, mlon, lat, lon);
     snprintf(out, cap, "%s \xC2\xB7 %03u\xC2\xB0 %s", dist, (unsigned)b, compass_name(b));
     return true;
-}
-
-static void span_text(char *out, size_t cap, uint32_t s)
-{
-    if (s < 3600) {
-        snprintf(out, cap, "%u min", (unsigned)(s < 60 ? 1 : s / 60));
-    } else if (s < 86400) {
-        snprintf(out, cap, "%u h", (unsigned)(s / 3600));
-    } else {
-        snprintf(out, cap, "%u d", (unsigned)(s / 86400));
-    }
-}
-
-void svc_mesh_fmt_span(char *out, size_t cap, uint32_t s)
-{
-    span_text(out, cap, s);
-}
-
-void svc_mesh_fmt_age(char *out, size_t cap, uint32_t age_s)
-{
-    char span[16];
-    span_text(span, sizeof span, age_s);
-    snprintf(out, cap, T(T_AGE), span);
 }
 
 void svc_mesh_fmt_expiry(char *out, size_t cap, uint32_t expire_s, uint32_t now_s)
@@ -1079,8 +1043,8 @@ void svc_mesh_fmt_expiry(char *out, size_t cap, uint32_t expire_s, uint32_t now_
         snprintf(out, cap, "%s", T(T_EXPIRED));
         return;
     }
-    char span[16];
-    span_text(span, sizeof span, expire_s - now_s);
+    char span[24];
+    os_fmt_span(span, sizeof span, expire_s - now_s);
     snprintf(out, cap, T(T_EXPIRES_IN), span);
 }
 
@@ -1159,7 +1123,7 @@ static void refresh_wp_notes(bool interrupt)
     int32_t lat;
     int32_t lon;
     if (svc_mesh_own_position(&lat, &lon)) {
-        svc_mesh_fmt_distance(dist, sizeof dist, mesh_position_distance_m(lat, lon, newest.lat, newest.lon));
+        os_fmt_distance(dist, sizeof dist, mesh_position_distance_m(lat, lon, newest.lat, newest.lon));
     }
     char ch[48];
     svc_mesh_channel_name(newest.channel, ch, sizeof ch);

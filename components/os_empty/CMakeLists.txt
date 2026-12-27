@@ -1,5 +1,6 @@
 idf_component_register(
     SRCS "os_empty.c"
-    REQUIRES lvgl__lvgl
     INCLUDE_DIRS "include"
+    REQUIRES lvgl__lvgl
+    PRIV_REQUIRES assets os_palette
 )

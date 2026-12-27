@@ -1,3 +1,4 @@
+#include "os_palette.h"
 #include "os_swipe.h"
 #include "os_ui.h"
 #include "os_metrics.h"
@@ -225,7 +226,7 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete, lv_even
     lv_obj_set_size(trash, REVEAL_PX, 1);
     lv_obj_align(trash, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_set_style_radius(trash, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(trash, lv_color_hex(0xb3272b), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(trash, lv_color_hex(OS_C_BAD_FILL), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(trash, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(trash, trash_guard, LV_EVENT_CLICKED, NULL);
     if (on_delete) {
@@ -234,7 +235,7 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete, lv_even
 
     lv_obj_t *ti = lv_label_create(trash);
     lv_label_set_text(ti, LV_SYMBOL_TRASH);
-    lv_obj_set_style_text_color(ti, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ti, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_center(ti);
 
     /* The front panel: opaque, so the trash is genuinely hidden when closed. */
@@ -253,7 +254,7 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete, lv_even
      * tall as whatever it hangs off. The outer is SIZE_CONTENT around this, so
      * it follows. */
     lv_obj_set_height(front, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-    lv_obj_set_style_bg_color(front, lv_color_hex(0x0e1116), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(front, lv_color_hex(os_ui_color_bg()), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(front, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(front, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(front, 0, LV_PART_MAIN);

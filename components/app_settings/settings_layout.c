@@ -3,6 +3,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_metrics.h"
+#include "os_palette.h"
 #include "os_ui.h"
 #include <stdlib.h>
 #include <string.h>
@@ -58,7 +59,7 @@ static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font
     lv_obj_set_width(l, LV_PCT(100));
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), 0);
     return l;
 }
 static void schedule(settings_page_t *p)
@@ -82,7 +83,7 @@ lv_obj_t *settings_page_parent(lv_obj_t *root)
 lv_obj_t *settings_note_create(lv_obj_t *parent)
 {
     lv_obj_t *l = label(settings_page_parent(parent), "", &aether_font_26);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x9aa4b2), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), 0);
     return l;
 }
 void settings_hint(lv_obj_t *parent, const char *text)
@@ -100,7 +101,7 @@ lv_obj_t *settings_group_head(lv_obj_t *root, const char *text)
         parent = p->group;
     }
     lv_obj_t *h = label(parent, text, &aether_font_20);
-    lv_obj_set_style_text_color(h, lv_color_hex(0x9aa4b2), 0);
+    lv_obj_set_style_text_color(h, lv_color_hex(OS_C_DIM), 0);
     if (p) {
         p->heading = h;
         lv_obj_move_to_index(h, 0);
@@ -128,7 +129,7 @@ lv_obj_t *settings_card(lv_obj_t *root)
             color = 0x101820;
         }
     } else {
-        color = 0x161b22;
+        color = OS_C_CARD;
     }
     lv_obj_set_style_bg_color(c, lv_color_hex(color), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
@@ -338,7 +339,7 @@ lv_obj_t *settings_value_row(lv_obj_t *card, const char *key, const char *value)
 {
     lv_obj_t *r = settings_row(card, key);
     lv_obj_t *v = label(r, value, &aether_font_20);
-    lv_obj_set_style_text_color(v, lv_color_hex(0x9aa4b2), 0);
+    lv_obj_set_style_text_color(v, lv_color_hex(OS_C_DIM), 0);
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
     return v;
 }

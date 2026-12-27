@@ -12,6 +12,7 @@
  * timer would drop every third frame. Nothing it finds is ever acted on -- it
  * raises a banner, and what happens next is a tap.
  */
+#include "os_palette.h"
 #include "os_storage.h"
 #include "app_camera.h"
 
@@ -484,8 +485,6 @@ static void free_thumb(void)
 }
 
 #define TOAST_MS 1500
-#define C_OK     0x3fb950
-#define C_ERR    0xe5484d
 
 static void toast_expire(lv_timer_t *t)
 {
@@ -530,7 +529,7 @@ static void toast(const char *sym, uint32_t color, const char *msg, uint32_t ms)
 
 static void toast_err(const char *msg)
 {
-    toast(AETHER_SYM_WARNING, C_ERR, msg, 0);
+    toast(AETHER_SYM_WARNING, OS_C_BAD, msg, 0);
 }
 
 /* The banner follows whatever the scan task last published. Reading it needs
@@ -579,9 +578,9 @@ static void refresh_qr_btn(void)
     if (!s_qr_btn) {
         return;
     }
-    lv_obj_set_style_bg_color(s_qr_btn, lv_color_hex(s_scan_on ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_qr_btn, lv_color_hex(s_scan_on ? OS_C_BLUE : OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_text_color(
-        lv_obj_get_child(s_qr_btn, 0), lv_color_hex(s_scan_on ? 0xffffff : 0x7d8590), LV_PART_MAIN);
+        lv_obj_get_child(s_qr_btn, 0), lv_color_hex(s_scan_on ? OS_C_WHITE : OS_C_DIM), LV_PART_MAIN);
 }
 
 static void qr_btn_cb(lv_event_t *e)
@@ -596,7 +595,7 @@ static void qr_btn_cb(lv_event_t *e)
         refresh_code_btn();
     }
     refresh_qr_btn();
-    toast(AETHER_SYM_QR, s_scan_on ? 0x58a6ff : 0x7d8590, T(s_scan_on ? C_SCAN_ON : C_SCAN_OFF), TOAST_MS);
+    toast(AETHER_SYM_QR, s_scan_on ? OS_C_LINK : OS_C_DIM, T(s_scan_on ? C_SCAN_ON : C_SCAN_OFF), TOAST_MS);
 }
 
 static void ui_tick(lv_timer_t *t)
@@ -812,7 +811,7 @@ static void save_cb(lv_timer_t *t)
         /* The thumbnail rings green for as long as the toast is up: the
          * picture that just landed, said without words. */
         lv_obj_set_style_border_width(s_thumb_box, 3, LV_PART_MAIN);
-        toast(AETHER_SYM_CHECK, C_OK, T(C_SAVED), TOAST_MS);
+        toast(AETHER_SYM_CHECK, OS_C_GOOD, T(C_SAVED), TOAST_MS);
     } else {
         free(shot);
         toast_err(T(C_FAILED));
@@ -834,7 +833,7 @@ static void message(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_pad_top(l, 40, LV_PART_MAIN);
 }
 
@@ -909,9 +908,9 @@ static void on_create(lv_obj_t *root)
      * it is a preview, not a button — and the target reaches the floor. */
     os_touch_reach(s_thumb_box, THUMB_PX, THUMB_PX);
     lv_obj_set_style_radius(s_thumb_box, 10, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_thumb_box, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_thumb_box, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_thumb_box, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_thumb_box, lv_color_hex(C_OK), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_thumb_box, lv_color_hex(OS_C_GOOD), LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_thumb_box, 0, LV_PART_MAIN);
     lv_obj_set_style_clip_corner(s_thumb_box, true, LV_PART_MAIN);
     lv_obj_set_scrollable(s_thumb_box, false);
@@ -926,8 +925,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_size(shutter, 80, 80);
     os_touch_reach(shutter, 80, 80);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(shutter, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(shutter, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_set_style_border_color(shutter, lv_color_hex(0x8b98a5), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(shutter, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
+    lv_obj_set_style_border_color(shutter, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_border_width(shutter, 4, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(shutter, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(shutter, shutter_cb, LV_EVENT_CLICKED, NULL);
@@ -949,7 +948,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_t *stage = lv_obj_create(root);
     lv_obj_set_height(stage, LV_PCT(100));
     lv_obj_set_flex_grow(stage, 1);
-    lv_obj_set_style_bg_color(stage, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(stage, lv_color_hex(OS_C_BG), LV_PART_MAIN);
     lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(stage, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(stage, 0, LV_PART_MAIN);
@@ -964,7 +963,7 @@ static void on_create(lv_obj_t *root)
     s_code_btn = lv_button_create(stage);
     lv_obj_set_width(s_code_btn, LV_PCT(90));
     lv_obj_align(s_code_btn, LV_ALIGN_BOTTOM_MID, 0, -10);
-    lv_obj_set_style_bg_color(s_code_btn, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_code_btn, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
     lv_obj_set_style_radius(s_code_btn, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_code_btn, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(s_code_btn, code_btn_cb, LV_EVENT_CLICKED, NULL);
@@ -976,7 +975,7 @@ static void on_create(lv_obj_t *root)
     /* The shutter's flash, up for as long as the save takes (save_cb()). */
     s_flash = lv_obj_create(stage);
     lv_obj_set_size(s_flash, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_flash, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_flash, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_flash, LV_OPA_70, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_flash, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_flash, 0, LV_PART_MAIN);
@@ -988,7 +987,7 @@ static void on_create(lv_obj_t *root)
     s_toast = lv_obj_create(stage);
     lv_obj_set_size(s_toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_align(s_toast, LV_ALIGN_TOP_MID, 0, 16);
-    lv_obj_set_style_bg_color(s_toast, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_toast, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_toast, LV_OPA_80, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_toast, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_toast, LV_RADIUS_CIRCLE, LV_PART_MAIN);
@@ -1004,7 +1003,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_text_font(s_toast_icon, &aether_icons_28, LV_PART_MAIN);
     lv_label_set_text(s_toast_icon, "");
     s_toast_text = lv_label_create(s_toast);
-    lv_obj_set_style_text_color(s_toast_text, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_toast_text, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_label_set_text(s_toast_text, "");
 
     /* The real size comes from ui_tick(), which measures the stage on every

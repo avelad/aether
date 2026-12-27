@@ -31,6 +31,7 @@
 #endif
 #include "mp3dec.h"
 #include "os_dirwalk.h"
+#include "os_fmt.h"
 #include "os_text.h"
 #include "os_core.h"
 #include "os_i18n.h"
@@ -982,13 +983,8 @@ static char s_fmt[48];
 static void set_fmt(const char *codec, uint32_t rate, uint32_t kbps, uint32_t bits)
 {
     char r[16];
-    /* 44100 -> "44,1 kHz", 16000 -> "16 kHz". The comma is the decimal mark in
-     * every language this ships in. */
-    if (rate % 1000 == 0) {
-        snprintf(r, sizeof r, "%u kHz", (unsigned)(rate / 1000));
-    } else {
-        snprintf(r, sizeof r, "%u,%u kHz", (unsigned)(rate / 1000), (unsigned)((rate % 1000) / 100));
-    }
+    os_fmt_num(r, sizeof r - 4, rate / 1000.0, 0, 1);
+    strcat(r, " kHz");
 
     if (kbps) {
         snprintf(s_fmt, sizeof s_fmt, "%s  ·  %u kbps  ·  %s", codec, (unsigned)kbps, r);

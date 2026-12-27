@@ -111,7 +111,7 @@ static int run_rf_test(void)
     os_rf_close(s);
     unsetenv("AETHER_SIM_RF_MS");
 
-    /* LORA (API 1.5): LoRaWAN's RX2 as its gateways send it, on four
+    /* LORA: LoRaWAN's RX2 as its gateways send it, on four
      * spreading factors at once. */
     setenv("AETHER_SIM_RF_MS", "30", 1);
     step("the LR2021 does LoRa, four spreading factors at once",

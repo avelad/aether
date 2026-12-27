@@ -1,5 +1,5 @@
 /*
- * os_rf -- receiving with the board's radios, for apps (API 1.7).
+ * os_rf -- receiving with the board's radios, for apps.
  *
  * An app opens a session on a radio, one per radio and as many radios as
  * the board has at once. It describes the signal, not the chip: a
@@ -15,7 +15,7 @@
  * so a slow app loses records -- counted -- and never stalls the radio. A
  * session the app leaves open is closed when the app closes.
  *
- * IQ (API 1.3) is bursts of raw complex baseband, for an app to do its own
+ * IQ is bursts of raw complex baseband, for an app to do its own
  * signal processing: up to 80 MS/s from the co-processor's own receiver,
  * 1850-2700 MHz, at once or at times on its clock; and from 1.7 a continuous
  * 250 kS/s from the LR2021, on any frequency it tunes, for signals up to
@@ -29,7 +29,7 @@
  * into bursts behind a squelch and decodes nothing: the app does, for
  * weather stations, tyre sensors or anything else that keys a carrier.
  *
- * LORA (API 1.5) is whole LoRa packets: a sync word, a bandwidth and one or
+ * LORA is whole LoRa packets: a sync word, a bandwidth and one or
  * more spreading factors (four at once on the LR2021, one on the SX1262).
  * The radio undoes the modulation and checks the CRC of a packet that has
  * one; what the bytes mean -- LoRaWAN, LoRa-APRS -- is the app's.
@@ -64,12 +64,12 @@ typedef enum {
     /* Whole frames of a protocol, checked by the radio or the firmware
      * (os_rf_proto_t). */
     OS_RF_FRAME = 1u << 1,
-    /* Bursts of complex baseband samples (API 1.3): OS_RF_REC_IQ. */
+    /* Bursts of complex baseband samples: OS_RF_REC_IQ. */
     OS_RF_IQ = 1u << 2,
     /* Bursts of level runs: OS_RF_REC_PULSES. A firmware that lists it in
      * os_rf_info_t.modes has it; one that does not returns OS_RF_E_MODE. */
     OS_RF_PULSES = 1u << 3,
-    /* LoRa packets (API 1.5): OS_RF_REC_LORA. */
+    /* LoRa packets: OS_RF_REC_LORA. */
     OS_RF_LORA = 1u << 4,
 } os_rf_mode_t;
 
@@ -137,7 +137,7 @@ typedef struct {
      * who holds the chip. -1: nothing to claim (the co-processor). */
     int os_chip;
 
-    /* IQ (API 1.3) */
+    /* IQ */
     uint8_t iq_rate_count;
     uint32_t iq_rate_hz[OS_RF_IQ_RATES_MAX]; /* samples a second, fastest first */
     /* How far either side of the centre each rate's filter is flat; past it
@@ -156,7 +156,7 @@ typedef struct {
      * every run is a multiple of about this. */
     uint16_t pulse_res_us;
 
-    /* LORA (API 1.5) */
+    /* LORA */
     uint16_t lora_sfs;         /* the spreading factors it has, 1 << SF */
     uint8_t lora_sf_count;     /* how many of them it hears at once */
     uint8_t lora_bw_count;
@@ -192,7 +192,7 @@ typedef struct {
 
     uint32_t ring_bytes;    /* the session's buffer; 0 = 64 KiB (IQ: four bursts), at most 1 MiB */
 
-    /* IQ (API 1.3). freq_hz is the centre, to the kHz. */
+    /* IQ. freq_hz is the centre, to the kHz. */
     uint32_t iq_rate_hz;    /* one of info.iq_rate_hz */
     uint32_t iq_samples;    /* in each burst, 1..info.iq_samples_max */
     /* 0: each burst as soon as the last was read out. Otherwise a burst every
@@ -222,7 +222,7 @@ typedef struct {
      * next record (os_rf_rec_t.pulse_more). */
     uint16_t pulse_max;
 
-    /* LORA (API 1.5). bw_hz is the bandwidth, one of info.lora_bw_hz (0 =
+    /* LORA. bw_hz is the bandwidth, one of info.lora_bw_hz (0 =
      * 125 kHz), and sync[0] the sync word, with sync_bits 8: 0x34 is
      * LoRaWAN's, 0x12 the private one LoRa-APRS uses. The coding rate is
      * read from each packet's header; packets without a header (implicit
@@ -266,7 +266,7 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
 /* Another frequency, same everything else: the radio restarts on it. IQ: the
  * next burst is taken on it (a retune costs it about 3 ms). */
 os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t freq_hz);
-/* IQ (API 1.3): the next burst starts when the co-processor's clock reads
+/* IQ: the next burst starts when the co-processor's clock reads
  * iq_t, and with iq_period_ticks those after it follow every period from
  * there -- an app that found where a frame starts in one burst lines the
  * next ones up on it. A time ahead is waited for (up to two minutes: the
@@ -274,10 +274,10 @@ os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t freq_hz);
  * about 25-45 ms to read out, so bursts closer together than that are lost
  * too. OS_RF_E_MODE on a session that is not IQ. */
 os_rf_err_t os_rf_iq_at(os_rf_session_t *s, uint32_t iq_t);
-/* IQ (API 1.6): the Wi-Fi connection is on, so an IQ session does not open
+/* IQ: the Wi-Fi connection is on, so an IQ session does not open
  * (OS_RF_E_BUSY). */
 bool os_rf_wifi_on(void);
-/* IQ (API 1.6): the Wi-Fi switch, off, for a button that says so: it is the
+/* IQ: the Wi-Fi switch, off, for a button that says so: it is the
  * person's own setting, it ends what the network was being used for, and only
  * they turn it on again. A session can be opened at once and waits for the
  * station to leave, about a second. From the LVGL task. */
@@ -328,7 +328,7 @@ typedef struct {
     uint32_t crc_bad;       /* FRAME */
     uint8_t proto_mode;     /* FRAME wM-Bus: OS_RF_WMBUS_T1 or _C1, the mode it came in */
 
-    /* IQ (API 1.3). `lost` counts bursts: not read in time, or whose time
+    /* IQ. `lost` counts bursts: not read in time, or whose time
      * had gone by. t_us is when the P4 had it, tens of ms after the air. */
     uint32_t iq_t;          /* the co-processor's clock at the trigger, info.iq_clock_hz */
     uint32_t iq_rate_hz;
@@ -343,7 +343,7 @@ typedef struct {
     uint8_t pulse_more;     /* 1: the burst goes on in the next record */
     uint32_t pulse_dropped; /* runs the radio could not hand over in time, this session */
 
-    /* LORA (API 1.5). rssi_x2 is the signal's own strength, which is below
+    /* LORA. rssi_x2 is the signal's own strength, which is below
      * the noise when the SNR is negative; t_us is when the packet ended. */
     int8_t snr_x4;          /* quarter-dB */
     uint8_t lora_sf;        /* the spreading factor it came in */
@@ -366,7 +366,7 @@ typedef struct {
     uint32_t lost;          /* dropped because the app did not read in time */
     uint32_t restarts;      /* the radio was set up again (os_rf_tune) */
     uint32_t ring_peak;     /* most bytes waiting at once */
-    uint32_t bad;           /* LORA (API 1.5): packets whose header or CRC failed */
+    uint32_t bad;           /* LORA: packets whose header or CRC failed */
 } os_rf_stats_t;
 
 void os_rf_stats(os_rf_session_t *s, os_rf_stats_t *st);

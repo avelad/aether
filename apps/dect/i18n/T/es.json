@@ -1,6 +1,4 @@
 {
-  "T_AGO_MIN": "Hace %d min",
-  "T_AGO_S": "Hace %d s",
   "T_ALL": "Todas",
   "T_ANNOUNCES": "Lo que anuncia",
   "T_ANNOUNCES_SUB": "Se lo dice a todos los teléfonos de alrededor, por partes.",
@@ -21,7 +19,7 @@
   "T_GAP": "Compatible GAP",
   "T_HOME": "Doméstica",
   "T_IDENTITY": "Identidad",
-  "T_INFO": "Ficha",
+  "T_INFO": "Detalles",
   "T_LAST_MINUTE": "Último minuto",
   "T_LAST_SEEN": "Última vez",
   "T_LISTEN": "Escuchar",

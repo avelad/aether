@@ -36,7 +36,7 @@
   "T_SELECT": "Select items",
   "T_SELECTED": "%d selected",
   "T_SORT_NAME": "Name",
-  "T_SORT_RECENT": "Newest",
+  "T_SORT_RECENT": "Most recent",
   "T_SORT_SIZE": "Size",
   "T_TRUNC": "… (preview truncated)"
 }

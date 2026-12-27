@@ -5,6 +5,7 @@
 
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_palette.h"
 #include "os_ui.h"
 
 #define DEFAULT_PAGE         60
@@ -314,7 +315,7 @@ static void render(lv_obj_t *list)
     if (st->total > upto) {
         lv_obj_t *more = lv_button_create(list);
         lv_obj_set_width(more, LV_PCT(100));
-        lv_obj_set_style_bg_color(more, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(more, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
         lv_obj_set_style_radius(more, 10, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(more, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(more, more_cb, LV_EVENT_CLICKED, list);

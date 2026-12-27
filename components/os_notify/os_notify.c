@@ -11,6 +11,7 @@
 
 #include "nvs.h"
 #include "os_glyph.h"
+#include "os_palette.h"
 #include "os_ui.h"
 #include "esp_attr.h"
 
@@ -161,7 +162,7 @@ const char *os_notify_app_name(const char *app_id)
 
 uint32_t os_notify_app_color(const char *app_id)
 {
-    return (s_provider && s_provider->color) ? s_provider->color(app_id) : 0x30363d;
+    return (s_provider && s_provider->color) ? s_provider->color(app_id) : OS_C_LINE;
 }
 
 void os_notify_activate(int index)
@@ -429,7 +430,7 @@ static void banner_show(const note_t *n)
 
     const char *icon = (s_provider && s_provider->icon) ? s_provider->icon(n->app_id) : NULL;
     const void *icon_img = (s_provider && s_provider->icon_img) ? s_provider->icon_img(n->app_id) : NULL;
-    uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
+    uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : OS_C_LINE;
     const char *appnm = (s_provider && s_provider->name) ? s_provider->name(n->app_id) : n->app_id;
     s_banner_id = n->id;
     strlcpy(s_banner_app, n->app_id, sizeof s_banner_app);
@@ -443,8 +444,8 @@ static void banner_show(const note_t *n)
     lv_obj_set_height(s_banner, LV_SIZE_CONTENT);
     /* Below the V1 TFT's camera hole in portrait, not across it. */
     lv_obj_align(s_banner, LV_ALIGN_TOP_MID, 0, os_ui_cutout_top() > 0 ? os_ui_cutout_top() : 34);
-    lv_obj_set_style_bg_color(s_banner, lv_color_hex(0x1c2129), LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_banner, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_banner, lv_color_hex(OS_C_SHEET), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_banner, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_banner, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(s_banner, 14, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_banner, 10, LV_PART_MAIN);
@@ -464,7 +465,7 @@ static void banner_show(const note_t *n)
     lv_obj_set_style_border_width(badge, 0, LV_PART_MAIN);
     lv_obj_set_clickable(badge, false);
     lv_obj_set_scrollable(badge, false);
-    lv_obj_t *sym = os_glyph_create(badge, icon ? icon : AETHER_SYM_BELL, icon_img, &aether_icons_20, 0xffffff);
+    lv_obj_t *sym = os_glyph_create(badge, icon ? icon : AETHER_SYM_BELL, icon_img, &aether_icons_20, OS_C_WHITE);
     lv_obj_center(sym);
 
     lv_obj_t *col = lv_obj_create(s_banner);
@@ -480,20 +481,20 @@ static void banner_show(const note_t *n)
 
     lv_obj_t *a = lv_label_create(col);
     lv_label_set_text(a, appnm);
-    lv_obj_set_style_text_color(a, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(a, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     lv_obj_t *t = lv_label_create(col);
     lv_label_set_text(t, n->title);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(t, LV_PCT(100));
-    lv_obj_set_style_text_color(t, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
 
     if (n->body[0] != '\0') {
         lv_obj_t *body = lv_label_create(col);
         lv_label_set_text(body, n->body);
         lv_label_set_long_mode(body, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(body, LV_PCT(100));
-        lv_obj_set_style_text_color(body, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+        lv_obj_set_style_text_color(body, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     }
 
     s_banner_timer = lv_timer_create(banner_timeout, (uint32_t)secs * 1000, NULL);
@@ -666,13 +667,13 @@ static void add_row(lv_obj_t *panel, note_t *n)
 {
     const char *icon = (s_provider && s_provider->icon) ? s_provider->icon(n->app_id) : NULL;
     const void *icon_img = (s_provider && s_provider->icon_img) ? s_provider->icon_img(n->app_id) : NULL;
-    uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : 0x30363d;
+    uint32_t color = (s_provider && s_provider->color) ? s_provider->color(n->app_id) : OS_C_LINE;
     const char *appnm = (s_provider && s_provider->name) ? s_provider->name(n->app_id) : n->app_id;
 
     lv_obj_t *card = lv_obj_create(panel);
     lv_obj_set_width(card, LV_PCT(100));
     lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(card, 12, LV_PART_MAIN);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
@@ -696,7 +697,7 @@ static void add_row(lv_obj_t *panel, note_t *n)
     lv_obj_set_scrollable(badge, false);
     /* 20 px, not the launcher's 28: the badge is 38 px and LVGL fonts are
      * fixed-size bitmaps, so the larger face would overflow it. */
-    lv_obj_t *sym = os_glyph_create(badge, icon ? icon : AETHER_SYM_BELL, icon_img, &aether_icons_20, 0xffffff);
+    lv_obj_t *sym = os_glyph_create(badge, icon ? icon : AETHER_SYM_BELL, icon_img, &aether_icons_20, OS_C_WHITE);
     lv_obj_center(sym);
 
     lv_obj_t *col = lv_obj_create(card);
@@ -712,16 +713,16 @@ static void add_row(lv_obj_t *panel, note_t *n)
 
     lv_obj_t *app = lv_label_create(col);
     lv_label_set_text(app, appnm);
-    lv_obj_set_style_text_color(app, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(app, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     lv_obj_t *title = lv_label_create(col);
     lv_label_set_text(title, n->title);
-    lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
 
     if (n->body[0] != '\0') {
         lv_obj_t *body = lv_label_create(col);
         lv_label_set_text(body, n->body);
-        lv_obj_set_style_text_color(body, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+        lv_obj_set_style_text_color(body, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
         lv_label_set_long_mode(body, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(body, LV_PCT(100));
     }
@@ -787,7 +788,7 @@ void os_notify_open_shade(void)
      * without this the shade falls back to LVGL's Montserrat, which carries no
      * Latin-1 — and "Bloq. rotação" came out with two empty boxes in it. */
     lv_obj_set_style_text_font(s_shade, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_shade, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_shade, lv_color_hex(OS_C_BG), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_shade, LV_OPA_40, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_shade, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_shade, 0, LV_PART_MAIN);
@@ -807,7 +808,7 @@ void os_notify_open_shade(void)
     bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     lv_obj_set_size(panel, LV_PCT(100), LV_PCT(74));
     lv_obj_align(panel, LV_ALIGN_TOP_MID, 0, 0);
-    lv_obj_set_style_bg_color(panel, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_border_width(panel, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(panel, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(panel, 12, LV_PART_MAIN);
@@ -835,7 +836,7 @@ void os_notify_open_shade(void)
         lv_obj_set_height(grip, os_ui_cutout_top() - 12);
         lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, 0);
     }
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x484f58), LV_PART_MAIN);
+    lv_obj_set_style_text_color(hint, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 
     /* Quick controls (control center) at the top of the shade. */
     if (s_header_builder != NULL) {

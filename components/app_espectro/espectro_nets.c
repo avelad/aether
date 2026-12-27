@@ -28,6 +28,7 @@
 
 #include "aether_font.h"
 #include "os_i18n.h"
+#include "os_palette.h"
 #include "scan_table.h"
 #include "svc_scan.h"
 
@@ -233,7 +234,7 @@ void esp_nets_draw(lv_layer_t *layer, const esp_nets_axis_t *ax, int cursor, boo
         }
         if ((int32_t)strlen(lab) * 9 <= room + 12) {
             esp_draw_text(
-                layer, lab, x1 + 6, y + 1, hot ? C_WHITE : ESP_C_NET, &aether_font_16, LV_TEXT_ALIGN_LEFT);
+                layer, lab, x1 + 6, y + 1, hot ? OS_C_WHITE : ESP_C_NET, &aether_font_16, LV_TEXT_ALIGN_LEFT);
         }
     }
 }

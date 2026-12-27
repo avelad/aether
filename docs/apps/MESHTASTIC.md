@@ -647,8 +647,8 @@ cards step down so they do not float; the TFT keeps its near-black.
 **Rows with avatars.** A node is a circle in a colour derived from its number,
 with its short name (or the last four hex digits, the firmware's default short
 name); a channel is a rounded square with a hash. The same colour heads that
-node's bubbles in a channel thread. Node rows add signal bars (−75/−90/−105 dBm
-steps) beside the dBm, and a battery column sideways. Search, the favourites
+node's bubbles in a channel thread. Node rows add the signal's bars over its dBm
+([UI-DESIGN §29](../UI-DESIGN.md)), and a battery column sideways. Search, the favourites
 filter and the sort share one row; the sort is a sheet.
 
 **Node information** keeps the full name and role in the header only. The name

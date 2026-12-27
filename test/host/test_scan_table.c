@@ -891,8 +891,8 @@ static void test_band(void)
     CHECK(
         t.e[1].band == SCAN_BAND_6G, "a stated band beats the inference, which is what makes 6 GHz possible");
 
-    CHECK(strcmp(scan_band_label(SCAN_BAND_2G4), "2,4 GHz") == 0, "2.4 reads back");
-    CHECK(scan_band_label(SCAN_BAND_UNKNOWN) == NULL, "an unknown band has no label");
+    CHECK(scan_band_ghz(SCAN_BAND_2G4) == 2.4, "2.4 reads back");
+    CHECK(scan_band_ghz(SCAN_BAND_UNKNOWN) == 0, "an unknown band has no figure");
 }
 
 static void test_width_and_frequency(void)

@@ -75,11 +75,6 @@ size_t os_storage_dir_bytes(const char *dir, int *files_out);
  * no number. */
 size_t os_storage_dir_bytes_within(const char *dir, uint32_t budget_ms, int *files_out, bool *complete_out);
 
-/* Format a byte count the way the storage screens do — "2,8 GB", "240 MB",
- * "18 kB". Here rather than in app_settings because two screens now show sizes
- * and a second implementation would round differently. */
-void os_storage_format_bytes(size_t bytes, char *out, size_t cap);
-
 /* Write `data` as a new file in `dir` and never over an existing one: an
  * export is a copy somebody will look for later, so a second one the same day
  * gets "-2" rather than replacing the first. The name is

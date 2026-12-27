@@ -39,9 +39,11 @@
 #include "os_haptic.h"
 #include "os_map_layers.h"
 #include "os_i18n.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_time.h"
 #include "os_ui.h"
+#include "os_fmt.h"
 #include "svc_gnss.h"
 #include "aether_font.h"
 #include "rid_table.h"
@@ -787,7 +789,7 @@ static void scale_text(lv_layer_t *layer, const char *text, const lv_area_t *are
             lv_draw_label(layer, &label, &halo);
         }
     }
-    label.color = lv_color_hex(0x20252a);
+    label.color = lv_color_hex(OS_C_BTN);
     lv_draw_label(layer, &label, area);
 }
 
@@ -796,7 +798,7 @@ static void scale_ruler(lv_layer_t *layer, int32_t right, int32_t y, int pixels,
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
     for (int pass = 0; pass < 2; pass++) {
-        line.color = pass ? lv_color_hex(0x20252a) : lv_color_white();
+        line.color = pass ? lv_color_hex(OS_C_BTN) : lv_color_white();
         line.width = pass ? 2 : 4;
         line.p1 = (lv_point_precise_t){right - pixels, y};
         line.p2 = (lv_point_precise_t){right, y};
@@ -1289,22 +1291,17 @@ static void card_update_node(void)
     char buf[96];
     int k = snprintf(buf, sizeof buf, "!%08x", (unsigned)nd->num);
     if (nd->has_battery && k > 0 && (size_t)k < sizeof buf) {
-        snprintf(buf + k, sizeof buf - (size_t)k, " · %u%%", nd->battery_pct);
+        char pct[16];
+        os_fmt_percent(pct, sizeof pct, nd->battery_pct, 0);
+        snprintf(buf + k, sizeof buf - (size_t)k, " · %s", pct);
     }
     lv_label_set_text(s_card_sub, buf);
 
     /* Contact age is available; the protocol has no position-age field here. */
     uint32_t now = (uint32_t)time(NULL);
     if (nd->last_heard_s && now >= nd->last_heard_s) {
-        unsigned age = now - nd->last_heard_s;
-        char duration[24];
-        if (age < 3600) {
-            snprintf(duration, sizeof duration, "%u min", age / 60);
-        } else if (age < 86400) {
-            snprintf(duration, sizeof duration, "%u h", age / 3600);
-        } else {
-            snprintf(duration, sizeof duration, "%u d", age / 86400);
-        }
+        char duration[32];
+        os_fmt_ago(duration, sizeof duration, now - nd->last_heard_s);
         snprintf(buf, sizeof buf, T(M_SEEN_AGE), duration);
     } else {
         snprintf(buf, sizeof buf, "%s", T(M_SEEN_UNKNOWN));
@@ -1312,8 +1309,8 @@ static void card_update_node(void)
     lv_label_set_text(s_card_trk, buf);
     lv_obj_set_style_text_color(s_card_trk,
         lv_color_hex(nd->last_heard_s && now >= nd->last_heard_s && now - nd->last_heard_s > 86400
-                         ? 0xf0b429
-                         : 0xaab6c4),
+                         ? OS_C_WARN
+                         : OS_C_DIM),
         0);
     lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_NODE));
 
@@ -1321,7 +1318,7 @@ static void card_update_node(void)
      * file with no RSSI would otherwise claim a confident 0 dBm. */
     buf[0] = '\0';
     if (nd->rssi_dbm != 0) {
-        snprintf(buf, sizeof buf, "%d dBm", (int)nd->rssi_dbm);
+        os_fmt_dbm(buf, sizeof buf, nd->rssi_dbm);
     }
     char hops[32] = "";
     if (nd->hops == 0) {
@@ -1416,7 +1413,7 @@ static void card_update_wp(void)
     strncat(buf, ch, sizeof buf - strlen(buf) - 1);
     if (w->changed_s && now >= w->changed_s) {
         char age[32];
-        svc_mesh_fmt_age(age, sizeof age, now - w->changed_s);
+        os_fmt_ago(age, sizeof age, now - w->changed_s);
         strncat(buf, " \xC2\xB7 ", sizeof buf - strlen(buf) - 1);
         strncat(buf, age, sizeof buf - strlen(buf) - 1);
     }
@@ -1437,7 +1434,7 @@ static void card_update_wp(void)
             T(w->alerts & MESH_GF_ENABLED ? M_ZONE_ALERT_ON : M_ZONE_ALERT_OFF));
     }
     lv_label_set_text(s_card_trk, buf);
-    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(OS_C_DIM), 0);
     lv_obj_set_hidden(s_card_trk, buf[0] == '\0');
 
     char exp[64];
@@ -1514,8 +1511,8 @@ static void card_update_adsb(const adsb_aircraft_t *a)
             buf, sizeof buf, "ICAO %06lX%s%s", (unsigned long)a->icao, cc ? " \xC2\xB7 " : "", cc ? cc : "");
     }
     lv_label_set_text(s_card_trk, buf);
-    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
-    snprintf(buf, sizeof buf, "ADS-B \xC2\xB7 %.1f dBm", a->rssi_x2 / 2.0);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(OS_C_DIM), 0);
+    snprintf(buf, sizeof buf, "ADS-B \xC2\xB7 %.0f dBm", a->rssi_x2 / 2.0);
     if (os_i18n_lang() != OS_LANG_EN) {
         for (char *p = buf; *p; p++) {
             if (*p == '.') {
@@ -1556,8 +1553,8 @@ static void card_update_air(const svc_air_aircraft_t *a)
     lv_label_set_text(s_card_sub, buf);
     snprintf(buf, sizeof buf, T(M_MSGS_FMT), (unsigned)a->frames);
     lv_label_set_text(s_card_trk, buf);
-    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
-    snprintf(buf, sizeof buf, "%s \xC2\xB7 %.1f dBm", AIR_PROTO[a->proto], a->rssi_x2 / 2.0);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(OS_C_DIM), 0);
+    snprintf(buf, sizeof buf, "%s \xC2\xB7 %.0f dBm", AIR_PROTO[a->proto], a->rssi_x2 / 2.0);
     if (os_i18n_lang() != OS_LANG_EN) {
         for (char *p = buf; *p; p++) {
             if (*p == '.') {
@@ -1632,7 +1629,7 @@ static void card_update(void)
     char key[ODID_ID_SIZE + 1];
     rid_key(a, key, sizeof key);
     lv_label_set_text(s_card_title, key);
-    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(0xaab6c4), 0);
+    lv_obj_set_style_text_color(s_card_trk, lv_color_hex(OS_C_DIM), 0);
     lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_AIR));
 
     char buf[96];
@@ -1647,7 +1644,7 @@ static void card_update(void)
             snprintf(height, sizeof height, "— m");
         }
         if (isfinite(v) && v >= MIN_SPEED_H && v <= MAX_SPEED_H) {
-            snprintf(speed, sizeof speed, "%.1f m/s", v);
+            os_fmt_unit(speed, sizeof speed, v, 1, "m/s");
         } else {
             snprintf(speed, sizeof speed, "— m/s");
         }
@@ -1743,10 +1740,10 @@ static void draw_mesh(lv_event_t *ev)
          * as well as different colour, so the two layers stay apart for anybody
          * who cannot rely on the colour. A favourite gets the amber it has in
          * the node list. */
-        d.bg_color = lv_color_hex(nd->favourite ? 0xd29922 : 0x2f9e44);
+        d.bg_color = lv_color_hex(nd->favourite ? OS_C_WARN : OS_C_GOOD_FILL);
         d.bg_opa = LV_OPA_COVER;
         d.radius = LV_RADIUS_CIRCLE;
-        d.border_color = lv_color_hex(0x0d1117);
+        d.border_color = lv_color_hex(OS_C_WELL);
         d.border_width = 2;
         d.border_opa = LV_OPA_COVER;
         const lv_area_t dot = {px - r, py - r, px + r, py + r};
@@ -1776,7 +1773,7 @@ static void draw_mesh(lv_event_t *ev)
             }
             lv_area_t plate = {left, py - size.y / 2 - 4, left + 8 + size.x, py + size.y / 2 + 4};
             d.bg_opa = LV_OPA_COVER;
-            d.bg_color = lv_color_hex(0x161b22);
+            d.bg_color = lv_color_hex(OS_C_CARD);
             d.border_width = 0;
             d.radius = 4;
             lv_draw_rect(layer, &d, &plate);
@@ -1886,7 +1883,7 @@ static void draw_pin(lv_layer_t *layer, const lv_area_t *a, int32_t vw, int32_t 
         lv_area_t plate = {left, hy - size.y / 2 - 4, left + 8 + size.x, hy + size.y / 2 + 4};
         lv_draw_rect_dsc_t pl;
         lv_draw_rect_dsc_init(&pl);
-        pl.bg_color = lv_color_hex(0x161b22);
+        pl.bg_color = lv_color_hex(OS_C_CARD);
         pl.bg_opa = LV_OPA_90;
         pl.radius = 4;
         lv_draw_rect(layer, &pl, &plate);
@@ -1954,7 +1951,7 @@ static void wp_route_draw(lv_layer_t *layer, const wp_proj_t *pr, const mesh_wp_
     const double sy = (lat_to_tiley(sel->lat / 1e7, pr->view->zoom) - pr->cy) * pr->ppt + pr->vh / 2.0;
     lv_draw_line_dsc_t dl;
     lv_draw_line_dsc_init(&dl);
-    dl.color = lv_color_hex(0x1f6feb);
+    dl.color = lv_color_hex(OS_C_BLUE);
     dl.width = 3;
     dl.dash_width = 10;
     dl.dash_gap = 8;
@@ -1963,7 +1960,7 @@ static void wp_route_draw(lv_layer_t *layer, const wp_proj_t *pr, const mesh_wp_
     dl.p2.x = (float)(pr->a.x1 + sx);
     dl.p2.y = (float)(pr->a.y1 + sy);
     lv_draw_line(layer, &dl);
-    svc_mesh_fmt_distance(chip, chip_size,
+    os_fmt_distance(chip, chip_size,
         mesh_position_distance_m(
             (int32_t)llround(fix.lat * 1e7), (int32_t)llround(fix.lon * 1e7), sel->lat, sel->lon));
     *chip_x = pr->a.x1 + (int32_t)lround((ox + sx) / 2.0);
@@ -2016,7 +2013,7 @@ static void wp_chip_draw(lv_layer_t *layer, char *chip, int32_t chip_x, int32_t 
         chip_x - sz.x / 2 - 8, chip_y - sz.y / 2 - 5, chip_x + sz.x / 2 + 8, chip_y + sz.y / 2 + 5};
     lv_draw_rect_dsc_t pd;
     lv_draw_rect_dsc_init(&pd);
-    pd.bg_color = lv_color_hex(0x0d1117);
+    pd.bg_color = lv_color_hex(OS_C_WELL);
     pd.bg_opa = LV_OPA_90;
     pd.radius = 8;
     lv_draw_rect(layer, &pd, &plate);
@@ -2036,7 +2033,7 @@ static void wp_crosshair_draw(lv_layer_t *layer, const lv_area_t *area)
     for (int pass = 0; pass < 2; pass++) {
         lv_draw_line_dsc_t line;
         lv_draw_line_dsc_init(&line);
-        line.color = lv_color_hex(pass ? 0xffffff : 0x0b0e12);
+        line.color = lv_color_hex(pass ? OS_C_WHITE : OS_C_WELL);
         line.width = pass ? 3 : 7;
         const int arms[4][4] = {{-30, 0, -12, 0}, {12, 0, 30, 0}, {0, -30, 0, -12}, {0, 12, 0, 30}};
         for (int i = 0; i < 4; i++) {
@@ -2157,7 +2154,7 @@ static void draw_air_label(
     }
     lv_draw_rect_dsc_t plate;
     lv_draw_rect_dsc_init(&plate);
-    plate.bg_color = lv_color_hex(0x161b22);
+    plate.bg_color = lv_color_hex(OS_C_CARD);
     plate.bg_opa = LV_OPA_80;
     plate.radius = 4;
     if (selected) {
@@ -2366,7 +2363,7 @@ static void draw_aircraft(lv_event_t *ev)
             if (ox > -20 && oy > -20 && ox < vw + 20 && oy < vh + 20) {
                 lv_draw_rect_dsc_t o;
                 lv_draw_rect_dsc_init(&o);
-                o.bg_color = lv_color_hex(0xf0b849);
+                o.bg_color = lv_color_hex(OS_C_WARN);
                 o.bg_opa = LV_OPA_COVER;
                 o.radius = LV_RADIUS_CIRCLE;
                 lv_area_t om = {a.x1 + (int32_t)ox - 5, a.y1 + (int32_t)oy - 5, a.x1 + (int32_t)ox + 5,
@@ -2377,7 +2374,7 @@ static void draw_aircraft(lv_event_t *ev)
                 lv_draw_label_dsc_init(&ol);
                 ol.text = T(M_OPERATOR);
                 ol.font = &aether_font_16;
-                ol.color = lv_color_hex(0xf0b849);
+                ol.color = lv_color_hex(OS_C_WARN);
                 lv_area_t ola = {a.x1 + (int32_t)ox + 10, a.y1 + (int32_t)oy - 10, a.x1 + (int32_t)ox + 200,
                     a.y1 + (int32_t)oy + 10};
                 lv_draw_label(layer, &ol, &ola);
@@ -3199,7 +3196,9 @@ static void pick_update(void)
     pick_geo(&lat, &lon);
     s_pick.lat = lat;
     s_pick.lon = lon;
-    lv_label_set_text_fmt(s_pick_coords, "%.5f  %.5f", lat, lon);
+    char at[48];
+    os_fmt_coords(at, sizeof at, lat, lon, 5);
+    lv_label_set_text(s_pick_coords, at);
 }
 
 static void pick_begin(double lat, double lon)
@@ -3468,7 +3467,7 @@ static void choice_open(const lv_point_t *p, int32_t reach)
     lv_obj_set_height(s_choice, LV_PCT(80));
     lv_obj_center(s_choice);
     lv_obj_set_flex_flow(s_choice, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_bg_color(s_choice, lv_color_hex(0x161b22), 0);
+    lv_obj_set_style_bg_color(s_choice, lv_color_hex(OS_C_CARD), 0);
     lv_obj_set_style_bg_opa(s_choice, LV_OPA_COVER, 0);
     lv_obj_set_scroll_dir(s_choice, LV_DIR_VER);
     lv_obj_t *close = lv_button_create(s_choice);
@@ -3997,7 +3996,7 @@ static void build_gps_sheet(void)
     lv_obj_set_scroll_dir(s_gpssheet, LV_DIR_VER);
     lv_obj_set_height(s_gpssheet, LV_SIZE_CONTENT);
     lv_obj_center(s_gpssheet);
-    lv_obj_set_style_bg_color(s_gpssheet, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_gpssheet, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_gpssheet, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_gpssheet, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_gpssheet, 14, LV_PART_MAIN);
@@ -4009,18 +4008,18 @@ static void build_gps_sheet(void)
     lv_label_set_text(h, T(M_GPS_OFF_TITLE));
     lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(h, LV_PCT(100));
-    lv_obj_set_style_text_color(h, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(h, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
     lv_obj_t *b = lv_label_create(s_gpssheet);
     lv_label_set_text(b, T(M_GPS_OFF_BODY));
     lv_label_set_long_mode(b, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_set_style_text_color(b, lv_color_hex(0x8b949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(b, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     lv_obj_t *go = lv_button_create(s_gpssheet);
     lv_obj_set_width(go, LV_PCT(100));
     lv_obj_set_height(go, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(go, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(go, lv_color_hex(OS_C_GOOD_FILL), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(go, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(go, gps_on_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_center(lv_label_create(go));
@@ -4029,7 +4028,7 @@ static void build_gps_sheet(void)
     lv_obj_t *no = lv_button_create(s_gpssheet);
     lv_obj_set_width(no, LV_PCT(100));
     lv_obj_set_height(no, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(no, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(no, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(no, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(no, gps_dismiss_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_center(lv_label_create(no));
@@ -4198,7 +4197,7 @@ static lv_obj_t *round_btn(lv_obj_t *parent, const char *sym, lv_event_cb_t cb, 
     lv_obj_set_size(b, MAP_BTN, MAP_BTN);
     lv_obj_set_ext_click_area(b, MAP_BTN_EXT);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(b, LV_OPA_90, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
@@ -4241,7 +4240,7 @@ static void build_wp_help(void)
     lv_obj_remove_style_all(s_wp_help);
     lv_obj_set_height(s_wp_help, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_wp_help, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_bg_color(s_wp_help, lv_color_hex(0x161b22), 0);
+    lv_obj_set_style_bg_color(s_wp_help, lv_color_hex(OS_C_CARD), 0);
     lv_obj_set_style_bg_opa(s_wp_help, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_wp_help, 16, 0);
     lv_obj_set_style_pad_all(s_wp_help, 20, 0);
@@ -4250,7 +4249,7 @@ static void build_wp_help(void)
     lv_obj_set_scrollable(s_wp_help, false);
     lv_obj_t *pin = lv_label_create(s_wp_help);
     lv_obj_set_style_text_font(pin, &aether_icons_28, 0);
-    lv_obj_set_style_text_color(pin, lv_color_hex(0xbf8aff), 0);
+    lv_obj_set_style_text_color(pin, lv_color_hex(WP_PURPLE), 0);
     lv_label_set_text(pin, AETHER_SYM_PIN);
     lv_obj_t *copy = lv_obj_create(s_wp_help);
     lv_obj_remove_style_all(copy);
@@ -4267,7 +4266,7 @@ static void build_wp_help(void)
         lv_obj_set_width(label, LV_PCT(100));
         lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_font(label, &aether_font_26, 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(i ? 0xbac2ce : 0xf0f3f6), 0);
+        lv_obj_set_style_text_color(label, lv_color_hex(i ? OS_C_DIM : 0xf0f3f6), 0);
         lv_label_set_text(label, T(keys[i]));
     }
     lv_obj_set_hidden(s_wp_help, true);
@@ -4282,7 +4281,7 @@ static void build_pick_panel(void)
 {
     s_pick_panel = lv_obj_create(s_stage);
     lv_obj_set_height(s_pick_panel, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(s_pick_panel, lv_color_hex(0x161b22), 0);
+    lv_obj_set_style_bg_color(s_pick_panel, lv_color_hex(OS_C_CARD), 0);
     lv_obj_set_style_bg_opa(s_pick_panel, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_pick_panel, 0, 0);
     lv_obj_set_style_radius(s_pick_panel, 16, 0);
@@ -4299,13 +4298,13 @@ static void build_pick_panel(void)
         lv_obj_set_width(label, LV_PCT(100));
         lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_font(label, i ? &aether_font_26 : &aether_font_32, 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(i ? 0xbac2ce : 0xf0f3f6), 0);
+        lv_obj_set_style_text_color(label, lv_color_hex(i ? OS_C_DIM : 0xf0f3f6), 0);
         lv_label_set_text(label, T(keys[i]));
     }
     s_pick_coords = lv_label_create(s_pick_panel);
     lv_obj_set_width(s_pick_coords, LV_PCT(100));
     lv_obj_set_style_text_font(s_pick_coords, &aether_font_20, 0);
-    lv_obj_set_style_text_color(s_pick_coords, lv_color_hex(0xbac2ce), 0);
+    lv_obj_set_style_text_color(s_pick_coords, lv_color_hex(OS_C_DIM), 0);
     lv_label_set_text(s_pick_coords, "");
     lv_obj_t *buttons = lv_obj_create(s_pick_panel);
     lv_obj_remove_style_all(buttons);
@@ -4318,7 +4317,7 @@ static void build_pick_panel(void)
         lv_obj_t *button = lv_button_create(buttons);
         lv_obj_set_size(button, 0, OS_ROW_MIN);
         lv_obj_set_flex_grow(button, 1);
-        lv_obj_set_style_bg_color(button, lv_color_hex(i ? WP_PURPLE : 0x30363d), 0);
+        lv_obj_set_style_bg_color(button, lv_color_hex(i ? WP_PURPLE : OS_C_LINE), 0);
         lv_obj_set_style_shadow_width(button, 0, 0);
         lv_obj_set_style_pad_all(button, 8, 0);
         lv_obj_add_event_cb(button, pick_action_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
@@ -4440,7 +4439,7 @@ static lv_obj_t *layer_row(
     lv_obj_set_style_text_font(l, &aether_font_26, 0);
     lv_obj_t *count = lv_label_create(text);
     lv_obj_set_style_text_font(count, &aether_font_20, 0);
-    lv_obj_set_style_text_color(count, lv_color_hex(0xaab6c4), 0);
+    lv_obj_set_style_text_color(count, lv_color_hex(OS_C_DIM), 0);
     lv_label_set_text_fmt(count, T(M_WITH_POSITION), 0u);
 
     lv_obj_t *sw = lv_switch_create(row);
@@ -4452,7 +4451,7 @@ static lv_obj_t *layer_row(
     if (!last) {
         lv_obj_set_style_border_width(row, 1, 0);
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-        lv_obj_set_style_border_color(row, lv_color_hex(0x2b323b), 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(OS_C_BTN), 0);
     }
     return count;
 }
@@ -4467,10 +4466,10 @@ static void build_layers_sheet(void)
     lv_obj_set_height(s_layers, LV_SIZE_CONTENT);
     /* map_layout positions this independently of its opening control. */
     lv_obj_center(s_layers);
-    lv_obj_set_style_bg_color(s_layers, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_layers, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_layers, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_layers, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_layers, lv_color_hex(0x303740), 0);
+    lv_obj_set_style_border_color(s_layers, lv_color_hex(OS_C_LINE), 0);
     lv_obj_set_style_radius(s_layers, 18, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_layers, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_top(s_layers, 0, 0);
@@ -4488,7 +4487,7 @@ static void build_layers_sheet(void)
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_border_width(header, 1, 0);
     lv_obj_set_style_border_side(header, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_color(header, lv_color_hex(0x2b323b), 0);
+    lv_obj_set_style_border_color(header, lv_color_hex(OS_C_BTN), 0);
     lv_obj_t *title = lv_label_create(header);
     lv_obj_set_width(title, 0);
     lv_obj_set_flex_grow(title, 1);
@@ -4499,7 +4498,7 @@ static void build_layers_sheet(void)
     lv_obj_set_style_bg_opa(close, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(close, 0, 0);
     lv_obj_set_style_shadow_width(close, 0, 0);
-    lv_obj_set_style_text_color(close, lv_color_hex(0xaab6c4), 0);
+    lv_obj_set_style_text_color(close, lv_color_hex(OS_C_DIM), 0);
     lv_obj_add_event_cb(close, layers_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *icon = lv_label_create(close);
     lv_obj_set_style_text_font(icon, &aether_icons_28, 0);
@@ -4599,7 +4598,7 @@ static void message(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_pad_top(l, 40, LV_PART_MAIN);
 }
 
@@ -4642,7 +4641,7 @@ static void on_create(lv_obj_t *root)
 
     s_stage = lv_obj_create(root);
     lv_obj_set_size(s_stage, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_stage, lv_color_hex(0x0b0e12), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_stage, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_stage, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_stage, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_stage, 0, LV_PART_MAIN);
@@ -4674,8 +4673,8 @@ static void on_create(lv_obj_t *root)
     s_marker = lv_obj_create(s_stage);
     lv_obj_set_size(s_marker, 16, 16);
     lv_obj_set_style_radius(s_marker, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_marker, lv_color_hex(0x1f6feb), LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_marker, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_marker, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_marker, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_marker, 3, LV_PART_MAIN);
     lv_obj_set_scrollable(s_marker, false);
     lv_obj_set_clickable(s_marker, false);
@@ -4709,7 +4708,7 @@ static void on_create(lv_obj_t *root)
 
     s_card = lv_obj_create(s_stage);
     lv_obj_set_height(s_card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(s_card, lv_color_hex(0x161b22), 0);
+    lv_obj_set_style_bg_color(s_card, lv_color_hex(OS_C_CARD), 0);
     lv_obj_set_style_bg_opa(s_card, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_card, 0, 0);
     lv_obj_set_style_radius(s_card, 16, 0);
@@ -4742,12 +4741,12 @@ static void on_create(lv_obj_t *root)
     for (int i = 0; i < 3; i++) {
         lv_obj_set_width(labels[i], LV_PCT(100));
         lv_label_set_long_mode(labels[i], LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_style_text_color(labels[i], lv_color_hex(0xaab6c4), 0);
+        lv_obj_set_style_text_color(labels[i], lv_color_hex(OS_C_DIM), 0);
         lv_obj_set_style_text_font(labels[i], i ? &aether_font_20 : &aether_font_26, 0);
     }
     s_card_go = lv_button_create(s_card);
     lv_obj_set_size(s_card_go, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(s_card_go, lv_color_hex(0x1f3b63), 0);
+    lv_obj_set_style_bg_color(s_card_go, lv_color_hex(OS_C_BLUE_DIM), 0);
     lv_obj_set_style_shadow_width(s_card_go, 0, 0);
     lv_obj_add_event_cb(s_card_go, detail_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *gl = lv_label_create(s_card_go);
@@ -4813,8 +4812,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_text_font(s_hint, &aether_font_20, 0);
     lv_label_set_long_mode(s_hint, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_align(s_hint, LV_ALIGN_TOP_MID, 0, 10);
-    lv_obj_set_style_text_color(s_hint, lv_color_hex(0xf0d9a8), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_hint, lv_color_hex(0x0b0e12), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_hint, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_hint, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_hint, LV_OPA_80, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(s_hint, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(s_hint, 4, LV_PART_MAIN);
@@ -4825,8 +4824,8 @@ static void on_create(lv_obj_t *root)
     s_gpschip = lv_label_create(s_stage);
     lv_label_set_text(s_gpschip, T(M_NOGPS));
     lv_obj_align(s_gpschip, LV_ALIGN_TOP_LEFT, 10, 10);
-    lv_obj_set_style_text_color(s_gpschip, lv_color_hex(0xf0b429), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_gpschip, lv_color_hex(0x241f12), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_gpschip, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_gpschip, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_gpschip, LV_OPA_90, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(s_gpschip, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(s_gpschip, 5, LV_PART_MAIN);
@@ -4850,8 +4849,8 @@ static void on_create(lv_obj_t *root)
     lv_label_set_text(attrib, T(M_ATTRIB));
     lv_obj_align(attrib, LV_ALIGN_BOTTOM_LEFT,
         lv_obj_get_width(s_stage) > lv_obj_get_height(s_stage) ? OS_CORNER_INSET + 6 : 6, -4);
-    lv_obj_set_style_text_color(attrib, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(attrib, lv_color_hex(0x0b0e12), LV_PART_MAIN);
+    lv_obj_set_style_text_color(attrib, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(attrib, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(attrib, LV_OPA_70, LV_PART_MAIN);
     lv_obj_set_style_pad_all(attrib, 3, LV_PART_MAIN);
 

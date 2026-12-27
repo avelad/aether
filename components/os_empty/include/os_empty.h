@@ -1,25 +1,10 @@
 /*
- * os_empty — the screen that says there is nothing here, and why.
+ * os_empty — the state of a list with nothing in it: what is missing, and why.
  *
- * Thirteen apps have an empty state. They were drawn three different ways in
- * two different greys with three different top paddings: Notes `8a949e` at
- * 40 px, the Recorder `7d8590` at 16, Remote ID a two-label container at 24.
- * None of that was a decision.
- *
- * BUT THE REASON TO BUILD IT IS THE SECOND LINE, NOT THE FIRST — UI-DESIGN §13.
- *
- * Only two apps in this OS explain WHY a list is empty:
- *
- *     "Battery-powered sensors advertise every few seconds. Give it time."
- *
- * Every other one says "No notes yet" and stops. And the difference matters
- * most exactly where the list is empty for a reason the person cannot see: a
- * radio that has not heard anything yet looks identical to a radio that is off.
- *
- * So `hint` is a parameter rather than something an author may or may not
- * remember to add. Passing NULL is allowed and correct for Notes — an empty
- * notebook needs no explanation — but it is now a decision somebody made,
- * which is the part a style guide cannot do for you.
+ * The second line is the reason this is a component (UI-DESIGN §13). A radio
+ * that has not heard anything yet looks exactly like a radio that is off, so
+ * `hint` is a parameter: passing NULL is right for Notes, whose empty list
+ * needs no explanation, but somebody has to decide it.
  */
 #pragma once
 

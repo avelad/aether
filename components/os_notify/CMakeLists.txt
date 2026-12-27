@@ -1,5 +1,5 @@
 set(NOTIFY_SRCS "os_notify.c")
-set(NOTIFY_REQUIRES assets lvgl__lvgl os_ui os_audio os_haptic)
+set(NOTIFY_REQUIRES os_palette assets lvgl__lvgl os_ui os_audio os_haptic)
 if(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2 OR
    CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
     list(APPEND NOTIFY_SRCS "os_front_led.c" "os_front_led_policy.c")

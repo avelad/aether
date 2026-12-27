@@ -239,14 +239,6 @@ int main(void)
     ok("...and anchored at the last dot", !os_dirwalk_ext_is("a.jpg.txt", ".jpg"));
     ok("...and false with no dot", !os_dirwalk_ext_is("README", ".md"));
 
-    char sz[32];
-    os_dirwalk_size_text(673, sz, sizeof sz);
-    ok("673 B", !strcmp(sz, "673 B"));
-    os_dirwalk_size_text(26522, sz, sizeof sz);
-    ok("25.9 KB", !strcmp(sz, "25.9 KB"));
-    os_dirwalk_size_text(1468006, sz, sizeof sz);
-    ok("1.4 MB", !strcmp(sz, "1.4 MB"));
-
     printf("dirwalk: %s\n", s_fail ? "FAILED" : "all checks passed");
     return s_fail;
 }

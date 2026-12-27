@@ -19,6 +19,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "os_chips.h"
 #include "os_codeinfo.h"
 #include "os_core.h"
 #include "os_dirwalk.h"
@@ -26,8 +27,10 @@
 #include "os_i18n.h"
 #include "os_list.h"
 #include "os_modal.h"
+#include "os_palette.h"
 #include "os_text.h"
 #include "os_ui.h"
+#include "os_fmt.h"
 
 #define ROOT_DIR    "/sdcard"
 #define DCIM_DIR    ROOT_DIR "/DCIM"
@@ -633,10 +636,6 @@ static void refresh_thumbnails(void)
     }
     xSemaphoreGive(s_lock);
 }
-static uint32_t surface(void)
-{
-    return os_ui_panel_amoled() ? 0x10151b : 0x161b22;
-}
 static void plain(lv_obj_t *object)
 {
     lv_obj_set_style_bg_opa(object, LV_OPA_TRANSP, 0);
@@ -660,9 +659,9 @@ static lv_obj_t *icon_button(lv_obj_t *parent, const char *icon, lv_event_cb_t c
     lv_obj_set_size(button, OS_ROW_MIN, OS_ROW_MIN);
     lv_obj_set_style_radius(button, 12, 0);
     lv_obj_set_style_shadow_width(button, 0, 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(surface()), 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(OS_C_CARD), 0);
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *label = text(button, icon, material ? &aether_icons_40 : &aether_font_32, 0xe6edf3);
+    lv_obj_t *label = text(button, icon, material ? &aether_icons_40 : &aether_font_32, OS_C_TEXT);
     lv_obj_center(label);
     return button;
 }
@@ -672,9 +671,9 @@ static lv_obj_t *menu_button(lv_obj_t *parent, const char *label, lv_event_cb_t 
     lv_obj_set_size(button, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_radius(button, 12, 0);
     lv_obj_set_style_shadow_width(button, 0, 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(destructive ? 0x402020 : surface()), 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(destructive ? OS_C_BAD_DIM : OS_C_CARD), 0);
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *caption = text(button, label, &aether_font_26, destructive ? 0xffb4b4 : 0xe6edf3);
+    lv_obj_t *caption = text(button, label, &aether_font_26, destructive ? OS_C_BAD : OS_C_TEXT);
     lv_obj_center(caption);
     return button;
 }
@@ -690,25 +689,26 @@ static void info_cb(lv_event_t *event)
         return;
     }
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    text(card, T(G_INFO), &aether_font_32, 0xe6edf3);
+    text(card, T(G_INFO), &aether_font_32, OS_C_TEXT);
     char label[OS_DIR_NAME_MAX];
     os_text_label(s_directory->entries[s_index].name, label, sizeof label);
-    lv_obj_t *name = text(card, label, &aether_font_26, 0xe6edf3);
+    lv_obj_t *name = text(card, label, &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(name, LV_PCT(100));
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *path = text(card, s_dir, &aether_font_20, 0x9aa4b2);
+    lv_obj_t *path = text(card, s_dir, &aether_font_20, OS_C_DIM);
     lv_obj_set_width(path, LV_PCT(100));
     lv_label_set_long_mode(path, LV_LABEL_LONG_MODE_WRAP);
     char size[32];
     char details[96];
-    os_dirwalk_size_text(s_directory->entries[s_index].size, size, sizeof size);
+    const long bytes = s_directory->entries[s_index].size;
+    os_fmt_bytes(size, sizeof size, bytes > 0 ? (uint64_t)bytes : 0);
     if (s_picture_ok) {
         snprintf(details, sizeof details, "%s  ·  %lu × %lu px  ·  %s", s_picture.png ? "PNG" : "JPEG",
             (unsigned long)s_picture.original_width, (unsigned long)s_picture.original_height, size);
     } else {
         strlcpy(details, size, sizeof details);
     }
-    lv_obj_t *detail = text(card, details, &aether_font_26, 0xe6edf3);
+    lv_obj_t *detail = text(card, details, &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(detail, LV_PCT(100));
     lv_label_set_long_mode(detail, LV_LABEL_LONG_MODE_WRAP);
     menu_button(card, T(G_CLOSE), close_modal, false);
@@ -730,10 +730,10 @@ static void delete_cb(lv_event_t *event)
 {
     (void)event;
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    text(card, T(G_DELETE_QUESTION), &aether_font_32, 0xe6edf3);
+    text(card, T(G_DELETE_QUESTION), &aether_font_32, OS_C_TEXT);
     char label[OS_DIR_NAME_MAX];
     os_text_label(s_directory->entries[s_index].name, label, sizeof label);
-    lv_obj_t *name = text(card, label, &aether_font_26, 0x9aa4b2);
+    lv_obj_t *name = text(card, label, &aether_font_26, OS_C_DIM);
     lv_obj_set_width(name, LV_PCT(100));
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
     menu_button(card, T(G_DELETE), delete_confirmed, true);
@@ -780,10 +780,11 @@ static int compare_entries(const void *a, const void *b)
     int result = strcasecmp(x->name, y->name);
     return result ? result : strcmp(x->name, y->name);
 }
-static void sort_name_cb(lv_event_t *event)
+static void sort_picked(int group, int index, void *user_data)
 {
-    s_newest = lv_event_get_user_data(event) != NULL;
-    os_modal_close();
+    (void)group;
+    (void)user_data;
+    s_newest = index != 0;
     if (s_directory) {
         qsort(s_directory->entries, (size_t)s_directory->count, sizeof(entry_t), compare_entries);
     }
@@ -794,12 +795,9 @@ static void sort_name_cb(lv_event_t *event)
 static void sort_cb(lv_event_t *event)
 {
     (void)event;
-    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
-    menu_button(card, T(G_SORT_NAME), sort_name_cb, false);
-    lv_obj_t *recent = menu_button(card, T(G_SORT_RECENT), sort_name_cb, false);
-    lv_obj_remove_event_cb(recent, sort_name_cb);
-    lv_obj_add_event_cb(recent, sort_name_cb, LV_EVENT_CLICKED, (void *)1);
-    menu_button(card, T(G_CANCEL), close_modal, false);
+    const char *names[] = {T(G_SORT_NAME), T(G_SORT_RECENT)};
+    const os_choice_group_t g = {.names = names, .count = 2, .chosen = s_newest};
+    os_choice_open(OS_CHOICE_SORT, &g, 1, OS_C_BLUE, NULL, sort_picked, NULL);
 }
 static lv_obj_t *header(lv_obj_t *root, bool viewer)
 {
@@ -815,15 +813,15 @@ static lv_obj_t *header(lv_obj_t *root, bool viewer)
     lv_obj_set_height(titles, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(titles, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(titles, 8, 0);
-    text(titles, T(G_NAME), &aether_font_32, 0xe6edf3);
-    lv_obj_t *sub = text(titles, "", &aether_font_20, 0x9aa4b2);
+    text(titles, T(G_NAME), &aether_font_32, OS_C_TEXT);
+    lv_obj_t *sub = text(titles, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_width(sub, LV_PCT(100));
     lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_DOTS);
     if (viewer) {
         icon_button(row, "…", more_cb, false);
     } else {
+        os_chip_sort(row, s_newest ? T(G_SORT_RECENT) : NULL, OS_C_BLUE, sort_cb, NULL);
         icon_button(row, AETHER_SYM_FILES, folders_cb, true);
-        icon_button(row, AETHER_SYM_SORT, sort_cb, true);
     }
     return sub;
 }
@@ -831,7 +829,7 @@ static void binding_create(lv_obj_t *box, int index, uint32_t width, uint32_t he
 {
     lv_obj_t *placeholder =
         text(box, s_directory->entries[index].directory ? AETHER_SYM_FILES : AETHER_SYM_GALLERY,
-            &aether_icons_40, 0x6a7c89);
+            &aether_icons_40, OS_C_FAINT);
     lv_obj_center(placeholder);
     lv_obj_t *image = lv_image_create(box);
     lv_obj_set_clickable(image, false);
@@ -896,13 +894,13 @@ static void build_row(lv_obj_t *parent, int row_index, void *user)
         plain(box);
         lv_obj_set_size(box, s_tile, s_tile);
         lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(box, lv_color_hex(surface()), 0);
+        lv_obj_set_style_bg_color(box, lv_color_hex(OS_C_CARD), 0);
         lv_obj_set_style_radius(box, 12, 0);
         lv_obj_set_style_clip_corner(box, true, 0);
         binding_create(box, index, (uint32_t)s_tile, (uint32_t)s_tile, false);
         char label[OS_DIR_NAME_MAX];
         os_text_label(s_directory->entries[index].name, label, sizeof label);
-        lv_obj_t *name = text(tile, label, &aether_font_20, 0x9aa4b2);
+        lv_obj_t *name = text(tile, label, &aether_font_20, OS_C_DIM);
         lv_obj_set_width(name, s_tile);
         lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_pos(name, 0, s_tile + 8);
@@ -1094,8 +1092,8 @@ static void show_index(int index)
         lv_obj_set_style_shadow_width(button, 0, 0);
         lv_obj_set_style_radius(button, 12, 0);
         lv_obj_set_style_border_width(button, value == index ? 2 : 0, 0);
-        lv_obj_set_style_border_color(button, lv_color_hex(0x5bd6a0), 0);
-        lv_obj_set_style_bg_color(button, lv_color_hex(surface()), 0);
+        lv_obj_set_style_border_color(button, lv_color_hex(OS_C_GOOD), 0);
+        lv_obj_set_style_bg_color(button, lv_color_hex(OS_C_CARD), 0);
         lv_obj_add_event_cb(button, film_cb, LV_EVENT_CLICKED, (void *)(intptr_t)value);
         lv_obj_t *box = lv_obj_create(button);
         plain(box);
@@ -1136,18 +1134,18 @@ static void build_viewer(void)
     s_photo = lv_image_create(s_stage);
     lv_obj_set_clickable(s_photo, false);
     lv_obj_center(s_photo);
-    s_loading = text(s_stage, T(G_LOADING), &aether_font_26, 0x9aa4b2);
+    s_loading = text(s_stage, T(G_LOADING), &aether_font_26, OS_C_DIM);
     lv_obj_center(s_loading);
     s_qr_button = lv_button_create(s_stage);
     lv_obj_set_height(s_qr_button, OS_ROW_MIN);
     lv_obj_set_width(s_qr_button, LV_PCT(90));
     lv_obj_align(s_qr_button, LV_ALIGN_BOTTOM_MID, 0, -16);
-    lv_obj_set_style_bg_color(s_qr_button, lv_color_hex(0x183329), 0);
+    lv_obj_set_style_bg_color(s_qr_button, lv_color_hex(OS_C_GOOD_DIM), 0);
     lv_obj_set_style_radius(s_qr_button, 12, 0);
     lv_obj_set_style_shadow_width(s_qr_button, 0, 0);
     lv_obj_set_gesture_bubble(s_qr_button, false);
     lv_obj_add_event_cb(s_qr_button, qr_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *label = text(s_qr_button, T(G_CODE_FOUND), &aether_font_26, 0x5bd6a0);
+    lv_obj_t *label = text(s_qr_button, T(G_CODE_FOUND), &aether_font_26, OS_C_GOOD);
     lv_obj_set_width(label, LV_PCT(100));
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
@@ -1311,7 +1309,7 @@ static void delete_done(int deleted)
         }
     } else if (deleted < 0) {
         lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-        text(card, T(G_DELETEFAIL), &aether_font_26, 0xffb4b4);
+        text(card, T(G_DELETEFAIL), &aether_font_26, OS_C_BAD);
         menu_button(card, T(G_CLOSE), close_modal, false);
     }
 }

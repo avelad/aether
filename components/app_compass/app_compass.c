@@ -28,7 +28,9 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_core.h"
+#include "os_fmt.h"
 #include "os_i18n.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_ui.h"
 #include "svc_gnss.h"
@@ -85,7 +87,7 @@ static void update_cb(lv_timer_t *t)
      * the earth's field, so an uncalibrated reading is not a rough compass --
      * it is a needle that barely moves while the device turns. */
     if (!st.calibrated) {
-        say(T(T_NOCAL), 0xf59e0b);
+        say(T(T_NOCAL), OS_C_WARN);
         lv_label_set_text(s_hint, T(T_WHERE));
         return;
     }
@@ -93,11 +95,11 @@ static void update_cb(lv_timer_t *t)
     if (!st.imu || !st.heading_valid) {
         /* Briefly true on every open while the filter takes its first field
          * sample; for good only when there is no sensor. */
-        say(st.imu ? "\xE2\x80\xA6" : T(T_NOMAG), 0xffffff);
+        say(st.imu ? "\xE2\x80\xA6" : T(T_NOMAG), OS_C_WHITE);
         return;
     }
     lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_heading, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
 
     /* The filter is already smooth -- the gyro carries it and the field pulls
      * it with a 0.6 s time constant -- so no smoothing is stacked on top. */
@@ -140,8 +142,11 @@ static void update_cb(lv_timer_t *t)
     svc_gnss_state(&g);
     if (s_coords && g.valid) {
         char c[64];
-        snprintf(c, sizeof(c), "%.5f\xC2\xB0 %c   %.5f\xC2\xB0 %c", g.lat < 0 ? -g.lat : g.lat,
-            g.lat < 0 ? 'S' : 'N', g.lon < 0 ? -g.lon : g.lon, g.lon < 0 ? 'W' : 'E');
+        char lat[16];
+        char lon[16];
+        os_fmt_num(lat, sizeof lat, fabs(g.lat), 5, 5);
+        os_fmt_num(lon, sizeof lon, fabs(g.lon), 5, 5);
+        snprintf(c, sizeof(c), "%s° %c   %s° %c", lat, g.lat < 0 ? 'S' : 'N', lon, g.lon < 0 ? 'W' : 'E');
         lv_label_set_text(s_coords, c);
         if (s_alt) {
             lv_label_set_text_fmt(s_alt, "%d m", (int)g.altitude_m);
@@ -248,7 +253,7 @@ static void build_face(lv_obj_t *root)
         lv_obj_t *tick = lv_obj_create(s_dial);
         lv_obj_set_size(tick, 3, len);
         lv_obj_set_style_radius(tick, 1, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(tick, lv_color_hex(major ? 0xe6edf3 : 0x6b7480), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(tick, lv_color_hex(major ? OS_C_TEXT : OS_C_FAINT), LV_PART_MAIN);
         lv_obj_set_style_border_width(tick, 0, LV_PART_MAIN);
         lv_obj_set_scrollable(tick, false);
         lv_obj_set_clickable(tick, false);
@@ -267,7 +272,7 @@ static void build_face(lv_obj_t *root)
         lv_obj_t *l = lv_label_create(s_dial);
         lv_label_set_text(l, card[i]);
         lv_obj_set_style_text_font(l, wide ? &aether_display_20 : &aether_display_28, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(i == 0 ? 0xe5484d : 0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(i == 0 ? OS_C_BAD : OS_C_TEXT), LV_PART_MAIN);
         lv_obj_align(l, LV_ALIGN_CENTER, (int)(card_r * cos(a)), (int)(card_r * sin(a)));
     }
     const int deg_r = wide ? 106 : 128;
@@ -278,7 +283,7 @@ static void build_face(lv_obj_t *root)
         double a = (deg - 90) * M_PI / 180.0;
         lv_obj_t *l = lv_label_create(s_dial);
         lv_label_set_text_fmt(l, "%d", deg);
-        lv_obj_set_style_text_color(l, lv_color_hex(0x8a949e), LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         lv_obj_align(l, LV_ALIGN_CENTER, (int)(deg_r * cos(a)), (int)(deg_r * sin(a)));
     }
 
@@ -287,13 +292,13 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_size(ptr, 4, wide ? 30 : 36);
     lv_obj_align(ptr, LV_ALIGN_TOP_MID, 0, -6);
     lv_obj_set_style_radius(ptr, 2, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(ptr, lv_color_hex(0xe5484d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(ptr, lv_color_hex(OS_C_BAD_FILL), LV_PART_MAIN);
     lv_obj_set_style_border_width(ptr, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(ptr, false);
     lv_obj_set_clickable(ptr, false);
 
     s_heading = lv_label_create(root);
-    lv_obj_set_style_text_color(s_heading, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_heading, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_heading, &aether_display_48, LV_PART_MAIN);
     if (wide) {
         lv_obj_align(s_heading, LV_ALIGN_RIGHT_MID, -80, -40);
@@ -303,7 +308,7 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_heading, "\xE2\x80\xA6");
 
     s_coords = lv_label_create(root);
-    lv_obj_set_style_text_color(s_coords, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_coords, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     if (wide) {
         lv_obj_align(s_coords, LV_ALIGN_RIGHT_MID, -80, 20);
     } else {
@@ -312,7 +317,7 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_coords, "");
 
     s_alt = lv_label_create(root);
-    lv_obj_set_style_text_color(s_alt, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_alt, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     if (wide) {
         lv_obj_align(s_alt, LV_ALIGN_RIGHT_MID, -80, 50);
     } else {
@@ -321,7 +326,7 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_alt, "");
 
     s_hint = lv_label_create(root);
-    lv_obj_set_style_text_color(s_hint, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_hint, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_width(s_hint, LV_PCT(90));
     lv_label_set_long_mode(s_hint, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);

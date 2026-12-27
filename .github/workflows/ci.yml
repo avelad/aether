@@ -124,6 +124,8 @@ jobs:
         run: node --test test/flasher/serial-session.test.mjs
       - name: Store and CI-check tests
         run: node --test test/store/*.test.mjs test/ci/*.test.mjs
+      - name: UI rules (docs/COMPONENTS.md)
+        run: node tools/ci/check-ui.mjs
       - name: Documentation site
         run: node tools/docs/build.mjs --out site --strict
 

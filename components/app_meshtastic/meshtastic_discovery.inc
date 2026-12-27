@@ -83,7 +83,9 @@ static void discovery_target_text(const mesh_discovery_target_t *target, char *o
 {
     const int kinds[] = {J_CURRENT, J_PRESET, J_COMMUNITY, J_SAVED};
     const char *kind = J(kinds[target->kind]);
-    snprintf(out, cap, "%s · %.6f MHz", kind, (double)target->radio.freq_hz / 1000000.0);
+    char mhz[24];
+    os_fmt_mhz(mhz, sizeof mhz, target->radio.freq_hz, 3, 6);
+    snprintf(out, cap, "%s · %s", kind, mhz);
 }
 static const char *discovery_name(const mesh_discovery_target_t *target)
 {
@@ -235,11 +237,11 @@ static void discovery_metric_row(lv_obj_t *card, const char *label, const char *
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_ver(row, 8, 0);
     lv_obj_set_style_pad_column(row, 20, 0);
-    lv_obj_t *name = text(row, label, &aether_font_26, C_T2);
+    lv_obj_t *name = text(row, label, &aether_font_26, OS_C_DIM);
     lv_obj_set_width(name, 0);
     lv_obj_set_flex_grow(name, 1);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *number = text(row, value, &aether_font_26, C_T1);
+    lv_obj_t *number = text(row, value, &aether_font_26, OS_C_TEXT);
     lv_obj_set_style_max_width(number, LV_PCT(45), 0);
     lv_label_set_long_mode(number, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(number, LV_TEXT_ALIGN_RIGHT, 0);
@@ -272,7 +274,7 @@ static void discovery_progress_update(void)
         session.selected & (session.current == 31 ? UINT32_MAX : (1u << (session.current + 1)) - 1));
     snprintf(text, sizeof text, J(J_PROGRESS), ordinal, discovery_selected_count(session.selected));
     discovery_label(s_discovery_phase, text);
-    svc_mesh_fmt_span(span, sizeof span, session.remaining_s);
+    os_fmt_span(span, sizeof span, session.remaining_s);
     snprintf(text, sizeof text, "%s · %s", discovery_name(&target), span);
     discovery_label(s_discovery_runtime, text);
     snprintf(text, sizeof text, J(J_COUNTS), (unsigned)result.nodes, (unsigned)result.packets);
@@ -310,7 +312,7 @@ static void discovery_target_row(lv_obj_t *card, unsigned i, const mesh_discover
     lv_obj_set_flex_grow(middle, 1);
     lv_obj_set_flex_flow(middle, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(middle, 4, 0);
-    lv_obj_t *name = text(middle, discovery_name(target), &aether_font_26, C_T1);
+    lv_obj_t *name = text(middle, discovery_name(target), &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(name, LV_PCT(100));
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
     char note[112];
@@ -351,7 +353,7 @@ static void discovery_setup_render(lv_obj_t *left, lv_obj_t *right, const svc_me
     config_caption(right, J(J_PAUSE_NOTE));
     config_caption(right, J(J_LISTEN_ONLY));
     s_discovery_error = config_caption(right, "");
-    lv_obj_set_style_text_color(s_discovery_error, lv_color_hex(C_WARN), 0);
+    lv_obj_set_style_text_color(s_discovery_error, lv_color_hex(OS_C_WARN), 0);
     s_discovery_start = discovery_button(right, J(J_START), true, discovery_start_clicked, NULL);
     config_caption(right, J(J_BRIEF));
     discovery_setup_update();
@@ -432,19 +434,19 @@ static bool discovery_detail_render(lv_obj_t *left, lv_obj_t *right)
         return false;
     }
     lv_obj_t *card = discovery_card(left);
-    text(card, discovery_name(&target), &aether_font_32, C_T1);
+    text(card, discovery_name(&target), &aether_font_32, OS_C_TEXT);
     char note[128];
     discovery_target_text(&target, note, sizeof note);
     config_caption(card, note);
     discovery_number_row(card, J(J_NODES), result.nodes);
     discovery_number_row(card, J(J_PACKETS), result.packets);
     discovery_number_row(card, J(J_DUPLICATES), result.duplicates);
-    svc_mesh_fmt_span(note, sizeof note, result.elapsed_s);
+    os_fmt_span(note, sizeof note, result.elapsed_s);
     discovery_metric_row(card, J(J_ELAPSED), note);
     if (result.samples) {
-        snprintf(note, sizeof note, "%+.1f dB", (double)result.median_snr_x4 / 4);
+        os_fmt_unit(note, sizeof note, result.median_snr_x4 / 4.0, 1, "dB");
         discovery_metric_row(card, J(J_SNR), note);
-        snprintf(note, sizeof note, "%d dBm", result.median_rssi);
+        os_fmt_dbm(note, sizeof note, result.median_rssi);
         discovery_metric_row(card, J(J_RSSI), note);
     }
     if (result.limited) {
@@ -461,7 +463,7 @@ static bool discovery_detail_render(lv_obj_t *left, lv_obj_t *right)
     }
     discovery_button(right, J(J_RESULTS), false, discovery_results_clicked, NULL);
     s_discovery_error = config_caption(right, "");
-    lv_obj_set_style_text_color(s_discovery_error, lv_color_hex(C_WARN), 0);
+    lv_obj_set_style_text_color(s_discovery_error, lv_color_hex(OS_C_WARN), 0);
     lv_obj_set_hidden(s_discovery_error, true);
     return true;
 }

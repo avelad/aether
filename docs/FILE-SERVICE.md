@@ -199,7 +199,7 @@ type this firmware does not have), `IMAGE` 13, `SPACE` 14, `POWER` 15, `BUSY` 16
 ```json
 {"board": "v1", "version": "1.0.0", "card": true, "total": 255908511744,
  "free": 26189922304, "install": 8126464, "baud": 115200, "bauds": [115200, 460800, 921600, 1500000, 3000000],
- "api": "1.0", "caps": ["audio", "gps", "haptic", "internet", "mic"]}
+ "api": "2.0", "caps": ["audio", "gps", "haptic", "internet", "mic"]}
 ```
 
 `install` is the largest system image the device can install by itself (§4.1),

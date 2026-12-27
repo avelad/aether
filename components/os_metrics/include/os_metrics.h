@@ -49,6 +49,9 @@
  * height and say why. */
 #define OS_ROW_MIN 96
 
+/* From the left and right edge of the screen to what it says (UI-DESIGN §6). */
+#define OS_MARGIN 32
+
 /* Primary actions, and anything used while walking. 9.0 mm. */
 #define OS_TOUCH_COMFY 112
 

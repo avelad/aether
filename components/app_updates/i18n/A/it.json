@@ -21,7 +21,6 @@
   "A_CP_PINNED": "scelto a mano",
   "A_DONE_CP": "Coprocessore installato: %s",
   "A_DOWNLOAD": "Scarica e installa",
-  "A_DOWNLOADING": "Download · %s di %s",
   "A_EMPTY": "Nessun aggiornamento sulla scheda",
   "A_EMPTY_HINT": "Copiali in /update. Si scaricano dal flasher web o si generano con npm run build.",
   "A_E_BUSY": "C'è già un'installazione in corso.",

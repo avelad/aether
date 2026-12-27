@@ -277,9 +277,9 @@ int scan_block_center_mhz(uint8_t channel, scan_band_t band, uint16_t width_mhz)
 bool scan_net_edges_mhz(
     uint8_t channel, scan_band_t band, uint8_t sec, uint16_t width_mhz, int *lo_mhz, int *hi_mhz);
 
-/* "2,4 GHz", "5 GHz", "6 GHz", or NULL when unknown. Not localized: the unit
- * is the unit in every language this OS speaks. */
-const char *scan_band_label(scan_band_t b);
+/* The band's name as a figure in GHz: 2.4, 5, 6, or 0 when unknown. The apps
+ * print it with os_fmt_num(), which writes the language's decimal mark. */
+double scan_band_ghz(scan_band_t b);
 
 typedef struct {
     uint8_t bssid[6];

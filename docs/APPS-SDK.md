@@ -95,7 +95,7 @@ so a later release can read an older file or ignore it
 ([EXTERNAL-APPS §11](apps/EXTERNAL-APPS.md)). NVS opens only the namespace
 named as the app's id.
 
-**Text is typed into an `lv_textarea` bound with `os_input.h`** (API 1.4).
+**Text is typed into an `lv_textarea` bound with `os_input.h`**.
 Binding registers the field; a tap or `os_input_focus()` opens the shared
 keyboard on it, and the keyboard accessory types into the same field:
 
@@ -118,7 +118,7 @@ and no OK key, so its app calls `os_input_hide()` when the person is done
 ([APP-PATTERN §Text input and focus](APP-PATTERN.md)). A field needs no
 unbinding: deleting it, or closing the app, releases it.
 
-**Where the board is** comes from `os_location.h` (API 1.5). The manifest names
+**Where the board is** comes from `os_location.h`. The manifest names
 `gps`: in `requires` when the app is nothing without a position, or in `uses`
 when it only does more with one and must open with the location off
 ([EXTERNAL-APPS §6](apps/EXTERNAL-APPS.md)):
@@ -137,7 +137,26 @@ if (os_location_get(&at)) {                           /* at most once a second *
 The receiver is a battery draw: call `os_location_stop()` when the screen no
 longer needs it. Closing the app releases it.
 
-**Places go on Maps** with `os_map.h` (API 1.5). The app gives up to 512 points
+**Figures and signal look like the system's.** `os_fmt.h` writes a number, a
+unit, a frequency, a distance, a size or an age in the person's language, and
+`os_signal.h` draws a signal as four bars over its reading
+([UI-DESIGN §29](UI-DESIGN.md)):
+
+```c
+#include "os_fmt.h"
+#include "os_signal.h"
+
+char s[32];
+os_fmt_ago(s, sizeof s, 300);                       /* "5 min ago" */
+lv_obj_t *sig = os_signal_create(row);
+os_signal_set(sig, OS_SIGNAL_LORA, -97);            /* amber, "-97 dBm" */
+```
+
+**An app does not set the volume.** `os_audio.h` declares
+`os_audio_set_volume()` for the system, but the API does not export it, so an
+app that calls it does not build. `os_audio_volume()` reads it.
+
+**Places go on Maps** with `os_map.h`. The app gives up to 512 points
 and Maps shows them as a layer with the app's name and colour:
 
 ```c
@@ -158,7 +177,7 @@ in the user's format. Ask `os_time_is_set()` first: a board that has had neither
 network nor GPS has no date, and times kept on the card would be wrong.
 
 **A small text from the internet**, such as a CSV that changes every few
-hours, comes through `os_http.h` (API 1.7). The manifest names `internet`: in
+hours, comes through `os_http.h`. The manifest names `internet`: in
 `requires` when the app is nothing without a connection, or in `uses` when it
 opens without one, which is right for an app that keeps its last download. The
 Store shows it before the app is installed:
@@ -200,14 +219,16 @@ It is written the way a built-in app is, so the firmware's rules apply:
 - [APP-PATTERN.md](APP-PATTERN.md): the lifecycle, fonts that cover every
   language, text input, gestures that must not reach the shade, what runs on
   the LVGL task;
+- [COMPONENTS.md](COMPONENTS.md): which shared component to use for tabs,
+  choices, filters, empty lists, signal and figures, with examples;
 - [UI-DESIGN.md](UI-DESIGN.md): sizes in dp (1 dp = 2 px, so a 48 dp touch
   target is 96 px), colours, both orientations, both panels.
 
 ## 4. Building and trying it
 
 ```bash
-python3 aether-sdk-1.0/build-app.py aether-sdk-1.0 out/app.elf apps/<id>/src/*.c \
-    --i18n apps/<id>/i18n --api 1.0
+python3 aether-sdk-2.0/build-app.py aether-sdk-2.0 out/app.elf apps/<id>/src/*.c \
+    --i18n apps/<id>/i18n --api 2.0
 ```
 
 `--api` is the manifest's. **In the simulator**, the same command with
@@ -262,11 +283,12 @@ The API has a version, `major.minor`, in `sdk/include/aether/app.h`, and
 `sdk/api_symbols.csv` says in which version each name came (`since`).
 
 - **A minor adds names.** The table only grows, and a new name's `since` is
-  the new version. A firmware of API 1.7 opens every app built for 1.0 to 1.7.
+  the new version. A firmware of API 2.1 opens every app built for 2.0 and 2.1.
 - **A major removes or changes names.** Removing a name, or changing a
   function's signature or a structure an app sees, starts a new major at
   minor 0. A firmware opens only apps of its own major: an app built for 1.x
-  is refused by a 2.x firmware, with a screen that says which API it needs.
+  is refused by a 2.x firmware, with a screen that says which API it was
+  built for and sends to the Store for its new version.
 - **An app is built for the oldest API it can use.** Its manifest's `api` is
   that version, and the build passes it to the descriptor's `AETHER_API`. The
   build refuses an `api` newer than the SDK's, of another major, or older
@@ -276,7 +298,8 @@ The API has a version, `major.minor`, in `sdk/include/aether/app.h`, and
   major rebuilds and raises the `api` of every app under `apps/` in the same
   change, and each app's release follows. A device that keeps the old firmware
   keeps the apps it has; the Store shows the new releases as needing a newer
-  Aether.
+  Aether. On the new firmware, an app whose release for that major is not out
+  yet reads "No version for this Aether yet".
 
 `tools/ci/check-api-table.mjs` checks the table against the last Aether
 release (the newest `aether-v*` tag) on every pull request. The first name
