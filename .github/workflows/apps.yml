@@ -1,10 +1,11 @@
 # External apps (apps/, docs/apps/EXTERNAL-APPS.md), released apart from Aether
-# by a release-please of their own (release-please-apps-config.json): one
-# release pull request per app, from the Conventional Commit titles that touch
-# apps/<id>/. Merging one tags app-<id>-v<version>; the jobs below build every
-# app against this commit's SDK, sign the packages with AETHER_APP_KEY and
-# attach each to its release, then publish the site again so the store on
-# GitHub Pages offers it. See docs/RELEASES.md §4.
+# by a release-please of their own (release-please-apps-config.json): a single
+# release pull request holds every app with something to release, each with its
+# own version, from the Conventional Commit titles that touch apps/<id>/.
+# Merging it tags app-<id>-v<version> for each; the jobs below build every app
+# against this commit's SDK, sign the packages with AETHER_APP_KEY and attach
+# each to its release, then publish the site again so the store on GitHub Pages
+# offers them. See docs/RELEASES.md §4.
 name: Apps
 
 on:

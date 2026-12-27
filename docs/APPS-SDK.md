@@ -317,8 +317,9 @@ the trusted keys or the apps workflow. An app is not
 isolated, so the reviewer looks at what it does with the radios, the card,
 the network and the user's data, not only at whether it builds.
 
-**Release.** Once merged, release-please opens the app's release pull
-request; merging that tags `app-<id>-v<version>`. The signing job then waits
+**Release.** Once merged, release-please adds the app to the apps' release pull
+request, which holds every app waiting for a release; merging that tags
+`app-<id>-v<version>` for each. The signing job then waits
 in the `release` environment for a maintainer's approval, signs the package
 with the project's key, attaches it to the release, and publishes the site
 again, so the Store on GitHub Pages offers it ([RELEASES §4](RELEASES.md)).

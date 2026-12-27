@@ -183,9 +183,19 @@ app it touches, with the same Conventional Commit rules, scoped to the app
 `release-please-apps-config.json` (`"apps/<id>": {"component": "app-<id>"}`)
 with its version in `apps/<id>/version.txt`, mirrored in its manifest's
 `version`; `tools/apps/build-all-apps.py` refuses an app that has no entry or
-whose two versions differ. Merging an app's release pull request tags it;
-`apps.yml` then builds V1, makes the SDK from it, builds every app against it,
-signs the packages and attaches each to its release.
+whose two versions differ.
+
+One release pull request, *chore(main): release apps*, holds every app with
+something to release (`separate-pull-requests` is `false` in the apps'
+configuration): its body lists each app with its version and notes. Merging it
+tags and releases each of them; `apps.yml` then builds V1, makes the SDK from
+it, builds every app against it, signs the packages and attaches each to its
+release, so any number of apps takes one CI run, one merge and one approval.
+They share a pull request because each release edits the same line of
+`.release-please-apps-manifest.json`: apart, merging one would put the others
+in conflict, each needing a CI run and a signature of its own. It also means an
+app cannot be held back once its change is on `main`: merging the pull request
+releases all it lists.
 
 Publishing an app also republishes the documentation site (`apps.yml` runs
 `docs.yml`), whose store catalogue is the newest package of each app
