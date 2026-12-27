@@ -56,11 +56,8 @@ archive: libsvc_calendar.a
 entries:
     * (aether_cold_bss)
 
-# The QR pipeline's scratch: the sampled grid, the function-pattern mask, the
-# codeword and block buffers, the finder candidates. ~48 KB of workspace that is
-# touched only while a scanner is open, and which the same stack audit moved off
-# the stack. Scanning is paced by SCAN_GAP_MS, not per-frame, so PSRAM's latency
-# does not show.
+# The QR coder's Galois field tables, 768 bytes touched only while a symbol is
+# drawn or read. A scan's workspace is not here: it is allocated per scan.
 [mapping:aether_codes_extram]
 archive: libcodes.a
 entries:

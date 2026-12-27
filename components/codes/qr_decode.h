@@ -8,6 +8,6 @@
 /* False when the symbol cannot be read -- a bad format field, or damage past
  * what the check bytes can repair. Refusing is the point: text invented from a
  * broken symbol is worse than no text. */
-bool qr_decode(const bin_t *b, const qr_symbol_t *sym, codes_result_t *out);
+bool qr_decode(qr_scan_t *w, const bin_t *b, const qr_symbol_t *sym, codes_result_t *out);
 
 #endif

@@ -402,6 +402,21 @@ code at arm's length drops out for a frame whenever the hand moves and a banner
 that flickers is worse than one that lingers. Checked in the simulator against a
 real code held to the Mac's camera.
 
+**A scan can be stopped, and has to be.** Clutter that looks like finders sends
+the reader through every candidate grid, twice, which on the P4 is minutes. So
+`codes_scan_*` takes a `stop` callback and asks it before every grid it scores;
+on V1 that is at most every 58 ms. Camera answers yes when the app has closed,
+when the QR button is off, or after 2 s on one frame. Gallery answers yes when
+the photo is no longer on screen or after 30 s. Measured on V1 with a cluttered
+frame, the scan task is gone within 0.2 s of leaving the Camera. The limits come
+from what reading costs there: 1.1 to 1.6 s for tilted symbols of 41 and 57
+modules, 14 s for the corpus's worst (85 modules, a full keystone, version and
+corner both wrong at first).
+
+**Scans share nothing.** The 48 KB a scan works in is allocated for that scan,
+in PSRAM, rather than kept static: the Camera's last scan can still be winding
+down when the next opening, or the Gallery, starts its own.
+
 **Camera tasks belong to an opening.** Both of a preview's tasks carry the epoch
 of the opening they belong to and retire when it is no longer current, so
 leaving the camera and coming straight back always starts a new pair, and
@@ -459,7 +474,8 @@ all 165 the reader produces **zero wrong text and zero false positives**.
   that is off samples across module boundaries and the votes split. It needs no
   known modules, so it can judge the data area — most of the symbol. A coarse pass
   at one module per step out to eight modules, then four halvings; on the 18
-  strongly tilted images it finds a perfect grid on 16.
+  strongly tilted images it finds a perfect grid on 16. A grid is dropped as soon
+  as its score passes the best so far, which changes no result.
 - **Piecewise sampling for large symbols.** When a located symbol still fails,
   `qr_piecewise` measures its alignment patterns from near to far — each searched
   within three modules of the prediction by matching the 5×5 bullseye on a

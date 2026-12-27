@@ -419,6 +419,14 @@ cc -std=c11 -Wall -Wextra -O2 \
    -o /tmp/aether_codes_corpus -lm
 /tmp/aether_codes_corpus
 
+# A scan told to stop, at points all through the costliest image, and two scans
+# running at once.
+cc -std=c11 -Wall -Wextra -O2 \
+   -I components/codes/include -I components/codes \
+   test/host/test_codes_stop.c components/codes/*.c \
+   -o /tmp/aether_codes_stop -lm -lpthread
+/tmp/aether_codes_stop
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/scan_metrics/include \
    test/host/test_scan_metrics.c components/scan_metrics/scan_metrics.c \

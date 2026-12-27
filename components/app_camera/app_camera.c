@@ -362,6 +362,25 @@ static volatile bool s_scan_on = false;
 #define SCAN_W 288
 #define SCAN_H 512
 
+/* HOW LONG ONE FRAME MAY TAKE. Measured on V1: a clean code reads in well under
+ * 0.2 s, and a strongly tilted one of 57 modules, about as dense as SCAN_W has
+ * pixels for, in 1.6 s. Clutter with no code in it would go on for minutes, and
+ * by then the camera is looking at something else. */
+#define SCAN_BUDGET_MS 2000
+
+typedef struct {
+    uint32_t epoch;
+    int64_t deadline_us;
+} scan_limit_t;
+
+/* Asked throughout a scan: the app closed, the button went off, or the frame
+ * has had its time. */
+static bool scan_over(void *ctx)
+{
+    const scan_limit_t *l = ctx;
+    return s_epoch != l->epoch || !s_scan_on || esp_timer_get_time() >= l->deadline_us;
+}
+
 static void scan_task(void *arg)
 {
     uint32_t mine = (uint32_t)(uintptr_t)arg;
@@ -405,7 +424,8 @@ static void scan_task(void *arg)
         }
 
         codes_result_t r;
-        int n = codes_scan_rgb565(buf, (int)w, (int)h, (int)w * 2, &r, 1);
+        scan_limit_t limit = {.epoch = mine, .deadline_us = esp_timer_get_time() + SCAN_BUDGET_MS * 1000LL};
+        int n = codes_scan_rgb565(buf, (int)w, (int)h, (int)w * 2, &r, 1, scan_over, &limit);
 
         lock();
         /* A scan that outlived its opening must not put its code on the next

@@ -24,7 +24,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_CAND 256
 /* How many of them the cubic search below is allowed to consider. */
 #define DETECT_CAND 32
 /* And how many triples may go on to the decoding that follows it.
@@ -40,11 +39,6 @@
  * its triple comes early -- but "early" is an argument, not a measurement, and
  * if codes start going unread this is the number that did it. */
 #define DETECT_TRIES 10
-
-typedef struct {
-    float x, y, mod;
-    int n;
-} cand_t;
 
 /* Does a run of five lengths look like 1:1:3:1:1? Generous, because a module
  * at the far end of a tilted symbol is not the same width as one at the near
@@ -140,7 +134,7 @@ static bool check_line(const bin_t *b, int x, int y, int dx, int dy, float *mod,
     return true;
 }
 
-static int add_cand(cand_t *c, int n, float x, float y, float mod)
+static int add_cand(qr_cand_t *c, int n, float x, float y, float mod)
 {
     /* Every row through a finder produces a hit, so merge into whatever is
      * already within a module or two and keep the running mean. */
@@ -157,7 +151,7 @@ static int add_cand(cand_t *c, int n, float x, float y, float mod)
             return n;
         }
     }
-    if (n >= MAX_CAND) {
+    if (n >= QR_MAX_CAND) {
         return n;
     }
     c[n].x = x;
@@ -167,16 +161,17 @@ static int add_cand(cand_t *c, int n, float x, float y, float mod)
     return n + 1;
 }
 
-static int find_finders(const bin_t *b, cand_t *c)
+static int find_finders(qr_scan_t *w, const bin_t *b)
 {
+    qr_cand_t *c = w->cand;
     int n = 0;
     for (int y = 0; y < b->h; y++) {
         /* The yield between decode attempts was not enough: a frame where no
          * triple survives the shape tests never reaches one, and the watchdog
          * kept firing on scans that spent all their time right here. Every
          * thirty-two rows, which is a handful of yields per pass. */
-        if ((y & 31) == 0) {
-            codes_yield();
+        if ((y & 31) == 0 && qr_stopped(w)) {
+            return 0;
         }
         int r[5] = {0};
         int k = 0;
@@ -242,7 +237,7 @@ static int find_finders(const bin_t *b, cand_t *c)
     return n;
 }
 
-static float dist2(const cand_t *a, const cand_t *b)
+static float dist2(const qr_cand_t *a, const qr_cand_t *b)
 {
     float dx = a->x - b->x;
     float dy = a->y - b->y;
@@ -252,14 +247,14 @@ static float dist2(const cand_t *a, const cand_t *b)
 /* Of three candidates, the one opposite the longest side sits at the right
  * angle, and that is the top-left corner of the symbol. */
 static void order_corners(
-    const cand_t *a, const cand_t *b, const cand_t *c, cand_t *tl, cand_t *tr, cand_t *bl)
+    const qr_cand_t *a, const qr_cand_t *b, const qr_cand_t *c, qr_cand_t *tl, qr_cand_t *tr, qr_cand_t *bl)
 {
     float ab = dist2(a, b);
     float bc = dist2(b, c);
     float ca = dist2(c, a);
-    cand_t corner;
-    cand_t p;
-    cand_t q;
+    qr_cand_t corner;
+    qr_cand_t p;
+    qr_cand_t q;
     if (ab >= bc && ab >= ca) {
         corner = *c;
         p = *a;
@@ -303,7 +298,7 @@ static void order_corners(
  * third, and folding in the far corner's value biases a span it is not on: the
  * count came up short by a whole version on thirteen of the eighteen tilted
  * images in the corpus, and every one of them failed to read. */
-static int guess_size(const cand_t *tl, const cand_t *tr)
+static int guess_size(const qr_cand_t *tl, const qr_cand_t *tr)
 {
     float mod = (tl->mod + tr->mod) / 2;
     if (mod < 0.5f) {
@@ -472,7 +467,7 @@ static bool find_align(
 }
 
 /* Partial selection sort: only the first DETECT_CAND need be in place. */
-static void largest_first(cand_t *c, int n)
+static void largest_first(qr_cand_t *c, int n)
 {
     for (int i = 0; i < DETECT_CAND; i++) {
         int best = i;
@@ -482,7 +477,7 @@ static void largest_first(cand_t *c, int n)
             }
         }
         if (best != i) {
-            cand_t t = c[i];
+            qr_cand_t t = c[i];
             c[i] = c[best];
             c[best] = t;
         }
@@ -491,7 +486,7 @@ static void largest_first(cand_t *c, int n)
 
 /* Cheapest test first: whether three candidates can be the finders of one symbol; returns its size, 0 when not. */
 static int triple_shape(
-    const cand_t *ci, const cand_t *cj, const cand_t *ck, cand_t *tl, cand_t *tr, cand_t *bl, float *module)
+    const qr_cand_t *ci, const qr_cand_t *cj, const qr_cand_t *ck, qr_cand_t *tl, qr_cand_t *tr, qr_cand_t *bl, float *module)
 {
     float m = (ci->mod + cj->mod + ck->mod) / 3;
     /* module sizes must agree: three unrelated blobs will not */
@@ -526,8 +521,8 @@ static int triple_shape(
 }
 
 /* Maps a finder triple to candidate symbols; returns how many are found so far. */
-static int emit_symbol(const bin_t *b, qr_symbol_t *out, int found, int max, const cand_t *tl,
-    const cand_t *tr, const cand_t *bl, int size, float m)
+static int emit_symbol(const bin_t *b, qr_symbol_t *out, int found, int max, const qr_cand_t *tl,
+    const qr_cand_t *tr, const qr_cand_t *bl, int size, float m)
 {
     float u[4];
     float v[4];
@@ -610,12 +605,10 @@ static int emit_symbol(const bin_t *b, qr_symbol_t *out, int found, int max, con
     return found;
 }
 
-int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
+int qr_detect(qr_scan_t *w, const bin_t *b, qr_symbol_t *out, int max)
 {
-    /* 4.3 KB, on a task with a 4 KB stack — see the note in qr_decode(). Same
-     * single-scanner-at-a-time constraint applies. */
-    static cand_t c[MAX_CAND];
-    int n = find_finders(b, c);
+    qr_cand_t *c = w->cand;
+    int n = find_finders(w, b);
     if (n < 3) {
         return 0;
     }
@@ -661,9 +654,9 @@ int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
     for (int i = 0; i < n && found < max; i++) {
         for (int j = i + 1; j < n && found < max; j++) {
             for (int k = j + 1; k < n && found < max; k++) {
-                cand_t tl;
-                cand_t tr;
-                cand_t bl;
+                qr_cand_t tl;
+                qr_cand_t tr;
+                qr_cand_t bl;
                 float m;
                 int size = triple_shape(&c[i], &c[j], &c[k], &tl, &tr, &bl, &m);
                 if (!size) {
@@ -678,7 +671,9 @@ int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
                  * frame. Measured: 264 ms for a whole scan with few
                  * candidates, 20276 ms for one that had to work for it. Give
                  * the core back before each. */
-                codes_yield();
+                if (qr_stopped(w)) {
+                    return found;
+                }
 
                 /* Three points give an affine map. Good enough to go looking
                  * for the alignment pattern, not good enough to sample with. */
@@ -702,24 +697,42 @@ int qr_detect(const bin_t *b, qr_symbol_t *out, int max)
  * the search is looking in the wrong place with the wrong probe size. This asks
  * a different question. Not "where is the pattern", but "which grid explains
  * the pixels", and it can be asked about the data area too, which is most of
- * the symbol and is never where the search was looking. */
-static long grid_sharpness(const bin_t *b, const qr_transform_t *t, int size)
+ * the symbol and is never where the search was looking.
+ *
+ * `best` is the score to beat, negative for none. The sum only grows, so a grid
+ * that has reached it has lost and the rest of its rows are not read: the
+ * winner is the same, and on the corpus's tilted symbols it takes half the
+ * samples or fewer. */
+static long grid_sharpness(const bin_t *b, const qr_transform_t *t, int size, long best)
 {
+    const float *c = t->c;
     long s = 0;
-    for (int v = 0; v < size; v++) {
-        for (int u = 0; u < size; u++) {
-            int dark = 0;
-            for (int dy = -1; dy <= 1; dy++) {
+    for (int v = 0; v < size && (best < 0 || s < best); v++) {
+        uint8_t dark[CODES_MAX_MODULES] = {0};
+        for (int dy = -1; dy <= 1; dy++) {
+            /* qr_map() with the row's share worked out once, and one division a
+             * sample instead of two: this loop is nearly all of what a hard
+             * scan costs. */
+            const float fv = v + 0.5f + dy * 0.33f;
+            const float kx = c[1] * fv + c[2];
+            const float ky = c[4] * fv + c[5];
+            const float kd = c[7] * fv + 1.0f;
+            for (int u = 0; u < size; u++) {
                 for (int dx = -1; dx <= 1; dx++) {
-                    float x;
-                    float y;
-                    qr_map(t, u + 0.5f + dx * 0.33f, v + 0.5f + dy * 0.33f, &x, &y);
-                    if (bin_get(b, (int)(x + 0.5f), (int)(y + 0.5f))) {
-                        dark++;
+                    const float fu = u + 0.5f + dx * 0.33f;
+                    float d = c[6] * fu + kd;
+                    if (fabsf(d) < 1e-9f) {
+                        d = 1e-9f;
                     }
+                    d = 1.0f / d;
+                    const int x = (int)((c[0] * fu + kx) * d + 0.5f);
+                    const int y = (int)((c[3] * fu + ky) * d + 0.5f);
+                    dark[u] += bin_get(b, x, y);
                 }
             }
-            s += dark < 5 ? dark : 9 - dark;
+        }
+        for (int u = 0; u < size; u++) {
+            s += dark[u] < 5 ? dark[u] : 9 - dark[u];
         }
     }
     return s;
@@ -737,7 +750,7 @@ static bool with_corner(const qr_symbol_t *s, float dx, float dy, qr_transform_t
     return solve_perspective(u, v, x, y, out->c);
 }
 
-bool qr_refine(const bin_t *b, qr_symbol_t *s)
+bool qr_refine(qr_scan_t *w, const bin_t *b, qr_symbol_t *s)
 {
     if (s->size < 21 || s->module < 1.0f) {
         return false;
@@ -760,10 +773,12 @@ bool qr_refine(const bin_t *b, qr_symbol_t *s)
             }
             /* Up to 389 grids of up to 97x97 modules, nine samples each: the
              * longest stretch of arithmetic in a scan, and a single grid can
-             * take tens of milliseconds. The platform's yield is throttled, so
-             * asking once per grid costs nothing when it is not due. */
-            codes_yield();
-            long q = grid_sharpness(b, &t, s->size);
+             * take tens of milliseconds. Asking once per grid is what makes a
+             * scan nobody wants stop promptly. */
+            if (qr_stopped(w)) {
+                return false;
+            }
+            long q = grid_sharpness(b, &t, s->size, best);
             if (best < 0 || q < best) {
                 best = q;
                 best_dx = dx;
@@ -789,8 +804,10 @@ bool qr_refine(const bin_t *b, qr_symbol_t *s)
                 if (!with_corner(s, dx, dy, &t)) {
                     continue;
                 }
-                codes_yield();
-                long q = grid_sharpness(b, &t, s->size);
+                if (qr_stopped(w)) {
+                    return false;
+                }
+                long q = grid_sharpness(b, &t, s->size, best);
                 if (q < best) {
                     best = q;
                     best_dx = dx;
@@ -1009,9 +1026,8 @@ static bool cells_solve(qr_grid_t *g, const int *line, int n, float nx[4][4], fl
     return true;
 }
 
-bool qr_piecewise(const bin_t *b, qr_symbol_t *s)
+bool qr_piecewise(qr_scan_t *w, const bin_t *b, qr_symbol_t *s)
 {
-    static qr_grid_t g;
     const int ver = (s->size - 17) / 4;
     int line[8];
     const int n = align_lines(ver, line);
@@ -1065,7 +1081,9 @@ bool qr_piecewise(const bin_t *b, qr_symbol_t *s)
                 }
                 const float u = line[i] + 0.5f;
                 const float v = line[j] + 0.5f;
-                codes_yield();
+                if (qr_stopped(w)) {
+                    return false;
+                }
                 if (!locate_align(b, &cur, u, v, &nx[j][i], &ny[j][i])) {
                     continue;
                 }
@@ -1091,9 +1109,9 @@ bool qr_piecewise(const bin_t *b, qr_symbol_t *s)
      * any pattern not found -- come from the fit over everything that was. */
     nodes_fill(&cur, line, n, found, nx, ny);
 
-    if (!cells_solve(&g, line, n, nx, ny)) {
+    if (!cells_solve(&w->grid, line, n, nx, ny)) {
         return false;
     }
-    s->grid = &g;
+    s->grid = &w->grid;
     return true;
 }

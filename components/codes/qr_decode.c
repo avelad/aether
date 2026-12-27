@@ -420,16 +420,11 @@ static void codewords_read(const uint8_t *grid, const uint8_t *fn, int size, int
 }
 
 /* Un-interleaves the blocks and repairs each; returns the data length, -1 when a block is beyond repair. */
-static int blocks_repair(const uint8_t *cw, int nblk, int necc, int shortlen, int nlong, uint8_t *data)
+static int blocks_repair(qr_scan_t *w, int nblk, int necc, int shortlen, int nlong)
 {
-    /* 16 KB, AND IT WAS ON THE STACK. This decoder runs on the camera's
-     * `cam_scan` task, whose stack is 4 KB, and on the LVGL task from Gallery,
-     * whose stack is 16 KB — so the first QR code either of them resolved would
-     * have taken the device down. `cw`, `grid`, `fn` and `data` above were
-     * already static, so this function was never reentrant; these two were
-     * simply left behind. Only one scanner is ever open at a time. */
-    static uint8_t blk[64][256];
-    static int dlen[64];
+    const uint8_t *cw = w->cw;
+    uint8_t(*blk)[256] = w->blk;
+    int *dlen = w->dlen;
     for (int i = 0; i < nblk; i++) {
         dlen[i] = shortlen + (i >= nblk - nlong ? 1 : 0);
     }
@@ -454,13 +449,13 @@ static int blocks_repair(const uint8_t *cw, int nblk, int necc, int shortlen, in
             return -1;
         }
         for (int i = 0; i < dlen[k]; i++) {
-            data[dn++] = blk[k][i];
+            w->data[dn++] = blk[k][i];
         }
     }
     return dn;
 }
 
-bool qr_decode(const bin_t *b, const qr_symbol_t *sym, codes_result_t *out)
+bool qr_decode(qr_scan_t *w, const bin_t *b, const qr_symbol_t *sym, codes_result_t *out)
 {
     int size = sym->size;
     int ver = (size - 17) / 4;
@@ -468,8 +463,8 @@ bool qr_decode(const bin_t *b, const qr_symbol_t *sym, codes_result_t *out)
         return false;
     }
 
-    static uint8_t grid[CODES_MAX_MODULES * CODES_MAX_MODULES];
-    static uint8_t fn[CODES_MAX_MODULES * CODES_MAX_MODULES];
+    uint8_t *grid = w->mod;
+    uint8_t *fn = w->fn;
     memset(fn, 0, (size_t)size * size);
     for (int y = 0; y < size; y++) {
         for (int x = 0; x < size; x++) {
@@ -495,8 +490,7 @@ bool qr_decode(const bin_t *b, const qr_symbol_t *sym, codes_result_t *out)
 
     /* Out in the same zigzag it went in. */
     int total = total_codewords(ver);
-    static uint8_t cw[4096];
-    codewords_read(grid, fn, size, total, cw);
+    codewords_read(grid, fn, size, total, w->cw);
 
     /* Un-interleave, repair each block, and put the data back in order. */
     int nblk = NUM_BLOCKS[ecc][ver - 1];
@@ -504,12 +498,11 @@ bool qr_decode(const bin_t *b, const qr_symbol_t *sym, codes_result_t *out)
     int ndata = total - necc * nblk;
     int shortlen = ndata / nblk;
     int nlong = ndata % nblk;
-    if (nblk > 64) {
+    if (nblk > QR_MAX_BLOCKS) {
         return false;
     }
 
-    static uint8_t data[4096];
-    int dn = blocks_repair(cw, nblk, necc, shortlen, nlong, data);
+    int dn = blocks_repair(w, nblk, necc, shortlen, nlong);
     if (dn < 0) {
         return false;
     }
@@ -521,5 +514,5 @@ bool qr_decode(const bin_t *b, const qr_symbol_t *sym, codes_result_t *out)
         out->cx[i] = (int16_t)sym->cx[i];
         out->cy[i] = (int16_t)sym->cy[i];
     }
-    return read_segments(data, dn, ver, out);
+    return read_segments(w->data, dn, ver, out);
 }

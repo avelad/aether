@@ -14,6 +14,7 @@
 #include "codes.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -224,6 +225,27 @@ static bool folder_cover(char *path, size_t capacity)
     strlcpy(parent, path, sizeof parent);
     return join_path(path, capacity, parent, name);
 }
+/* How long one photo may take. A still picture deserves more than a camera
+ * frame does, since there is no better one coming: the hardest symbol of the
+ * test corpus, 85 modules under a strong keystone, reads in 14 s on V1. But a
+ * photo full of clutter would hold the worker for minutes. */
+#define QR_BUDGET_MS 30000
+
+typedef struct {
+    uint32_t epoch;
+    int64_t deadline_us;
+} qr_limit_t;
+
+/* Asked throughout a scan: the photo is no longer on screen, Gallery closed, or
+ * time is up. */
+static bool qr_over(void *ctx)
+{
+    const qr_limit_t *limit = ctx;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    const bool wanted = s_work.active && limit->epoch == s_work.epoch;
+    xSemaphoreGive(s_lock);
+    return !wanted || esp_timer_get_time() >= limit->deadline_us;
+}
 static void qr_worker(void *arg)
 {
     (void)arg;
@@ -244,7 +266,8 @@ static void qr_worker(void *arg)
             continue;
         }
         codes_result_t found = {0};
-        int count = codes_scan_gray(job.gray, job.width, job.height, job.width, &found, 1);
+        qr_limit_t limit = {job.epoch, esp_timer_get_time() + QR_BUDGET_MS * 1000LL};
+        int count = codes_scan_gray(job.gray, job.width, job.height, job.width, &found, 1, qr_over, &limit);
         free(job.gray);
         xSemaphoreTake(s_lock, portMAX_DELAY);
         if (s_work.active && job.epoch == s_work.epoch) {
