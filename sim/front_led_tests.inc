@@ -15,10 +15,7 @@ static bool front_led_wait(bool on)
 
 static int run_front_led_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     const int before = s_story_fail;

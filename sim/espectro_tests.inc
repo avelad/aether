@@ -633,10 +633,7 @@ static void espectro_sdr_story(int wide)
 static int run_espectro_test(void)
 {
     s_story_fail = 0;
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();

@@ -262,10 +262,7 @@ static int run_mesh_preview_test(void)
             "ancho disponible.",
             NULL},
     };
-    for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -1826,10 +1823,7 @@ static void run_mesh_telemetry_ui_test(void)
 static int run_mesh_ui_test(void)
 {
     if (getenv("AETHER_MESH_UI_DISCOVERY_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); f++) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1839,10 +1833,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_POSITION_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); f++) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1852,10 +1843,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_BEACON_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); f++) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1865,10 +1853,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_REMOTE_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); f++) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1878,10 +1863,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_AIR_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); f++) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1891,10 +1873,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_GEOFENCE_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); f++) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1904,10 +1883,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_TELEMETRY_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1917,10 +1893,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_CONFIG_ONLY") || getenv("AETHER_MESH_UI_KEYS_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1934,10 +1907,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_CONFORMANCE_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1948,10 +1918,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_THREAD_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1964,10 +1931,7 @@ static int run_mesh_ui_test(void)
         return run_mesh_preview_test();
     }
     if (getenv("AETHER_MESH_UI_NOTIFY_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1976,10 +1940,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_PROFILES_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -1989,10 +1950,7 @@ static int run_mesh_ui_test(void)
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_MESH_UI_REMOVE_ONLY")) {
-        for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-            settle(1);
-        }
-        if (!os_app_count()) {
+        if (!harness_boot()) {
             return 1;
         }
         harness_unlock();
@@ -2000,10 +1958,7 @@ static int run_mesh_ui_test(void)
         printf("mesh channel removal: %s\n", s_story_fail ? "FAILED" : "all checks passed");
         return s_story_fail ? 1 : 0;
     }
-    for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();

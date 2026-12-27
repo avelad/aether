@@ -281,10 +281,7 @@ static void nfc_capture(const char *name, int wide)
 /* Board-specific NFC visibility, real label taps and accessory removal. */
 static int run_nfc_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();

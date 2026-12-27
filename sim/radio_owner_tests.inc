@@ -61,10 +61,7 @@ static void radio_owner_shot(const char *name)
 static int run_radio_owner_test(void)
 {
     setenv("AETHER_SIM_LORA", "lr2021", 1);
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     const int before = s_story_fail;

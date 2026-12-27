@@ -770,6 +770,7 @@ static int count_objects(lv_obj_t *o)
 }
 
 static void settle(int frames);
+static bool harness_boot(void);
 static void harness_unlock(void);
 
 static void virtual_list_test_row(lv_obj_t *parent, int index, void *user)
@@ -800,10 +801,7 @@ static bool virtual_list_has_index(lv_obj_t *list, int index)
 
 static int run_os_list_test(void)
 {
-    for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -1381,6 +1379,28 @@ static void settle(int frames)
     }
 }
 
+/* Wait for the shell and its apps, by the clock and not by frames: a loaded
+ * host runs few of them. A test that cannot start says why. */
+static bool harness_boot(void)
+{
+    const uint32_t t0 = lv_tick_get();
+    while (!os_app_count() && lv_tick_elaps(t0) < 30000) {
+        settle(1);
+    }
+    if (os_app_count()) {
+        return true;
+    }
+    nvs_handle_t h;
+    int32_t done = 0;
+    if (nvs_open("setup", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_i32(h, "done", &done);
+        nvs_close(h);
+    }
+    fprintf(stderr, "E harness: no app after 30 s: %s\n",
+        done ? "the shell did not start" : "the first start is not done (sim_nvs.txt needs setup/done = 1)");
+    return false;
+}
+
 /* A TAP IS SHORT IN LVGL'S TIME, NOT IN FRAMES.
  *
  * LVGL's tick here is the wall clock (lv_tick_set_cb(SDL_GetTicks)), and the
@@ -1446,10 +1466,7 @@ static void calculator_case(const char *name, const char *const *keys, size_t co
 
 static int run_calculator_test(void)
 {
-    for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -1510,10 +1527,7 @@ static int run_calculator_test(void)
 
 static int run_remoteid_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();

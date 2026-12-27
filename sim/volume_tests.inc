@@ -95,10 +95,7 @@ static void volume_shot(const char *name)
 
 static int run_volume_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     os_i18n_set_lang(OS_LANG_EN);

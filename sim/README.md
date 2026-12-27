@@ -1054,6 +1054,10 @@ airplane mode included. With it on, the mesh service never brings the radio up a
 line to say why — the same shape as a regression, and not one. If that is the only
 failure, look for `svc airplane i 1` in that file.
 
+`test/ui/run.sh` never uses that file: each test has a folder of its own with
+fixed settings. A test run by hand from a folder where the first start is not
+done stops after 30 s and says so (`E harness: …`).
+
 
 ### Live LAN discovery
 

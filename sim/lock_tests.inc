@@ -149,10 +149,7 @@ static void lock_test_clear(void)
 
 static int run_lock_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     char pin_was[9] = "";

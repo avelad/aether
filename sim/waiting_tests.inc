@@ -96,10 +96,7 @@ static void waiting_radio(void)
 static int run_waiting_test(void)
 {
     s_story_fail = 0;
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
