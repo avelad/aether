@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.1](https://github.com/avelad/aether/compare/aether-v1.8.0...aether-v1.8.1) (2026-12-27)
+
+
+### Bug fixes
+
+* **camera:** free the preview buffers for good when the app closes ([#125](https://github.com/avelad/aether/issues/125)) ([e2d7b3f](https://github.com/avelad/aether/commit/e2d7b3fc4e080334d5a3836d596430610ee78171))
+* **codes:** bound a QR scan and stop it when its caller is gone ([#127](https://github.com/avelad/aether/issues/127)) ([fefc28d](https://github.com/avelad/aether/commit/fefc28d7a41572a1de4c4531415d47d184a23a25))
+
 ## [1.8.0](https://github.com/avelad/aether/compare/aether-v1.7.0...aether-v1.8.0) (2026-12-26)
 
 
