@@ -11,7 +11,7 @@ if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_v2$")
 endif()
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     set(SETTINGS_SOURCE "app_settings_volume.c")
-    list(APPEND SETTINGS_VOLUME_REQUIRES os_volume)
+    list(APPEND SETTINGS_VOLUME_REQUIRES os_label os_confirm os_loading os_volume)
 endif()
 idf_component_register(
     SRCS ${SETTINGS_SOURCE} ${SETTINGS_USB_SOURCE} ${SETTINGS_ANTENNA_SOURCE} "settings_net.c" "settings_radios.c" "settings_vendor.c" "settings_aircraft.c" "settings_control.c" "settings_personal.c" "settings_layout.c" "settings_ble.c" "settings_filesvc.c"

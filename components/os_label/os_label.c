@@ -1,6 +1,6 @@
-#include "os_ui.h"
+#include "os_label.h"
 
-void os_ui_label_scroll_circular(lv_obj_t *label)
+void os_label_scroll(lv_obj_t *label)
 {
     static lv_style_t scroll_style;
     static bool scroll_ready;
@@ -16,4 +16,9 @@ void os_ui_label_scroll_circular(lv_obj_t *label)
     }
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
     lv_obj_add_style(label, &scroll_style, LV_STATE_DEFAULT);
+}
+
+void os_label_cut(lv_obj_t *label)
+{
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
 }

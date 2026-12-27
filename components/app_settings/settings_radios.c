@@ -25,6 +25,7 @@
 #include "os_input.h"
 #include "os_codeinfo.h"
 #include "os_clipboard.h"
+#include "os_confirm.h"
 #include "scan_table.h"
 #include <time.h>
 
@@ -36,6 +37,8 @@
 #include "mesh_config.h"
 #include "os_notify.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_palette.h"
 #include "os_signal.h"
 #include "svc_mesh.h"
@@ -371,14 +374,30 @@ static void wj_join_cb(lv_event_t *e)
     wj_rebuild();
 }
 
-static void wj_forget_cb(lv_event_t *e)
+static void wj_forget_yes(void *arg)
 {
-    (void)e;
+    (void)arg;
     if (net_creds_forget(s_wj_ssid)) {
         net_creds_save();
     }
     s_wj_typed[0] = s_wj_ident_txt[0] = s_wj_user_txt[0] = '\0';
     wj_rebuild();
+}
+
+/* The same question from the join screen and from the network's own. */
+static void forget_ask(const char *ssid, void (*yes)(void *arg))
+{
+    os_confirm(&(os_confirm_t){.question = settings_d(D_WJ_FORGET_ASK),
+        .name = ssid,
+        .detail = settings_d(D_WJ_FORGET_SUB),
+        .verb = OS_CONFIRM_FORGET,
+        .yes = yes});
+}
+
+static void wj_forget_cb(lv_event_t *e)
+{
+    (void)e;
+    forget_ask(s_wj_ssid, wj_forget_yes);
 }
 
 static void wj_disconnect_cb(lv_event_t *e)
@@ -487,8 +506,7 @@ static void wj_build(lv_obj_t *parent)
         lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-        lv_obj_t *sp = lv_spinner_create(box);
-        lv_obj_set_size(sp, 40, 40);
+        os_loading(box, OS_LOADING_MEDIUM, OS_C_BLUE);
 
         lv_obj_t *l = lv_label_create(parent);
         lv_label_set_text(l, wj_phase_text(j.state));
@@ -931,14 +949,14 @@ static lv_obj_t *net_row_base(
 
     lv_obj_t *nm = lv_label_create(col);
     lv_obj_set_width(nm, LV_PCT(100));
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(nm);
     lv_label_set_text(nm, name);
     lv_obj_set_style_text_font(nm, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_set_style_text_color(nm, lv_color_hex(name_col), LV_PART_MAIN);
 
     lv_obj_t *sl = lv_label_create(col);
     lv_obj_set_width(sl, LV_PCT(100));
-    lv_label_set_long_mode(sl, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(sl);
     lv_label_set_text(sl, sub);
     lv_obj_set_style_text_font(sl, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
     lv_obj_set_style_text_color(sl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
@@ -1151,7 +1169,7 @@ static lv_obj_t *w_label(lv_obj_t *parent, const lv_font_t *font, uint32_t colou
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(l);
     lv_label_set_text(l, "");
     lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
@@ -1329,9 +1347,9 @@ static void c_disc_cb(lv_event_t *e)
     os_view_pop();
 }
 
-static void c_forget_cb(lv_event_t *e)
+static void c_forget_yes(void *arg)
 {
-    (void)e;
+    (void)arg;
     /* Disconnect first: forgetting the network you are on and staying on it is
      * a state nobody asked for, and it would rejoin from a password that is no
      * longer stored the moment the toggle moved. */
@@ -1343,6 +1361,12 @@ static void c_forget_cb(lv_event_t *e)
         net_creds_save();
     }
     os_view_pop();
+}
+
+static void c_forget_cb(lv_event_t *e)
+{
+    (void)e;
+    forget_ask(s_c_ssid, c_forget_yes);
 }
 
 static void c_gone(lv_event_t *e)
@@ -1558,7 +1582,7 @@ static lv_obj_t *wh_field(lv_obj_t *card, int label, int max_len, lv_obj_t **row
     /* One label column for every field, so the boxes start at the same x
      * instead of wherever each language's word ends. */
     lv_obj_set_width(lv_obj_get_child(r, 0), 170);
-    lv_label_set_long_mode(lv_obj_get_child(r, 0), LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(lv_obj_get_child(r, 0));
     lv_obj_t *ta = lv_textarea_create(r);
     lv_obj_set_flex_grow(ta, 1);
     lv_textarea_set_one_line(ta, true);

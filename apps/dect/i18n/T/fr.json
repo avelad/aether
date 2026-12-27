@@ -65,7 +65,7 @@
   "T_TYPE_ANTENNA": "%s, antenne %d",
   "T_UNKNOWN": "Inconnu",
   "T_WAITING": "En attente",
-  "T_WIFI_ON": "Le Wi-Fi utilise la radio. Coupez-le pour chercher des bases DECT.",
+  "T_WIFI_ON": "Le Wi-Fi utilise la radio. Coupez-le pour chercher des bases DECT. Il revient quand vous quittez.",
   "T_WIFI_TURN_OFF": "Couper le Wi-Fi",
   "T_YES": "Oui"
 }

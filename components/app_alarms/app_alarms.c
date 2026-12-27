@@ -21,12 +21,14 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_confirm.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_list.h"
 #include "os_modal.h"
 #include "os_empty.h"
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_ring.h"
 #include "os_time.h"
@@ -360,27 +362,22 @@ static void save_cb(lv_event_t *e)
     os_view_pop();
 }
 
-static void delete_confirm_cb(lv_event_t *e)
+static void delete_yes(void *arg)
 {
-    (void)e;
+    (void)arg;
     if (s_edit_index >= 0) {
         svc_alarms_remove(s_edit_index);
     }
-    os_modal_close();
     os_view_pop();
 }
 
 static void delete_cb(lv_event_t *e)
 {
     (void)e;
-    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    lv_obj_set_style_text_font(card, &aether_font_26, LV_PART_MAIN);
-    lv_obj_t *question = text(card, T(A_DELETE_QUESTION), &aether_font_32, OS_C_WHITE);
-    lv_obj_set_width(question, LV_PCT(100));
-    lv_obj_t *del = button(card, T(A_DELETE), 0xbf353d, delete_confirm_cb, NULL);
-    lv_obj_set_width(del, LV_PCT(100));
-    lv_obj_t *cancel = button(card, T(A_CANCEL), OS_C_BTN, modal_close_cb, NULL);
-    lv_obj_set_width(cancel, LV_PCT(100));
+    char at[16];
+    snprintf(at, sizeof at, "%02u:%02u", s_draft.hour, s_draft.minute);
+    os_confirm(&(os_confirm_t){
+        .question = T(A_DELETE_QUESTION), .name = s_draft.label[0] ? s_draft.label : at, .yes = delete_yes});
 }
 
 static void label_destroy(void)
@@ -490,7 +487,7 @@ static lv_obj_t *field(
     text(copy, title, &aether_font_20, OS_C_DIM);
     lv_obj_t *v = text(copy, value, &aether_font_26, OS_C_WHITE);
     lv_obj_set_width(v, LV_PCT(100));
-    lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(v);
     if (preview) {
         *preview = v;
     }
@@ -833,12 +830,15 @@ static void list_row(lv_obj_t *parent, int index, void *user)
     lv_obj_t *label = text(details, alarm.label[0] ? alarm.label : T(A_ALARM), &aether_font_26,
         alarm.enabled ? OS_C_WHITE : OS_C_DIM);
     lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, wide ? LV_LABEL_LONG_MODE_DOTS : LV_LABEL_LONG_MODE_WRAP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
+    if (wide) {
+        os_label_scroll(label);
+    }
     char days[64];
     fmt_days(&alarm, days, sizeof(days));
     lv_obj_t *repeat = text(details, days, &aether_font_20, OS_C_DIM);
     lv_obj_set_width(repeat, LV_PCT(100));
-    lv_label_set_long_mode(repeat, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(repeat);
     lv_obj_t *sw = lv_switch_create(row);
     lv_obj_set_size(sw, 64, 36);
     os_touch_reach(sw, 64, 36);

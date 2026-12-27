@@ -25,12 +25,14 @@
 #include "aether_icons.h"
 #include "cal_dates.h"
 #include "ical.h"
+#include "os_confirm.h"
 #include "os_input.h"
 #include "svc_calendar.h"
 #include "board.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_ui.h"
 #include "os_time.h"
@@ -732,7 +734,7 @@ static void event_line(
 
     lv_obj_t *t = lv_label_create(r);
     lv_label_set_text(t, title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(t);
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_width(t, 0);
     lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
@@ -765,7 +767,10 @@ static void refresh_panel(void)
         os_time_weekday_name(wd), s_sel_d, os_time_month_abbr(s_sel_m), T(T_WEEK),
         cal_iso_week(s_sel_y, s_sel_m, s_sel_d), T(T_DAYOFYEAR), doy, T(T_LEFT),
         cal_days_in_year(s_sel_y) - doy);
-    lv_label_set_long_mode(head, landscape() ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_long_mode(head, LV_LABEL_LONG_MODE_WRAP);
+    if (!landscape()) {
+        os_label_cut(head);
+    }
     lv_obj_set_width(head, LV_PCT(100));
     lv_obj_set_style_text_color(head, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
@@ -1141,12 +1146,18 @@ static void edit_cb(lv_event_t *e)
 
 /* --- one event ------------------------------------------------------------ */
 
+static void delete_yes(void *arg)
+{
+    (void)arg;
+    s_err = svc_calendar_remove(s_ev.uid);
+    os_view_pop();
+}
+
 static void delete_cb(lv_event_t *e)
 {
     (void)e;
     os_haptic_click();
-    s_err = svc_calendar_remove(s_ev.uid);
-    os_view_pop();
+    os_confirm(&(os_confirm_t){.question = T(T_DELETE_ASK), .name = s_ev.summary, .yes = delete_yes});
 }
 
 static void line(lv_obj_t *r, const char *label, const char *value)
@@ -1523,7 +1534,7 @@ static void build_import_list(lv_obj_t *r)
         lv_obj_add_event_cb(b, ics_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text(l, s_ics[i].name);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        os_label_scroll(l);
         lv_obj_set_width(l, LV_PCT(100));
         lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);

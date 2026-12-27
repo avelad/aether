@@ -32,6 +32,8 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_signal.h"
 #include "os_tabs.h"
 #include "scan_metrics.h"
@@ -274,13 +276,13 @@ static void nothing(lv_obj_t *parent)
     net_status_t net;
     svc_net_wifi_join_state(&join);
     if (join.state >= NET_JOIN_SWITCHING && join.state <= NET_JOIN_GETTING_IP) {
-        os_empty(parent, T(T_JOINING), T(T_JOINING_WHY));
+        os_loading_page(parent, T(T_JOINING), T(T_JOINING_WHY), OS_C_BLUE);
     } else if (svc_net_wifi_status(&net) && net.connected) {
-        os_empty(parent, T(T_SEARCHING), T(T_SEARCHING_NET));
+        os_loading_page(parent, T(T_SEARCHING), T(T_SEARCHING_NET), OS_C_BLUE);
     } else if (svc_scan_source() == SCAN_SOURCE_NONE) {
         os_empty(parent, T(T_NO_RX), T(T_NO_RX_WHY));
     } else {
-        os_empty(parent, T(T_SEARCHING), T(T_SEARCHING_WHY));
+        os_loading_page(parent, T(T_SEARCHING), T(T_SEARCHING_WHY), OS_C_BLUE);
     }
 }
 
@@ -315,7 +317,7 @@ static void view_list(lv_obj_t *parent)
         lv_obj_t *ssid = lv_label_create(left);
         lv_label_set_text(ssid, w->hidden ? T(T_HIDDEN) : w->ssid);
         lv_obj_set_style_text_color(ssid, lv_color_hex(w->hidden ? OS_C_DIM : OS_C_WHITE), LV_PART_MAIN);
-        lv_label_set_long_mode(ssid, LV_LABEL_LONG_MODE_DOTS);
+        os_label_scroll(ssid);
         lv_obj_set_width(ssid, LV_PCT(100));
         /* A colour swatch matching the graphs, so a row can be found in them. */
         lv_obj_set_style_border_side(ssid, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
@@ -359,7 +361,7 @@ static void view_list(lv_obj_t *parent)
          * "AVM Audiovisuelles Marketing und Computersysteme GmbH" is a real
          * company name, and the row is 401 px. Caught by --smoke on the same
          * change that caused it. */
-        lv_label_set_long_mode(meta, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(meta);
         lv_obj_set_width(meta, LV_PCT(100));
         lv_obj_set_style_text_font(meta, &aether_font_20, LV_PART_MAIN);
         /* One line: the dots need a height to stop at. */

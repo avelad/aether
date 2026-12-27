@@ -44,6 +44,8 @@
 #include "os_power.h"
 #include "os_svc.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_signal.h"
 #include "os_tabs.h"
 #include "os_ui.h"
@@ -401,7 +403,7 @@ static lv_obj_t *row_text(lv_obj_t *line, const lv_font_t *font, uint32_t colour
     lv_obj_t *label = text(line, font, colour);
     lv_obj_set_size(label, 0, lv_font_get_line_height(font));
     lv_obj_set_flex_grow(label, 1);
-    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(label);
     return label;
 }
 
@@ -436,7 +438,7 @@ static void row_build(trow_t *r, lv_obj_t *parent)
     lv_obj_set_hidden(r->marker, true);
     lv_obj_add_event_cb(r->marker, row_marker_draw, LV_EVENT_DRAW_MAIN, r);
     r->title = row_text(primary, &aether_font_26, OS_C_WHITE);
-    os_ui_label_scroll_circular(r->title);
+    os_label_scroll(r->title);
     r->alt = text(primary, &aether_font_26, OS_C_TEXT);
 
     lv_obj_t *line = row_line(lines);
@@ -511,8 +513,9 @@ static void empty_show(int kind)
         return;
     }
     s_empty = kind == 1 ? os_empty(s_list, T(T_EMPTY_OFF), T(T_EMPTY_OFF_HINT))
-                        : os_empty(s_list, T(T_EMPTY_TITLE), T(T_EMPTY_HINT));
-    lv_obj_set_style_pad_top(s_empty, 32, LV_PART_MAIN);
+                        : os_loading_page(s_list, T(T_EMPTY_TITLE), T(T_EMPTY_HINT), C_ACCENT);
+    lv_obj_set_style_pad_top(s_empty, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(s_empty, 0, LV_PART_MAIN);
     lv_obj_set_style_text_align(s_empty, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_move_to_index(s_empty, 0);
 }
@@ -1202,7 +1205,7 @@ static void build_face(lv_obj_t *root)
         s_inline = text(s_header, &aether_font_20, OS_C_DIM);
         lv_obj_set_width(s_inline, 0);
         lv_obj_set_flex_grow(s_inline, 1);
-        lv_label_set_long_mode(s_inline, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(s_inline);
         lv_obj_set_height(s_inline, lv_font_get_line_height(&aether_font_20));
         lv_obj_move_to_index(s_inline, 1);
         s_note = text(root, &aether_font_20, OS_C_WARN);

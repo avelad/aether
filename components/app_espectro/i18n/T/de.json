@@ -32,6 +32,7 @@
   "T_NAME": "Spektrum",
   "T_NETS": "WLAN-Netze",
   "T_NETS_HERE": "Netze hier",
+  "T_NETS_JOINED": "Verbunden: hört keine anderen Netze",
   "T_NETS_NONE": "Keine auf 2,4 GHz",
   "T_NETS_NORX": "Kein WLAN-Empfänger",
   "T_NOTHING_OVER": "nichts über Grund",

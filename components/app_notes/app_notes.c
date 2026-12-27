@@ -43,9 +43,11 @@
 #include "os_metrics.h"
 #include "os_haptic.h"
 #include "os_codeview.h"
+#include "os_confirm.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_empty.h"
+#include "os_label.h"
 #include "os_list.h"
 #include "os_modal.h"
 #include "os_swipe.h"
@@ -676,20 +678,13 @@ static void share_cb(lv_event_t *ev)
     os_codeview_show(txt, T(T_SHARE), cap);
 }
 
-static void cancel_delete_cb(lv_event_t *ev)
+static void delete_yes(void *arg)
 {
-    (void)ev;
-    os_modal_close();
-}
-
-static void confirm_delete(lv_event_t *ev)
-{
-    (void)ev;
+    (void)arg;
     delete_note(s_open);
     s_open[0] = '\0';
     free(s_undo);
     s_undo = NULL;
-    os_modal_close();
     /* The editor is a pushed view when it is up; popping it is what gets back
      * to the list, and the list is rebuilt by on_resume. */
     if (os_view_depth() > 1) {
@@ -699,54 +694,11 @@ static void confirm_delete(lv_event_t *ev)
     }
 }
 
-/* Deleting what you are looking at is one tap from deleting what you meant to
- * keep, so it asks — through os_modal, which owns the scrim, the font and the
- * tap-outside. The box this replaces had none of the three. */
 static void delete_cb(lv_event_t *ev)
 {
     (void)ev;
     os_haptic_click();
-    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-
-    lv_obj_t *q = lv_label_create(card);
-    lv_label_set_text(q, T(T_DELETE));
-    lv_obj_set_style_text_font(q, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(q, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
-
-    lv_obj_t *sub = lv_label_create(card);
-    lv_label_set_text(sub, T(T_DELETE_SUB));
-    lv_obj_set_style_text_font(sub, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
-
-    lv_obj_t *row = bare(card);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_top(row, OS_TOUCH_GAP, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
-
-    const struct {
-        int id;
-        uint32_t bg, fg;
-        lv_event_cb_t cb;
-    } bs[] = {
-        {T_CANCEL, OS_C_BTN, OS_C_TEXT, cancel_delete_cb},
-        {T_CONFIRM, OS_C_BAD_DIM, OS_C_BAD, confirm_delete},
-    };
-    for (int i = 0; i < 2; i++) {
-        lv_obj_t *b = lv_button_create(row);
-        lv_obj_set_height(b, OS_TOUCH_COMFY);   /* §2 comfortable, both of them */
-        lv_obj_set_flex_grow(b, 1);
-        lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(bs[i].bg), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, bs[i].cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, T(bs[i].id));
-        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(bs[i].fg), LV_PART_MAIN);
-        lv_obj_center(l);
-    }
+    os_confirm(&(os_confirm_t){.question = T(T_DELETE), .yes = delete_yes});
 }
 
 static void editor_changed_cb(lv_event_t *ev)
@@ -1019,7 +971,7 @@ static void build_row(lv_obj_t *parent, int k, void *user)
 
     lv_obj_t *t = lv_label_create(top);
     lv_label_set_text(t, e->title[0] ? e->title : T(T_UNTITLED));
-    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(t);
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_width(t, 0);
     lv_obj_set_height(t, LINE_BODY);           /* one line, then dots */
@@ -1043,7 +995,7 @@ static void build_row(lv_obj_t *parent, int k, void *user)
 
     lv_obj_t *s = lv_label_create(row);
     lv_label_set_text(s, e->snip);
-    lv_label_set_long_mode(s, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(s);
     lv_obj_set_width(s, LV_PCT(100));
     lv_obj_set_height(s, LINE_CAPTION);
     lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);
@@ -1176,6 +1128,7 @@ static void show_list(void)
         if (s_query[0]) {
             os_empty(s_root, T(T_EMPTY_FIND), T(T_EMPTY_FIND_HINT));
         } else {
+            /* ui-ok(empty): the add button is on the same screen */
             os_empty(s_root, T(T_EMPTY), NULL);
         }
     } else {

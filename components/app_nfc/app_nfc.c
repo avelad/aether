@@ -17,13 +17,16 @@
 #include "nfc_ui.h"
 #include "aether_icons.h"
 #include "board.h"
+#include "os_confirm.h"
 #include "os_palette.h"
 #include "os_svc.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_fmt.h"
 #include "os_input.h"
+#include "os_label.h"
 #include "os_list.h"
+#include "os_loading.h"
 #include "os_modal.h"
 #include "os_power.h"
 #include "os_tabs.h"
@@ -57,7 +60,6 @@ typedef enum {
     WRITE,
     EMULATE,
     NAME,
-    DELETE_CARD,
     MAGIC,
     UL_KEY,
     UL_UNLOCK,
@@ -1212,9 +1214,8 @@ static void render_magic(void)
     if (s_operation == OP_MAGIC_DETECT || s_operation == OP_MAGIC_CLONE) {
         heading(s_right, T(s_operation == OP_MAGIC_DETECT ? T_MAGIC_DETECTING : T_MAGIC_CLONING));
         s_status = small(s_right, s_op_text ? s_op_text : "");
-        s_progress = lv_bar_create(s_right);
-        lv_obj_set_size(s_progress, LV_PCT(100), 12);
-        lv_bar_set_value(s_progress, s_op_percent, LV_ANIM_OFF);
+        s_progress = os_loading(s_right, OS_LOADING_MEDIUM, NF_ACCENT);
+        os_loading_set(s_progress, s_op_percent);
         lv_obj_t *actions = nf_box(s_right, false, false);
         lv_obj_set_flex_grow(actions, 1);
         lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -1416,6 +1417,8 @@ static void memory_actions(lv_obj_t *p)
     }
 }
 
+static void delete_cb(lv_event_t *e);
+
 /* Save or rename/delete, then write and emulate. */
 static void card_actions(lv_obj_t *p, bool saved)
 {
@@ -1427,14 +1430,7 @@ static void card_actions(lv_obj_t *p, bool saved)
     if (!saved) {
         pair(actions, s_saved ? T_SAVED_OK : T_SAVE, save_cb, T_DETAILS, details_cb);
     } else {
-        pair(actions, T_RENAME, rename_cb, T_DELETE, go_cb);
-    }
-    /* Delete needs a destination; keep the action's explicit callback data. */
-    if (saved) {
-        lv_obj_t *r = lv_obj_get_child(actions, -1);
-        lv_obj_t *del = lv_obj_get_child(r, 1);
-        lv_obj_remove_event_cb(del, go_cb);
-        lv_obj_add_event_cb(del, go_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)DELETE_CARD);
+        pair(actions, T_RENAME, rename_cb, T_DELETE, delete_cb);
     }
     lv_obj_t *r = row(actions);
     if (nfc_card_writable(&s_tag, s_dump_len)) {
@@ -1743,11 +1739,11 @@ static void saved_row(lv_obj_t *list, char *name)
     lv_obj_set_style_pad_all(b, 16, 0);
     lv_obj_set_style_pad_row(b, 8, 0);
     lv_obj_t *nm = text(b, alias[0] ? alias : tag_name(&tag));
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(nm);
     lv_obj_set_height(nm, lv_font_get_line_height(&aether_font_26));
     snprintf(meta, sizeof meta, "%s · %s", tag_name(&tag), uid);
     lv_obj_t *sub = small(b, meta);
-    lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(sub);
     lv_obj_set_height(sub, lv_font_get_line_height(&aether_font_20));
 }
 
@@ -1755,7 +1751,7 @@ static void saved_row(lv_obj_t *list, char *name)
 static void saved_preview(void)
 {
     lv_obj_t *nm = nf_text(s_right, card_title(), &aether_font_32, OS_C_TEXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(nm);
     lv_obj_set_height(nm, lv_font_get_line_height(&aether_font_32));
     char uid[40];
     uid_text(&s_tag, uid, sizeof uid, true);
@@ -1997,7 +1993,10 @@ static void memory_row(lv_obj_t *parent, int index, void *context)
     }
     lv_obj_t *label = metadata ? small(parent, line) : text(parent, line);
     lv_obj_set_height(label, MEMORY_ROW_HEIGHT);
-    lv_label_set_long_mode(label, metadata ? LV_LABEL_LONG_MODE_SCROLL_CIRCULAR : LV_LABEL_LONG_MODE_CLIP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_CLIP);
+    if (metadata) {
+        os_label_scroll(label);
+    }
 }
 typedef struct {
     lv_obj_t *parent;
@@ -2093,7 +2092,7 @@ static void passport_field(lv_obj_t *column, int label, const char *value)
     lv_obj_t *field = nf_box(column, false, false);
     lv_obj_set_style_pad_row(field, 2, 0);
     small(field, T(label));
-    os_ui_label_scroll_circular(text(field, *value ? value : "—"));
+    os_label_scroll(text(field, *value ? value : "—"));
 }
 
 /* One authenticity check: its name and what it found. */
@@ -2487,13 +2486,8 @@ static void op_screen(int title_id)
         small(s_right, T(T_NDEF_EMU));
     }
     if (s_page != EMULATE) {
-        s_progress = lv_bar_create(s_right);
-        lv_obj_set_size(s_progress, LV_PCT(100), 12);
-        lv_bar_set_range(s_progress, 0, 100);
-        lv_bar_set_value(s_progress, s_op_percent, LV_ANIM_OFF);
-        lv_obj_set_style_bg_color(s_progress, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(s_progress, lv_color_hex(NF_ACCENT), LV_PART_INDICATOR);
-        lv_obj_set_style_border_width(s_progress, 0, LV_PART_MAIN);
+        s_progress = os_loading(s_right, OS_LOADING_MEDIUM, NF_ACCENT);
+        os_loading_set(s_progress, s_op_percent);
     }
     lv_obj_t *actions = nf_box(s_right, false, false);
     lv_obj_set_flex_grow(actions, 1);
@@ -3609,9 +3603,9 @@ static void render_name(void)
     }
     pair(actions, T_CANCEL, name_cancel, T_SAVE, name_commit);
 }
-static void delete_commit(lv_event_t *e)
+static void delete_yes(void *arg)
 {
-    (void)e;
+    (void)arg;
     char path[128];
     char backup[140];
     card_path(path, sizeof path);
@@ -3620,7 +3614,7 @@ static void delete_commit(lv_event_t *e)
                  !strcmp(path, s_snapshot_path)) ||
                 !nfc_shadow_discard(path))) ||
         remove(path)) {
-        lv_label_set_text(s_status, T(T_DELETE_ERR));
+        os_confirm_failed(T(T_DELETE_ERR), NULL);
         return;
     }
     snprintf(backup, sizeof backup, "%s.bak", path);
@@ -3630,10 +3624,10 @@ static void delete_commit(lv_event_t *e)
     s_alias[0] = 0;
     go(SAVED);
 }
-static void delete_cancel(lv_event_t *e)
+static void delete_cb(lv_event_t *e)
 {
     (void)e;
-    go(FILE_VIEW);
+    os_confirm(&(os_confirm_t){.question = T(T_DELETE_CONFIRM), .name = card_title(), .yes = delete_yes});
 }
 static void on_resize(lv_event_t *e)
 {
@@ -3783,7 +3777,7 @@ static void render(void)
     lv_obj_set_style_text_color(s_root, lv_color_hex(OS_C_TEXT), 0);
     lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(s_root, false);
-    if (s_page != NAME && s_page != DELETE_CARD && s_page != MAGIC && s_page != UL_KEY &&
+    if (s_page != NAME && s_page != MAGIC && s_page != UL_KEY &&
         s_page != UL_UNLOCK && s_page != UL_READER && s_page != CONTENT_KEY && s_page != V_KEY &&
         s_page != TRANSIT) {
         nav_tabs();
@@ -3882,12 +3876,6 @@ static void render(void)
         if (focus.magic && s_magic_password_field) {
             os_input_focus(s_magic_password_field);
         }
-        break;
-    case DELETE_CARD:
-        info(s_left);
-        heading(s_right, T(T_DELETE_CONFIRM));
-        s_status = small(s_right, "");
-        pair(s_right, T_CANCEL, delete_cancel, T_DELETE, delete_commit);
         break;
     }
 }
@@ -4408,7 +4396,7 @@ static void op_status_paint(void)
         lv_obj_set_style_text_color(s_status, lv_color_hex(s_op_color), 0);
     }
     if (s_progress) {
-        lv_bar_set_value(s_progress, s_op_percent, LV_ANIM_OFF);
+        os_loading_set(s_progress, s_op_percent);
     }
 }
 
@@ -4530,7 +4518,7 @@ static bool on_back(void)
         passport_done(NULL);
         return true;
     }
-    if (s_page == FILE_VIEW || s_page == DELETE_CARD) {
+    if (s_page == FILE_VIEW) {
         go(SAVED);
         return true;
     }

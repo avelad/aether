@@ -32,6 +32,7 @@
   "T_NAME": "Espetro",
   "T_NETS": "Redes Wi-Fi",
   "T_NETS_HERE": "Redes aqui",
+  "T_NETS_JOINED": "Ligado: não ouve outras redes",
   "T_NETS_NONE": "Nenhuma em 2,4 GHz",
   "T_NETS_NORX": "Sem recetor Wi-Fi",
   "T_NOTHING_OVER": "nada acima do piso",

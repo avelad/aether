@@ -277,10 +277,10 @@ os_rf_err_t os_rf_iq_at(os_rf_session_t *s, uint32_t iq_t);
 /* IQ: the Wi-Fi connection is on, so an IQ session does not open
  * (OS_RF_E_BUSY). */
 bool os_rf_wifi_on(void);
-/* IQ: the Wi-Fi switch, off, for a button that says so: it is the
- * person's own setting, it ends what the network was being used for, and only
- * they turn it on again. A session can be opened at once and waits for the
- * station to leave, about a second. From the LVGL task. */
+/* IQ: Wi-Fi off while the app is open, for a button that says so: it ends what
+ * the network was being used for. It comes back by itself when the app closes.
+ * A session can be opened at once and waits for the station to leave, about a
+ * second. From the LVGL task. */
 void os_rf_wifi_off(void);
 /* Stops, gives the radio back and frees the ring; records not read are lost.
  * Waits for the radio task, a few milliseconds. NULL is ignored. */

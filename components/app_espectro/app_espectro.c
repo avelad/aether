@@ -71,6 +71,7 @@
 #include "os_tabs.h"
 #include "os_ui.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "rfscan_acc.h"
 
 #include "espectro_priv.h"
@@ -1680,7 +1681,7 @@ static void build_face(lv_obj_t *root)
         lv_label_set_text(s_peak_sub, "");
         /* "· en el último barrido" is longer than the column in every
          * language: it scrolls, as the networks line does. */
-        os_ui_label_scroll_circular(s_peak_sub);
+        os_label_scroll(s_peak_sub);
         lv_obj_set_width(s_peak_sub, LV_PCT(100));
         lv_obj_set_style_text_font(s_peak_sub, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_peak_sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
@@ -1689,7 +1690,7 @@ static void build_face(lv_obj_t *root)
         lv_label_set_text(s_net_lbl, "");
         /* A long SSID scrolls rather than being cut: the name is the answer
          * this line exists to give. The shell's marquee, as on Home. */
-        os_ui_label_scroll_circular(s_net_lbl);
+        os_label_scroll(s_net_lbl);
         lv_obj_set_width(s_net_lbl, LV_PCT(100));
         lv_obj_set_style_text_font(s_net_lbl, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(ESP_C_NET), LV_PART_MAIN);
@@ -1704,7 +1705,7 @@ static void build_face(lv_obj_t *root)
         stat_tag(s_net_col, T(T_NETS_HERE));
         s_net_lbl = lv_label_create(s_net_col);
         lv_label_set_text(s_net_lbl, "");
-        os_ui_label_scroll_circular(s_net_lbl);
+        os_label_scroll(s_net_lbl);
         lv_obj_set_width(s_net_lbl, LV_PCT(100));
         lv_obj_set_style_text_font(s_net_lbl, &aether_font_26, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(ESP_C_NET_HOT), LV_PART_MAIN);

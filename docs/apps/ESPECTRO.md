@@ -227,8 +227,9 @@ or the LR2021, and the LR2021's dBm view.
 - **A faint wash behind the bars**, every block, so overlaps darken; none over
   the waterfall, whose colours are the measurement.
 - **The telemetry names who covers the channel being read** -- the peak, or the
-  pinned channel -- and keeps its three empty answers apart: no Wi-Fi receiver,
-  nothing heard on 2.4 GHz, nothing over this channel.
+  pinned channel -- and keeps its four empty answers apart: no Wi-Fi receiver,
+  a receiver on a network and therefore not hearing the others, nothing heard on
+  2.4 GHz, nothing over this channel.
 - The lane exists only while there is something in it; with no networks the
   plot shows fixed W1/W6/W11 guides instead, its only reference.
 - **The switch is the `Wi-Fi` chip on the bar sideways**, and a group in

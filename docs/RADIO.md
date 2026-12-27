@@ -242,8 +242,9 @@ os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_IQ,
   Remote ID, no Bluetooth scan, and Espectro's co-processor source cannot
   start. It does not open (`OS_RF_E_BUSY`) while the Wi-Fi station is on or
   the sweep runs. An app that finds `os_rf_wifi_on()` can offer a button that
-  calls `os_rf_wifi_off()`: it is the system's Wi-Fi switch, so it
-  stays off until the person turns it on again. The session may be opened right
+  calls `os_rf_wifi_off()`: it holds the system's Wi-Fi
+  off, whatever the setting says, until the app closes; the setting is not
+  touched, so the network comes back by itself. The session may be opened right
   after; it waits for the station to leave the link. A co-processor pinned to an image without the long mode
   stops the session with `OS_RF_E_SAMPLES` (more than 4092) or `_MODE` (a
   period).

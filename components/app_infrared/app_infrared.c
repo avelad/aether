@@ -6,10 +6,13 @@
 #include "../app_subghz/subghz_ui.h"
 #include "aether_icons.h"
 #include "os_chips.h"
+#include "os_confirm.h"
 #include "os_empty.h"
 #include "os_fmt.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_modal.h"
 #include "os_palette.h"
 #include "os_power.h"
@@ -97,9 +100,9 @@ typedef enum {
     M_BUTTON,
     M_NOTICE
 } modal_t;
-static lv_obj_t *root, *body, *status_label, *count_label, *progress_bar, *wave, *graph, *axis_end;
+static lv_obj_t *root, *body, *status_label, *count_label, *progress_ring, *wave, *graph, *axis_end;
 static lv_obj_t *remote_field, *button_field, *error_label, *favorite_switch;
-static lv_obj_t *lib_bar, *lib_label;
+static lv_obj_t *lib_wait; /* the libraries' download */
 static lv_timer_t *timer;
 static ir_model_t *model, *fresh;
 static uint32_t *timings;
@@ -154,7 +157,7 @@ static lv_obj_t *full(lv_obj_t *parent, const char *text, int a, size_t i, uint3
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_t *caption = lv_obj_get_child(b, 0);
     lv_obj_set_width(caption, LV_PCT(100));
-    lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(caption);
     return b;
 }
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
@@ -170,7 +173,7 @@ static void row_buttons(lv_obj_t *parent, const char *left, int la, const char *
     for (uint32_t i = 0; i < 2; i++) {
         lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(row, i), 0);
         lv_obj_set_width(l, LV_PCT(100));
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(l);
     }
 }
 static uint32_t submit(ir_request_t request)
@@ -298,10 +301,10 @@ static lv_obj_t *item(
     sg_grow(g);
     lv_obj_set_style_pad_row(g, 6, 0);
     lv_obj_t *l = label(g, title, &aether_font_26, OS_C_TEXT);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(l);
     if (meta) {
         l = label(g, meta, &aether_font_20, OS_C_DIM);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(l);
     }
     sg_label(r, favorite ? "FAV" : "›", &aether_font_26, SG_LILAC);
     lv_obj_add_event_cb(r, action, LV_EVENT_CLICKED, (void *)token(a, index));
@@ -337,12 +340,13 @@ static void key(lv_obj_t *grid, lv_obj_t **row, size_t n, const char *name, int 
     sg_grow(b);
     lv_obj_t *l = lv_obj_get_child(b, 0);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(l);
 }
 static void remote_controls(lv_obj_t *parent)
 {
     sg_remote_t *r = remote(selected_remote);
     if (!r) {
+        /* ui-ok(empty): the capture button or the search box is on the same screen */
         os_empty(parent, T(T_NO_REMOTES), NULL);
         return;
     }
@@ -411,6 +415,7 @@ static void remote_list(lv_obj_t *left, uint32_t first)
         }
     }
     if (!first) {
+        /* ui-ok(empty): the capture button or the search box is on the same screen */
         os_empty(list, T(*filter ? T_NO_MATCH : T_NO_REMOTES), NULL);
     }
 }
@@ -449,7 +454,7 @@ static void library_view(void)
     lv_obj_t *title = sg_label(h, controls ? text : T(T_MY_REMOTES),
         controls ? &aether_font_20 : &aether_font_32, controls ? OS_C_DIM : OS_C_TEXT);
     sg_grow(title);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(title);
     if (!controls) {
         button(
             h, T(sg_wide() ? T_SEARCH : T_ADD), sg_wide() ? A_SEARCH : A_ADD_REMOTE, 0, OS_C_WELL, OS_CHIP_H);
@@ -669,6 +674,7 @@ static void files_view(void)
         item(list, model->files[i].name, text, A_FILE, i, sg_wide() && i == selected_file, false);
     }
     if (!model->file_count) {
+        /* ui-ok(empty): the capture button or the search box is on the same screen */
         os_empty(list, T(T_NO_FILES), NULL);
     }
     if (right) {
@@ -695,17 +701,14 @@ static os_fmt_rate_t lib_rate;
 static void library_progress_paint(void)
 {
     const ir_universals_t *u = &model->universals;
-    if (lib_bar) {
-        lv_bar_set_range(lib_bar, 0, 1000);
-        lv_bar_set_value(lib_bar, u->total ? (int)((uint64_t)u->done * 1000 / u->total) : 0, LV_ANIM_OFF);
-    }
-    if (lib_label) {
+    if (lib_wait) {
         char text[128];
         const size_t n = strlen(T(category_names[u->current % IR_UNIVERSAL_COUNT]));
         snprintf(text, sizeof text, "%s\n", T(category_names[u->current % IR_UNIVERSAL_COUNT]));
         os_fmt_transfer(text + n + 1, sizeof text - n - 1, u->done, u->total,
             os_fmt_rate(&lib_rate, u->done, esp_timer_get_time()));
-        lv_label_set_text(lib_label, text);
+        os_loading_update(
+            lib_wait, u->total ? (int)((uint64_t)u->done * 100 / u->total) : OS_LOADING_UNKNOWN, NULL, text);
     }
 }
 static int library_error(os_fetch_err_t error)
@@ -729,13 +732,7 @@ static void library_card(lv_obj_t *parent)
     lv_obj_set_style_pad_all(card, 20, 0);
     lv_obj_set_style_pad_row(card, 12, 0);
     if (u->state == IR_LIB_DOWNLOADING) {
-        label(card, T(T_LIB_DOWNLOADING), &aether_font_26, OS_C_TEXT);
-        lib_bar = lv_bar_create(card);
-        lv_obj_set_size(lib_bar, LV_PCT(100), 12);
-        lv_obj_set_style_bg_color(lib_bar, lv_color_hex(OS_C_WELL), 0);
-        lv_obj_set_style_bg_color(lib_bar, lv_color_hex(SG_ACCENT), LV_PART_INDICATOR);
-        lv_obj_set_style_border_width(lib_bar, 0, 0);
-        lib_label = label(card, "", &aether_font_20, OS_C_DIM);
+        lib_wait = os_loading_row(card, T(T_LIB_DOWNLOADING), "", SG_ACCENT);
         full(card, T(T_CANCEL), A_LIB_CANCEL, 0, OS_C_WELL);
         library_progress_paint();
         return;
@@ -844,12 +841,7 @@ static void search_view(void)
     lv_obj_set_flex_grow(panel, 1);
     status_label = label(panel, T(model->paused ? T_PAUSED : T_TRYING), &aether_font_32, OS_C_TEXT);
     count_label = label(panel, "", &aether_display_48, OS_C_TEXT);
-    progress_bar = lv_bar_create(panel);
-    lv_obj_set_size(progress_bar, LV_PCT(100), 12);
-    lv_bar_set_range(progress_bar, 0, (int)model->universal_total);
-    lv_obj_set_style_bg_color(progress_bar, lv_color_hex(OS_C_WELL), 0);
-    lv_obj_set_style_bg_color(progress_bar, lv_color_hex(SG_ACCENT), LV_PART_INDICATOR);
-    lv_obj_set_style_border_width(progress_bar, 0, 0);
+    progress_ring = os_loading(panel, OS_LOADING_MEDIUM, SG_ACCENT);
     panel = sg_box(right, LV_FLEX_FLOW_COLUMN, true);
     lv_obj_set_height(panel, 0);
     lv_obj_set_flex_grow(panel, 1);
@@ -863,8 +855,8 @@ static void build(void)
         return;
     }
     page = next_page;
-    status_label = count_label = progress_bar = wave = graph = axis_end = NULL;
-    lib_bar = lib_label = NULL;
+    status_label = count_label = progress_ring = wave = graph = axis_end = NULL;
+    lib_wait = NULL;
     lv_obj_clean(root);
     sg_root_style(root);
     chrome();
@@ -873,7 +865,11 @@ static void build(void)
     lv_obj_set_flex_grow(body, 1);
     lv_obj_set_style_pad_column(body, 24, 0);
     if (!model->ready) {
-        label(body, T(model->state == IR_FAILED ? T_ERROR : T_LOADING), &aether_font_26, OS_C_DIM);
+        if (model->state == IR_FAILED) {
+            label(body, T(T_ERROR), &aether_font_26, OS_C_DIM);
+        } else {
+            os_loading_page(body, T(T_LOADING), NULL, SG_ACCENT);
+        }
         return;
     }
     switch (page) {
@@ -1099,6 +1095,30 @@ static void save_form(uint32_t id)
     form_remote = id;
     modal_build(M_SAVE, NULL, NULL, false);
 }
+static void remote_remove_yes(void *arg)
+{
+    (void)arg;
+    save_request = submit((ir_request_t){.command = IR_REMOVE_REMOTE, .id = selected_remote});
+}
+static void button_remove_yes(void *arg)
+{
+    (void)arg;
+    save_request = submit((ir_request_t){.command = IR_REMOVE_BUTTON, .index = form_button});
+}
+/* The form the question replaces took its error label with it. */
+static void remove_ask(bool whole)
+{
+    const sg_remote_t *r = remote(selected_remote);
+    if (whole ? !r : form_button >= model->library.button_count) {
+        return;
+    }
+    error_label = NULL;
+    os_confirm(&(os_confirm_t){.question = T(whole ? T_REMOVE_REMOTE_ASK : T_REMOVE_BUTTON_ASK),
+        .name = whole ? r->name : model->library.buttons[form_button].name,
+        .detail = whole ? NULL : T(T_FILE_KEPT),
+        .verb = OS_CONFIRM_REMOVE,
+        .yes = whole ? remote_remove_yes : button_remove_yes});
+}
 static void action(lv_event_t *event)
 {
     uintptr_t data = (uintptr_t)lv_event_get_user_data(event);
@@ -1219,7 +1239,7 @@ static void action(lv_event_t *event)
         save_request = submit(request);
         break;
     case A_REMOTE_REMOVE:
-        save_request = submit((ir_request_t){.command = IR_REMOVE_REMOTE, .id = selected_remote});
+        remove_ask(true);
         break;
     case A_EDIT_BUTTON:
         form_button = index;
@@ -1232,7 +1252,7 @@ static void action(lv_event_t *event)
         save_request = submit(request);
         break;
     case A_BUTTON_REMOVE:
-        save_request = submit((ir_request_t){.command = IR_REMOVE_BUTTON, .index = form_button});
+        remove_ask(false);
         break;
     case A_FILE:
         selected_file = index;
@@ -1349,6 +1369,8 @@ static void completion_handle(uint32_t previous_sent)
             dirty = true;
         } else if (error_label && os_modal_is_open()) {
             lv_label_set_text(error_label, T(model->name_error ? T_NAME_ERROR : T_ERROR));
+        } else {
+            notice(T(T_ERROR));
         }
     } else if (!model->ok) {
         notice(T(model->last_command == IR_DECODE ? T_NOT_DECODED : T_ERROR));
@@ -1426,10 +1448,9 @@ static void search_progress_paint(void)
             (unsigned)model->universal_total);
     }
     lv_label_set_text(count_label, text);
-    if (progress_bar) {
-        lv_bar_set_range(progress_bar, 0, (int)(model->universal_total ? model->universal_total : 1));
-        lv_bar_set_value(progress_bar, (int)model->universal_progress, LV_ANIM_OFF);
-    }
+    os_loading_set(progress_ring, model->state == IR_LOADING || !model->universal_total
+                                      ? OS_LOADING_UNKNOWN
+                                      : (int)(model->universal_progress * 100 / model->universal_total));
     int status_id;
     if (model->state == IR_LOADING) {
         status_id = T_LOADING;
@@ -1478,7 +1499,7 @@ static void tick(lv_timer_t *unused)
         os_power_wake_unlock();
         wake_held = false;
     }
-    if (lib_bar) {
+    if (lib_wait) {
         library_progress_paint();
     }
     if (page == P_SEARCH && count_label) {
@@ -1579,7 +1600,7 @@ static void on_destroy(void)
     model = fresh = NULL;
     timings = NULL;
     points = NULL;
-    root = body = status_label = count_label = progress_bar = wave = graph = axis_end = NULL;
+    root = body = status_label = count_label = progress_ring = wave = graph = axis_end = NULL;
     save_request = seen_completion = sent_until = 0;
     remote_detail = false;
     wizard_remote = 0;

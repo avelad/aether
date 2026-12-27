@@ -17,6 +17,7 @@
 #include "nvs.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_loading.h"
 #include "os_magcal.h"
 #include "os_modal.h"
 #include "os_metrics.h"
@@ -909,9 +910,7 @@ void os_setup_start(void (*done)(void))
     lv_obj_set_style_text_color(name, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_text_font(name, &aether_display_28, LV_PART_MAIN);
 
-    lv_obj_t *spin = lv_spinner_create(scr);
-    lv_obj_set_size(spin, 52, 52);   /* 28 was lost on a 540 px-wide panel */
-    lv_spinner_set_anim_params(spin, 900, 200);
+    os_loading(scr, OS_LOADING_MEDIUM, OS_C_BLUE);
 
     lv_timer_create(splash_done_cb, SPLASH_MS, NULL);
     os_ui_unlock();

@@ -297,7 +297,7 @@ static int run_clocks_test(void)
     step("cancel keeps the alarm", svc_alarms_count() == 1);
     step("request delete again", input_test_click(LV_SYMBOL_TRASH));
     settle(70);
-    step("confirm delete", clocks_modal_click("Delete alarm"));
+    step("confirm delete", clocks_modal_click("Delete"));
     settle(100);
     step("confirmed delete returns to empty list", svc_alarms_count() == 0 && os_view_depth() == 1);
     clocks_geometry(input_test_foreground(), "alarm-empty");

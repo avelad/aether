@@ -54,6 +54,7 @@
   "W_REMOTE_FILES_HINT": "Les signaux sont dans Fichiers",
   "W_REMOTE_NAME": "Nom de la télécommande",
   "W_REMOVE_REMOTE": "Retirer de la bibliothèque",
+  "W_REMOVE_REMOTE_ASK": "Retirer cette télécommande ?",
   "W_REPEAT": "Recommencer",
   "W_RESULTS": "Signaux détectés",
   "W_RESULT_LIMIT": "Affichage de 8 signaux distincts au maximum.",
@@ -74,7 +75,8 @@
   "W_STEP_PROTOCOL": "Reconnaître le protocole",
   "W_UNKNOWN_HINT": "Aucun protocole compatible. Vous pouvez conserver les impulsions RAW.",
   "W_UNLINK": "Retirer le bouton",
-  "W_UNLINK_HINT": "Retirer une association conserve le fichier original.",
+  "W_UNLINK_ASK": "Retirer ce bouton ?",
+  "W_UNLINK_HINT": "Les fichiers de signal restent sur la carte.",
   "W_WAIT_SIGNAL": "En attente d'un signal",
   "W_ZOOM_IN": "Zoom +",
   "W_ZOOM_OUT": "Zoom −"

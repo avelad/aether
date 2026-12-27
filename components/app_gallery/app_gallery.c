@@ -22,6 +22,7 @@
 #include "os_chips.h"
 #include "os_sort.h"
 #include "os_codeinfo.h"
+#include "os_confirm.h"
 #include "os_core.h"
 #include "os_dirwalk.h"
 #include "os_empty.h"
@@ -32,6 +33,8 @@
 #include "os_text.h"
 #include "os_ui.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 
 #define ROOT_DIR    "/sdcard"
 #define DCIM_DIR    ROOT_DIR "/DCIM"
@@ -121,7 +124,7 @@ typedef struct binding {
 static binding_t *s_bindings;
 static directory_t *s_directory;
 static lv_obj_t *s_root, *s_list, *s_header_sub;
-static lv_obj_t *s_view_root, *s_stage, *s_photo, *s_loading, *s_qr_button;
+static lv_obj_t *s_view_root, *s_stage, *s_photo, *s_loading, *s_load_fail, *s_qr_button;
 static lv_timer_t *s_poll, *s_resize;
 static gallery_image_t s_picture;
 static lv_image_dsc_t s_picture_descriptor;
@@ -714,10 +717,9 @@ static void info_cb(lv_event_t *event)
     lv_label_set_long_mode(detail, LV_LABEL_LONG_MODE_WRAP);
     menu_button(card, T(G_CLOSE), close_modal, false);
 }
-static void delete_confirmed(lv_event_t *event)
+static void delete_yes(void *arg)
 {
-    (void)event;
-    os_modal_close();
+    (void)arg;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_directory && s_index < s_directory->count &&
         join_path(s_work.delete_path, sizeof s_work.delete_path, s_dir, s_directory->entries[s_index].name)) {
@@ -730,15 +732,9 @@ static void delete_confirmed(lv_event_t *event)
 static void delete_cb(lv_event_t *event)
 {
     (void)event;
-    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    text(card, T(G_DELETE_QUESTION), &aether_font_32, OS_C_TEXT);
     char label[OS_DIR_NAME_MAX];
     os_text_label(s_directory->entries[s_index].name, label, sizeof label);
-    lv_obj_t *name = text(card, label, &aether_font_26, OS_C_DIM);
-    lv_obj_set_width(name, LV_PCT(100));
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
-    menu_button(card, T(G_DELETE), delete_confirmed, true);
-    menu_button(card, T(G_CANCEL), close_modal, false);
+    os_confirm(&(os_confirm_t){.question = T(G_DELETE_QUESTION), .name = label, .yes = delete_yes});
 }
 static void more_cb(lv_event_t *event)
 {
@@ -818,7 +814,7 @@ static lv_obj_t *header(lv_obj_t *root, bool viewer)
     text(titles, T(G_NAME), &aether_font_32, OS_C_TEXT);
     lv_obj_t *sub = text(titles, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_width(sub, LV_PCT(100));
-    lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(sub);
     if (viewer) {
         icon_button(row, "…", more_cb, false);
     } else {
@@ -904,7 +900,7 @@ static void build_row(lv_obj_t *parent, int row_index, void *user)
         os_text_label(s_directory->entries[index].name, label, sizeof label);
         lv_obj_t *name = text(tile, label, &aether_font_20, OS_C_DIM);
         lv_obj_set_width(name, s_tile);
-        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        os_label_scroll(name);
         lv_obj_set_pos(name, 0, s_tile + 8);
     }
 }
@@ -935,14 +931,16 @@ static void build_browser(void)
     }
     s_list = os_list_create(s_root);
     if (s_loading_directory) {
-        os_empty(s_list, T(G_LOADING), NULL);
+        os_loading_page(s_list, T(G_LOADING), NULL, OS_C_BLUE);
         return;
     }
     if (!s_directory || s_directory->failed) {
+        /* ui-ok(empty): the title says what failed */
         os_empty(s_list, T(G_READFAIL), NULL);
         return;
     }
     if (!s_directory->count) {
+        /* ui-ok(empty): an empty folder has no more to say */
         os_empty(s_list, T(G_EMPTY), NULL);
         return;
     }
@@ -1043,7 +1041,7 @@ static void show_index(int index)
     lv_obj_set_hidden(s_qr_button, true);
     lv_obj_set_hidden(s_photo, true);
     lv_obj_set_hidden(s_loading, false);
-    lv_label_set_text(s_loading, T(G_LOADING));
+    lv_obj_set_hidden(s_load_fail, true);
     int ordinal = 0;
     for (int i = 0; i <= index; i++) {
         if (!s_directory->entries[i].directory) {
@@ -1107,7 +1105,7 @@ static void show_index(int index)
 static void build_viewer(void)
 {
     free_picture();
-    s_stage = s_photo = s_loading = s_qr_button = NULL;
+    s_stage = s_photo = s_loading = s_load_fail = s_qr_button = NULL;
     lv_obj_clean(s_view_root);
     root_style(s_view_root);
     s_header_sub = header(s_view_root, true);
@@ -1136,8 +1134,11 @@ static void build_viewer(void)
     s_photo = lv_image_create(s_stage);
     lv_obj_set_clickable(s_photo, false);
     lv_obj_center(s_photo);
-    s_loading = text(s_stage, T(G_LOADING), &aether_font_26, OS_C_DIM);
+    s_loading = os_loading(s_stage, OS_LOADING_LARGE, OS_C_BLUE);
     lv_obj_center(s_loading);
+    s_load_fail = text(s_stage, T(G_LOADFAIL), &aether_font_26, OS_C_DIM);
+    lv_obj_center(s_load_fail);
+    lv_obj_set_hidden(s_load_fail, true);
     s_qr_button = lv_button_create(s_stage);
     lv_obj_set_height(s_qr_button, OS_ROW_MIN);
     lv_obj_set_width(s_qr_button, LV_PCT(90));
@@ -1149,7 +1150,7 @@ static void build_viewer(void)
     lv_obj_add_event_cb(s_qr_button, qr_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *label = text(s_qr_button, T(G_CODE_FOUND), &aether_font_26, OS_C_GOOD);
     lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(label);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(label);
     lv_obj_set_hidden(s_qr_button, true);
@@ -1167,7 +1168,7 @@ static void viewer_destroy(void)
 {
     os_modal_close();
     free_picture();
-    s_stage = s_photo = s_loading = s_qr_button = s_view_root = NULL;
+    s_stage = s_photo = s_loading = s_load_fail = s_qr_button = s_view_root = NULL;
     s_pressed = false;
     if (!s_lock) {
         return;
@@ -1295,8 +1296,8 @@ static void picture_arrived(gallery_image_t picture, bool ok)
         lv_obj_set_hidden(s_photo, false);
         lv_obj_set_hidden(s_loading, true);
     } else {
-        lv_label_set_text(s_loading, T(G_LOADFAIL));
-        lv_obj_set_hidden(s_loading, false);
+        lv_obj_set_hidden(s_loading, true);
+        lv_obj_set_hidden(s_load_fail, false);
     }
 }
 
@@ -1372,6 +1373,7 @@ static void on_create(lv_obj_t *root)
     s_scroll = 0;
     s_newest = os_sort_load("gallery", 2) != 0;
     if (!start_workers()) {
+        /* ui-ok(empty): the title says what failed */
         os_empty(root, T(G_READFAIL), NULL);
         return;
     }

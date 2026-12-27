@@ -1,6 +1,7 @@
 #include "nfc_dict_ui.h"
 #include "flipper_nfc_dictionary.h"
 #include "nfc_ui.h"
+#include "os_confirm.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_list.h"
@@ -198,14 +199,14 @@ static void reveal_key(lv_event_t *event)
     memset(value, 0, sizeof value);
 }
 
-static void delete_key(lv_event_t *event)
+static void delete_yes(void *arg)
 {
-    (void)event;
-    if (flipper_nfc_dictionary_update(kind(), s_selected, false) != NFC_DICTIONARY_OK) {
-        show_error(T_DELETE_ERR);
+    const bool ok = flipper_nfc_dictionary_update(kind(), arg, false) == NFC_DICTIONARY_OK;
+    memset(arg, 0, sizeof s_selected);
+    if (!ok) {
+        os_confirm_failed(t(T_DELETE_ERR), NULL);
         return;
     }
-    close_dialog(NULL);
     load_keys();
     draw();
 }
@@ -213,14 +214,12 @@ static void delete_key(lv_event_t *event)
 static void confirm_delete(lv_event_t *event)
 {
     (void)event;
-    lv_obj_clean(s_dialog);
-    s_secret = NULL;
-    s_revealed = false;
-    nf_text(s_dialog, t(T_DICT_DELETE), &aether_font_32, OS_C_TEXT);
-    nf_text(s_dialog, family_name(s_family), &aether_font_20, OS_C_DIM);
-    s_message = nf_text(s_dialog, "", &aether_font_20, OS_C_WARN);
-    lv_obj_set_hidden(s_message, true);
-    dialog_actions(delete_key, T_DELETE, true);
+    /* A copy: closing the key's dialog wipes the selected one. */
+    static uint8_t key[sizeof s_selected];
+    char shown[40];
+    memcpy(key, s_selected, sizeof key);
+    masked(shown, key);
+    os_confirm(&(os_confirm_t){.question = t(T_DICT_DELETE), .name = shown, .yes = delete_yes, .arg = key});
 }
 
 static void view_key(lv_event_t *event)

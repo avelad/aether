@@ -16,6 +16,7 @@
   "T_CARD_TITLE": "Scheda microSD",
   "T_DAYOFYEAR": "giorno",
   "T_DELETE": "Elimina",
+  "T_DELETE_ASK": "Eliminare questo evento?",
   "T_DMYHM": "GG  MM  AAAA   HH  MM",
   "T_EDIT": "Modifica",
   "T_ENDS": "Fine",

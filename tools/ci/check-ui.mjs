@@ -45,6 +45,17 @@ export function palette(header) {
   return out;
 }
 
+/** What a call holds, up to its closing bracket, though it takes several lines. */
+export function callText(code, i, at) {
+  const text = code.slice(i, i + 8).join("\n").slice(at);
+  let depth = 0;
+  for (const m of text.matchAll(/"(?:\\.|[^"\\])*"|[()]/g)) {
+    if (m[0] === "(") depth++;
+    else if (m[0] === ")" && --depth === 0) return text.slice(0, m.index + 1);
+  }
+  return text;
+}
+
 const inApp = (f) => /^(apps\/|components\/app_)/.test(f);
 
 /** One rule: `find` returns what is wrong with a line, or nothing. */
@@ -94,6 +105,36 @@ export const RULES = [
     find: (line) => (/\b\w*rssi\w*\s*(?:>=?|<=?)\s*-\d+\s*\?\s*(?:OS_C_|0x)/i.test(line)
       ? "the colour of a signal is os_signal's" : undefined),
   },
+  {
+    id: "loading",
+    applies: (f) => !f.startsWith("components/os_loading/"),
+    find: (line) => {
+      if (/\blv_spinner_/.test(line)) return "waiting is os_loading()";
+      if (/\bos_empty\([^;]*\b\w+_(LOADING|SEARCHING|CHECKING)\b/.test(line)) return "a wait is os_loading_page(), not an empty list";
+    },
+  },
+  {
+    id: "names",
+    applies: (f) => !f.startsWith("components/os_label/"),
+    find: (line) => (/\bLV_LABEL_LONG_(MODE_)?(DOTS?|SCROLL(_CIRCULAR)?)\b/.test(line)
+      ? "a name is os_label_scroll(), a glimpse os_label_cut()" : undefined),
+  },
+  {
+    id: "empty",
+    applies: (f) => inApp(f),
+    // One left by a filter says so with its button, which is the way out.
+    find: (line, ctx, code, i) => {
+      const m = /\bos_empty\(/.exec(line);
+      if (!m || /\bos_chip_filter_clear\(/.test(line)) return;
+      if (/,\s*NULL\s*\)$/.test(callText(code, i, m.index))) return "an empty list says why, or what to do about it";
+    },
+  },
+  {
+    id: "confirm",
+    applies: (f) => inApp(f) && !f.endsWith(".h"),
+    find: (line) => (/_(DELETE|FORGET|REMOVE|ERASE|CLEAR)\w*_(QUESTION|CONFIRM|ASK|Q)\b/.test(line) && !/\.question\s*=|\w+_ask\(/.test(line)
+      ? "what cannot be brought back is asked with os_confirm()" : undefined),
+  },
 ];
 
 export function checkSource(file, src, ctx) {
@@ -103,7 +144,7 @@ export function checkSource(file, src, ctx) {
   for (const rule of RULES) {
     if (!rule.applies(file)) continue;
     code.forEach((line, i) => {
-      const why = rule.find(line, ctx);
+      const why = rule.find(line, ctx, code, i);
       if (!why) return;
       const ok = new RegExp(`ui-ok\\(${rule.id}\\): (?!\\*/)\\S`);
       if (ok.test(raw[i]) || (i > 0 && ok.test(raw[i - 1]))) return;

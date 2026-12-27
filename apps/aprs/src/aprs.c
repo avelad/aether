@@ -20,6 +20,7 @@
 #include "lvgl.h"
 #include "os_appdata.h"
 #include "os_chips.h"
+#include "os_confirm.h"
 #include "os_empty.h"
 #include "os_i18n.h"
 #include "os_location.h"
@@ -32,6 +33,8 @@
 #include "os_tabs.h"
 #include "os_time.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_signal.h"
 #include "aprs_packet.h"
 #include "aprs_store.h"
@@ -645,7 +648,7 @@ static void group(lv_obj_t *parent, const char *s)
 
 typedef enum {
     A_TAB, A_ENTRY, A_SETTINGS, A_CHANNEL, A_FILTER, A_ORDER, A_CLEAR,
-    A_MAP, A_MAP_ONE, A_FORGET, A_FORGET_YES, A_CLOSE
+    A_MAP, A_MAP_ONE, A_FORGET, A_CLOSE
 } action_t;
 
 #define ACT(a, v) ((void *)(uintptr_t)(((uintptr_t)(a) << 16) | (uintptr_t)(v)))
@@ -943,7 +946,7 @@ static void row_create(row_t *r, int slot)
     lv_obj_set_flex_grow(mid, 1);
     r->title = text(mid, "", &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(r->title, lv_pct(100));
-    lv_label_set_long_mode(r->title, LV_LABEL_LONG_DOT);
+    os_label_scroll(r->title);
     r->sub = wrap_text(mid, "", &aether_font_20, OS_C_DIM);
 
     lv_obj_t *right = flex(row, LV_FLEX_FLOW_COLUMN, 4);
@@ -1057,7 +1060,7 @@ static void build_empty(lv_obj_t *list)
     os_fmt_mhz(mhz, sizeof mhz, CHANNELS[s_channel].freq_hz, 3, 4);
     snprintf(s, sizeof s, T(T_LISTENING), mhz);
     snprintf(why, sizeof why, "%s\n%s", T(T_LISTENING_SUB), T(T_ANTENNA));
-    os_empty(list, s, why);
+    os_loading_page(list, s, why, C_ACCENT);
 }
 
 static void build_entries(lv_obj_t *page)
@@ -1228,23 +1231,22 @@ static lv_obj_t *notice(int heading, int body)
     return c;
 }
 
-static void forget_ask(void)
+static void forget(void *arg)
 {
-    lv_obj_t *c = notice(T_FORGET_ASK, T_FORGET_SUB);
-    wide_button(c, T(T_FORGET_YES), OS_C_BAD_DIM, OS_C_BAD, A_FORGET_YES);
-    wide_button(c, T(T_CANCEL), OS_C_BTN, OS_C_TEXT, A_CLOSE);
-}
-
-static void forget(void)
-{
+    (void)arg;
     if (!os_appdata_remove(STATIONS_FILE) || os_map_put(NULL, 0, sizeof(os_map_point_t)) < 0) {
-        close_button(notice(T_FORGET_FAIL, T_FORGET_FAIL_SUB));
+        os_confirm_failed(T(T_FORGET_FAIL), T(T_FORGET_FAIL_SUB));
         return;
     }
     memset(s_store, 0, sizeof *s_store);
     s_unsaved = s_map_old = s_no_card = false;
     s_save_us = 0;
-    os_modal_close();
+    request_render();
+}
+
+static void forget_ask(void)
+{
+    os_confirm(&(os_confirm_t){.question = T(T_FORGET_ASK), .detail = T(T_FORGET_SUB), .yes = forget});
 }
 
 /* The groups of the filter, by the tab it is for. */
@@ -1293,7 +1295,7 @@ static void filter_open(void)
         filter_count(G_SHOW, SHOW_COUNT, n[0]);
         filter_count(G_HOW, 2, n[1]);
         const os_choice_group_t g[] = {
-            {T(T_F_KIND), show, n[0], SHOW_COUNT, (int)s_show}, {T(T_F_HOW), how, n[1], 2, s_direct}};
+            {.heading = T(T_F_KIND), .names = show, .counts = n[0], .count = SHOW_COUNT, .chosen = (int)s_show}, {.heading = T(T_F_HOW), .names = how, .counts = n[1], .count = 2, .chosen = s_direct}};
         os_choice_open(OS_CHOICE_FILTER, g, 2, C_ACCENT, NULL, filter_cb, NULL);
     } else {
         const char *band[] = {T(T_ALL), "2 m", "70 cm", T(T_F_OTHER)};
@@ -1301,7 +1303,7 @@ static void filter_open(void)
         filter_count(G_BAND, BAND_COUNT, n[0]);
         filter_count(G_MODE, MODE_COUNT, n[1]);
         const os_choice_group_t g[] = {
-            {T(T_F_BAND), band, n[0], BAND_COUNT, (int)s_band}, {T(T_MODE), mode, n[1], MODE_COUNT, (int)s_mode}};
+            {.heading = T(T_F_BAND), .names = band, .counts = n[0], .count = BAND_COUNT, .chosen = (int)s_band}, {.heading = T(T_MODE), .names = mode, .counts = n[1], .count = MODE_COUNT, .chosen = (int)s_mode}};
         os_choice_open(OS_CHOICE_FILTER, g, 2, C_ACCENT, NULL, filter_cb, NULL);
     }
 }
@@ -1829,7 +1831,6 @@ static void act_cb(lv_event_t *e)
         }
         return;
     case A_FORGET: forget_ask(); return;
-    case A_FORGET_YES: forget(); break;
     case A_CLOSE: os_modal_close(); return;
     }
     request_render();

@@ -192,6 +192,10 @@ static void run_settings_wifi_test(void)
 
     click_text("Forget this network");
     settle(30);
+    step("forgetting asks first, and names the network",
+        find_by_text(lv_layer_top(), "Forget this network?") != NULL && net_creds_find(WIFI_TEST_SSID) != NULL);
+    click_text("Forget");
+    settle(30);
     step("forgetting leaves the screen, the network and its password",
         os_view_depth() == list_depth && net_creds_find(WIFI_TEST_SSID) == NULL);
     net_status_t st;

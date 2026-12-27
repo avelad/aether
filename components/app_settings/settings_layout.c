@@ -10,9 +10,7 @@
 
 typedef struct settings_page {
     lv_obj_t *root, *grid, *group, *heading, *card, *feedback;
-    lv_timer_t *feedback_timer, *arm_timer;
-    lv_obj_t *armed;
-    char *arm_text;
+    lv_timer_t *feedback_timer;
     bool pending, ready;
     struct settings_page *next;
 } settings_page_t;
@@ -195,10 +193,6 @@ static void page_gone(lv_event_t *e)
     if (p->feedback_timer) {
         lv_timer_delete(p->feedback_timer);
     }
-    if (p->arm_timer) {
-        lv_timer_delete(p->arm_timer);
-    }
-    free(p->arm_text);
     settings_page_t **at = &s_pages;
     while (*at && *at != p) {
         at = &(*at)->next;
@@ -454,53 +448,6 @@ void settings_feedback(lv_obj_t *origin, const char *text, bool error)
 void settings_refresh(lv_obj_t *origin)
 {
     schedule(page_for(origin));
-}
-
-void settings_confirm_reset(lv_obj_t *origin)
-{
-    settings_page_t *p = page_for(origin);
-    if (!p) {
-        return;
-    }
-    if (p->arm_timer) {
-        lv_timer_delete(p->arm_timer);
-        p->arm_timer = NULL;
-    }
-    if (p->armed) {
-        lv_obj_remove_state(p->armed, LV_STATE_USER_1);
-        lv_obj_t *l = lv_obj_get_child(p->armed, 0);
-        if (l && p->arm_text) {
-            lv_label_set_text(l, p->arm_text);
-        }
-    }
-    p->armed = NULL;
-    free(p->arm_text);
-    p->arm_text = NULL;
-}
-static void arm_expired(lv_timer_t *timer)
-{
-    settings_page_t *p = lv_timer_get_user_data(timer);
-    p->arm_timer = NULL;
-    settings_confirm_reset(p->root);
-}
-bool settings_confirm_action(lv_obj_t *button, const char *normal, const char *confirm)
-{
-    settings_page_t *p = page_for(button);
-    if (!p) {
-        return false;
-    }
-    bool confirmed = p->armed == button && lv_obj_has_state(button, LV_STATE_USER_1);
-    settings_confirm_reset(button);
-    if (confirmed) {
-        return true;
-    }
-    p->armed = button;
-    p->arm_text = strdup(normal);
-    lv_obj_add_state(button, LV_STATE_USER_1);
-    lv_label_set_text(lv_obj_get_child(button, 0), confirm);
-    p->arm_timer = lv_timer_create(arm_expired, 5000, p);
-    lv_timer_set_repeat_count(p->arm_timer, 1);
-    return false;
 }
 
 void settings_group_visible(lv_obj_t *card, bool visible)

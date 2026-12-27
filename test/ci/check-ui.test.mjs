@@ -35,6 +35,21 @@ test("home-made tabs and pills, and the volume", () => {
     ["1:tabs", "2:chips", "3:volume"]);
 });
 
+test("a wait, a cut name and a delete question of the app's own", () => {
+  assert.deepEqual(rules("lv_spinner_create(r);\nos_empty(l, T(T_LOADING), T(T_WHY));\nos_loading_page(l, T(T_LOADING), NULL, C);\n"),
+    ["1:loading", "2:loading"]);
+  assert.deepEqual(rules("lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);\nlv_label_set_long_mode(l, LV_LABEL_LONG_DOT);\nlv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);\n"),
+    ["1:names", "2:names"]);
+  assert.deepEqual(rules("text(card, T(T_DELETE_QUESTION));\nos_confirm(&(os_confirm_t){.question = T(T_DELETE_ASK)});\n"), ["1:confirm"]);
+});
+
+test("an empty list says why, on however many lines", () => {
+  assert.deepEqual(rules("os_empty(l, T(T_NONE), NULL);\nos_empty(l, T(T_NONE), T(T_WHY));\n"), ["1:empty"]);
+  assert.deepEqual(rules("os_empty(l, T(a ? T_NONE : T_FEW),\n    NULL);\nf(NULL);\n"), ["1:empty"]);
+  assert.deepEqual(rules("os_empty(l, T(T_NONE),\n    T(T_WHY));\nf(a, NULL);\n"), []);
+  assert.deepEqual(rules("os_chip_filter_clear(os_empty(l, T(T_NONE), NULL), C, cb, NULL);\n"), []);
+});
+
 test("unused strings, with a run counted from its first", () => {
   const table = { T_A: "", T_B: "", T_DAY_0: "", T_DAY_1: "", T_CH_01: "", T_CH_02: "" };
   assert.deepEqual(unusedStrings(table, ["T(T_A) T(T_DAY_0 + d) T(T_CH_01 + c)"]), ["T_B"]);

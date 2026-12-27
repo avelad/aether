@@ -27,6 +27,7 @@
 #include "os_tabs.h"
 #include "os_time.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "sky_local.h"
 #include "sky_sats.h"
 #include "sky_ui.h"
@@ -411,7 +412,7 @@ lv_obj_t *fit_text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint3
 {
     lv_obj_t *l = text(parent, s, font, colour);
     lv_obj_set_flex_grow(l, 1);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    os_label_cut(l);
     lv_obj_set_height(l, font->line_height);
     return l;
 }

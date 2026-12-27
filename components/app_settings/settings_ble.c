@@ -17,10 +17,12 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_confirm.h"
 #include "os_core.h"
 #include "os_palette.h"
 #include "os_svc.h"
 #include "os_filesvc.h"
+#include "os_loading.h"
 #include "os_power.h"
 #include "settings_internal.h"
 #include "svc_periph.h"
@@ -261,31 +263,41 @@ static void fmt_addr(char *out, size_t cap, const rid_link_bond_t *b)
         b->addr[4], b->addr[5]);
 }
 
+static void forget_yes(void *arg)
+{
+    svc_periph_forget(arg);
+}
+
 static void forget_cb(lv_event_t *e)
 {
-    lv_obj_t *btn = lv_event_get_target(e);
-    const int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (!settings_confirm_action(btn, settings_d(D_BLE_FORGET), settings_d(D_BLE_FORGET_OK))) {
-        return;
-    }
-    svc_periph_forget(&s_shown[i].b);
+    /* A copy: the rows are drawn again whenever a device comes or goes. */
+    static svc_periph_bond_t asked;
+    asked = s_shown[(intptr_t)lv_event_get_user_data(e)];
+    os_confirm(&(os_confirm_t){.question = settings_d(D_BLE_FORGET_ASK),
+        .name = asked.name[0] ? asked.name : settings_d(D_BLE_UNNAMED),
+        .detail = settings_d(D_BLE_FORGET_SUB),
+        .verb = OS_CONFIRM_FORGET,
+        .yes = forget_yes,
+        .arg = &asked.b});
 }
 
 static void forget_all_cb(lv_event_t *e)
 {
-    lv_obj_t *btn = lv_event_get_target(e);
-    if (!settings_confirm_action(btn, settings_d(D_BLE_FORGET_ALL), settings_d(D_BLE_FORGET_ALL_OK))) {
-        return;
-    }
-    svc_periph_forget(NULL);
+    (void)e;
+    os_confirm(&(os_confirm_t){.question = settings_d(D_BLE_FORGET_ALL_ASK),
+        .detail = settings_d(D_BLE_FORGET_SUB),
+        .verb = OS_CONFIRM_FORGET,
+        .yes = forget_yes});
 }
 
 static void list_draw(void)
 {
     const int n = svc_periph_bonds(s_shown, RID_LINK_BOND_MAX);
     lv_obj_clean(s_list);
-    if (n <= 0) {
-        lv_obj_t *r = settings_row(s_list, settings_d(n < 0 ? D_BLE_LOADING : D_BLE_NONE));
+    if (n < 0) {
+        os_loading_row(s_list, settings_d(D_BLE_LOADING), NULL, OS_C_BLUE);
+    } else if (!n) {
+        lv_obj_t *r = settings_row(s_list, settings_d(D_BLE_NONE));
         lv_obj_set_style_text_color(lv_obj_get_child(r, 0), lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     }
     for (int i = 0; i < n; i++) {

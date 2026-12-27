@@ -265,6 +265,12 @@ SDL_VIDEODRIVER=dummy ./build/aether_sim --test-calculator
 and that the Wi-Fi app says why its list is empty and asks for surveys only
 while it is open.
 
+`--test-waiting` checks the parts of `docs/COMPONENTS.md` §7, §8 and §10: the
+ring stays hidden for its first 0.3 s, turns, fills with its figure and does not
+start again on a rebuilt screen; the question before deleting calls back only on
+the red button; a long name moves and a short one does not; and a radio an app
+borrowed comes back without its setting having changed.
+
 `--test-espectro` checks the CC1101 extended panorama against the
 Momentum/Unleashed band limits: all 532 samples, exact endpoints, excluded
 gaps, single-carrier peaks in every added interval, column taps, waterfall

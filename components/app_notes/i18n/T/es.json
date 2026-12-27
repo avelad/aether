@@ -1,13 +1,10 @@
 {
   "T_ALL": "Todo",
-  "T_CANCEL": "Cancelar",
-  "T_CONFIRM": "Borrar",
   "T_COPY": "Copiar",
   "T_COUNT_FMT": "%d notas",
   "T_COUNT_ONE": "1 nota",
   "T_CUT": "Cortar",
   "T_DELETE": "¿Borrar esta nota?",
-  "T_DELETE_SUB": "No se puede deshacer.",
   "T_DONE": "Hecho",
   "T_EMPTY": "Aún no hay notas",
   "T_EMPTY_FIND": "Sin resultados",

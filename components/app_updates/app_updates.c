@@ -41,6 +41,8 @@
 #include "os_time.h"
 #include "os_update.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 
 #include "app_updates_i18n_A.inc"
 
@@ -79,7 +81,7 @@ static lv_obj_t *s_keep_sw;
 /* The source shown: the card's files, or the newest release. */
 static bool s_net_src;
 static os_update_net_state_t s_net_state;
-static lv_obj_t *s_net_bytes, *s_net_bar;
+static lv_obj_t *s_net_wait; /* the download */
 
 /* What the last install left behind, said once at the top of the card list. */
 static bool s_installing;
@@ -173,7 +175,7 @@ static lv_obj_t *pair(
     lv_obj_set_style_pad_column(top, 16, LV_PART_MAIN);
     text(top, name, &aether_font_26, OS_C_TEXT);
     lv_obj_t *v = text(top, value, &aether_font_26, OS_C_TEXT);
-    lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(v);
     lv_obj_set_style_max_width(v, LV_PCT(55), LV_PART_MAIN);
     if (value_out) {
         *value_out = v;
@@ -546,7 +548,7 @@ static void build_file(lv_obj_t *c, int idx)
         snprintf(title, sizeof title, "%s", f->name);
     }
     lv_obj_t *t = wrap(words, title, &aether_font_26, f->compatible ? OS_C_TEXT : OS_C_FAINT);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(t);
 
     char size[24];
     char cap[160];
@@ -671,16 +673,15 @@ static os_fmt_rate_t s_net_rate;
 
 static void net_bytes_render(const os_update_net_t *st)
 {
-    if (!s_net_bytes) {
+    if (!s_net_wait) {
         return;
     }
     char line[96];
     const uint32_t rate = os_fmt_rate(&s_net_rate, (uint64_t)st->bytes, esp_timer_get_time());
     os_fmt_transfer(line, sizeof line, (uint64_t)st->bytes, st->rel.size, rate);
-    lv_label_set_text(s_net_bytes, line);
-    if (s_net_bar && st->rel.size) {
-        lv_bar_set_value(s_net_bar, (int32_t)((uint64_t)st->bytes * 100 / st->rel.size), LV_ANIM_OFF);
-    }
+    const uint64_t size = st->rel.size;
+    os_loading_update(
+        s_net_wait, size ? (int)((uint64_t)st->bytes * 100 / size) : OS_LOADING_UNKNOWN, NULL, line);
 }
 
 static int net_error(os_update_net_err_t err)
@@ -721,7 +722,7 @@ static void build_net(lv_obj_t *col)
     const bool current = st.age == OS_UPD_AGE_SAME || st.age == OS_UPD_AGE_OLDER;
     char buf[160];
     if (st.state == OS_UPD_NET_IDLE || st.state == OS_UPD_NET_CHECKING) {
-        wrap(box, T(A_CHECKING), &aether_font_26, OS_C_TEXT);
+        os_loading_row(box, T(A_CHECKING), NULL, C_ACCENT);
     } else if (!known) {
         /* Failed before anything was found: offline, the server, the manifest. */
         wrap(box, T(net_error(st.err)), &aether_font_26, OS_C_TEXT);
@@ -746,12 +747,7 @@ static void build_net(lv_obj_t *col)
         wrap(box, buf, &aether_font_20, OS_C_DIM);
 
         if (st.state == OS_UPD_NET_DOWNLOADING) {
-            s_net_bytes = wrap(box, "", &aether_font_20, OS_C_DIM);
-            s_net_bar = lv_bar_create(box);
-            lv_obj_set_size(s_net_bar, LV_PCT(100), 16);
-            lv_obj_set_style_bg_color(s_net_bar, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-            lv_obj_set_style_bg_color(s_net_bar, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
-            lv_bar_set_range(s_net_bar, 0, 100);
+            s_net_wait = os_loading_row(box, "", "", C_ACCENT);
             net_bytes_render(&st);
             button(box, T(A_CANCEL), false, stop_cb);
         } else if (st.state == OS_UPD_NET_READY) {
@@ -785,7 +781,7 @@ static void build(void)
     }
     lv_obj_clean(s_root);
     s_cp_val = s_cp_cap = s_cp_dot = NULL;
-    s_net_bytes = s_net_bar = NULL;
+    s_net_wait = NULL;
 
     s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     lv_obj_set_style_pad_hor(s_root, 32, LV_PART_MAIN);   /* §6: the screen margin */
@@ -918,7 +914,7 @@ static void on_destroy(void)
         os_modal_close();
     }
     s_pick = false;
-    s_net_bytes = s_net_bar = NULL;
+    s_net_wait = NULL;
     s_keep_sw = NULL;
     s_root = NULL;
     s_cp_val = s_cp_cap = s_cp_dot = NULL;

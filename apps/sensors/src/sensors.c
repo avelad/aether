@@ -30,6 +30,8 @@
 #include "os_rf.h"
 #include "os_svc.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_tabs.h"
 #include "sn_decode.h"
 
@@ -984,7 +986,11 @@ static void build_sensors(lv_obj_t *page)
                 break;
             }
         }
-        os_empty(list, s[0] ? s : T(T_NOTHING_ON), T(T_LISTENING_SUB));
+        if (s[0]) {
+            os_loading_page(list, s, T(T_LISTENING_SUB), C_ACCENT);
+        } else {
+            os_empty(list, T(T_NOTHING_ON), T(T_LISTENING_SUB));
+        }
         return;
     }
     /* Pinned first, then in the order they were first heard: a list sorted
@@ -1021,7 +1027,7 @@ static void build_sensors(lv_obj_t *page)
             display_title(x, s, sizeof s);
             lv_obj_t *t = text(mid, s, &aether_font_26, OS_C_TEXT);
             lv_obj_set_width(t, lv_pct(100));
-            lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+            os_label_scroll(t);
             row_sub_text(x, s, sizeof s);
             s_row_sub[idx] = text(mid, s, &aether_font_20, OS_C_DIM);
             lv_obj_set_width(s_row_sub[idx], lv_pct(100));

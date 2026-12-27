@@ -40,6 +40,7 @@
 #include "os_location.h"
 #include "os_palette.h"
 #include "os_storage.h"
+#include "os_svc.h"
 
 #include "aeapp.h"
 #include "appload_data.h"
@@ -431,6 +432,8 @@ static void proxy_destroy(void)
                 left.wake_locks, left.radios, left.blocks, (unsigned)left.block_bytes);
         }
         appload_backend_unload();
+        /* Last, with every radio session closed: Wi-Fi wants the same chip. */
+        os_radio_resume();
     }
     if (s_run.settle) {
         lv_timer_delete(s_run.settle);

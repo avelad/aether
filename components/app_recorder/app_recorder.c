@@ -26,6 +26,7 @@
 #include "os_core.h"
 #include "os_power.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_swipe.h"
 #include "os_ui.h"
 #include "esp_attr.h"
@@ -536,6 +537,7 @@ static void rebuild_list(void)
 
     /* No hint: nothing has been recorded because nobody has pressed record. */
     if (s_count == 0) {
+        /* ui-ok(empty): the record button is on the same screen */
         os_empty(s_list, T(R_EMPTY), NULL);
         return;
     }
@@ -586,7 +588,7 @@ static void rebuild_list(void)
 
         lv_obj_t *nm = lv_label_create(col);
         lv_label_set_text(nm, s_items[i]);
-        lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+        os_label_scroll(nm);
         lv_obj_set_width(nm, LV_PCT(100));
         lv_obj_set_style_text_color(nm, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
@@ -685,7 +687,7 @@ static void on_create(lv_obj_t *root)
 
     s_reclbl = lv_label_create(s_action);
     lv_label_set_text(s_reclbl, T(R_REC));
-    os_ui_label_scroll_circular(s_reclbl);
+    os_label_scroll(s_reclbl);
     lv_obj_set_style_text_align(s_reclbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_reclbl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 

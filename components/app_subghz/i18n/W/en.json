@@ -54,6 +54,7 @@
   "W_REMOTE_FILES_HINT": "Signal files are in Files",
   "W_REMOTE_NAME": "Remote name",
   "W_REMOVE_REMOTE": "Remove remote from library",
+  "W_REMOVE_REMOTE_ASK": "Remove this remote?",
   "W_REPEAT": "Repeat",
   "W_RESULTS": "Detected signals",
   "W_RESULT_LIMIT": "Showing up to 8 distinct signals.",
@@ -74,7 +75,8 @@
   "W_STEP_PROTOCOL": "Recognise protocol",
   "W_UNKNOWN_HINT": "No supported protocol matched. You can keep the raw timing sample.",
   "W_UNLINK": "Remove button from remote",
-  "W_UNLINK_HINT": "Removing an association keeps the original signal file.",
+  "W_UNLINK_ASK": "Remove this button?",
+  "W_UNLINK_HINT": "The signal files stay on the card.",
   "W_WAIT_SIGNAL": "Waiting for a signal",
   "W_ZOOM_IN": "Zoom +",
   "W_ZOOM_OUT": "Zoom −"

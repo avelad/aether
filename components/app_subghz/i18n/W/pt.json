@@ -54,6 +54,7 @@
   "W_REMOTE_FILES_HINT": "Os sinais estão em Ficheiros",
   "W_REMOTE_NAME": "Nome do comando",
   "W_REMOVE_REMOTE": "Remover comando da biblioteca",
+  "W_REMOVE_REMOTE_ASK": "Remover este comando?",
   "W_REPEAT": "Repetir",
   "W_RESULTS": "Sinais detetados",
   "W_RESULT_LIMIT": "São mostrados até 8 sinais distintos.",
@@ -74,7 +75,8 @@
   "W_STEP_PROTOCOL": "Reconhecer protocolo",
   "W_UNKNOWN_HINT": "Não corresponde a um protocolo compatível. Podes conservar os pulsos RAW.",
   "W_UNLINK": "Remover botão do comando",
-  "W_UNLINK_HINT": "Remover uma associação preserva o ficheiro original.",
+  "W_UNLINK_ASK": "Remover este botão?",
+  "W_UNLINK_HINT": "Os ficheiros de sinal ficam no cartão.",
   "W_WAIT_SIGNAL": "À espera de um sinal",
   "W_ZOOM_IN": "Zoom +",
   "W_ZOOM_OUT": "Zoom −"

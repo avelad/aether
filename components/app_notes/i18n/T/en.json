@@ -1,13 +1,10 @@
 {
   "T_ALL": "All",
-  "T_CANCEL": "Cancel",
-  "T_CONFIRM": "Delete",
   "T_COPY": "Copy",
   "T_COUNT_FMT": "%d notes",
   "T_COUNT_ONE": "1 note",
   "T_CUT": "Cut",
   "T_DELETE": "Delete this note?",
-  "T_DELETE_SUB": "This cannot be undone.",
   "T_DONE": "Done",
   "T_EMPTY": "No notes yet",
   "T_EMPTY_FIND": "Nothing found",

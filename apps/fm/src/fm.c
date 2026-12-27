@@ -26,6 +26,8 @@
 #include "os_svc.h"
 #include "os_time.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_signal.h"
 
 #include "fm_i18n_T.inc"
@@ -103,7 +105,7 @@ static struct {
 /* The stations. */
 static struct {
     pic_t graph;
-    lv_obj_t *at, *count, *list;
+    lv_obj_t *ring, *at, *count, *list;
     int found, named;
 } s_l;
 
@@ -201,7 +203,7 @@ static lv_obj_t *line(lv_obj_t *parent, const char *txt, const lv_font_t *font, 
 {
     lv_obj_t *l = text(parent, txt, font, color);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    os_label_scroll(l);
     return l;
 }
 
@@ -466,7 +468,7 @@ static void build_tuner(lv_obj_t *parent, int width)
     lv_obj_t *n = row(mid, 8);
     lv_obj_set_flex_align(n, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_p.name = text(n, "", &aether_font_26, OS_C_TEXT);
-    lv_label_set_long_mode(s_p.name, LV_LABEL_LONG_DOT);
+    os_label_scroll(s_p.name);
     lv_obj_set_style_max_width(s_p.name, width - 2 * PAD - 2 * OS_ROW_MIN - 80, LV_PART_MAIN);
     s_p.rds = text(n, "RDS", &aether_font_20, OS_C_DIM);
     arrow(r, AETHER_SYM_CHEVRON, 1);
@@ -484,7 +486,7 @@ static void build_tuner(lv_obj_t *parent, int width)
     lv_obj_center(s_p.chip_l);
     s_p.text = text(w, "", &aether_font_26, OS_C_DIM);
     lv_obj_set_flex_grow(s_p.text, 1);
-    lv_label_set_long_mode(s_p.text, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    os_label_scroll(s_p.text);
 
     const int inner = width - 2 * PAD - 4;
     pic_make(&s_p.dial, c, inner, s_wide ? 60 : 136);
@@ -894,7 +896,8 @@ static void build_stations(void)
         build_graph(a, width);
     }
     if (s_scanning) {
-        lv_obj_t *r = row(a, 12);
+        lv_obj_t *r = row(a, 16);
+        s_l.ring = os_loading(r, OS_LOADING_MEDIUM, C_BLUE);
         s_l.at = line(r, "", &aether_font_26, OS_C_TEXT);
         lv_obj_set_flex_grow(s_l.at, 1);
         s_l.count = text(r, "", &aether_font_20, OS_C_DIM);
@@ -977,10 +980,12 @@ static void tick_search(void)
     }
     char s[64];
     if (s_st.scan_step < OS_FM_STEPS) {
+        os_loading_set(s_l.ring, s_st.scan_step * 100 / OS_FM_STEPS);
         char f[12];
         os_fmt_num(f, sizeof f, s_st.freq_hz / 1e6, 1, 1);
         snprintf(s, sizeof s, "%s MHz", f);
     } else {
+        os_loading_set(s_l.ring, s_st.found ? s_st.named * 100 / s_st.found : OS_LOADING_UNKNOWN);
         snprintf(
             s, sizeof s, T(T_NAMES), s_st.named + 1 > s_st.found ? s_st.found : s_st.named + 1, s_st.found);
     }

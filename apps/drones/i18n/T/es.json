@@ -72,6 +72,6 @@
   "T_VIDEO_LINK": "Enlace de vídeo",
   "T_WARN_LINKS": "Avisar de posibles drones",
   "T_WARN_LINKS_SUB": "Por el enlace de vídeo, sin identificar.",
-  "T_WIFI_ON": "El Wi-Fi está usando la radio. Apágalo para buscar drones.",
+  "T_WIFI_ON": "El Wi-Fi está usando la radio. Apágalo para buscar drones. Vuelve al salir.",
   "T_WIFI_TURN_OFF": "Apagar Wi-Fi"
 }

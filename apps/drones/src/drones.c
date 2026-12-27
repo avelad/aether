@@ -24,6 +24,7 @@
 #include "os_rf.h"
 #include "os_time.h"
 #include "os_fmt.h"
+#include "os_loading.h"
 #include "os_signal.h"
 
 #include "drones_i18n_T.inc"
@@ -36,9 +37,6 @@ static const char *T(int id)
 
 #define C_ACCENT 0x3fb6e8
 
-#define RING    248
-#define DOTS    12
-#define DOT     24
 #define ICON    80
 #define GRAPH_H 144
 #define GRAPH_DB 40 /* its height: the strongest a drone was heard is 35 */
@@ -127,8 +125,6 @@ static struct {
     uint32_t id;
 } s_bars[DR_DRONES + 1];
 static int s_bars_count;
-static lv_obj_t *s_dot[DOTS]; /* of the ring, while it is on screen */
-static int s_lit;
 static lv_obj_t *s_run[RUNS];
 static lv_point_precise_t s_points[2 * DR_HISTORY];
 static int s_graph_w;
@@ -539,30 +535,6 @@ static int section(uint8_t *order, bool now)
     return n;
 }
 
-/* A ring of dots, one lit, that moves with the tick. Not lv_spinner: that one
- * is drawn anew every frame, on the core that looks into the bursts. */
-static void turn_ring(void)
-{
-    if (s_dot[0]) {
-        lv_obj_set_style_bg_color(s_dot[s_lit], lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-        s_lit = (s_lit + 1) % DOTS;
-        lv_obj_set_style_bg_color(s_dot[s_lit], lv_color_hex(C_ACCENT), LV_PART_MAIN);
-    }
-}
-static void ring(lv_obj_t *parent)
-{
-    lv_obj_t *o = box(parent, OS_C_BG, 0);
-    lv_obj_set_size(o, RING, RING);
-    for (int i = 0; i < DOTS; i++) {
-        const float a = 6.2831853f * (float)i / DOTS;
-        s_dot[i] = box(o, OS_C_BTN, DOT / 2);
-        lv_obj_set_size(s_dot[i], DOT, DOT);
-        lv_obj_set_pos(s_dot[i], (int32_t)((RING - DOT) * (1 + sinf(a)) / 2),
-            (int32_t)((RING - DOT) * (1 - cosf(a)) / 2));
-    }
-    turn_ring();
-}
-
 #define GEAR_W 64
 /* A page's title, with the way to the settings at its end. */
 static void heading(lv_obj_t *page, const char *title, bool state)
@@ -588,7 +560,7 @@ static void build_searching(lv_obj_t *page)
     lv_obj_set_flex_grow(o, 1);
     lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     if (s.listening) {
-        ring(o);
+        os_loading(o, OS_LOADING_LARGE, C_ACCENT);
     }
     lv_obj_t *words = s_wide ? grow_column(o) : flex(o, LV_FLEX_FLOW_COLUMN, 0);
     lv_obj_set_style_pad_row(words, 16, LV_PART_MAIN);
@@ -1026,7 +998,6 @@ static void render(void)
     s_signature = signature();
     s_live_count = s_bars_count = 0;
     s_run[0] = NULL;
-    s_dot[0] = NULL;
     page_t what = P_SEARCHING;
     if (total) {
         const page_t one = d ? P_DETAIL : P_LIST;
@@ -1112,7 +1083,6 @@ static void tick_cb(lv_timer_t *t)
     if (s_run[0]) {
         graph_points();
     }
-    turn_ring();
 }
 
 /* ---------------------------------------------------------------- lifecycle */

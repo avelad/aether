@@ -54,6 +54,7 @@
   "W_REMOTE_FILES_HINT": "Signaldateien sind unter Dateien",
   "W_REMOTE_NAME": "Name der Fernbedienung",
   "W_REMOVE_REMOTE": "Fernbedienung aus Bibliothek entfernen",
+  "W_REMOVE_REMOTE_ASK": "Diese Fernbedienung entfernen?",
   "W_REPEAT": "Wiederholen",
   "W_RESULTS": "Erkannte Signale",
   "W_RESULT_LIMIT": "Bis zu 8 verschiedene Signale werden angezeigt.",
@@ -74,7 +75,8 @@
   "W_STEP_PROTOCOL": "Protokoll erkennen",
   "W_UNKNOWN_HINT": "Kein unterstütztes Protokoll. Die RAW-Impulse können gespeichert werden.",
   "W_UNLINK": "Taste entfernen",
-  "W_UNLINK_HINT": "Beim Entfernen bleiben die Signaldateien erhalten.",
+  "W_UNLINK_ASK": "Diese Taste entfernen?",
+  "W_UNLINK_HINT": "Die Signaldateien bleiben auf der Karte.",
   "W_WAIT_SIGNAL": "Warte auf Signal",
   "W_ZOOM_IN": "Zoom +",
   "W_ZOOM_OUT": "Zoom −"

@@ -32,6 +32,7 @@
   "T_NAME": "Spettro",
   "T_NETS": "Reti Wi-Fi",
   "T_NETS_HERE": "Reti qui",
+  "T_NETS_JOINED": "Connesso: non sente altre reti",
   "T_NETS_NONE": "Nessuna a 2,4 GHz",
   "T_NETS_NORX": "Nessun ricevitore Wi-Fi",
   "T_NOTHING_OVER": "niente sul fondo",

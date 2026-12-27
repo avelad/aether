@@ -20,10 +20,13 @@ All of it is in the app API (2.0) except where a row says *system only*.
 | Hide some rows of a list | `os_chip_filter()` and `os_choice_open()` | one chip per value |
 | Change the order of a list | `os_chip_sort()` and `os_choice_open()` | a button that cycles |
 | Say a list has nothing in it | `os_empty()` | a card with a sentence |
+| Say that something is being waited for | `os_loading_page()`, `os_loading_row()` | "Loading…", a spinner, a bar |
+| Ask before deleting something | `os_confirm()` | a dialog of its own, a second tap |
+| Show a name that may be long | `os_label_scroll()` | an ellipsis, two lines |
 | Ask or show something over the screen | `os_modal_open()` | an object on the top layer |
 | Show how strong a signal is | `os_signal_create()` | a number, a coloured dot |
 | Write a number with its unit, a size, an age | `os_fmt_*()` | `printf("%.1f MHz")` |
-| Show a download or a copy under way | `os_fmt_transfer()` under a bar | its own sentence |
+| Say how much has been downloaded, and how fast | `os_fmt_transfer()` in the ring's line | its own sentence |
 | Colour a neutral or a state | `OS_C_*` | a hexadecimal |
 | List hundreds of rows | `os_list` (*system only*) | a loop that builds them all |
 | Delete a row | `os_swipe_row_create()` (*system only*) | a delete button per row |
@@ -152,13 +155,15 @@ os_chip_filter_clear(os_empty(list, T(T_NONE_PASS), NULL), C_ACCENT, clear_cb, N
 ```c
 #include "os_empty.h"
 
-os_empty(list, T(T_LISTENING), T(T_LISTENING_WHY));
-os_empty(list, T(T_NO_NOTES), NULL);     /* needs no explaining */
+os_empty(list, T(T_NONE_SAVED), T(T_NONE_SAVED_WHY));
+/* ui-ok(empty): the add button is on the same screen */
+os_empty(list, T(T_NO_NOTES), NULL);
 ```
 
-The title says what is missing; the hint **why, and what to do**. A radio that
-has heard nothing looks like a radio that is off, so a screen that listens
-always always has the hint. It goes inside the list, not beside it.
+The title says what is missing; the hint **why, and what to do**. Leaving the
+hint out takes a reason in the code. It goes inside the list, not beside it. A
+list that is empty because its first row is still to come is not empty but
+waiting: `os_loading_page()` (§10).
 
 The same empty list has several causes. Ask for each, in this order, and say the
 one that holds:
@@ -166,8 +171,8 @@ one that holds:
 | Cause | Title | Hint |
 |---|---|---|
 | What it needs is off or missing | *No receiver*, *Bluetooth is off* | what to do, with its button when a tap solves it |
-| Something else has it for now | *Joining a network* | when it comes back |
-| It is working | *Searching for networks* | how long the first one takes |
+| Something else has it for now | *Joining a network*, with the ring | when it comes back |
+| It is working | *Searching for networks*, with the ring | how long the first one takes |
 | There is nothing | *No notes yet* | how to make one, or none |
 
 `nothing()` in `app_wifi.c` does this. Never say *nothing here* about something
@@ -183,15 +188,51 @@ answered. The button that accepts is on the right.
 lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
 ```
 
+### Before something is deleted: `os_confirm`
+
+One question for all of it: what will happen, to what, what goes with it, and
+*Cancel* beside the verb in red.
+
+```c
+#include "os_confirm.h"
+
+static void delete_yes(void *arg) { … }
+
+os_confirm(&(os_confirm_t){.question = T(T_DELETE_ASK), /* "Delete this note?" */
+    .name = note->title,
+    .yes = delete_yes});
+```
+
+| The verb | When |
+| --- | --- |
+| `OS_CONFIRM_DELETE` (the default) | it is gone from the device |
+| `OS_CONFIRM_REMOVE` | it leaves this list, and what it stands for stays |
+| `OS_CONFIRM_FORGET` | a network, a paired device, a profile |
+| `OS_CONFIRM_CLEAR` | the contents go and the thing stays |
+
+`.detail` says what goes with it; left out, it is *This cannot be undone*. If it
+then fails, `os_confirm_failed()` says so.
+
+**When to ask.** When a tap cannot bring it back. A favourite that one tap
+returns needs no question. A row swiped aside shows its red button, and that
+button deletes: the swipe was the first of the two steps. Nothing asks by
+changing a button into *Tap again*.
+
+A question with more than a yes in it (the Store's *Also delete its data*, a
+waypoint's three answers) is its own `os_modal_open()`, in the same order and
+colours.
+
 ## 8. Rows and margins
 
 - What a screen says starts `OS_MARGIN` (32 px) from each edge.
 - A row is at least `OS_ROW_MIN` (96 px) tall: the name at 26 px, and under it
   one line at 20 px, dim, its parts joined with ` · `.
 - The reading (signal, distance, age) is in a column at the right.
-- A name that does not fit moves sideways, `os_ui_label_scroll_circular(label)`:
-  two devices often differ only in their last letters. The line under it is cut
-  with an ellipsis instead, so that a row never has two things moving.
+- A **name** that does not fit moves sideways, `os_label_scroll(label)`: a
+  person, a network, a file, a song; two devices often differ only in their last
+  letters. The line under it, a message's preview and a button's caption are cut
+  with an ellipsis, `os_label_cut(label)`, so that a row never has two things
+  moving. No label sets that long mode itself.
 - **Cards** (`OS_C_CARD`, radius 12, `OS_TOUCH_GAP` between them) for rows that
   open something or hold more than two lines. **Lines** (a 1 px `OS_C_LINE`
   under each row, to the edge of the glass) for long lists that are skimmed:
@@ -215,9 +256,31 @@ written directly (`"%d km"`). Decimals, percentages, sizes and ages go through
 
 ## 10. Something under way
 
-A bar, and one line under it, the same wherever something is copied or
-downloaded: *1.2 of 4.8 MB · 350 kB/s · 10 s left*. What is not known yet is
-left out.
+One ring, everywhere. It **turns** while nobody knows how long is left, and is a
+ring that **fills**, with the percentage inside, as soon as somebody does.
+
+```c
+#include "os_loading.h"
+
+os_loading_page(list, T(T_READING), NULL, C_ACCENT);          /* instead of the list */
+s_wait = os_loading_row(card, T(T_DOWNLOADING), "", C_ACCENT); /* one part of a screen */
+os_loading_update(s_wait, 41, NULL, s);                       /* 41 %, and the line */
+os_loading(row, OS_LOADING_SMALL, C_ACCENT);                  /* beside a line of text */
+```
+
+- It appears after 0.3 s, so what is quick does not flash.
+- Never a percentage that is not measured: `OS_LOADING_UNKNOWN` turns.
+- A screen that listens for as long as it is open shows the ring **only while
+  its list is empty**. With the first row it goes.
+- **A bar is a quantity**, not a wait: battery, storage, a level, a song's
+  position. The one wait with a bar is the system's installation, which takes
+  the whole screen.
+- It moves 15 times a second and not at every frame, because the radios' apps
+  decode on the core that draws. On V1 the large ring with its two lines takes
+  5 % of that core while it turns, and nothing once it is gone.
+
+The line under a download or a copy is the same everywhere: *1.2 of 4.8 MB ·
+350 kB/s · 10 s left*. What is not known yet is left out.
 
 ```c
 static os_fmt_rate_t s_rate;      /* zeroed when it starts */
@@ -254,6 +317,10 @@ CI runs it on every pull request. It fails on:
 | `figures` | decimals, percentages and sizes put together with `printf` |
 | `tabs`, `chips`, `signal` | a home-made version of the shared component |
 | `volume` | an app that changes the volume |
+| `loading` | a spinner of its own, or a wait shown as an empty list |
+| `names` | a label that cuts or moves its text by hand |
+| `empty` | an empty list with no hint and no reason for it |
+| `confirm` | a question before deleting that is not `os_confirm()` |
 | `strings` | a text no source uses |
 | `words` | a translation that is not the glossary's, a curly apostrophe, three dots |
 

@@ -21,6 +21,7 @@
 #include "os_tabs.h"
 #include "os_ui.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "svc_net.h"
 #include "svc_netscan.h"
 
@@ -379,7 +380,7 @@ static void host_detail(lv_obj_t *parent, const netscan_host_t *h)
     lv_obj_t *title = label(parent, named ? h->name : h->ip, OS_C_WHITE, true);
     lv_obj_set_width(title, LV_PCT(100));
     lv_obj_set_height(title, lv_font_get_line_height(&aether_font_26));
-    os_ui_label_scroll_circular(title);
+    os_label_scroll(title);
     char buf[96];
     if (named || role[0]) {
         snprintf(buf, sizeof buf, "%s%s%s", named ? h->ip : "", named && role[0] ? " · " : "", role);
@@ -459,7 +460,7 @@ static void host_rows(lv_obj_t *parent)
         lv_obj_t *name = label(row, named ? h->name : h->ip, OS_C_WHITE, true);
         lv_obj_set_width(name, LV_PCT(100));
         lv_obj_set_height(name, lv_font_get_line_height(&aether_font_26));
-        os_ui_label_scroll_circular(name);
+        os_label_scroll(name);
         if (!named && !h->is_gateway && !h->is_self) {
             continue;
         }
@@ -478,7 +479,7 @@ static void host_rows(lv_obj_t *parent)
         if (h->is_gateway || h->is_self) {
             lv_obj_t *badge = label(meta, T(h->is_self ? N_SELF : N_GATEWAY), OS_C_LINK, false);
             lv_obj_set_style_max_width(badge, LV_PCT(52), LV_PART_MAIN);
-            lv_label_set_long_mode(badge, LV_LABEL_LONG_MODE_DOTS);
+            os_label_cut(badge);
         }
     }
 }
@@ -867,7 +868,7 @@ static void ports_view(void)
         lv_obj_set_width(service, 0);
         lv_obj_set_flex_grow(service, 1);
         lv_obj_set_height(service, lv_font_get_line_height(&aether_font_26));
-        os_ui_label_scroll_circular(service);
+        os_label_scroll(service);
         uint32_t color;
         if (p->state == NETSCAN_PORT_OPEN) {
             color = OS_C_GOOD;

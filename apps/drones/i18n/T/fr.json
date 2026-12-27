@@ -72,6 +72,6 @@
   "T_VIDEO_LINK": "Liaison vidéo",
   "T_WARN_LINKS": "Signaler les drones possibles",
   "T_WARN_LINKS_SUB": "Par leur liaison vidéo, sans identification.",
-  "T_WIFI_ON": "Le Wi-Fi utilise la radio. Coupez-le pour chercher des drones.",
+  "T_WIFI_ON": "Le Wi-Fi utilise la radio. Coupez-le pour chercher des drones. Il revient quand vous quittez.",
   "T_WIFI_TURN_OFF": "Couper le Wi-Fi"
 }

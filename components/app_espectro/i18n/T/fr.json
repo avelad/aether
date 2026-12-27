@@ -32,6 +32,7 @@
   "T_NAME": "Spectre",
   "T_NETS": "Réseaux Wi-Fi",
   "T_NETS_HERE": "Réseaux ici",
+  "T_NETS_JOINED": "Connecté : n'écoute pas les autres",
   "T_NETS_NONE": "Aucun sur 2,4 GHz",
   "T_NETS_NORX": "Aucun récepteur Wi-Fi",
   "T_NOTHING_OVER": "rien sur le plancher",

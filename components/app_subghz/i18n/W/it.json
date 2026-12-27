@@ -54,6 +54,7 @@
   "W_REMOTE_FILES_HINT": "I segnali sono in File",
   "W_REMOTE_NAME": "Nome del telecomando",
   "W_REMOVE_REMOTE": "Rimuovi telecomando dalla libreria",
+  "W_REMOVE_REMOTE_ASK": "Rimuovere questo telecomando?",
   "W_REPEAT": "Ripeti",
   "W_RESULTS": "Segnali rilevati",
   "W_RESULT_LIMIT": "Sono mostrati al massimo 8 segnali distinti.",
@@ -74,7 +75,8 @@
   "W_STEP_PROTOCOL": "Riconosci protocollo",
   "W_UNKNOWN_HINT": "Nessun protocollo compatibile. Puoi conservare gli impulsi RAW.",
   "W_UNLINK": "Rimuovi pulsante",
-  "W_UNLINK_HINT": "Rimuovere un'associazione conserva il file originale.",
+  "W_UNLINK_ASK": "Rimuovere questo pulsante?",
+  "W_UNLINK_HINT": "I file dei segnali restano sulla scheda.",
   "W_WAIT_SIGNAL": "In attesa di un segnale",
   "W_ZOOM_IN": "Zoom +",
   "W_ZOOM_OUT": "Zoom −"

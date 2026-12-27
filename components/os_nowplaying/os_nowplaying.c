@@ -1,4 +1,5 @@
 /* Shared system card; playback and file decoding stay with their owners. */
+#include "os_label.h"
 #include "os_nowplaying.h"
 
 #include <stdio.h>
@@ -527,8 +528,8 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent, bool compact)
     b->artist = label(b->copy, &aether_font_26, NP_MUTED);
     lv_obj_set_width(b->title, LV_PCT(100));
     lv_obj_set_width(b->artist, LV_PCT(100));
-    os_ui_label_scroll_circular(b->title);
-    os_ui_label_scroll_circular(b->artist);
+    os_label_scroll(b->title);
+    os_label_scroll(b->artist);
 
     b->stop = round_button(b->head, LV_SYMBOL_STOP, OS_ROW_MIN, NP_ACTION, stop_cb);
     lv_obj_set_style_bg_opa(b->stop, LV_OPA_TRANSP, 0);

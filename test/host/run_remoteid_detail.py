@@ -15,7 +15,8 @@ args = ['cc'] + shlex.split(' '.join(variables[k] for k in
 args += ['-Wl,-dead_strip', str(root / 'test/host/test_remoteid_detail.c')]
 objects = (build / 'CMakeFiles/aether_sim.dir').rglob('*.o')
 args += [str(p) for p in objects if '/lvgl__lvgl/' in str(p)
-         or '/components/assets/' in str(p) or '/components/rid_table/' in str(p)
+         or '/components/assets/' in str(p)
+         or '/components/os_fmt/' in str(p) or '/components/os_signal/' in str(p) or '/components/rid_table/' in str(p)
          or '/components/odid/' in str(p) or '/components/os_empty/' in str(p)]
 # Reuse the simulator's SDL library path (the harness does not open a window).
 link = shlex.split((build / 'CMakeFiles/aether_sim.dir/link.txt').read_text())

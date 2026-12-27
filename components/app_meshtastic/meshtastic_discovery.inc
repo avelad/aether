@@ -2,7 +2,7 @@
  * closing a view removes its timer without stopping the exploration. */
 static lv_obj_t *s_discovery_body, *s_discovery_content, *s_discovery_error;
 static lv_obj_t *s_discovery_total, *s_discovery_start, *s_discovery_phase, *s_discovery_apply;
-static lv_obj_t *s_discovery_runtime, *s_discovery_counts, *s_discovery_bar;
+static lv_obj_t *s_discovery_runtime, *s_discovery_counts, *s_discovery_ring;
 static lv_timer_t *s_discovery_timer;
 static uint32_t s_discovery_selection, s_discovery_view_generation;
 static uint32_t s_discovery_dwell = 300;
@@ -283,10 +283,8 @@ static void discovery_progress_update(void)
     const uint32_t elapsed =
         session.dwell_s > session.remaining_s ? session.dwell_s - session.remaining_s : 0;
     if (count && session.dwell_s) {
-        lv_bar_set_value(s_discovery_bar,
-            (int32_t)(((ordinal ? ordinal - 1 : 0) * session.dwell_s + elapsed) * 100 /
-                      (count * session.dwell_s)),
-            LV_ANIM_OFF);
+        os_loading_set(s_discovery_ring,
+            (int)(((ordinal ? ordinal - 1 : 0) * session.dwell_s + elapsed) * 100 / (count * session.dwell_s)));
     }
 }
 static void discovery_target_row(lv_obj_t *card, unsigned i, const mesh_discovery_target_t *target)
@@ -364,8 +362,7 @@ static void discovery_progress_render(lv_obj_t *left, lv_obj_t *right, const svc
     config_caption(card, J(J_SCANNING));
     s_discovery_phase = config_caption(card, "");
     s_discovery_runtime = config_caption(card, "");
-    s_discovery_bar = lv_bar_create(card);
-    lv_obj_set_size(s_discovery_bar, LV_PCT(100), 12);
+    s_discovery_ring = os_loading(card, OS_LOADING_MEDIUM, C_ACC);
     s_discovery_counts = config_caption(card, "");
     card = discovery_card(right);
     config_caption(card, J(J_LISTEN_ONLY));
@@ -475,7 +472,7 @@ static void discovery_view_render(void)
     lv_obj_remove_event_cb(s_discovery_content, split_size_cb);
     lv_obj_clean(s_discovery_content);
     s_discovery_error = s_discovery_total = s_discovery_start = s_discovery_phase = NULL;
-    s_discovery_runtime = s_discovery_counts = s_discovery_bar = s_discovery_apply = NULL;
+    s_discovery_runtime = s_discovery_counts = s_discovery_ring = s_discovery_apply = NULL;
     svc_mesh_discovery_t session;
     svc_mesh_discovery_snapshot(&session);
     lv_obj_t *left;

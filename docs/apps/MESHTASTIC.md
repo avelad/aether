@@ -652,7 +652,7 @@ node's bubbles in a channel thread. Node rows add the signal's bars over its dBm
 filter and the sort share one row; the sort is a sheet.
 
 **Node information** keeps the full name and role in the header only. The name
-uses `os_ui_label_scroll_circular()` on one line when it does not fit. Message,
+uses `os_label_scroll()` on one line when it does not fit. Message,
 Map and Favourite share one row; their labels also scroll when needed. The
 node's status stays under its identity. Portrait stacks the information;
 landscape puts identity and actions on the left, with traceroute and readings
@@ -973,7 +973,7 @@ Android, iOS and the stock screens (BaseUI) all draw it; the T-Deck's colour UI
 
 **Theirs.** Shown under the name in the node list (Notes glyph, ordinary text
 colour, never tinted) on one line that scrolls when it does not fit
-(`os_ui_label_scroll_circular`), because the list is virtual at a fixed row
+(`os_label_scroll`), because the list is virtual at a fixed row
 height; and as the first card of the node detail, whole, with how long ago it
 arrived. The search matches it. An empty status clears what we held — proto3
 sends `""` as zero bytes, and that is how a node takes its sentence back. It is

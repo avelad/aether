@@ -955,6 +955,7 @@ static void open_history(lv_event_t *ev)
     /* No hint: the history is empty until something is calculated, and the
      * keypad behind this panel is the whole explanation. */
     if (s_nhist == 0) {
+        /* ui-ok(empty): the keypad behind it is the explanation */
         os_empty(s_histpanel, T(T_EMPTY), NULL);
         return;
     }

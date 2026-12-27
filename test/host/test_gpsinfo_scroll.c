@@ -1,5 +1,9 @@
 #include <assert.h>
 #include "../../components/app_gpsinfo/app_gpsinfo.c"
+os_lang_t os_i18n_lang(void)
+{
+    return OS_LANG_EN;
+}
 int main(void)
 {
     lv_init();
@@ -25,7 +29,7 @@ int main(void)
         lv_obj_update_layout(tab);
         assert(lv_obj_get_scroll_y(s_siglist) == y);
         assert(s_signal_rows[5].row == row);
-        assert(strcmp(lv_label_get_text(s_signal_rows[5].db), "40") == 0);
+        assert(strcmp(lv_label_get_text(s_signal_rows[5].db), "40 dB-Hz") == 0);
     }
     s_sat_count = 0;
     refresh_signal();

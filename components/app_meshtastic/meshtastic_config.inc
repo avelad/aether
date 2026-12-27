@@ -576,7 +576,7 @@ static void own_build(lv_obj_t *parent)
     lv_obj_set_style_pad_row(card, 16, 0);
     lv_obj_t *name = text(card, cfg.long_name, &aether_font_32, OS_C_TEXT);
     lv_obj_set_width(name, LV_PCT(100));
-    os_ui_label_scroll_circular(name);
+    os_label_scroll(name);
     char identity[80];
     snprintf(identity, sizeof identity, "%s · !%08x", cfg.short_name, (unsigned)cfg.node_num);
     config_caption(card, identity);

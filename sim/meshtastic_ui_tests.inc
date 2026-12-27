@@ -13,6 +13,16 @@
 #include "mesh_presets.h"
 #include "mesh_profiles.h"
 
+/* os_confirm's red button, by language. */
+static const char *const CONFIRM_REMOVE[] = {
+    [OS_LANG_EN] = "Remove",
+    [OS_LANG_ES] = "Quitar",
+    [OS_LANG_FR] = "Retirer",
+    [OS_LANG_DE] = "Entfernen",
+    [OS_LANG_IT] = "Rimuovi",
+    [OS_LANG_PT] = "Remover",
+};
+
 static lv_obj_t *mesh_ui_button(lv_obj_t *o, const char *text)
 {
     if (lv_obj_is_hidden(o)) {
@@ -961,8 +971,6 @@ static void run_mesh_channel_remove_test(void)
             }
             mesh_ui_shot("channel-info", lang, wide);
             step("removal asks first", mesh_ui_click(M_STR[lang][M_CH_REMOVE]));
-            char named[64];
-            snprintf(named, sizeof named, M_STR[lang][M_CH_REMOVE_NAMED], "Montaña");
             mesh_ui_shot("channel-remove", lang, wide);
             step("cancel keeps the channel", mesh_ui_click(M_STR[lang][M_WP_CANCEL]));
             mesh_config_t cfg;
@@ -970,7 +978,7 @@ static void run_mesh_channel_remove_test(void)
             step("after cancel the slot and its history are intact",
                 cfg.channels[1].enabled && mesh_msgs_find(&mont, 0x4401) != NULL);
             mesh_ui_click(M_STR[lang][M_CH_REMOVE]);
-            step("the named button removes it", mesh_ui_click(named));
+            step("the red button removes it", mesh_ui_click(CONFIRM_REMOVE[lang]));
             settle(120);
             mesh_config_load(&cfg);
             step("the slot is cleared and the primary kept",
@@ -2162,9 +2170,7 @@ static int run_mesh_ui_test(void)
             mesh_msgs_add_rx(&direct, peer, 0x102, (uint32_t)time(NULL), 1, "Direct survives");
             os_notify_post_ref("meshtastic", OS_NOTE_INFO, "Montaña", "Delete this notice", "c1");
             mesh_ui_click(M_STR[lang][M_CH_REMOVE]);
-            char remove[128];
-            snprintf(remove, sizeof remove, M_STR[lang][M_CH_REMOVE_NAMED], "Montaña");
-            step("named remove confirms", mesh_ui_click(remove));
+            step("the red button confirms", mesh_ui_click(CONFIRM_REMOVE[lang]));
             mesh_config_load(&cfg);
             step("removal preserves primary and deletes history",
                 !cfg.channels[1].enabled && cfg.channels[0].enabled && !mesh_msgs_find(&conv, 0x12345678));
@@ -2206,8 +2212,7 @@ static int run_mesh_ui_test(void)
             /* Free the fixture slot for the independent invitation vector. */
             step("new channel information opens", mesh_ui_click("Local") && mesh_ui_click("Local"));
             step("new channel offers removal", mesh_ui_click(M_STR[lang][M_CH_REMOVE]));
-            snprintf(remove, sizeof remove, M_STR[lang][M_CH_REMOVE_NAMED], "Local");
-            step("new channel removal confirms", mesh_ui_click(remove));
+            step("new channel removal confirms", mesh_ui_click(CONFIRM_REMOVE[lang]));
             mesh_config_load(&cfg);
             step("new channel frees its slot", !cfg.channels[1].enabled);
             step("add channel reopens", mesh_ui_click(N_STR[lang][N_ADD]));

@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_subghz.c" "subghz_workbench.c" "subghz_detection.c"
     INCLUDE_DIRS "include"
-    REQUIRES os_chips os_tabs os_palette os_fmt os_signal assets lvgl__lvgl os_core os_i18n os_haptic os_swipe os_empty
+    REQUIRES os_label os_confirm os_loading os_chips os_tabs os_palette os_fmt os_signal assets lvgl__lvgl os_core os_i18n os_haptic os_swipe os_empty
              os_metrics os_modal os_input os_power board flipper_subghz subghz_library
 )
 

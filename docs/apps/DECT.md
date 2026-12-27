@@ -55,8 +55,8 @@ each is a base of its own in the list.
 
 The co-processor's radio is one: Meshtastic, Bluetooth and the Wi-Fi scans
 pause while the app listens. With the Wi-Fi connection on it says so, and its
-button turns the Wi-Fi off and starts listening; it stays off until the person
-turns it on again.
+button turns the Wi-Fi off and starts listening; the Wi-Fi comes back when the
+app closes.
 
 ## 3. How it receives
 

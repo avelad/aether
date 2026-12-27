@@ -20,6 +20,7 @@
 #include "os_palette.h"
 #include "os_time.h"
 #include "os_glyph.h"
+#include "os_label.h"
 #include "os_ui.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
@@ -910,7 +911,7 @@ static void build_home(lv_obj_t *root)
         lv_obj_set_style_text_letter_space(label, 0, LV_PART_MAIN);
         lv_obj_set_style_text_line_space(label, 0, LV_PART_MAIN);
         lv_label_set_text(label, os_app_name(a));
-        os_ui_label_scroll_circular(label);
+        os_label_scroll(label);
         lv_obj_set_height(label, lv_font_get_line_height(&aether_font_20));
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_style_text_color(label, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);

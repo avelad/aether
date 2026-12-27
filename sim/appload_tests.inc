@@ -165,8 +165,11 @@ static void appload_2048(uint32_t top)
 
     /* Leaving keeps the game on the card, and opening resumes it. */
     game_cells(before, sizeof before);
+    os_radio_set(OS_RADIO_WIFI, true);
+    os_radio_pause(OS_RADIO_WIFI);
     os_app_home();
     settle(60);
+    step("a radio the app borrowed is back when it closes", os_radio_on(OS_RADIO_WIFI));
     struct stat st;
     step("2048: the game is saved on the card", stat("/sdcard/appdata/2048/game", &st) == 0 && st.st_size == 26);
     os_app_open("2048");

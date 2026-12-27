@@ -26,6 +26,7 @@
 #include "os_glyph.h"
 #include "os_ui.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "vendor_db.h"
 
 /* The status bar's own: Meshtastic, a radio at work, the external antenna. */
@@ -1268,7 +1269,7 @@ static void statusbar_layout(bool wide)
         lv_obj_set_flex_grow(s_date, 0);
         lv_obj_set_width(s_date, LV_PCT(100));
         lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
-        lv_label_set_long_mode(s_date, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(s_date);
 
         lv_obj_set_width(s_sb_right, ear);
         lv_obj_set_flex_flow(s_sb_right, LV_FLEX_FLOW_COLUMN);

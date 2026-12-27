@@ -46,6 +46,8 @@
 #include "os_tabs.h"
 #include "os_ui.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "store_catalog.h"
 
 #include "app_store_i18n_A.inc"
@@ -591,8 +593,7 @@ static lv_obj_t *s_glyph[MAX_APPS];
 /* The detail view: which app, and what the tick rewrites in place. */
 static int s_detail = -1;
 static lv_obj_t *s_d_root;
-static lv_obj_t *s_d_bar;
-static lv_obj_t *s_d_bytes;
+static lv_obj_t *s_d_wait; /* the download */
 static lv_obj_t *s_d_glyph;
 
 static void build(void);
@@ -624,11 +625,18 @@ static lv_obj_t *wrap(lv_obj_t *parent, const char *str, const lv_font_t *font, 
     return l;
 }
 
-/* One line, cut with an ellipsis: DOTS only cuts a label whose height is
- * fixed, and grows it line by line otherwise. */
+/* One line that moves sideways when it is long: a name, whose tail matters. */
+static void name_line(lv_obj_t *l)
+{
+    lv_obj_set_width(l, LV_PCT(100));
+    os_label_scroll(l);
+}
+
+/* One line, cut with an ellipsis: only a label whose height is fixed is cut,
+ * and it grows line by line otherwise. */
 static void one_line(lv_obj_t *l)
 {
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(l);
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_height(l, lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN)));
 }
@@ -823,7 +831,7 @@ static void build_row(lv_obj_t *list, int i)
     lv_obj_t *words = column(r, 2);
     lv_obj_set_width(words, 0);
     lv_obj_set_flex_grow(words, 1);
-    one_line(text(words, store_cat_name(a, lang), &aether_font_26, OS_C_TEXT));
+    name_line(text(words, store_cat_name(a, lang), &aether_font_26, OS_C_TEXT));
     char cap[STORE_CAT_DESC + 64];
     if (st == ST_MISSING) {
         snprintf(cap, sizeof cap, "%s: %s", T(A_NEEDS), missing);
@@ -850,10 +858,11 @@ static void build_catalogue(void)
 {
     const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     if (s_seen_load == LOAD_BUSY || s_seen_load == LOAD_IDLE) {
-        os_empty(s_root, T(A_LOADING), NULL);
+        os_loading_page(s_root, T(A_LOADING), NULL, C_ACCENT);
         return;
     }
     if (s_seen_load == LOAD_FAILED) {
+        /* ui-ok(empty): the error is the reason, and Retry is under it */
         os_empty(s_root, err_text(atomic_load(&W.load_err)), NULL);
         lv_obj_t *r = row(s_root, 0);
         lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1025,7 +1034,7 @@ static void build_installed_row(lv_obj_t *list, const os_appload_info_t *info)
     lv_obj_t *words = column(r, 2);
     lv_obj_set_width(words, 0);
     lv_obj_set_flex_grow(words, 1);
-    one_line(text(words, info->name, &aether_font_26, OS_C_TEXT));
+    name_line(text(words, info->name, &aether_font_26, OS_C_TEXT));
     char cap[96];
     if (!info->packaged) {
         snprintf(cap, sizeof cap, "%s", T(A_DEV_DIR));
@@ -1126,15 +1135,16 @@ static os_fmt_rate_t s_d_rate;
 
 static void bytes_render(void)
 {
-    if (!s_d_bar || s_detail < 0) {
+    if (!s_d_wait || s_detail < 0) {
         return;
     }
     const uint32_t size = W.cat.apps[s_detail].size;
     const uint32_t done = atomic_load(&W.active) == s_detail ? atomic_load(&W.done) : 0;
-    lv_bar_set_value(s_d_bar, size ? (int32_t)((uint64_t)done * 100u / size) : 0, LV_ANIM_OFF);
     char line[96];
     os_fmt_transfer(line, sizeof line, done, size, os_fmt_rate(&s_d_rate, done, esp_timer_get_time()));
-    lv_label_set_text(s_d_bytes, line);
+    /* Queued or checking: there is no figure to give. */
+    const bool moving = size && atomic_load(&W.job[s_detail]) == JOB_FETCH;
+    os_loading_update(s_d_wait, moving ? (int)((uint64_t)done * 100u / size) : OS_LOADING_UNKNOWN, NULL, line);
 }
 
 static lv_obj_t *wide_button(lv_obj_t *parent, const char *str, bool primary, lv_event_cb_t cb)
@@ -1177,7 +1187,7 @@ static void build_detail(void)
         return;
     }
     lv_obj_clean(s_d_root);
-    s_d_bar = s_d_bytes = NULL;
+    s_d_wait = NULL;
     const int i = s_detail;
     const store_cat_app_t *a = &W.cat.apps[i];
     const int lang = os_i18n_lang();
@@ -1212,15 +1222,7 @@ static void build_detail(void)
     }
 
     if (job == JOB_QUEUED || job == JOB_FETCH || job == JOB_CHECK) {
-        lv_obj_t *r = row(s_d_root, 16);
-        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        text(r, T(job_word(job)), &aether_font_26, OS_C_TEXT);
-        s_d_bytes = text(r, "", &aether_font_20, OS_C_DIM);
-        s_d_bar = lv_bar_create(s_d_root);
-        lv_obj_set_size(s_d_bar, LV_PCT(100), 16);
-        lv_obj_set_style_bg_color(s_d_bar, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(s_d_bar, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
-        lv_bar_set_range(s_d_bar, 0, 100);
+        s_d_wait = os_loading_row(s_d_root, T(job_word(job)), "", C_ACCENT);
         bytes_render();
         if (job != JOB_CHECK) {
             wide_button(s_d_root, T(A_CANCEL), false, cancel_cb);
@@ -1255,7 +1257,7 @@ static void detail_create(lv_obj_t *root)
 
 static void detail_destroy(void)
 {
-    s_d_root = s_d_bar = s_d_bytes = s_d_glyph = NULL;
+    s_d_root = s_d_wait = s_d_glyph = NULL;
     s_detail = -1;
 }
 

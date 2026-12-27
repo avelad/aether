@@ -1,13 +1,10 @@
 {
   "T_ALL": "Alles",
-  "T_CANCEL": "Abbrechen",
-  "T_CONFIRM": "Löschen",
   "T_COPY": "Kopieren",
   "T_COUNT_FMT": "%d Notizen",
   "T_COUNT_ONE": "1 Notiz",
   "T_CUT": "Ausschneiden",
   "T_DELETE": "Diese Notiz löschen?",
-  "T_DELETE_SUB": "Das lässt sich nicht rückgängig machen.",
   "T_DONE": "Fertig",
   "T_EMPTY": "Noch keine Notizen",
   "T_EMPTY_FIND": "Nichts gefunden",

@@ -36,6 +36,7 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_label.h"
 #include "os_list.h"
 #include "os_metrics.h"
 #include "os_palette.h"
@@ -1577,7 +1578,7 @@ static void build_row(lv_obj_t *parent, int index, void *user)
     vcard_display_name(c, disp, sizeof disp);
     lv_obj_t *n = lv_label_create(text);
     lv_label_set_text(n, disp[0] ? disp : T(K_UNNAMED));
-    lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(n);
     lv_obj_set_height(n, 32);
     lv_obj_set_width(n, LV_PCT(100));
     lv_obj_set_style_text_color(n, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
@@ -1599,7 +1600,7 @@ static void build_row(lv_obj_t *parent, int index, void *user)
         lv_obj_t *s = lv_label_create(text);
         lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
         lv_label_set_text(s, sub);
-        lv_label_set_long_mode(s, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(s);
         lv_obj_set_height(s, 26);
         lv_obj_set_width(s, LV_PCT(100));
         lv_obj_set_style_text_color(s, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
@@ -1636,6 +1637,7 @@ static void filter_list(void)
     if (s_list) {
         os_list_set(s_list, s_nshown, build_row, NULL);
         if (s_nshown == 0) {
+            /* ui-ok(empty): the add button and the search box are on the same screen */
             os_empty(s_list, T(s_count == 0 ? K_EMPTY : K_NO_RESULTS), NULL);
         }
     }

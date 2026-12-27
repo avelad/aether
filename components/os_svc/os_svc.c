@@ -33,6 +33,9 @@ void os_svc_set_enabled(const char *key, bool on)
 
 /* --- radios --------------------------------------------------------- */
 
+/* Radios an app has borrowed the air from: off now, and still on in NVS. */
+static volatile uint32_t s_paused;
+
 static const char *radio_key(os_radio_t r)
 {
     switch (r) {
@@ -58,7 +61,7 @@ static bool radio_dflt(os_radio_t r)
 bool os_radio_on(os_radio_t r)
 {
     const char *k = radio_key(r);
-    return k ? os_svc_enabled(k, radio_dflt(r)) : false;
+    return k && !(s_paused & (uint32_t)r) ? os_svc_enabled(k, radio_dflt(r)) : false;
 }
 
 bool os_radio_any(uint32_t mask)
@@ -141,6 +144,7 @@ void os_radio_set(os_radio_t r, bool on)
     if (!k) {
         return;
     }
+    s_paused &= ~(uint32_t)r;   /* a choice made by hand ends the loan */
     os_svc_set_enabled(k, on);
     if (!on) {
         rails_follow();
@@ -164,6 +168,22 @@ void os_radio_set(os_radio_t r, bool on)
     rails_follow();
 }
 
+void os_radio_pause(os_radio_t r)
+{
+    if (os_radio_on(r)) {
+        s_paused |= (uint32_t)r;
+        rails_follow();
+    }
+}
+
+void os_radio_resume(void)
+{
+    if (s_paused) {
+        s_paused = 0;
+        rails_follow();
+    }
+}
+
 bool os_airplane(void)
 {
     return os_svc_enabled("airplane", false);
@@ -184,6 +204,7 @@ void os_airplane_set(bool on)
      * Turning airplane mode back OFF restores nothing. A mode whose exit
      * silently powers radios up again is one that transmits without being
      * asked. */
+    s_paused = 0;
     os_svc_set_enabled(OS_SVC_RID, false);
     os_svc_set_enabled(radio_key(OS_RADIO_WIFI), false);
     os_svc_set_enabled(radio_key(OS_RADIO_BT), false);

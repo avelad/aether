@@ -71,8 +71,8 @@ docs hold the *why*.
   app — fonts and i18n bite).
 - **Build every screen from the shared components**, as `docs/COMPONENTS.md`
   says: which one, when, with examples. Read it before writing or changing a
-  screen. No app draws its own tabs, chips, filter, sort, empty state, signal,
-  figures or colours. When none fits, extend the component or add one and
+  screen. No app draws its own tabs, chips, filter, sort, empty state, loading
+  ring, delete question, signal, figures or colours. When none fits, extend the component or add one and
   document it there; never make a private copy. **Run `npm run lint:ui` before
   every commit** that touches an app or a text; it must print `check-ui: ok`,
   and CI runs it.

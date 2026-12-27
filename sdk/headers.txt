@@ -18,6 +18,9 @@ aether_icons.h
 os_audio.h
 os_chips.h
 os_empty.h
+os_label.h
+os_loading.h
+os_confirm.h
 os_tabs.h
 os_core.h
 os_fm.h

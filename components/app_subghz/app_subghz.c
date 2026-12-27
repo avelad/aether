@@ -26,6 +26,7 @@
 #include "os_modal.h"
 #include "os_swipe.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "os_signal.h"
 #include "os_tabs.h"
 
@@ -298,7 +299,7 @@ static lv_obj_t *action(lv_obj_t *parent, const char *text, lv_event_cb_t cb, ui
     sg_grow(b);
     lv_obj_t *l = lv_obj_get_child(b, 0);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(l);
     return b;
 }
 
@@ -769,7 +770,7 @@ static void list_row(lv_obj_t *parent, const board_subghz_signal_t *sig, int idx
     lv_obj_set_height(c, 112);
     lv_obj_add_event_cb(c, signal_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
     lv_obj_t *name = sg_prose(c, sig->protocol[0] ? sig->protocol : T(T_RAW), &aether_font_26, OS_C_TEXT);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(name);
     char summary[96];
     char repeats[24];
     first_line(sig->text, summary, sizeof(summary));
@@ -777,7 +778,7 @@ static void list_row(lv_obj_t *parent, const board_subghz_signal_t *sig, int idx
     char meta[128];
     snprintf(meta, sizeof(meta), "%s · %s", summary, repeats);
     lv_obj_t *l = muted(c, sig->rolling ? T(T_ROLLING) : meta);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(l);
     if (sig->rolling) {
         lv_obj_set_style_text_color(l, lv_color_hex(OS_C_WARN), 0);
     }
@@ -977,14 +978,14 @@ static void saved_detail(void)
     lv_obj_set_flex_grow(c, 1);
     lv_obj_set_style_pad_row(c, 8, 0);
     lv_obj_t *nm = sg_prose(c, s_saved_names[s_saved_sel], &aether_font_32, OS_C_TEXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(nm);
     char sub[96];
     char mhz[24];
     os_fmt_mhz(mhz, sizeof(mhz), s_focus.frequency, 2, 3);
     snprintf(sub, sizeof(sub), "%s · %s · %s", s_focus.protocol[0] ? s_focus.protocol : T(T_RAW), mhz,
         PRESETS[s_focus.preset % PRESET_COUNT]);
     lv_obj_t *meta = muted(c, sub);
-    lv_label_set_long_mode(meta, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(meta);
     pulse_trace(c, s_focus_pulses, s_focus_pulse_count, 64, SG_LILAC);
     const char *status;
     if (ok) {
@@ -1042,11 +1043,11 @@ static void build_saved(lv_obj_t *left, lv_obj_t *right)
 
             lv_obj_t *nm = lv_label_create(front);
             lv_label_set_text(nm, s_saved_names[i]);
-            lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+            os_label_scroll(nm);
             lv_obj_set_width(nm, LV_PCT(100));
             lv_obj_set_style_text_font(nm, &aether_font_26, LV_PART_MAIN);
             lv_obj_t *meta = muted(front, s_saved_meta[i]);
-            lv_label_set_long_mode(meta, LV_LABEL_LONG_MODE_DOTS);
+            os_label_cut(meta);
         }
     }
 

@@ -32,6 +32,8 @@
 #include "os_tabs.h"
 #include "os_time.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_signal.h"
 #include "lw_frame.h"
 #include "lw_turn.h"
@@ -753,7 +755,7 @@ static void row_create(row_t *r, int slot)
     lv_obj_set_flex_grow(mid, 1);
     r->title = text(mid, "", &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(r->title, lv_pct(100));
-    lv_label_set_long_mode(r->title, LV_LABEL_LONG_DOT);
+    os_label_scroll(r->title);
     r->sub = text(mid, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_width(r->sub, lv_pct(100));
     lv_label_set_long_mode(r->sub, LV_LABEL_LONG_WRAP);
@@ -826,7 +828,8 @@ static void build_devices(lv_obj_t *page)
 {
     lv_obj_t *list = scroller(page);
     if (s_dev_count == 0) {
-        os_empty(list, T(T_LISTENING), T(s_hear == LW_HEAR_UP ? T_LISTENING_UP : T_LISTENING_SUB));
+        os_loading_page(
+            list, T(T_LISTENING), T(s_hear == LW_HEAR_UP ? T_LISTENING_UP : T_LISTENING_SUB), C_ACCENT);
         return;
     }
     if (s_shown == 0) {
@@ -1057,7 +1060,7 @@ static void build_frames(lv_obj_t *page)
 {
     lv_obj_t *list = scroller(page);
     if (s_heard_count == 0) {
-        os_empty(list, T(T_LISTENING), T(T_FRAMES_SUB));
+        os_loading_page(list, T(T_LISTENING), T(T_FRAMES_SUB), C_ACCENT);
         return;
     }
     for (int k = 0; k < s_heard_count; k++) {

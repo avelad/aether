@@ -7,6 +7,7 @@
 #include "nvs.h"
 #include "os_audio.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_notify.h"
 #include "os_palette.h"
 #include "os_power.h"
@@ -252,7 +253,7 @@ static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
 
     lv_obj_t *tx = lv_label_create(cell);
     lv_obj_set_style_text_font(tx, &aether_font_16, LV_PART_MAIN);
-    lv_label_set_long_mode(tx, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(tx);
     lv_obj_set_width(tx, LV_PCT(100));
     lv_obj_set_style_text_align(tx, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     return cell;

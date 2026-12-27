@@ -323,7 +323,7 @@ date format settings and refreshing each second across midnight. No
 Icons are **108 px upright and 104 px sideways**, the 40 px icon face scaled to
 1.125×. Labels use the 20 px Latin-1 face and show complete names. A label is
 **one line in both orientations**: a name wider than its cell scrolls round
-(`os_ui_label_scroll_circular`, the Now Playing marquee) instead of wrapping, so
+(`os_label_scroll`, the Now Playing marquee) instead of wrapping, so
 "Temporizador" and "Actualizaciones" read whole.
 
 The root keeps the shell's safe corners. Page margins are 24 px upright and
@@ -610,9 +610,11 @@ version of each.
   `os_modal` hands back a card and gets out of the way; the moment it starts
   taking a button list it starts needing an escape hatch, and the escape hatch
   is what everyone will use.
-- **A confirmation component.** Destructive list actions go through `os_swipe`,
-  where the deliberate second tap *is* the confirmation. One instance is not a
-  pattern.
+- **A second tap as the question.** A button that turns into "Tap again" looks
+  done after the first. What cannot be brought back is asked with `os_confirm`,
+  which names it; a swiped row's red button (`os_swipe`) asks nothing, because
+  the swipe was the first step. `os_confirm` takes one question and one verb,
+  and never a list of buttons.
 - **Anything covering the Calculator's converter picker or the ringing alarm.**
   Both are full screens that happen to live on the top layer, not cards over a
   scrim. Forcing them through `os_modal` would mean widening it until it fits
@@ -752,7 +754,7 @@ expires after three seconds. Repeating an action restarts that lifetime.
 Action labels stay stable, and validation or save errors remain by the form
 or action. View destruction removes feedback timers and owned modals. Database status
 shows what is installed; update success is a transient local message. Database
-and cache deletion requires a second tap and disarms after five seconds.
+and cache deletion asks first, with `os_confirm`.
 Unavailable database actions are disabled before a tap.
 
 Brightness, volume, haptic strength and keyboard backlight show numeric

@@ -21,6 +21,8 @@
 #include "os_modal.h"
 #include "os_notify.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_signal.h"
 #include "scan_metrics.h"
 #include "svc_gatt.h"
@@ -571,6 +573,7 @@ static void detail_build(lv_obj_t *root)
     s_detail_bar = bar;
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    os_loading(bar, OS_LOADING_SMALL, OS_C_GOOD);
     s_detail_status = detail_label(bar, "", OS_C_GOOD);
     lv_obj_set_width(s_detail_status, 0);
     lv_obj_set_flex_grow(s_detail_status, 1);
@@ -851,12 +854,12 @@ static void row_build(row_t *r, lv_obj_t *parent)
 
     r->name = lv_label_create(left);
     lv_obj_set_style_text_color(r->name, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-    lv_label_set_long_mode(r->name, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(r->name);
     lv_obj_set_width(r->name, LV_PCT(100));
 
     r->tag = lv_label_create(left);
     lv_obj_set_style_text_font(r->tag, &aether_font_20, LV_PART_MAIN);
-    lv_label_set_long_mode(r->tag, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(r->tag);
     lv_obj_set_width(r->tag, LV_PCT(100));
     lv_obj_set_style_pad_top(r->tag, 3, LV_PART_MAIN);
 
@@ -905,7 +908,11 @@ static void empty_show(lv_obj_t *parent, bool show)
         if (filtered) {
             snprintf(fbuf, sizeof fbuf, T(T_EMPTY_FILT_HINT), heard);
         }
-        os_empty(s_empty, filtered ? T(T_EMPTY_FILT) : T(T_EMPTY), filtered ? fbuf : T(T_EMPTY_HINT));
+        if (filtered) {
+            os_empty(s_empty, T(T_EMPTY_FILT), fbuf);
+        } else {
+            os_loading_page(s_empty, T(T_EMPTY), T(T_EMPTY_HINT), OS_C_BLUE);
+        }
     } else if (!show && s_empty) {
         lv_obj_delete(s_empty);
         s_empty = NULL;
@@ -1107,7 +1114,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_text_color(s_count, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     lv_obj_set_flex_grow(s_count, 1);
-    lv_label_set_long_mode(s_count, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(s_count);
     lv_obj_set_style_pad_column(bar, OS_CHIP_GAP, LV_PART_MAIN);
     s_filter_btn = os_chip_filter(bar, NULL, OS_C_BLUE, filter_open, NULL);
     s_sort_btn =

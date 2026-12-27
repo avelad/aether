@@ -26,6 +26,8 @@
 #include "os_rf.h"
 #include "os_time.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_signal.h"
 
 #include "dect_i18n_T.inc"
@@ -469,7 +471,7 @@ static void base_row(lv_obj_t *list, const dc_base_t *b)
     lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_COLUMN);
     lv_obj_t *r = line(mid, 16);
     fmt_name(b->rfpi, t, sizeof t);
-    lv_label_set_long_mode(grow(text(r, t, &aether_font_26, now ? OS_C_TEXT : OS_C_DIM)), LV_LABEL_LONG_DOT);
+    os_label_scroll(grow(text(r, t, &aether_font_26, now ? OS_C_TEXT : OS_C_DIM)));
     live(text(r, "", &aether_font_20, OS_C_DIM), F_SEEN, b->rfpi);
     r = line(mid, 16);
     fmt_type(b->rfpi, t, sizeof t);
@@ -529,7 +531,11 @@ static void build_list(lv_obj_t *list)
     }
     if (!all) {
         if (s.listening || s.err == DC_OK) {
-            os_empty(list, T(s.listening ? T_SEARCHING : T_PAUSED), T(T_SEARCHING_SUB));
+            if (s.listening) {
+                os_loading_page(list, T(T_SEARCHING), T(T_SEARCHING_SUB), C_ACCENT);
+            } else {
+                os_empty(list, T(T_PAUSED), T(T_SEARCHING_SUB));
+            }
         }
         return;
     }
@@ -544,6 +550,7 @@ static void build_list(lv_obj_t *list)
         chip(chips, T_CHANNELS, A_CHANNELS);
     }
     if (!n) {
+        /* ui-ok(empty): the title says why, and the filter is above it */
         os_empty(list, T(s_only == ONLY_NEW ? T_NONE_NEW : T_NONE_BUSINESS), NULL);
     }
     lv_obj_t *o = list;
@@ -825,7 +832,7 @@ static void build_channels(lv_obj_t *page)
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
         fmt_name(b->rfpi, name, sizeof name);
-        lv_label_set_long_mode(grow(text(row, name, &aether_font_26, OS_C_TEXT)), LV_LABEL_LONG_DOT);
+        os_label_scroll(grow(text(row, name, &aether_font_26, OS_C_TEXT)));
         live(text(row, "", &aether_font_26, OS_C_TEXT), F_LEVEL, b->rfpi);
         text(row, LV_SYMBOL_RIGHT, &aether_font_26, OS_C_DIM);
     }

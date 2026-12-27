@@ -54,6 +54,7 @@
   "W_REMOTE_FILES_HINT": "Los archivos de señales están en Archivos",
   "W_REMOTE_NAME": "Nombre del mando",
   "W_REMOVE_REMOTE": "Quitar mando de la biblioteca",
+  "W_REMOVE_REMOTE_ASK": "¿Quitar este mando?",
   "W_REPEAT": "Repetir",
   "W_RESULTS": "Señales detectadas",
   "W_RESULT_LIMIT": "Se muestran hasta 8 señales distintas.",
@@ -74,7 +75,8 @@
   "W_STEP_PROTOCOL": "Reconocer protocolo",
   "W_UNKNOWN_HINT": "No coincide con un protocolo compatible. Puedes conservar los pulsos RAW.",
   "W_UNLINK": "Quitar botón del mando",
-  "W_UNLINK_HINT": "Quitar una asociación conserva el archivo de señal original.",
+  "W_UNLINK_ASK": "¿Quitar este botón?",
+  "W_UNLINK_HINT": "Los archivos de señal se quedan en la tarjeta.",
   "W_WAIT_SIGNAL": "Esperando una señal",
   "W_ZOOM_IN": "Zoom +",
   "W_ZOOM_OUT": "Zoom −"

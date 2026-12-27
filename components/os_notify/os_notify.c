@@ -11,6 +11,7 @@
 
 #include "nvs.h"
 #include "os_glyph.h"
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_ui.h"
 #include "esp_attr.h"
@@ -485,7 +486,7 @@ static void banner_show(const note_t *n)
 
     lv_obj_t *t = lv_label_create(col);
     lv_label_set_text(t, n->title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(t);
     lv_obj_set_width(t, LV_PCT(100));
     lv_obj_set_style_text_color(t, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
 

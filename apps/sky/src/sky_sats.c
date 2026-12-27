@@ -23,6 +23,7 @@
 #include "os_palette.h"
 #include "os_time.h"
 #include "os_fmt.h"
+#include "os_loading.h"
 #include "sky_orbit.h"
 #include "sky_radio.h"
 #include "sky_ui.h"
@@ -921,14 +922,8 @@ static bool sats_gate(lv_obj_t *page)
     }
     if (s_loading >= 0) {
         snprintf(s, sizeof s, S(S_LOADING_SUB), S(GROUP_LONG[s_loading]), s_loading + 1, GROUPS);
-        lv_obj_t *o = notice(page, AETHER_SYM_UPDATE, C_SHOWER, S(S_LOADING), s, NULL);
-        lv_obj_t *bar = lv_bar_create(o);
-        lv_obj_set_size(bar, 420, 12);
-        lv_bar_set_range(bar, 0, GROUPS * 2);
-        lv_bar_set_value(bar, s_loading * 2 + 1, LV_ANIM_OFF);
-        lv_obj_set_style_bg_color(bar, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(bar, lv_color_hex(C_SUN), LV_PART_INDICATOR);
+        lv_obj_t *o = os_loading_page(page, S(S_LOADING), s, C_SUN);
+        os_loading_update(o, s_loading * 100 / GROUPS, NULL, NULL);
         big_button(o, S(S_CANCEL), false, A_SAT, DO(DO_CANCEL, 0));
     } else if (must_wait() > 0) {
         fmt_clock((double)s_kept.retry, w, sizeof w);

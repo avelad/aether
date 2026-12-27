@@ -11,6 +11,7 @@
 #include "lvgl.h"
 #include "os_audio.h"
 #include "os_haptic.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_nowplaying.h"
 #include "os_power.h"
@@ -236,7 +237,10 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
 
     s_sub = lv_label_create(info);
     lv_label_set_text(s_sub, "");
-    lv_label_set_long_mode(s_sub, d->message ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_long_mode(s_sub, LV_LABEL_LONG_MODE_WRAP);
+    if (!d->message) {
+        os_label_cut(s_sub);
+    }
     lv_obj_set_width(s_sub, LV_PCT(100));
     lv_obj_set_style_text_align(s_sub, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);

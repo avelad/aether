@@ -49,6 +49,7 @@
 #include "os_palette.h"
 #include "os_ui.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "spec_acc.h"
 #include "svc_sdr.h"
 
@@ -1572,14 +1573,14 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
     if (!wide) {
         s_sub = lv_label_create(left);
         lv_label_set_text(s_sub, "");
-        os_ui_label_scroll_circular(s_sub);
+        os_label_scroll(s_sub);
         lv_obj_set_width(s_sub, LV_PCT(100));
         lv_obj_set_style_text_font(s_sub, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         if (s_band == ESP_BAND_LR24) {
             s_net = lv_label_create(left);
             lv_label_set_text(s_net, "");
-            os_ui_label_scroll_circular(s_net);
+            os_label_scroll(s_net);
             lv_obj_set_width(s_net, LV_PCT(100));
             lv_obj_set_style_text_font(s_net, &aether_font_20, LV_PART_MAIN);
             lv_obj_set_style_text_color(s_net, lv_color_hex(ESP_C_NET), LV_PART_MAIN);
@@ -1600,7 +1601,7 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
         esp_stat_tag(s_note_col, T(T_NO_COVER));
         s_note = lv_label_create(s_note_col);
         lv_label_set_text(s_note, "");
-        os_ui_label_scroll_circular(s_note);
+        os_label_scroll(s_note);
         lv_obj_set_width(s_note, LV_PCT(100));
         lv_obj_set_style_text_font(s_note, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_note, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
@@ -1613,7 +1614,7 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
             esp_stat_tag(s_net_col, T(T_NETS_HERE));
             s_net = lv_label_create(s_net_col);
             lv_label_set_text(s_net, "");
-            os_ui_label_scroll_circular(s_net);
+            os_label_scroll(s_net);
             lv_obj_set_width(s_net, LV_PCT(100));
             lv_obj_set_style_text_font(s_net, &aether_font_26, LV_PART_MAIN);
             lv_obj_set_style_text_color(s_net, lv_color_hex(ESP_C_NET_HOT), LV_PART_MAIN);

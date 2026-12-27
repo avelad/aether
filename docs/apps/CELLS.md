@@ -84,8 +84,8 @@ The co-processor's radio is one: Meshtastic, Bluetooth and the Wi-Fi scans
 pause while the app receives, and come back 5 s after it ends. The Wi-Fi
 connection takes that radio whole: with it on, the search does its 2G part and
 then says so, with a button that turns the Wi-Fi off (`os_rf_wifi_off()`) and
-goes on from there. It is the system's switch, and stays off until the person
-turns it on. 2G needs none of it: it pauses Meshtastic only.
+goes on from there. The Wi-Fi comes back when the app closes: the setting is not
+touched. 2G needs none of it: it pauses Meshtastic only.
 
 The LR2021 needs a decent antenna: the external one, chosen in Aether's
 settings, hears far more than the internal.

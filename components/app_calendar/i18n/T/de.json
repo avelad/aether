@@ -16,6 +16,7 @@
   "T_CARD_TITLE": "microSD-Karte",
   "T_DAYOFYEAR": "Tag",
   "T_DELETE": "Löschen",
+  "T_DELETE_ASK": "Diesen Termin löschen?",
   "T_DMYHM": "TT  MM  JJJJ   SS  MM",
   "T_EDIT": "Bearbeiten",
   "T_ENDS": "Ende",

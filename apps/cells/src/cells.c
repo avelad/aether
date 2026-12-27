@@ -26,6 +26,8 @@
 #include "os_power.h"
 #include "os_rf.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "os_signal.h"
 
 #include "cells_i18n_T.inc"
@@ -37,7 +39,6 @@ static const char *T(int id)
 }
 
 #define C_ACCENT 0x3fb6e8
-#define RING     248 /* the search's progress, before the first cell */
 
 static uint32_t tech_colour(int tech)
 {
@@ -73,6 +74,7 @@ static int s_pick = -1; /* the map's node, or the spectrum's cell */
 static bool s_more;     /* all of a 2G cell's announced channels */
 static bool s_asked;    /* the open cell's reading has been asked for */
 static lv_obj_t *s_status, *s_graph, *s_level;
+static lv_obj_t *s_ring; /* the search's, before the first cell */
 /* A list screen's parts, kept while it is the same screen: its scroller stays,
  * so what changes under it does not move it. */
 static lv_obj_t *s_head, *s_scroll, *s_body, *s_foot;
@@ -298,8 +300,6 @@ static void status_text(char *out, size_t cap)
     out[0] = '\0';
     if (s.err != CL_OK) {
         snprintf(out, cap, "%s", error_text());
-    } else if (seeking()) {
-        os_fmt_percent(out, cap, percent(), 0);
     } else if (s.job == CL_SCAN) {
         snprintf(out, cap, T(s.naming ? T_NAMING : T_SEARCHING), percent());
     } else if (s.job == CL_SPECTRUM) {
@@ -450,8 +450,7 @@ static int by_radio(int wide, int both, int gsm)
     return s.has_4g ? both : gsm;
 }
 
-/* The search's progress in the middle of the list, until there is a first cell.
- * The figure is s_status, so it moves as the line it stands for does. */
+/* The search's progress in the middle of the list, until there is a first cell. */
 static void build_seeking(lv_obj_t *list)
 {
     lv_obj_set_height(list, lv_pct(100));
@@ -459,17 +458,8 @@ static void build_seeking(lv_obj_t *list)
     lv_obj_set_flex_align(list, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(list, 32, LV_PART_MAIN);
     lv_obj_set_style_pad_column(list, 48, LV_PART_MAIN);
-    lv_obj_t *ring = lv_spinner_create(list);
-    lv_obj_set_size(ring, RING, RING);
-    lv_obj_set_clickable(ring, false);
-    lv_obj_set_style_arc_width(ring, 16, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(ring, 16, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(ring, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_arc_color(ring, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
-    char t[16];
-    status_text(t, sizeof t);
-    s_status = text(ring, t, &aether_font_32, OS_C_TEXT);
-    lv_obj_center(s_status);
+    s_ring = os_loading(list, OS_LOADING_LARGE, C_ACCENT);
+    os_loading_set(s_ring, percent());
     lv_obj_t *words = flex(list, LV_FLEX_FLOW_COLUMN, 8);
     lv_obj_set_width(words, s_wide ? LV_SIZE_CONTENT : lv_pct(100));
     const lv_flex_align_t side = s_wide ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER;
@@ -525,11 +515,13 @@ static void build_list(lv_obj_t *list)
     }
     if (s_filter && !listed_count()) {
         if (s_filter > 3 || (s_filter == 2 && s.has_2g && s.job == CL_SCAN)) {
+            /* ui-ok(empty): the title says why, and the filter is above it */
             os_empty(list, T(T_NONE_YET), NULL);
             return;
         }
         wrap_text(list, T(T_OLD_TECH), &aether_font_20, OS_C_DIM);
         if (!announced(list, s_filter)) {
+            /* ui-ok(empty): the title says why, and the filter is above it */
             os_empty(list, T(T_NONE_HERE), NULL);
         }
         return;
@@ -1007,7 +999,7 @@ static void build_map(lv_obj_t *page, int w)
     fmt_operator(c, 0, t, 32);
     lv_obj_t *l = text(me, t, &aether_font_26, OS_C_DARK);
     lv_obj_set_width(l, 164);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    os_label_scroll(l);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     text(me, a, &aether_font_20, OS_C_DARK);
 
@@ -1299,7 +1291,7 @@ static void head(lv_obj_t *page)
     fmt_operator(c, 0, t, sizeof t);
     lv_obj_t *l = text(r, t, &aether_font_32, OS_C_TEXT);
     lv_obj_set_flex_grow(l, 1);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    os_label_scroll(l);
 }
 static void status(lv_obj_t *page)
 {
@@ -1323,7 +1315,7 @@ static void render(void)
         s_fresh = true;
     }
     s_signature = signature();
-    s_status = s_graph = s_level = NULL;
+    s_status = s_graph = s_level = s_ring = NULL;
     lv_obj_set_scrollable(s_root, false);
     lv_obj_update_layout(s_root);
     const int w = lv_obj_get_width(s_root);
@@ -1409,6 +1401,9 @@ static void tick_cb(lv_timer_t *t)
     if (news && signature() != s_signature) {
         request_render();
         return;
+    }
+    if (!s_pending) {
+        os_loading_set(s_ring, percent());
     }
     if (s_status && !s_pending) {
         char l[256];

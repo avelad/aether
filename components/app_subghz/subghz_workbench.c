@@ -9,6 +9,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_chips.h"
+#include "os_confirm.h"
 #include "os_core.h"
 #include "os_empty.h"
 #include "os_i18n.h"
@@ -17,6 +18,8 @@
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -104,7 +107,7 @@ static lv_obj_t *full_button(lv_obj_t *p, const char *s, uint32_t color, lv_even
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_t *l = lv_obj_get_child(b, 0);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(l);
     return b;
 }
 static lv_obj_t *field(lv_obj_t *p, const char *hint, const char *value, size_t max)
@@ -393,7 +396,7 @@ void subghz_workbench_save_choices(
     for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
         lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(row, i), 0);
         lv_obj_set_width(l, LV_PCT(100));
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(l);
     }
 }
 void subghz_workbench_result_info(lv_obj_t *p, const board_subghz_signal_t *sig)
@@ -477,15 +480,30 @@ static void button_edit_save(lv_event_t *e)
     close_modal(e);
     library_build();
 }
-static void button_unlink(lv_event_t *e)
+static void button_unlink_yes(void *arg)
 {
+    (void)arg;
     sg_library_remove_button(library, form_button);
     if (!persist()) {
-        lv_label_set_text(form_error, W(W_SAVE_ERROR));
+        os_confirm_failed(W(W_SAVE_ERROR), NULL);
         return;
     }
-    close_modal(e);
     library_build();
+}
+static void unlink_ask(int question, const char *name, void (*yes)(void *arg))
+{
+    os_confirm(&(os_confirm_t){.question = W(question),
+        .name = name,
+        .detail = W(W_UNLINK_HINT),
+        .verb = OS_CONFIRM_REMOVE,
+        .yes = yes});
+}
+static void button_unlink(lv_event_t *e)
+{
+    (void)e;
+    if (form_button < library->button_count) {
+        unlink_ask(W_UNLINK_ASK, library->buttons[form_button].name, button_unlink_yes);
+    }
 }
 static void button_edit(lv_event_t *e)
 {
@@ -521,16 +539,24 @@ static void remote_edit_save(lv_event_t *e)
     close_modal(e);
     library_build();
 }
-static void remote_unlink(lv_event_t *e)
+static void remote_unlink_yes(void *arg)
 {
+    (void)arg;
     sg_library_remove_remote(library, selected_remote);
     if (!persist()) {
-        lv_label_set_text(form_error, W(W_SAVE_ERROR));
+        os_confirm_failed(W(W_SAVE_ERROR), NULL);
         return;
     }
     selected_remote = 0;
-    close_modal(e);
     library_build();
+}
+static void remote_unlink(lv_event_t *e)
+{
+    (void)e;
+    const sg_remote_t *r = remote(selected_remote);
+    if (r) {
+        unlink_ask(W_REMOVE_REMOTE_ASK, r->name, remote_unlink_yes);
+    }
 }
 static void library_edit(lv_event_t *e)
 {
@@ -559,7 +585,6 @@ static void library_edit(lv_event_t *e)
             full_button(m, library->buttons[i].name, OS_C_WELL, button_edit, i);
         }
     }
-    prose(m, W(W_UNLINK_HINT), &aether_font_20, MUTED);
     full_button(m, W(W_REMOVE_REMOTE), OS_C_WELL, remote_unlink, 0);
     full_button(m, W(W_CANCEL), OS_C_WELL, close_modal, 0);
 }
@@ -690,7 +715,7 @@ static void library_header(lv_obj_t *left, bool controls)
     lv_obj_t *title = label(h, controls ? breadcrumb : W(W_LIBRARY),
         controls ? &aether_font_20 : &aether_font_32, controls ? MUTED : OS_C_TEXT);
     sg_grow(title);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(title);
     if (!controls) {
         button(h, wide() ? W(W_SEARCH) : W(W_ADD), OS_CHIP_H, wide() ? OS_C_CARD : BLUE,
             wide() ? search_open : wizard_open, 0);
@@ -718,7 +743,7 @@ static void remote_row(sg_remote_t *r)
     sg_grow(g);
     lv_obj_set_style_pad_row(g, 6, 0);
     lv_obj_t *name = prose(g, r->name, &aether_font_26, OS_C_TEXT);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(name);
     size_t buttons = sg_library_button_count(library, r->id);
     char meta[96];
     if (buttons == 1) {
@@ -737,7 +762,7 @@ static void remote_row(sg_remote_t *r)
         }
     }
     lv_obj_t *count = prose(g, meta, &aether_font_20, MUTED);
-    lv_label_set_long_mode(count, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(count);
     label(row, r->favorite ? "FAV" : "›", &aether_font_26, SG_LILAC);
     lv_obj_add_event_cb(row, select_remote, LV_EVENT_CLICKED, (void *)(uintptr_t)r->id);
 }
@@ -753,7 +778,7 @@ static void remote_detail_build(lv_obj_t *right, sg_remote_t *r)
     lv_obj_set_style_pad_row(head, 4, 0);
     prose(head, r->name, &aether_font_32, OS_C_TEXT);
     send_status = prose(head, "", &aether_font_20, MUTED);
-    lv_label_set_long_mode(send_status, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(send_status);
     send_status_restore();
     lv_obj_t *grid = sg_scroll(lib_detail);
     lv_obj_t *row = NULL;
@@ -785,7 +810,7 @@ static void remote_detail_build(lv_obj_t *right, sg_remote_t *r)
             sg_grow(b);
             lv_obj_t *caption = lv_obj_get_child(b, 0);
             lv_obj_set_width(caption, LV_PCT(100));
-            lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_DOTS);
+            os_label_scroll(caption);
             board_subghz_signal_t sig;
             if (port.load(library->buttons[i].file, &sig, NULL, 0, NULL) && sig.rolling) {
                 lv_obj_add_state(b, LV_STATE_DISABLED);
@@ -851,6 +876,7 @@ static void library_build(void)
             }
         }
         if (!first) {
+            /* ui-ok(empty): the capture button or the search box is on the same screen */
             os_empty(lib_list, W(*filter ? W_NO_MATCH : W_EMPTY_LIBRARY), NULL);
         }
         if (!wide()) {
@@ -1006,7 +1032,7 @@ typedef enum {
     TOOL_RAW
 } tool_kind_t;
 static tool_kind_t tool_kind;
-static lv_obj_t *tool_root, *tool_left, *tool_right, *tool_status, *tool_aux, *tool_bar;
+static lv_obj_t *tool_root, *tool_left, *tool_right, *tool_status, *tool_aux, *tool_ring;
 static lv_obj_t *trace, *graph, *axis_start, *axis_mid, *axis_end, *pan_slider, *decode_button;
 static board_subghz_signal_t tool_signal;
 static int32_t *tool_pulses;
@@ -1098,16 +1124,6 @@ static void wizard_save(lv_event_t *e)
     } else {
         subghz_workbench_save(&tool_signal, tool_pulses, tool_count, NULL);
     }
-}
-static void progress_bar(lv_obj_t *parent, int value)
-{
-    tool_bar = lv_bar_create(parent);
-    lv_obj_set_size(tool_bar, LV_PCT(100), 16);
-    lv_bar_set_range(tool_bar, 0, 100);
-    lv_bar_set_value(tool_bar, value, LV_ANIM_OFF);
-    lv_obj_set_style_bg_opa(tool_bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(tool_bar, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(tool_bar, lv_color_hex(BLUE), LV_PART_INDICATOR);
 }
 static void result_signal(board_subghz_signal_t *sig)
 {
@@ -1205,7 +1221,7 @@ static void wizard_build(void)
         if (wizard_phase == 1) {
             prose(content, W(W_DONT_PRESS), &aether_font_32, OS_C_TEXT);
             prose(content, W(W_MEASURING), &aether_font_20, MUTED);
-            progress_bar(content, 0);
+            tool_ring = os_loading(content, OS_LOADING_MEDIUM, BLUE);
             tool_status = prose(content, "", &aether_font_26, OS_C_GOOD);
             prose(content, W(W_PRESS_LATER), &aether_font_20, MUTED);
         } else if (wizard_phase == 2) {
@@ -1235,7 +1251,7 @@ static void wizard_build(void)
     for (uint32_t i = 0; i < lv_obj_get_child_count(actions); i++) {
         lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(actions, i), 0);
         lv_obj_set_width(l, LV_PCT(100));
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(l);
     }
 }
 static uint8_t channel_observations(sg_observation_t *out)
@@ -1265,8 +1281,8 @@ static void wizard_noise(uint32_t elapsed)
         snprintf(noise, sizeof(noise), W(W_NOISE_DBM), (int)dbm);
         lv_label_set_text(tool_status, noise);
     }
-    if (tool_bar) {
-        lv_bar_set_value(tool_bar, elapsed < 2000 ? elapsed / 20 : 100, LV_ANIM_OFF);
+    if (tool_ring) {
+        os_loading_set(tool_ring, elapsed < 2000 ? (int)(elapsed / 20) : 100);
     }
     if (elapsed >= 2000 && passes >= 2 && board_subghz_analyse_begin_search()) {
         sg_observation_t obs[SG_DETECTION_CHANNELS];
@@ -1577,7 +1593,7 @@ static void raw_build(void)
     bool decoded = job && !busy && job->ok && job->found;
     if (busy) {
         prose(content, W(W_ANALYZING), &aether_font_32, OS_C_TEXT);
-        progress_bar(content, 0);
+        tool_ring = os_loading(content, OS_LOADING_MEDIUM, BLUE);
     } else if (decoded) {
         board_subghz_signal_t sig;
         result_signal(&sig);
@@ -1603,7 +1619,7 @@ static void raw_build(void)
     for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
         lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(row, i), 0);
         lv_obj_set_width(l, LV_PCT(100));
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(l);
     }
 }
 static void tool_build(void)
@@ -1612,7 +1628,7 @@ static void tool_build(void)
         return;
     }
     trace = graph = axis_start = axis_mid = axis_end = pan_slider = decode_button = NULL;
-    tool_status = tool_aux = tool_bar = NULL;
+    tool_status = tool_aux = tool_ring = NULL;
     lv_obj_clean(tool_root);
     root_style(tool_root);
     if (port.chrome) {
@@ -1651,7 +1667,7 @@ static void tool_destroy(void)
     free(tool_pulses);
     tool_pulses = NULL;
     tool_count = 0;
-    tool_root = tool_left = tool_right = tool_status = tool_aux = tool_bar = NULL;
+    tool_root = tool_left = tool_right = tool_status = tool_aux = tool_ring = NULL;
     trace = graph = pan_slider = NULL;
     if (lib_root) {
         library_build();
@@ -1731,8 +1747,8 @@ static void workbench_tick(lv_timer_t *t)
                 tool_wake_set(false);
                 tool_build();
             }
-        } else if (tool_bar) {
-            lv_bar_set_value(tool_bar, atomic_load(&job->progress) * 100 / job->count, LV_ANIM_OFF);
+        } else if (tool_ring) {
+            os_loading_set(tool_ring, (int)(atomic_load(&job->progress) * 100 / job->count));
         }
     }
 }

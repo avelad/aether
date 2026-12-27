@@ -2,7 +2,7 @@ set(CTRL_SOURCE "os_ctrl.c")
 set(CTRL_VOLUME_REQUIRES)
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     set(CTRL_SOURCE "os_ctrl_volume.c")
-    list(APPEND CTRL_VOLUME_REQUIRES os_palette os_volume)
+    list(APPEND CTRL_VOLUME_REQUIRES os_label os_palette os_volume)
 endif()
 idf_component_register(
     SRCS ${CTRL_SOURCE} "os_ctrl_layout.c"

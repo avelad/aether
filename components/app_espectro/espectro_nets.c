@@ -30,6 +30,7 @@
 #include "os_i18n.h"
 #include "os_palette.h"
 #include "scan_table.h"
+#include "svc_net.h"
 #include "svc_scan.h"
 
 #include "app_espectro_i18n_T.inc"
@@ -241,12 +242,13 @@ void esp_nets_draw(lv_layer_t *layer, const esp_nets_axis_t *ax, int cursor, boo
 
 /* Who covers channel `ch`: the strongest network over it and how many more.
  * The empty answers are kept apart, because they mean different things: no
- * receiver at all, a receiver that has heard nothing on 2.4 GHz, and networks
+ * receiver at all, one held by the network the device is on, a receiver that has heard nothing on 2.4 GHz, and networks
  * that exist but not over this channel. */
 void esp_nets_text(int ch, char *out, size_t cap)
 {
     int count = 0;
     int best = -128;
+    net_status_t net;
     const net_block_t *top = NULL;
     for (int i = 0; i < s_nnb; i++) {
         const net_block_t *b = &s_nb[i];
@@ -266,6 +268,10 @@ void esp_nets_text(int ch, char *out, size_t cap)
         } else {
             snprintf(out, cap, "%s  %d dBm", name, best);
         }
+    } else if (!s_nnb && svc_net_wifi_status(&net) && net.connected) {
+        /* The receiver is there and stays on the network's channel. A survey
+         * asked for from here would leave it, and be in the measurement. */
+        snprintf(out, cap, "%s", T(T_NETS_JOINED));
     } else if (!svc_scan_running() || svc_scan_source() == SCAN_SOURCE_NONE) {
         snprintf(out, cap, "%s", T(T_NETS_NORX));
     } else if (s_nnb == 0) {

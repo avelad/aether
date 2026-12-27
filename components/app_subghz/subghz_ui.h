@@ -3,6 +3,7 @@
 #include "aether_font.h"
 #include "lvgl.h"
 #include "os_core.h"
+#include "os_label.h"
 #include "os_palette.h"
 
 /* Shared geometry and colours for the three sections and their detail views. */
@@ -95,7 +96,7 @@ static inline lv_obj_t *sg_full(lv_obj_t *p, const char *s, uint32_t color, lv_e
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_t *l = lv_obj_get_child(b, 0);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(l);
     return b;
 }
 

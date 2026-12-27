@@ -39,6 +39,7 @@
 #include "os_input.h"
 #include "os_kbdled.h"
 #include "os_audio.h"
+#include "os_confirm.h"
 #include "os_lock.h"
 #include "os_modal.h"
 #include "os_notify.h"
@@ -47,6 +48,7 @@
 #include "os_time.h"
 #include "os_ui.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "svc_air.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
@@ -695,7 +697,7 @@ static void about_detail(lv_obj_t *root)
         lv_obj_t *r = settings_row(c, T(T_HW_MISSING));
         lv_obj_t *val = lv_label_create(r);
         lv_label_set_text(val, missing);
-        lv_label_set_long_mode(val, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(val);
         lv_obj_set_style_text_color(val, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
     }
 }
@@ -1929,7 +1931,6 @@ static void tile_source_cb(lv_event_t *e)
 {
     char source[TILES_SRC_MAX];
     lv_dropdown_get_selected_str(lv_event_get_target(e), source, sizeof source);
-    settings_confirm_reset(lv_event_get_target(e));
     svc_tiles_set_source(source);
 }
 /* Depth-first delete of the cached tree for the active source. */
@@ -1973,21 +1974,21 @@ static bool rm_tree(const char *dir, int depth)
     return ok;
 }
 
-static void clear_tiles_cb(lv_event_t *e)
+static void clear_tiles_yes(void *arg)
 {
-    lv_obj_t *btn = lv_event_get_target(e);
-    lv_obj_t *lbl = lv_obj_get_child(btn, 0);
-    /* The source's local cache includes manually copied tiles. */
-    if (!settings_confirm_action(btn, settings_d(D_CLEAR), settings_d(D_CLEAR_OK))) {
-        return;
-    }
     char dir[320];
     snprintf(dir, sizeof(dir), "%s/%s", MAPS_ROOT, svc_tiles_source());
-    bool ok = rm_tree(dir, 0);
-    lv_obj_remove_state(btn, LV_STATE_USER_1);
-    lv_obj_set_style_bg_color(btn, lv_color_hex(OS_C_BAD_FILL), 0);
-    lv_label_set_text(lbl, settings_d(D_CLEAR));
-    settings_feedback(btn, settings_q(ok ? Q_DELETED : Q_ERROR), !ok);
+    const bool ok = rm_tree(dir, 0);
+    settings_feedback(arg, settings_q(ok ? Q_DELETED : Q_ERROR), !ok);
+}
+
+static void clear_tiles_cb(lv_event_t *e)
+{
+    os_confirm(&(os_confirm_t){.question = settings_d(D_CLEAR_ASK),
+        .name = svc_tiles_source(),
+        .detail = settings_d(D_CLEAR_SUB),
+        .yes = clear_tiles_yes,
+        .arg = lv_event_get_target(e)});
 }
 
 static void maps_detail(lv_obj_t *root)
@@ -2301,14 +2302,14 @@ static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
     lv_obj_t *label = lv_label_create(copy);
     lv_label_set_text(label, T(s->title));
     lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(label);
     lv_obj_set_style_text_font(label, &aether_font_26, 0);
     lv_obj_set_style_text_color(label, lv_color_hex(OS_C_TEXT), 0);
     if (s->status) {
         lv_obj_t *status = lv_label_create(copy);
         lv_label_set_text(status, s->status());
         lv_obj_set_width(status, LV_PCT(100));
-        lv_label_set_long_mode(status, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(status);
         lv_obj_set_style_text_font(status, &aether_font_20, 0);
         lv_obj_set_style_text_color(status, lv_color_hex(OS_C_DIM), 0);
         settings_mirror_add_text(status, s->status);
