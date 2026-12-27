@@ -1146,6 +1146,11 @@ static void cancel_operation_cb(lv_event_t *event)
         lv_obj_add_state(lv_event_get_target(event), LV_STATE_DISABLED);
     }
 }
+static void retry_cb(lv_event_t *e)
+{
+    (void)e;
+    request_scan();
+}
 static void build_browser(void)
 {
     if (!s_root) {
@@ -1250,8 +1255,7 @@ static void build_browser(void)
     if (s_loading) {
         os_loading_page(s_list, T(T_LOADING), NULL, OS_C_BLUE);
     } else if (s_read_error) {
-        /* ui-ok(empty): the title says what failed */
-        os_empty(s_list, T(T_READERROR), NULL);
+        os_chip_retry(os_empty(s_list, T(T_FOLDERERROR), NULL), OS_C_BLUE, retry_cb, NULL);
     } else {
         filter_entries(false);
         lv_obj_update_layout(s_list);

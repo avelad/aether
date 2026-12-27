@@ -912,6 +912,11 @@ static void root_style(lv_obj_t *root)
     lv_obj_set_style_pad_row(root, GAP, 0);
     lv_obj_set_style_text_font(root, &aether_font_26, 0);
 }
+static void retry_cb(lv_event_t *e)
+{
+    (void)e;
+    request_directory(s_dir);
+}
 static void build_browser(void)
 {
     if (!s_root) {
@@ -935,8 +940,7 @@ static void build_browser(void)
         return;
     }
     if (!s_directory || s_directory->failed) {
-        /* ui-ok(empty): the title says what failed */
-        os_empty(s_list, T(G_READFAIL), NULL);
+        os_chip_retry(os_empty(s_list, T(G_READFAIL), NULL), OS_C_BLUE, retry_cb, NULL);
         return;
     }
     if (!s_directory->count) {
@@ -1367,14 +1371,22 @@ static void poll(lv_timer_t *timer)
     delete_done(deleted);
     refresh_thumbnails();
 }
+static void on_create(lv_obj_t *root);
+/* The workers did not start: once more from the beginning. */
+static void restart_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_obj_t *root = s_root;
+    lv_obj_clean(root);
+    on_create(root);
+}
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
     s_scroll = 0;
     s_newest = os_sort_load("gallery", 2) != 0;
     if (!start_workers()) {
-        /* ui-ok(empty): the title says what failed */
-        os_empty(root, T(G_READFAIL), NULL);
+        os_chip_retry(os_empty(root, T(G_READFAIL), NULL), OS_C_BLUE, restart_cb, NULL);
         return;
     }
     s_poll = lv_timer_create(poll, POLL_MS, NULL);

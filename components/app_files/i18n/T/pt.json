@@ -14,6 +14,7 @@
   "T_FAILED": "%d concluídos. %s",
   "T_FILES": "Ficheiros",
   "T_FOLDER": "Pasta",
+  "T_FOLDERERROR": "Não foi possível ler esta pasta",
   "T_INVALID_NAME": "Escolha um nome válido para o cartão.",
   "T_IO_ERROR": "O cartão não conseguiu concluir a operação.",
   "T_ITEMS": "%d elementos",

@@ -173,7 +173,15 @@ one that holds:
 | What it needs is off or missing | *No receiver*, *Bluetooth is off* | what to do, with its button when a tap solves it |
 | Something else has it for now | *Joining a network*, with the ring | when it comes back |
 | It is working | *Searching for networks*, with the ring | how long the first one takes |
-| There is nothing | *No notes yet* | how to make one, or none |
+| It could not be read | *Could not read this folder* | none: `os_chip_retry()` under it |
+| There is nothing | *No notes yet* | none, when the button that makes one is on the screen |
+
+```c
+os_chip_retry(os_empty(list, T(T_FOLDERERROR), NULL), OS_C_BLUE, retry_cb, NULL);
+```
+
+A list with no items has no search field either: Notes shows its own with the
+first note.
 
 `nothing()` in `app_wifi.c` does this. Never say *nothing here* about something
 that was not looked for.
@@ -276,8 +284,9 @@ os_loading(row, OS_LOADING_SMALL, C_ACCENT);                  /* beside a line o
   position. The one wait with a bar is the system's installation, which takes
   the whole screen.
 - It moves 15 times a second and not at every frame, because the radios' apps
-  decode on the core that draws. On V1 the large ring with its two lines takes
-  5 % of that core while it turns, and nothing once it is gone.
+  decode on the core that draws. Each step redraws only the two ends that
+  moved. On V1 the large ring on a plain screen takes 2.6 % of that core while
+  it turns, and nothing once it is gone; redrawing it whole takes 3.3 %.
 
 The line under a download or a copy is the same everywhere: *1.2 of 4.8 MB ·
 350 kB/s · 10 s left*. What is not known yet is left out.

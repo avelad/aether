@@ -122,10 +122,10 @@ export const RULES = [
   {
     id: "empty",
     applies: (f) => inApp(f),
-    // One left by a filter says so with its button, which is the way out.
+    // One left by a filter, or by a read that failed, has the way out as its button.
     find: (line, ctx, code, i) => {
       const m = /\bos_empty\(/.exec(line);
-      if (!m || /\bos_chip_filter_clear\(/.test(line)) return;
+      if (!m || /\bos_chip_(filter_clear|retry)\(/.test(line)) return;
       if (/,\s*NULL\s*\)$/.test(callText(code, i, m.index))) return "an empty list says why, or what to do about it";
     },
   },

@@ -146,6 +146,11 @@ lv_obj_t *os_chip_filter_clear(lv_obj_t *parent, uint32_t accent, lv_event_cb_t 
     return os_chip(parent, T(T_CLEAR), false, accent, clicked, user_data);
 }
 
+lv_obj_t *os_chip_retry(lv_obj_t *parent, uint32_t accent, lv_event_cb_t clicked, void *user_data)
+{
+    return os_chip(parent, T(T_RETRY), false, accent, clicked, user_data);
+}
+
 /* ---------------------------------------------------------------- the sheet */
 
 /* One sheet at a time, as os_modal has it. */

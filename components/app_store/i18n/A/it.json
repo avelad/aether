@@ -34,7 +34,6 @@
   "A_NONE_INSTALLED_HINT": "Qui compaiono le app installate dallo store o copiate in /apps sulla scheda.",
   "A_OLDER": "Non c'è ancora una versione per questo Aether",
   "A_OPEN": "Apri",
-  "A_RETRY": "Riprova",
   "A_SIGNED": "I pacchetti sono firmati. La firma viene verificata prima dell'installazione e a ogni apertura.",
   "A_TAB_CATALOG": "Catalogo",
   "A_TAB_INSTALLED": "Installate (%d)",

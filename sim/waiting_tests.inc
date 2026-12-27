@@ -24,21 +24,22 @@ static void waiting_ring(lv_obj_t *root)
     lv_obj_t *ring = os_loading(root, OS_LOADING_LARGE, 0x3fb6e8);
     step("ring: hidden at first", lv_obj_get_style_opa(ring, LV_PART_MAIN) == LV_OPA_TRANSP);
     waiting_ms(600);
-    const int32_t at = lv_arc_get_rotation(ring);
+    const int32_t at = (int32_t)lv_arc_get_angle_start(ring);
     step("ring: there after its delay", lv_obj_get_style_opa(ring, LV_PART_MAIN) == LV_OPA_COVER);
     step("ring: no figure while it turns", !lv_label_get_text(lv_obj_get_child(ring, 0))[0]);
     waiting_ms(200);
-    step("ring: it turns", lv_arc_get_rotation(ring) != at);
+    step("ring: it turns", (int32_t)lv_arc_get_angle_start(ring) != at);
 
     lv_obj_delete(ring);
     ring = os_loading(root, OS_LOADING_LARGE, 0x3fb6e8);
     step("ring: rebuilt, it does not blink", lv_obj_get_style_opa(ring, LV_PART_MAIN) == LV_OPA_COVER);
 
     os_loading_set(ring, 41);
-    step("ring: it fills", lv_arc_get_value(ring) == 41 && lv_arc_get_rotation(ring) == 270);
+    step("ring: it fills",
+        (int32_t)lv_arc_get_angle_start(ring) == 0 && (int32_t)lv_arc_get_angle_end(ring) == 147);
     step("ring: with its figure", !strncmp(lv_label_get_text(lv_obj_get_child(ring, 0)), "41", 2));
     os_loading_set(ring, 250);
-    step("ring: never over a hundred", lv_arc_get_value(ring) == 100);
+    step("ring: never over a hundred", (int32_t)lv_arc_get_angle_end(ring) == 360);
     os_loading_set(ring, OS_LOADING_UNKNOWN);
     waiting_ms(200);
     step("ring: and turns again", !lv_label_get_text(lv_obj_get_child(ring, 0))[0]);

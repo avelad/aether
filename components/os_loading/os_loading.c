@@ -12,7 +12,7 @@
  * shows this, on the core that draws. */
 #define STEP_MS 66
 #define TOP     270 /* twelve o'clock, in LVGL's degrees */
-#define SWEEP   27  /* how much of the ring turns, in hundredths */
+#define SWEEP   97  /* how much of the ring turns, in degrees */
 
 /* When a turning ring was last on screen: one built within a moment of it is
  * the same wait on a rebuilt screen, and does not start by disappearing. */
@@ -24,9 +24,11 @@ static void turn_cb(void *obj, int32_t v)
     /* From the clock and not from the animation, so a rebuilt ring goes on
      * from the angle the last one had. */
     const uint32_t now = lv_tick_get();
-    const int32_t at = (TOP + (int32_t)(now % TURN_MS / STEP_MS * STEP_MS * 360 / TURN_MS)) % 360;
-    if (lv_arc_get_rotation(obj) != at) {
-        lv_arc_set_rotation(obj, at);
+    const int32_t at = (int32_t)(now % TURN_MS / STEP_MS * STEP_MS * 360 / TURN_MS);
+    if ((int32_t)lv_arc_get_angle_start(obj) != at) {
+        /* The angles and not the rotation: LVGL then redraws the two ends that
+         * moved, and not the whole square. */
+        lv_arc_set_angles(obj, at, (at + SWEEP) % 360);
     }
     if (lv_obj_get_style_opa(obj, LV_PART_MAIN) && lv_obj_is_visible(obj)) {
         s_seen = now;
@@ -57,7 +59,6 @@ static void appear(lv_obj_t *obj)
 
 static void turn(lv_obj_t *ring)
 {
-    lv_arc_set_value(ring, SWEEP);
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, ring);
@@ -80,7 +81,7 @@ lv_obj_t *os_loading(lv_obj_t *parent, os_loading_size_t size, uint32_t color)
     lv_obj_set_clickable(ring, false);
     lv_obj_set_size(ring, SIZES[size].side, SIZES[size].side);
     lv_obj_set_style_pad_all(ring, 0, LV_PART_MAIN);
-    lv_arc_set_range(ring, 0, 100);
+    lv_arc_set_rotation(ring, TOP);
     lv_arc_set_bg_angles(ring, 0, 360);
     for (int i = 0; i < 2; i++) {
         const lv_part_t part = i ? LV_PART_INDICATOR : LV_PART_MAIN;
@@ -118,11 +119,11 @@ void os_loading_set(lv_obj_t *ring, int pct)
     }
     if (turning) {
         lv_anim_delete(ring, NULL);
-        lv_arc_set_rotation(ring, TOP);
         show_cb(ring, LV_OPA_COVER);
     }
     pct = LV_MIN(pct, 100);
-    lv_arc_set_value(ring, pct);
+    const int32_t end = pct * 360 / 100;
+    lv_arc_set_angles(ring, 0, end);
     if (figure) {
         char t[16];
         os_fmt_percent(t, sizeof t, pct, 0);

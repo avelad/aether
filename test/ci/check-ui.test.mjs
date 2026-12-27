@@ -48,6 +48,7 @@ test("an empty list says why, on however many lines", () => {
   assert.deepEqual(rules("os_empty(l, T(a ? T_NONE : T_FEW),\n    NULL);\nf(NULL);\n"), ["1:empty"]);
   assert.deepEqual(rules("os_empty(l, T(T_NONE),\n    T(T_WHY));\nf(a, NULL);\n"), []);
   assert.deepEqual(rules("os_chip_filter_clear(os_empty(l, T(T_NONE), NULL), C, cb, NULL);\n"), []);
+  assert.deepEqual(rules("os_chip_retry(os_empty(l, T(T_FAILED), NULL), C, cb, NULL);\n"), []);
 });
 
 test("unused strings, with a run counted from its first", () => {

@@ -1025,6 +1025,43 @@ static void new_cb(lv_event_t *ev)
     os_view_push(&EDITOR_VIEW);
 }
 
+static void search_field(void)
+{
+    /* A search field, because there was no way at all to find a note and the
+     * notebook only grows. It is a band, not an icon that reveals a band: one
+     * 96 px row is cheaper than a mode. */
+    lv_obj_t *sw = bare(s_root);
+    lv_obj_set_width(sw, LV_PCT(100));
+    /* A DEFINITE height. The wrapper was LV_SIZE_CONTENT around a textarea that
+     * is itself LV_SIZE_CONTENT and LV_PCT(100) wide — a circular measurement,
+     * which LVGL resolves to something enormous rather than to an error:
+     * --smoke reported this 96 px band as 5264 px tall. Nothing looked wrong in
+     * any screenshot. */
+    lv_obj_set_height(sw, OS_TOUCH_FLOOR + 8);
+    lv_obj_set_flex_flow(sw, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(sw, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+
+    s_search = lv_textarea_create(sw);
+    lv_textarea_set_one_line(s_search, true);
+    lv_textarea_set_placeholder_text(s_search, T(T_SEARCH));
+    lv_textarea_set_text(s_search, s_query);
+    lv_obj_set_width(s_search, LV_PCT(CONTENT_PCT));
+    /* Its height comes from the padding: a one-line textarea puts its label at
+     * the TOP of whatever box it is given, so an 88 px box drew the placeholder
+     * against the ceiling. 28, not 27 — --audit-touch measured 86 and said so.
+     */
+    lv_obj_set_height(s_search, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(s_search, 28, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_search, 14, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_search, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_search, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_search, 20, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_search, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_search, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    lv_obj_add_event_cb(s_search, search_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    os_input_bind(s_search);
+}
+
 static void show_list(void)
 {
     /* Any revealed row is about to be freed; drop the reference first. */
@@ -1086,39 +1123,11 @@ static void show_list(void)
         chip(tail, LV_SYMBOL_PLUS, 0x7c5cff, new_cb, false);
     }
 
-    /* A search field, because there was no way at all to find a note and the
-     * notebook only grows. It is a band, not an icon that reveals a band: one
-     * 96 px row is cheaper than a mode. */
-    lv_obj_t *sw = bare(s_root);
-    lv_obj_set_width(sw, LV_PCT(100));
-    /* A DEFINITE height. The wrapper was LV_SIZE_CONTENT around a textarea that
-     * is itself LV_SIZE_CONTENT and LV_PCT(100) wide — a circular measurement,
-     * which LVGL resolves to something enormous rather than to an error:
-     * --smoke reported this 96 px band as 5264 px tall. Nothing looked wrong in
-     * any screenshot. */
-    lv_obj_set_height(sw, OS_TOUCH_FLOOR + 8);
-    lv_obj_set_flex_flow(sw, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(sw, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-
-    s_search = lv_textarea_create(sw);
-    lv_textarea_set_one_line(s_search, true);
-    lv_textarea_set_placeholder_text(s_search, T(T_SEARCH));
-    lv_textarea_set_text(s_search, s_query);
-    lv_obj_set_width(s_search, LV_PCT(CONTENT_PCT));
-    /* Its height comes from the padding: a one-line textarea puts its label at
-     * the TOP of whatever box it is given, so an 88 px box drew the placeholder
-     * against the ceiling. 28, not 27 — --audit-touch measured 86 and said so.
-     */
-    lv_obj_set_height(s_search, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_ver(s_search, 28, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_search, 14, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_search, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_search, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(s_search, 20, LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_search, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_search, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
-    lv_obj_add_event_cb(s_search, search_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    os_input_bind(s_search);
+    if (s_acount) {
+        search_field();
+    } else {
+        s_query[0] = '\0'; /* nothing to search in, so no field and no search */
+    }
 
     if (s_scount == 0) {
         /* An empty notebook is empty because nobody has written anything, and

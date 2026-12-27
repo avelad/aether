@@ -177,6 +177,17 @@ static int files_label_count(lv_obj_t *root, const char *text)
     }
     return n;
 }
+static bool files_has_field(lv_obj_t *root)
+{
+    if (!lv_obj_is_visible(root)) {
+        return false;
+    }
+    bool found = lv_obj_check_type(root, &lv_textarea_class);
+    for (unsigned i = 0; !found && i < lv_obj_get_child_count(root); i++) {
+        found = files_has_field(lv_obj_get_child(root, i));
+    }
+    return found;
+}
 static void files_shot(const char *name)
 {
     const char *folder = getenv("AETHER_FILES_SHOTS");
@@ -377,6 +388,15 @@ static int run_files_test(void)
         gallery_check("Gallery returns to the original Files folder",
             !strcmp(os_app_current(), "files") && files_wait_ready("photo.png"));
         files_reopen();
+        rename("/sdcard/Large", "/sdcard/Large.away");
+        files_filter("Large");
+        files_open_row("Large");
+        gallery_check("a folder that cannot be read says so", files_wait_ready("Could not read this folder"));
+        files_shot(wide ? "files-error-wide" : "files-error");
+        rename("/sdcard/Large.away", "/sdcard/Large");
+        gallery_check("and is read on the next try",
+            gallery_pointer_label("Try again") && files_wait_ready("entry-0000.txt"));
+        files_reopen();
         files_filter("Large");
         files_open_row("Large");
         files_wait_ready("entry-0000.txt");
@@ -412,6 +432,26 @@ static int run_files_test(void)
         files_shot(wide ? "files-long-wide" : "files-long");
         os_app_home();
     }
+    /* This card starts without notes, and nothing to search in has no field. */
+    os_ui_set_rotation_mode(0);
+    os_app_open("notes");
+    gallery_wait(200);
+    gallery_check("Notes without a note has no search field",
+        gallery_find_label(lv_screen_active(), "No notes yet") && !files_has_field(lv_screen_active()));
+    files_shot("notes-empty");
+    os_app_home();
+    mkdir("/sdcard/notes", 0777);
+    FILE *note = fopen("/sdcard/notes/1.txt", "w");
+    if (note) {
+        fputs("Milk", note);
+        fclose(note);
+    }
+    os_app_open("notes");
+    gallery_wait(200);
+    gallery_check("and has one with the first note",
+        gallery_find_label(lv_screen_active(), "Milk") && files_has_field(lv_screen_active()));
+    files_shot("notes-one");
+    os_app_home();
     int audit_before = s_audit_bad + s_theme_bad;
     for (int language = 0; language < OS_LANG_COUNT; language++) {
         os_i18n_set_lang((os_lang_t)language);

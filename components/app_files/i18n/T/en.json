@@ -14,6 +14,7 @@
   "T_FAILED": "%d completed. %s",
   "T_FILES": "Files",
   "T_FOLDER": "Folder",
+  "T_FOLDERERROR": "Could not read this folder",
   "T_INVALID_NAME": "Choose a valid name for the card.",
   "T_IO_ERROR": "The card could not complete the operation.",
   "T_ITEMS": "%d items",

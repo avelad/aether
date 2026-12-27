@@ -51,6 +51,9 @@ void os_chip_sort_set(lv_obj_t *chip, const char *chosen);
 /* "Clear filters", under the empty state of a list the filter emptied. */
 lv_obj_t *os_chip_filter_clear(lv_obj_t *parent, uint32_t accent, lv_event_cb_t clicked, void *user_data);
 
+/* "Try again", under what could not be read. */
+lv_obj_t *os_chip_retry(lv_obj_t *parent, uint32_t accent, lv_event_cb_t clicked, void *user_data);
+
 typedef enum {
     OS_CHOICE_FILTER,
     OS_CHOICE_SORT

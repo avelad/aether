@@ -288,6 +288,15 @@ static int run_gallery_test(void)
             gallery_pointer_label("Empty") && gallery_until("No images", 2000));
         os_view_pop();
         gallery_wait(500);
+        rename("/sdcard/DCIM/Empty", "/sdcard/DCIM/Empty.away");
+        gallery_check("a folder that cannot be read says so",
+            gallery_pointer_label("Empty") && gallery_until("Could not read this folder", 2000));
+        gallery_shot(wide ? "error-wide" : "error");
+        rename("/sdcard/DCIM/Empty.away", "/sdcard/DCIM/Empty");
+        gallery_check("and is read on the next try",
+            gallery_pointer_label("Try again") && gallery_until("No images", 2000));
+        os_view_pop();
+        gallery_wait(500);
         gallery_check("large folder is reachable",
             gallery_pointer_label("Catalog") && gallery_until("image-0000.png", 4000));
         gallery_wait(300);

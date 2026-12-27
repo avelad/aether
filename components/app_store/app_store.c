@@ -862,11 +862,7 @@ static void build_catalogue(void)
         return;
     }
     if (s_seen_load == LOAD_FAILED) {
-        /* ui-ok(empty): the error is the reason, and Retry is under it */
-        os_empty(s_root, err_text(atomic_load(&W.load_err)), NULL);
-        lv_obj_t *r = row(s_root, 0);
-        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        pill(r, T(A_RETRY), C_ACCENT, retry_cb, NULL);
+        os_chip_retry(os_empty(s_root, err_text(atomic_load(&W.load_err)), NULL), C_ACCENT, retry_cb, NULL);
         return;
     }
     if (W.cat.count == 0) {

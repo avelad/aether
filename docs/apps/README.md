@@ -296,7 +296,7 @@ What the GNSS receiver is doing.
 Plain-text notes, one `.txt` per note in `/sdcard/notes`, readable on a computer.
 
 **What it does**
-- List with the first line and a relative time, and search.
+- List with the first line and a relative time, and search once there is a note.
 - Editor with a real newline key, word count, and a selection mode (long press)
   with copy, cut, paste and undo.
 - **Share as a code** (QR), and receives text from a scanned code

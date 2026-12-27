@@ -14,6 +14,7 @@
   "T_FAILED": "%d abgeschlossen. %s",
   "T_FILES": "Dateien",
   "T_FOLDER": "Ordner",
+  "T_FOLDERERROR": "Ordner konnte nicht gelesen werden",
   "T_INVALID_NAME": "Wähle einen gültigen Namen für die Karte.",
   "T_IO_ERROR": "Die Karte konnte den Vorgang nicht abschließen.",
   "T_ITEMS": "%d Einträge",
