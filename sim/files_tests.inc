@@ -177,14 +177,14 @@ static int files_label_count(lv_obj_t *root, const char *text)
     }
     return n;
 }
-static bool files_has_field(lv_obj_t *root)
+static lv_obj_t *files_field(lv_obj_t *root)
 {
     if (!lv_obj_is_visible(root)) {
-        return false;
+        return NULL;
     }
-    bool found = lv_obj_check_type(root, &lv_textarea_class);
+    lv_obj_t *found = lv_obj_check_type(root, &lv_textarea_class) ? root : NULL;
     for (unsigned i = 0; !found && i < lv_obj_get_child_count(root); i++) {
-        found = files_has_field(lv_obj_get_child(root, i));
+        found = files_field(lv_obj_get_child(root, i));
     }
     return found;
 }
@@ -437,7 +437,7 @@ static int run_files_test(void)
     os_app_open("notes");
     gallery_wait(200);
     gallery_check("Notes without a note has no search field",
-        gallery_find_label(lv_screen_active(), "No notes yet") && !files_has_field(lv_screen_active()));
+        gallery_find_label(lv_screen_active(), "No notes yet") && !files_field(lv_screen_active()));
     files_shot("notes-empty");
     os_app_home();
     mkdir("/sdcard/notes", 0777);
@@ -449,8 +449,24 @@ static int run_files_test(void)
     os_app_open("notes");
     gallery_wait(200);
     gallery_check("and has one with the first note",
-        gallery_find_label(lv_screen_active(), "Milk") && files_has_field(lv_screen_active()));
+        gallery_find_label(lv_screen_active(), "Milk") && files_field(lv_screen_active()));
     files_shot("notes-one");
+    lv_obj_t *field = files_field(lv_screen_active());
+    if (field) {
+        lv_textarea_set_text(field, "zzz");
+    }
+    gallery_wait(100);
+    gallery_check(
+        "a search that finds nothing says so", gallery_find_label(lv_screen_active(), "Nothing found") &&
+                                                   !gallery_find_label(lv_screen_active(), "Milk"));
+    files_shot("notes-none");
+    if (field) {
+        lv_textarea_set_text(field, "mil");
+    }
+    gallery_wait(100);
+    gallery_check("and gives the note back when it matches",
+        gallery_find_label(lv_screen_active(), "Milk") &&
+            !gallery_find_label(lv_screen_active(), "Nothing found"));
     os_app_home();
     int audit_before = s_audit_bad + s_theme_bad;
     for (int language = 0; language < OS_LANG_COUNT; language++) {

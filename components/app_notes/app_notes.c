@@ -1002,13 +1002,22 @@ static void build_row(lv_obj_t *parent, int k, void *user)
     lv_obj_set_style_text_color(s, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 }
 
+static void fill_list(void)
+{
+    os_list_set(s_list, s_scount, build_row, NULL);
+    if (!s_scount) {
+        /* ui-ok(empty): the search is above it */
+        os_empty(s_list, T(T_EMPTY_FIND), NULL);
+    }
+}
+
 static void search_cb(lv_event_t *ev)
 {
     lv_obj_t *ta = (lv_obj_t *)lv_event_get_target(ev);
     strlcpy(s_query, lv_textarea_get_text(ta), sizeof s_query);
     filter();
     if (s_list) {
-        os_list_set(s_list, s_scount, build_row, NULL);
+        fill_list();
     }
 }
 
@@ -1129,24 +1138,16 @@ static void show_list(void)
         s_query[0] = '\0'; /* nothing to search in, so no field and no search */
     }
 
-    if (s_scount == 0) {
-        /* An empty notebook is empty because nobody has written anything, and
-         * saying so would be filler — the hint is NULL on purpose, and it is a
-         * decision somebody made (os_empty.h). An empty SEARCH is the other
-         * case: there the cause is invisible and worth a line. */
-        if (s_query[0]) {
-            os_empty(s_root, T(T_EMPTY_FIND), T(T_EMPTY_FIND_HINT));
-        } else {
-            /* ui-ok(empty): the add button is on the same screen */
-            os_empty(s_root, T(T_EMPTY), NULL);
-        }
-    } else {
+    if (s_acount) {
         s_list = os_list_create(s_root);
         os_list_set_virtual(s_list, ROW_H);
         /* os_list_create() asks for flex_grow 1, and flex_grow only resolves
          * against a definite height. */
         lv_obj_set_height(s_list, 0);
-        os_list_set(s_list, s_scount, build_row, NULL);
+        fill_list();
+    } else {
+        /* ui-ok(empty): the add button is on the same screen */
+        os_empty(s_root, T(T_EMPTY), NULL);
     }
 
     if (compact) {
