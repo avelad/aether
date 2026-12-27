@@ -1,6 +1,6 @@
 # Cell Scanner
 
-The 2G, 4G and 5G cells around the device: whose they are, their frequency and
+The 2G, 4G, 5G and NB-IoT cells around the device: whose they are, their frequency and
 width, how strong they are here and which neighbours they announce. An
 external app: it lives on the microSD, is released apart from Aether
 (`app-cells-v<version>`) and receives through the app radio API, `os_rf.h` IQ
@@ -14,11 +14,12 @@ follows no phone.
 
 ## 1. Screens
 
-**Cells.** One row per cell under its operator, those not read yet last: 2G, 4G or
-5G, frequency, width (a 2G one, its channel and cell number), who shares it (*with DIGI*), whether it is standalone 5G
-or offers 5G, and its signal. The chips show one generation, and how many
-cells of it there are. 3G cannot be received, nor 2G on a board without the
-LR2021 (§2): their chips list the ones that 4G cells announce as neighbours,
+**Cells.** One row per cell under its operator, those not read yet last: 2G, 4G,
+5G or IoT, frequency, width (a 2G one, its channel and cell number; an NB-IoT
+one, where its carrier is against the operator's 4G), who shares it (*with DIGI*), whether it is standalone 5G
+or offers 5G, and its signal. The filter shows one technology, and says how many
+cells of each there are. 3G cannot be received, nor 2G on a board without the
+LR2021 (§2): their filters list the ones that 4G cells announce as neighbours,
 and by whom. *Search* looks for cells and names each one it finds:
 until there is a first cell its progress is in the middle of the screen, and
 then in the line above the list;
@@ -40,6 +41,13 @@ station code (BSIC) and whether it lets phones in. Under that, the channels of
 the beacons it announces: the ones received here are filled and open their
 cell.
 
+An NB-IoT cell, the network for meters, trackers and other things, has the
+frequency it sends on and the one things answer it on, where its carrier is
+(the guard band of a 4G one, inside it, or a channel of its own), the levels of
+coverage it serves (up to three: things in worse places get their messages
+repeated more), and the other carriers it announces, beside its network, area,
+number, code, access, power and antenna ports.
+
 With too little signal it says so and offers *Read
 again*: a window is often enough.
 
@@ -49,7 +57,7 @@ when it is only announced; the cells on its own frequency are one node, with
 their count. A tap says the frequency, band and operator. It shows
 technologies, not directions: a cell does not broadcast where it is.
 
-**Spectrum.** The level of 925–960 (with the LR2021), 1850–1880, 1930–2000, 2110–2200 or 2620–2690 MHz
+**Spectrum.** The level of 791–821 and 925–960 (with the LR2021), 1850–1880, 1930–2000, 2110–2200 or 2620–2690 MHz
 from the last search, with each cell over what it occupies. A tap names it and
 opens it; a 2G cell's other channels, which are not together, are then lines of
 their own; *Measure again* takes only that band.
@@ -64,14 +72,15 @@ moments, and is not dBm.
 
 There are two receivers, and a board shows what its own can hear. The
 ESP32-C6 of the T-Display-P4 V1 receives 4G and 5G between 1850 and 2700 MHz;
-the LR2021, the LoRa chip of V2, AIR and some V1, receives 2G. The manifest
+the LR2021, the LoRa chip of V2, AIR and some V1, receives 2G and NB-IoT. The manifest
 asks for `radio`, which every board has; a V1 with the SX1262 has 4G and 5G
-only, and a board with the LR2021 and no C6 has 2G only.
+only, and a board with the LR2021 and no C6 has 2G and NB-IoT only.
 
 | | |
 |---|---|
 | Bands searched | 1850–1880 (B3/n3 upper part, B2/B25), 1930–2000, 2110–2200 (B1/n1, B4/B66), 2620–2690 (B7/n7) |
 | 2G | GSM 900, extended band included: 925.2–959.8 MHz, channels 975–1023 and 0–124. Not 850, 1800 or 1900 |
+| NB-IoT | 800 MHz (B20): carriers from 791.1 to 820.9 MHz, every 100 kHz, in a guard band, inside a 4G carrier or alone. Not 700, 900, 1800 or 2100 MHz |
 | 4G | FDD, 3 to 20 MHz wide, 1, 2 or 4 antenna ports |
 | 5G | FDD with 15 kHz synchronisation signals, whose control channel is 48 blocks wide and one symbol long |
 | Not read | TDD (B38, B41/n41); 5G with 30 kHz signals; 1.4 MHz cells' messages; 4G and 5G below 1850 or above 2700 MHz, such as 700, 800, 900 and 3500 MHz |
@@ -82,10 +91,10 @@ system information: it is listed with its frequency and code, with no name.
 
 The co-processor's radio is one: Meshtastic, Bluetooth and the Wi-Fi scans
 pause while the app receives, and come back 5 s after it ends. The Wi-Fi
-connection takes that radio whole: with it on, the search does its 2G part and
+connection takes that radio whole: with it on, the search does its 2G and NB-IoT part and
 then says so, with a button that turns the Wi-Fi off (`os_rf_wifi_off()`) and
 goes on from there. The Wi-Fi comes back when the app closes: the setting is not
-touched. 2G needs none of it: it pauses Meshtastic only.
+touched. 2G and NB-IoT need none of it: they pause Meshtastic only.
 
 The LR2021 needs a decent antenna: the external one, chosen in Aether's
 settings, hears far more than the internal.
@@ -107,10 +116,11 @@ the last, so it arrives meanwhile.
 | `cl_lte.c` | 4G: channel from the cell's pilots, master block, control channel, shared channel |
 | `cl_nr.c` | 5G: the same for its broadcast, control and shared channels |
 | `cl_code.c` | Tail-biting Viterbi, turbo, polar and LDPC decoders |
-| `cl_rrc.c` | The messages: SIB1 and what neighbours the others announce (4G SIB2–SIB7 and SIB24; 5G SIB2, SIB4 and SIB5) |
+| `cl_rrc.c` | The messages: SIB1 and what neighbours the others announce (4G SIB2–SIB7 and SIB24; 5G SIB2, SIB4 and SIB5; NB-IoT SIB2–SIB5) |
 | `cl_plan.c` | Operators' names |
 | `cl_tables.c` | The 3GPP tables, as data |
 | `cl_g_air.c`, `cl_gsm.c` | 2G (§4) |
+| `cl_n_air.c`, `cl_nb.c` | NB-IoT (§5) |
 
 **The clock.** Two crystals disagree by a few parts per million, which at
 2.6 GHz is more than a 5G subcarrier's tolerance. Strong cells give the error
@@ -200,10 +210,50 @@ A stream that breaks is started again and its channel looked at once more; what
 a reading already had counts. All of this runs in the search's second task, on
 core 0: the reader of the radio's stream takes half of core 1.
 
-2G goes first in a search, since it needs neither the co-processor nor the
+2G goes first in a search and NB-IoT after it, since they need neither the co-processor nor the
 Wi-Fi off. If the LR2021 does not start, 4G and 5G are searched all the same.
 
-## 5. Measured
+## 5. How it receives NB-IoT
+
+An NB-IoT carrier is 180 kHz wide, twelve subcarriers of 15 kHz, so it fits
+whole in the same 250 kS/s stream as a 2G channel, and `cl_n_air.c` shares that
+stream's count of samples. Everything a cell says of itself is on the one
+carrier.
+
+**Finding.** The search takes the 299 places of the 100 kHz raster one by one,
+115 ms each. `cl_nb_find()` looks for the primary signal, the same for every
+cell and sent every 10 ms: the 115 ms are folded over each other, frequency by
+frequency, and the secondary signal, every 20 ms, then says which of the 504
+codes the cell has and where in eight frames it is. A carrier sits 2.5 or
+7.5 kHz off the raster, or on it, and the radio's own clock moves that by up to
+2.8 kHz more. A 2G beacon or a first cell gives the clock's error away: from
+then on a third of the frequencies are enough with a beacon, and a ninth with a
+cell of its own, whose pilots say it better. The radio is sent on to the next
+channel while the last one's samples are worked on.
+
+A primary signal answers by chance now and then, and 4G and 2G carriers make it
+do so more: in a sweep of the band by itself, tens of places. None of them has
+a message behind it, so a cell counts only once its SIB1, with a 24-bit check,
+has been read.
+
+**Reading.** The master block comes in eight parts of 80 ms, each sent eight
+times, and says the frame, the antenna ports, where the carrier is and how SIB1
+is sent. SIB1 takes eight subframes and comes 4, 8 or 16 times every 2.56 s; it
+says whose the cell is, and when the other messages go out. Of those, SIB2 has
+the frequency to answer on, the levels of coverage and the power; SIB4 and SIB5
+the neighbours. The repeats of a message add up until its check matches: that
+is what NB-IoT is made for, and it lets a cell under the noise be read.
+
+While it reads, each subframe's pilots correct the frequency, and the place a
+twentieth of what they say. Only the subframes of the messages asked for are
+looked at. When the work falls behind what the radio holds, half a second, it
+goes on from the first frame there still is. Paging goes out in others, and nothing asks for those.
+
+**Following.** Once a second, eight subframes of the master block: the level is
+the carrier's own, its pilots' share of what the chip says of the channel, so a
+strong 4G beside it does not count.
+
+## 6. Measured
 
 On a T-Display-P4 V1, indoors, against real cells in Spain:
 
@@ -236,9 +286,25 @@ Beside an independent decoder (Python, from the same specifications) on 23
 recordings of real channels: 494 synchronisation bursts against 478, 88
 messages against 90, and none that differed.
 
+NB-IoT, on the same board and place, with the whole system running:
+
+| | |
+|---|---|
+| Cells found | 7 on five carriers of three operators, all in guard bands and all named |
+| Search of 2G and NB-IoT together | 3 min 54 s, with no break in the stream |
+| A cell's page, everything it says | 2.5 to 11.6 s; 22 s or more for one about as strong as what covers it, and not always whole |
+| Looking through 115 ms for cells | 0.84 s of the P4 with the clock unknown, 0.25 s after a 2G beacon |
+| One subframe | 0.38 ms, of the 1 ms it lasts |
+| Trying for the master block, one frame in eight | about 65 ms |
+| One message of 440 or 680 bits | 7 ms, 10 ms |
+
+Several cells of an operator share a carrier, and where they arrive about as
+strong as each other they cover each other: on such a carrier a search finds
+one, or none, and not the same one each time.
+
 V2 and AIR carry the same LR2021 and are not measured.
 
-## 6. Tests
+## 7. Tests
 
 `test/host/test_cells.c` runs the receiver itself against invented cells
 (network 001-01 and others that do not exist). `test/host/cells_air.c` is a
@@ -255,5 +321,15 @@ either way, one kept from another board, and random messages, under the address 
 vectors, the lists against an encoder written from TS 44.018 annex J, and the
 session and the reader against `sim/gsm_air.c`, a transmitter written from the
 specifications: noise, echoes, clocks off, two cells on a channel, a stream that
-starts over and a radio that does not start. The simulator receives the same
-made-up air (`AETHER_SIM_LORA=lr2021`), through `os_rf.h` and the app itself.
+starts over and a radio that does not start.
+
+`test/host/test_cells_iot.c` checks the NB-IoT messages against ones with
+invented contents packed by srsRAN's ASN.1 encoder, whole, cut short and at
+random, and the session and the receiver against `sim/nb_air.c`, a transmitter
+written from the specifications: one and two antenna ports, each place a
+carrier can be, both ways of scrambling, a signal under the noise, clocks off,
+two cells on a carrier, a stream that starts over, a P4 that falls behind and an
+empty band.
+
+The simulator receives the same made-up air (`AETHER_SIM_LORA=lr2021`), through
+`os_rf.h` and the app itself.

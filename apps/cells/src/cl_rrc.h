@@ -18,9 +18,11 @@ typedef struct {
     bool five_g; /* 4G: SIB2 says 5G is on offer (upperLayerIndication) */
 } cl_plmn_t;
 
+#define CL_IOT 1 /* NB-IoT, where 2 to 5 say 2G to 5G */
+
 /* A frequency the cell announces. */
 typedef struct {
-    uint8_t tech;       /* 2, 3, 4 or 5 */
+    uint8_t tech;       /* 2, 3, 4 or 5; CL_IOT for NB-IoT */
     uint16_t band;      /* its number, or 900 / 1800 / 850 / 1900 for 2G; 0 unknown */
     uint32_t khz;       /* 2G: the lowest of its channels */
     uint32_t khz_top;   /* 2G: the highest; the same as khz otherwise */
@@ -61,6 +63,8 @@ typedef struct {
     /* SIB2 */
     bool has_power;
     int8_t ref_power;      /* the reference signal's, dBm */
+    uint32_t up_khz;       /* NB-IoT: where things answer it; 0 while not said */
+    uint8_t levels;        /* NB-IoT: how many levels of coverage it serves */
     uint32_t sibs;         /* bit n: SIB n has been read */
     uint8_t nb_count;
     cl_nb_t nb[CL_NB_MAX];
@@ -72,6 +76,26 @@ bool cl_rrc_lte_sib1(const uint8_t *b, int n, cl_info_t *o);
 bool cl_rrc_lte_si(const uint8_t *b, int n, cl_info_t *o);
 bool cl_rrc_nr_sib1(const uint8_t *b, int n, cl_info_t *o);
 bool cl_rrc_nr_si(const uint8_t *b, int n, cl_info_t *o);
+
+/* When and how an NB-IoT cell sends its other messages: SIB1-NB's part for the
+ * receiver alone. */
+#define CL_NB_SI_MAX 8
+typedef struct {
+    uint8_t count;
+    struct {
+        uint16_t period; /* frames */
+        uint8_t every;   /* a repeat each so many frames of the window */
+        uint16_t bits;   /* the block's size */
+        uint32_t sibs;   /* bit n: SIB n; SIB2 is in the first, unsaid */
+    } si[CL_NB_SI_MAX];
+    uint8_t window;    /* frames */
+    uint8_t offset;    /* frames the windows start late */
+    uint8_t control;   /* in a 4G carrier: symbols of each subframe that are not its own */
+    uint8_t map_len;   /* 0, 10 or 40 subframes the map covers */
+    uint64_t map;      /* bit n: subframe n may carry data */
+} cl_nb_sched_t;
+bool cl_rrc_nb_sib1(const uint8_t *b, int n, cl_info_t *o, cl_nb_sched_t *s);
+bool cl_rrc_nb_si(const uint8_t *b, int n, cl_info_t *o);
 
 /* Channel numbers to frequencies; 0 for a band this does not know. */
 uint32_t cl_earfcn_khz(uint32_t earfcn, uint16_t *band);

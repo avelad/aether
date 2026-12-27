@@ -16,6 +16,21 @@ typedef enum {
     CL_G_NO_MEMORY
 } cl_g_err_t;
 
+/* The radio's stream itself, which NB-IoT is read from too (cl_n_air.h): n
+ * samples from place `from` on at *iq; false when they went by, or the stream
+ * did. */
+bool cl_g_samples(int64_t from, int n, const int16_t **iq);
+#define CL_G_LOOK (7 * 4096) /* samples a channel is looked at for: 115 ms */
+/* The first place still here. */
+int64_t cl_g_first(void);
+/* The next samples asked for are to be new ones; false when there are none. */
+bool cl_g_fresh(int64_t *from);
+/* Sends the radio on to another channel while what came of this one is worked
+ * on: the samples given stay, and nothing more is to be asked for before
+ * cl_g_tune() to that channel. */
+void cl_g_ahead(uint32_t khz);
+float cl_g_dbm(void);
+
 /* A beacon on the tuned channel, and where its frames are in the stream. */
 typedef struct {
     int bsic;

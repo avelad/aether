@@ -356,17 +356,17 @@ static void sib3(rd_t *r, cl_info_t *o)
         extensions(r, NULL, o);
     }
 }
-static void sib4(rd_t *r, cl_info_t *o)
+/* The lists of cells on the cell's own frequency, 4G's and NB-IoT's: those to
+ * go to, then those not to. */
+static void same_cells(rd_t *r, cl_info_t *o, uint8_t tech, bool near, bool excluded)
 {
-    const bool ext = flag(r);
-    const uint32_t p = u(r, 3);
-    if (HAS(p, 3, 0)) {
+    if (near) {
         cl_nb_t *x = NULL;
         for (int i = 0; i < o->nb_count; i++) {
             x = o->nb[i].same ? &o->nb[i] : x;
         }
         if (!x) {
-            x = neighbour(o, 4, 1, 0);
+            x = neighbour(o, tech, 1, 0);
             x->same = true;
             x->khz = x->khz_top = 0;
         }
@@ -380,12 +380,18 @@ static void sib4(rd_t *r, cl_info_t *o)
             }
         }
     }
-    if (HAS(p, 3, 1)) {
+    if (excluded) {
         const int count = (int)u(r, 4) + 1;
         for (int i = 0; i < count; i++) {
             pci_range(r, 9);
         }
     }
+}
+static void sib4(rd_t *r, cl_info_t *o)
+{
+    const bool ext = flag(r);
+    const uint32_t p = u(r, 3);
+    same_cells(r, o, 4, HAS(p, 3, 0), HAS(p, 3, 1));
     if (HAS(p, 3, 2)) {
         pci_range(r, 9);
     }
@@ -693,6 +699,295 @@ bool cl_rrc_lte_si(const uint8_t *b, int n, cl_info_t *o)
         }
         if (!r.bad) {
             o->sibs |= 1u << t;
+        }
+    }
+    return !r.bad;
+}
+
+/* ---- NB-IoT (TS 36.331 6.7) ---- */
+
+static void nb_multi_bands(rd_t *r)
+{
+    const int count = (int)u(r, 3) + 1;
+    for (int i = 0; i < count && !r->bad; i++) {
+        const bool band = flag(r);
+        const bool limits = flag(r);
+        opt(r, band, 8);
+        if (limits) {
+            const int k = (int)u(r, 2) + 1;
+            for (int j = 0; j < k; j++) {
+                skip(r, flag(r) ? 11 : 5);
+            }
+        }
+    }
+}
+bool cl_rrc_nb_sib1(const uint8_t *b, int n, cl_info_t *o, cl_nb_sched_t *s)
+{
+    static const uint16_t BITS[8] = {56, 120, 208, 256, 328, 440, 552, 680};
+    static const uint8_t WINDOW[8] = {16, 32, 48, 64, 96, 128, 160, 0};
+    static const uint8_t SIB[8] = {3, 4, 5, 14, 16, 15, 20, 22};
+    rd_t r = {b, n, 0, false};
+    if (u(&r, 2) != 1) {
+        return false;
+    }
+    const uint32_t p = u(&r, 10);
+    skip(&r, 8); /* the hyperframe */
+    const int nets = (int)u(&r, 3) + 1;
+    uint16_t mcc = 0;
+    cl_info_t x = *o;
+    x.plmn_count = 0;
+    for (int i = 0; i < nets && !r.bad; i++) {
+        skip(&r, 1);
+        const cl_plmn_t one = plmn(&r, &mcc);
+        skip(&r, 1);
+        if (x.plmn_count < CL_PLMN_MAX) {
+            x.plmn[x.plmn_count++] = one;
+        }
+    }
+    x.tac = u(&r, 16);
+    x.has_tac = true;
+    x.cell_id = u(&r, 28);
+    x.barred = !flag(&r);
+    skip(&r, 1 + 6 + 5);
+    opt(&r, HAS(p, 10, 0), 6);
+    x.band = (uint16_t)(u(&r, 8) + 1);
+    if (HAS(p, 10, 1)) {
+        const int k = (int)u(&r, 2) + 1;
+        for (int j = 0; j < k; j++) {
+            skip(&r, flag(&r) ? 11 : 5);
+        }
+    }
+    if (HAS(p, 10, 2)) {
+        nb_multi_bands(&r);
+    }
+    memset(s, 0, sizeof *s);
+    if (HAS(p, 10, 3)) {
+        s->map_len = flag(&r) ? 40 : 10;
+        for (int i = 0; i < s->map_len; i++) {
+            s->map |= (uint64_t)flag(&r) << i;
+        }
+    }
+    s->control = HAS(p, 10, 4) ? (uint8_t)(u(&r, 2) + 1) : 0;
+    opt(&r, HAS(p, 10, 5), 4);
+    s->count = (uint8_t)(u(&r, 3) + 1);
+    for (int i = 0; i < s->count; i++) {
+        s->si[i].period = (uint16_t)(64u << u(&r, 3));
+        s->si[i].every = (uint8_t)(2u << u(&r, 2));
+        s->si[i].sibs = i ? 0 : 1u << 2;
+        for (int k = (int)u(&r, 5); k > 0; k--) {
+            s->si[i].sibs |= 1u << SIB[u(&r, 3)];
+        }
+        s->si[i].bits = BITS[u(&r, 3)];
+    }
+    s->window = WINDOW[u(&r, 3)];
+    s->offset = HAS(p, 10, 6) ? (uint8_t)(u(&r, 4) + 1) : 0;
+    if (r.bad || !s->window) {
+        return false;
+    }
+    x.sib1 = true;
+    *o = x;
+    return true;
+}
+static uint32_t nb_carrier(rd_t *r)
+{
+    const bool offset = flag(r);
+    const uint32_t earfcn = u(r, 18);
+    opt(r, offset, 5); /* kilohertz: less than what is shown */
+    return earfcn;
+}
+static void nb_sib2(rd_t *r, cl_info_t *o)
+{
+    const bool ext = flag(r);
+    const bool multi = flag(r);
+    const bool late = flag(r);
+    const bool common_ext = flag(r);
+    const bool gap = flag(r);
+    const bool rach_ext = flag(r);
+    const bool rach_offset = flag(r);
+    skip(r, 4 + 2 + 4);
+    skip(r, 6 * ((int)u(r, 2) + 1));
+    opt(r, rach_offset, 4);
+    if (rach_ext) {
+        extensions(r, NULL, o);
+    }
+    skip(r, 2 + 2 + 4 + 4); /* BCCH, PCCH */
+    const bool limits = flag(r);
+    skip(r, 1);
+    if (limits) {
+        skip(r, 7 * ((int)u(r, 1) + 1));
+    }
+    const uint8_t levels = (uint8_t)(u(r, 2) + 1);
+    skip(r, 28 * levels);
+    const int8_t power = (int8_t)((int)u(r, 7) - 60);
+    if (!r->bad) {
+        o->levels = levels;
+        o->ref_power = power;
+        o->has_power = true;
+    }
+    const bool srs = flag(r);
+    const bool dmrs = flag(r);
+    skip(r, 3 * ((int)u(r, 2) + 1));
+    opt(r, srs, 4);
+    if (dmrs) {
+        const bool three = flag(r);
+        const bool six = flag(r);
+        const bool twelve = flag(r);
+        opt(r, three, 4);
+        skip(r, 2);
+        opt(r, six, 4);
+        skip(r, 2);
+        opt(r, twelve, 5);
+    }
+    skip(r, 6);
+    opt(r, gap, 6);
+    skip(r, 8 + 3 + 3);
+    if (common_ext) {
+        extensions(r, NULL, o);
+    }
+    const bool timers_ext = flag(r);
+    skip(r, 18);
+    if (timers_ext) {
+        extensions(r, NULL, o);
+    }
+    /* The uplink's channel numbers are the downlink's 18000 on (TS 36.101 5.7.3). */
+    if (flag(r)) {
+        const uint32_t up = nb_carrier(r);
+        uint16_t band;
+        const uint32_t down = up >= 18000 ? cl_earfcn_khz(up - 18000, &band) : 0;
+        if (down && band == 20 && !r->bad) {
+            o->up_khz = down + 41000;
+        }
+    }
+    skip(r, 5 + 3);
+    if (multi) {
+        skip(r, 5 * ((int)u(r, 3) + 1));
+    }
+    if (late) {
+        skip(r, 8 * octets(r));
+    }
+    if (ext) {
+        extensions(r, NULL, o);
+    }
+}
+static void nb_sib3(rd_t *r, cl_info_t *o)
+{
+    const uint32_t p = u(r, 4);
+    skip(r, 4 + 5);
+    const bool quality = flag(r);
+    const bool power = flag(r);
+    skip(r, 6);
+    opt(r, quality, 5);
+    opt(r, power, 6);
+    skip(r, 5 + 3);
+    if (HAS(p, 4, 1)) {
+        const int k = (int)u(r, 2) + 1;
+        for (int j = 0; j < k; j++) {
+            skip(r, flag(r) ? 11 : 5);
+        }
+    }
+    if (HAS(p, 4, 2)) {
+        const int count = (int)u(r, 3) + 1;
+        for (int i = 0; i < count && !r->bad; i++) {
+            const int k = (int)u(r, 2) + 1;
+            for (int j = 0; j < k; j++) {
+                skip(r, flag(r) ? 11 : 5);
+            }
+        }
+    }
+    if (HAS(p, 4, 3)) {
+        skip(r, 8 * octets(r));
+    }
+    if (HAS(p, 4, 0)) {
+        extensions(r, NULL, o);
+    }
+}
+static void nb_sib4(rd_t *r, cl_info_t *o)
+{
+    const bool ext = flag(r);
+    const uint32_t p = u(r, 3);
+    same_cells(r, o, CL_IOT, HAS(p, 3, 0), HAS(p, 3, 1));
+    if (HAS(p, 3, 2)) {
+        skip(r, 8 * octets(r));
+    }
+    if (ext) {
+        extensions(r, NULL, o);
+    }
+}
+static void nb_sib5(rd_t *r, cl_info_t *o)
+{
+    const bool ext = flag(r);
+    const bool late = flag(r);
+    const int count = (int)u(r, 3) + 1;
+    for (int i = 0; i < count && !r->bad; i++) {
+        const uint32_t p = u(r, 7);
+        const uint32_t earfcn = nb_carrier(r);
+        skip(r, 6);
+        opt(r, HAS(p, 7, 1), 5);
+        opt(r, HAS(p, 7, 2), 6);
+        opt(r, HAS(p, 7, 3), 5);
+        uint16_t pci[CL_PCI_MAX];
+        int cells = 0;
+        if (HAS(p, 7, 4)) {
+            cells = (int)u(r, 4) + 1;
+            for (int k = 0; k < cells; k++) {
+                pci[k] = (uint16_t)u(r, 9);
+            }
+        }
+        if (HAS(p, 7, 5)) {
+            skip(r, 9 * ((int)u(r, 4) + 1));
+        }
+        if (HAS(p, 7, 6)) {
+            nb_multi_bands(r);
+        }
+        if (HAS(p, 7, 0)) {
+            extensions(r, NULL, o);
+        }
+        if (r->bad) {
+            return;
+        }
+        uint16_t band;
+        const uint32_t khz = cl_earfcn_khz(earfcn, &band);
+        cl_nb_t *x = neighbour(o, CL_IOT, khz, band);
+        for (int k = 0; k < cells; k++) {
+            add_pci(x, pci[k]);
+        }
+    }
+    skip(r, 3);
+    if (late) {
+        skip(r, 8 * octets(r));
+    }
+    if (ext) {
+        extensions(r, NULL, o);
+    }
+}
+bool cl_rrc_nb_si(const uint8_t *b, int n, cl_info_t *o)
+{
+    rd_t r = {b, n, 0, false};
+    if (u(&r, 3) != 0) {
+        return false; /* not a SystemInformation-NB of release 13 */
+    }
+    skip(&r, 2);
+    const int count = (int)u(&r, 5) + 1;
+    for (int i = 0; i < count && !r.bad; i++) {
+        const uint32_t t = u(&r, 4); /* the extension bit, and which: SIB2 is 0 */
+        switch (t) {
+        case 0:
+            nb_sib2(&r, o);
+            break;
+        case 1:
+            nb_sib3(&r, o);
+            break;
+        case 2:
+            nb_sib4(&r, o);
+            break;
+        case 3:
+            nb_sib5(&r, o);
+            break;
+        default:
+            return true; /* not of interest, and it may not say where it ends */
+        }
+        if (!r.bad) {
+            o->sibs |= 1u << (t + 2);
         }
     }
     return !r.bad;

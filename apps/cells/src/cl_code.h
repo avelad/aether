@@ -15,6 +15,11 @@ int cl_ldpc(const float *y, int ny, int B, int A, int Z, uint8_t *out);
 /* 4G PBCH and PDCCH: `size` bits and a CRC16. Returns the CRC's difference
  * with the one received (the mask: RNTI or antenna ports), -1 for all zeros. */
 int cl_conv_msg(const float *e, int E, int size, uint8_t *b);
+/* The code under it: K bits from E soft ones, their check bits still in them.
+ * False when all came out zero. */
+#define CL_CONV_MAX  704 /* NB-IoT's longest system message, with its CRC24A */
+#define CL_CONV_TURN 96
+bool cl_conv(const float *e, int E, int K, uint8_t *b);
 
 /* 4G PDSCH. The largest system message is 2216 bits. */
 #define CL_TURBO_MAX 2244

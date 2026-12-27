@@ -15,6 +15,7 @@
 #include "cl_dsp.h"
 #include "cl_g_air.h"
 #include "cl_lte.h"
+#include "cl_n_air.h"
 #include "cl_nr.h"
 #include "cl_sync.h"
 #include "esp_timer.h"
@@ -41,7 +42,7 @@
 
 const cl_band_t CL_BAND[CL_BANDS] = {
     {1800, 1850000, 1880000}, {1900, 1930000, 2000000}, {2100, 2110000, 2200000}, {2600, 2620000, 2690000},
-    {900, 925000, 960000}};
+    {900, 925000, 960000}, {800, 791000, 821000}};
 #define WIDE_BANDS CL_BAND_2G /* the co-processor's */
 
 typedef struct {
@@ -327,7 +328,7 @@ static void clock_seen(const cl_hit_t *h, double hz, float base_ppm)
 
 static int rate_of(const cl_cell_t *c)
 {
-    if (c->gsm) {
+    if (cl_by_lora(c)) {
         return 0;
     }
     return !c->nr && c->nrb > 50 ? 40 : 16;
@@ -868,7 +869,7 @@ static cl_cell_t *cell_for(const cl_hit_t *h)
     const uint32_t khz = (uint32_t)(h->hz / 1000 + 0.5);
     for (int i = 0; i < s_st.count; i++) {
         cl_cell_t *c = &s_st.cells[i];
-        if (!c->gsm && c->nr == h->nr && c->pci == h->pci && c->khz + 700 > khz && c->khz < khz + 700) {
+        if (!cl_by_lora(c) && c->nr == h->nr && c->pci == h->pci && c->khz + 700 > khz && c->khz < khz + 700) {
             return c;
         }
     }
@@ -1030,7 +1031,7 @@ static bool window(int band, uint32_t khz, float *floor_db)
 /* What the last search left. The layout is the struct's own: another size or
  * version is not read. */
 #define FILE_NAME    "cells.bin"
-#define FILE_VERSION 2u
+#define FILE_VERSION 3u
 typedef struct {
     uint32_t version, size;
     int32_t count;
@@ -1071,12 +1072,14 @@ static void load(void)
     memcpy(s_st.cells, s_saved.cells, sizeof s_st.cells);
 }
 
-/* ---- 2G ---- */
+/* ---- the LR2021: 2G ---- */
 
 #define CL_G_FIRST_KHZ 925200
 #define CL_G_CHANNELS  174 /* 900 MHz: 975 to 1023, 0 to 124 */
+#define CL_N_FIRST_KHZ 791100
+#define CL_N_CHANNELS  299 /* 800 MHz, every 100 kHz */
 
-static bool gsm_tune(uint32_t khz)
+static bool lora_tune(uint32_t khz)
 {
     radio_off();
     switch (cl_g_tune(khz)) {
@@ -1089,21 +1092,21 @@ static bool gsm_tune(uint32_t khz)
     }
 }
 /* The chip's dBm on the others' scale, where 15 is just found. */
-static float gsm_scale(float dbm)
+static float lora_scale(float dbm)
 {
     return dbm + 110;
 }
-static void gsm_spec(uint32_t khz, float dbm)
+static void lora_spec(int band, uint32_t khz, float dbm)
 {
-    float *v = s_st.spec[CL_BAND_2G];
-    const int at = (int)(khz - CL_BAND[CL_BAND_2G].lo_khz) / CL_G_KHZ;
-    v[at] = gsm_scale(dbm);
-    if (khz == CL_G_FIRST_KHZ) {
+    float *v = s_st.spec[band];
+    const int at = (int)(khz - CL_BAND[band].lo_khz) / cl_band_step(band);
+    v[at] = lora_scale(dbm);
+    if (at == 1) { /* the band's edge is not a channel */
         v[0] = v[at];
     }
 }
 
-/* THE 2G WORK RUNS ON CORE 0, by the search's second task: the radio's own
+/* ITS WORK RUNS ON CORE 0, by the search's second task: the radio's own
  * reader takes half of core 1, and the two between them left it no idle time. */
 static void elsewhere(void (*fn)(int lane));
 
@@ -1170,7 +1173,7 @@ static bool gsm_channel(uint32_t khz, bool last, bool *cut)
     cl_beacon_t b[CL_G_BEACONS];
     float dbm;
     *cut = true;
-    if (!gsm_tune(khz)) {
+    if (!lora_tune(khz)) {
         return false;
     }
     const int n = cl_g_look(b, &dbm);
@@ -1179,14 +1182,14 @@ static bool gsm_channel(uint32_t khz, bool last, bool *cut)
     }
     const int stream = cl_g_stream();
     hold();
-    gsm_spec(khz, dbm);
+    lora_spec(CL_BAND_2G, khz, dbm);
     release(false);
     for (int i = 0; i < n && !gone(); i++) {
         /* Ten check bits pass by chance now and then: a message, whose forty do
          * not, says it is there. */
         static cl_cell_t probe;
         memset(&probe, 0, sizeof probe);
-        probe = (cl_cell_t){.gsm = true, .khz = khz, .pci = (uint16_t)b[i].bsic, .level = gsm_scale(dbm)};
+        probe = (cl_cell_t){.gsm = true, .khz = khz, .pci = (uint16_t)b[i].bsic, .level = lora_scale(dbm)};
         memset(&s_g, 0, sizeof s_g);
         s_g_cell = &probe;
         unsigned heard = 0;
@@ -1199,6 +1202,7 @@ static bool gsm_channel(uint32_t khz, bool last, bool *cut)
             }
             continue;
         }
+        cl_n_clock(b[i].off / ((float)khz * 1e-3f));
         hold();
         bool there = false; /* from the go before */
         for (int k = 0; k < s_st.count; k++) {
@@ -1236,18 +1240,22 @@ static bool gsm_sweep(int total)
     release(true);
     return true;
 }
-static bool gsm_measure(void)
+/* A band's levels alone. */
+static bool lora_measure(int band)
 {
-    for (int i = 0; i < CL_G_CHANNELS; i++) {
-        const uint32_t khz = CL_G_FIRST_KHZ + CL_G_KHZ * (uint32_t)i;
+    const int every = cl_band_step(band);
+    const uint32_t first = band == CL_BAND_2G ? CL_G_FIRST_KHZ : CL_N_FIRST_KHZ;
+    const int count = band == CL_BAND_2G ? CL_G_CHANNELS : CL_N_CHANNELS;
+    for (int i = 0; i < count; i++) {
+        const uint32_t khz = first + (uint32_t)(every * i);
         float dbm;
-        step(i, CL_G_CHANNELS);
-        if (!gsm_tune(khz)) {
+        step(i, count);
+        if (!lora_tune(khz)) {
             return false;
         }
         if (cl_g_level(&dbm)) {
             hold();
-            gsm_spec(khz, dbm);
+            lora_spec(band, khz, dbm);
             release(true);
         }
         if (gone()) {
@@ -1255,7 +1263,7 @@ static bool gsm_measure(void)
         }
     }
     hold();
-    s_st.spec_ok[CL_BAND_2G] = true;
+    s_st.spec_ok[band] = true;
     release(true);
     return true;
 }
@@ -1266,7 +1274,7 @@ static bool gsm_find(cl_cell_t *c, cl_beacon_t *b)
     for (int t = 0; t < 3 && !gone(); t++) {
         cl_beacon_t all[CL_G_BEACONS];
         float dbm;
-        if (!gsm_tune(c->khz)) {
+        if (!lora_tune(c->khz)) {
             return false;
         }
         const int n = cl_g_look(all, &dbm);
@@ -1274,7 +1282,7 @@ static bool gsm_find(cl_cell_t *c, cl_beacon_t *b)
             if (all[i].bsic == c->pci) {
                 *b = all[i];
                 hold();
-                c->level = gsm_scale(dbm);
+                c->level = lora_scale(dbm);
                 release(true);
                 return true;
             }
@@ -1320,7 +1328,173 @@ static bool gsm_read(cl_cell_t *c, cl_beacon_t *b)
     return true;
 }
 
-static void gsm_watch(cl_cell_t *c, cl_beacon_t *b, bool found)
+/* ---- the LR2021: NB-IoT ---- */
+
+static cl_info_t s_n; /* what is being read has said */
+static cl_iot_t s_iot;
+/* What the messages have said so far, into the cell. */
+static void iot_put(int done, int of)
+{
+    cl_cell_t *c = s_g_cell;
+    hold();
+    c->info = s_n;
+    c->ports = (uint8_t)s_iot.mib.ports;
+    c->place = (uint8_t)s_iot.mib.place;
+    c->level = lora_scale(s_iot.dbm);
+    if (s_st.job == CL_READ) {
+        s_st.step = done;
+        s_st.steps = of;
+    }
+    release(true);
+}
+/* The cells on a carrier, into the list. A synchronisation signal answers by
+ * chance now and then: only one that says whose it is counts. `then` is the
+ * channel after it. *cut as in gsm_channel(). */
+static bool iot_channel(uint32_t khz, uint32_t then, bool *cut)
+{
+    cl_iot_t all[CL_N_CELLS];
+    *cut = true;
+    if (!lora_tune(khz)) {
+        return false;
+    }
+    const int n = cl_n_look(khz, all, then);
+    if (n < 0) {
+        return !gone();
+    }
+    hold();
+    lora_spec(CL_BAND_IOT, khz, cl_g_dbm());
+    release(false);
+    for (int i = 0; i < n && !gone(); i++) {
+        bool there = false; /* from the go before */
+        for (int k = 0; k < s_st.count; k++) {
+            const cl_cell_t *c = &s_st.cells[k];
+            there = there || (c->iot && c->khz == khz && c->pci == all[i].pci);
+        }
+        /* The stream started over: what was found is to be found again. */
+        cl_iot_t now[CL_N_CELLS];
+        int m = 0;
+        if (!there) {
+            m = lora_tune(khz) ? cl_n_look(khz, now, 0) : -1;
+            if (m < 0) {
+                return !gone();
+            }
+        }
+        for (int k = 0; k < m; k++) {
+            if (now[k].pci != all[i].pci) {
+                continue;
+            }
+            static cl_cell_t probe;
+            memset(&probe, 0, sizeof probe);
+            memset(&s_n, 0, sizeof s_n);
+            probe = (cl_cell_t){.iot = true, .khz = khz, .pci = (uint16_t)now[k].pci};
+            s_g_cell = &probe;
+            s_iot = now[k];
+            const cl_n_read_t got = cl_n_read(khz, &s_iot, false, &s_n, iot_put);
+            if (got == CL_N_LOST) {
+                return !gone();
+            }
+            if (got == CL_N_NONE) {
+                break;
+            }
+            hold();
+            if (s_st.count < CL_CELLS_MAX) {
+                s_st.cells[s_st.count++] = probe;
+            }
+            release(true);
+        }
+    }
+    *cut = false;
+    return !gone();
+}
+static bool iot_sweep(int from, int total)
+{
+    enum {
+        GOES = 3
+    };
+    for (int i = 0; i < CL_N_CHANNELS; i++) {
+        const uint32_t khz = CL_N_FIRST_KHZ + CL_N_KHZ * (uint32_t)i;
+        step(from + i, total);
+        bool cut = true;
+        for (int go = 0; go < GOES && cut; go++) {
+            if (!iot_channel(khz, i + 1 < CL_N_CHANNELS ? khz + CL_N_KHZ : 0, &cut)) {
+                return false;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    hold();
+    s_st.spec_ok[CL_BAND_IOT] = true;
+    release(true);
+    return true;
+}
+/* Finds the cell again, into s_iot. */
+static bool iot_find(cl_cell_t *c)
+{
+    for (int t = 0; t < 3 && !gone(); t++) {
+        cl_iot_t all[CL_N_CELLS];
+        if (t) {
+            cl_n_clock_forget();
+        }
+        if (!lora_tune(c->khz)) {
+            return false;
+        }
+        const int n = cl_n_look(c->khz, all, 0);
+        for (int i = 0; i < n; i++) {
+            if (all[i].pci == c->pci) {
+                s_iot = all[i];
+                return true;
+            }
+        }
+    }
+    return false;
+}
+static bool iot_read(cl_cell_t *c)
+{
+    hold();
+    s_st.cell = (int)(c - s_st.cells);
+    s_st.step = 0;
+    s_st.steps = 3;
+    s_st.since_us = esp_timer_get_time();
+    release(true);
+    cl_n_read_t got = CL_N_LOST;
+    for (int go = 0; go < 4 && got == CL_N_LOST && !gone(); go++) {
+        if (!iot_find(c)) {
+            got = CL_N_NONE;
+            break;
+        }
+        memset(&s_n, 0, sizeof s_n);
+        s_g_cell = c;
+        got = cl_n_read(c->khz, &s_iot, true, &s_n, iot_put);
+    }
+    if (!gone() && s_st.err == CL_OK) {
+        hold();
+        c->weak = got != CL_N_WHOLE;
+        c->complete = got == CL_N_WHOLE;
+        release(true);
+    }
+    return got >= CL_N_NAMED;
+}
+
+/* ---- the LR2021's jobs ---- */
+
+static bool lora_read(cl_cell_t *c, cl_beacon_t *b)
+{
+    return c->iot ? iot_read(c) : gsm_read(c, b);
+}
+static bool lora_find(cl_cell_t *c, cl_beacon_t *b)
+{
+    return c->iot ? iot_find(c) : gsm_find(c, b);
+}
+static bool lora_follow(cl_cell_t *c, cl_beacon_t *b, float *dbm)
+{
+    if (!c->iot) {
+        return cl_g_follow(b, dbm);
+    }
+    const bool there = cl_n_follow(&s_iot);
+    *dbm = s_iot.dbm;
+    return there;
+}
+static void lora_watch(cl_cell_t *c, cl_beacon_t *b, bool found)
 {
     int misses = 0;
     float shown = c->level;
@@ -1328,11 +1502,11 @@ static void gsm_watch(cl_cell_t *c, cl_beacon_t *b, bool found)
         float level = CL_LEVEL_NONE;
         float dbm;
         if (!found) {
-            found = gsm_find(c, b);
+            found = lora_find(c, b);
             misses = 0;
         }
-        if (found && cl_g_follow(b, &dbm)) {
-            shown += (gsm_scale(dbm) - shown) * 0.6f;
+        if (found && lora_follow(c, b, &dbm)) {
+            shown += (lora_scale(dbm) - shown) * 0.6f;
             level = shown;
             misses = 0;
         } else if (found) {
@@ -1362,20 +1536,23 @@ static struct {
 static void sweep_lane(int lane)
 {
     (void)lane;
-    gsm_sweep(s_g_job.total);
+    cl_n_clock_forget();
+    if (gsm_sweep(s_g_job.total)) {
+        iot_sweep(CL_G_CHANNELS, s_g_job.total);
+    }
 }
 static void read_lane(int lane)
 {
     (void)lane;
-    s_g_job.found = gsm_read(s_g_job.cell, &s_g_job.beacon);
+    s_g_job.found = lora_read(s_g_job.cell, &s_g_job.beacon);
 }
 static void watch_lane(int lane)
 {
     (void)lane;
-    gsm_watch(s_g_job.cell, &s_g_job.beacon, s_g_job.found);
+    lora_watch(s_g_job.cell, &s_g_job.beacon, s_g_job.found);
 }
 /* One cell's screen: read it if it has not been, or again, and follow it. */
-static void gsm_open(cl_cell_t *c, bool again)
+static void lora_open(cl_cell_t *c, bool again)
 {
     s_g_job.cell = c;
     s_g_job.found = false;
@@ -1481,13 +1658,13 @@ static int count_wide(void)
 {
     int n = 0;
     for (int i = 0; i < s_st.count; i++) {
-        n += !s_st.cells[i].gsm;
+        n += !cl_by_lora(&s_st.cells[i]);
     }
     return n;
 }
 static void name_all(void);
 
-/* `go_on`: a search the Wi-Fi stopped, whose 2G part is done. */
+/* `go_on`: a search the Wi-Fi stopped, whose LR2021's part is done. */
 static void scan(bool go_on)
 {
     int total = 0;
@@ -1495,13 +1672,13 @@ static void scan(bool go_on)
     for (int b = 0; b < WIDE_BANDS && s_st.has_4g; b++) {
         total += WINDOW_STEPS * windows(b);
     }
-    const int first = s_st.has_2g && !go_on ? CL_G_CHANNELS : 0;
+    const int first = s_st.has_2g && !go_on ? CL_G_CHANNELS + CL_N_CHANNELS : 0;
     cl_err_t err_2g = CL_OK;
     total += first;
     hold();
     int kept = 0;
     for (int i = 0; i < s_st.count && go_on; i++) {
-        if (s_st.cells[i].gsm) {
+        if (cl_by_lora(&s_st.cells[i])) {
             s_st.cells[kept++] = s_st.cells[i];
         }
     }
@@ -1569,14 +1746,14 @@ static void scan(bool go_on)
     }
 }
 /* Whose each one is: first those this rate shows whole, then the wide ones. The
- * 2G ones said it as they were found. */
+ * LR2021's said it as they were found. */
 static void name_all(void)
 {
     const int count = count_wide();
     int done = 0;
     for (int i = 0; i < s_st.count; i++) {
         cl_cell_t *c = &s_st.cells[i];
-        if (c->gsm) {
+        if (cl_by_lora(c)) {
             continue;
         }
         step(done++, 2 * count);
@@ -1589,7 +1766,7 @@ static void name_all(void)
     }
     int left = 0;
     for (int i = 0; i < s_st.count; i++) {
-        left += !s_st.cells[i].gsm && !s_st.cells[i].info.sib1;
+        left += !cl_by_lora(&s_st.cells[i]) && !s_st.cells[i].info.sib1;
     }
     done = 0;
     for (int rate = 16; rate <= 40; rate += 24) {
@@ -1617,8 +1794,8 @@ static void name_all(void)
 
 static void measure(int band)
 {
-    if (band == CL_BAND_2G) {
-        if (gsm_measure()) {
+    if (band >= CL_BAND_2G) {
+        if (lora_measure(band)) {
             save();
         }
         return;
@@ -1655,7 +1832,7 @@ static void read_all(void)
     for (int i = 0; i < s_st.count; i++) {
         count += !s_st.cells[i].complete;
     }
-    static const uint8_t RATES[3] = {0, 16, 40}; /* 2G first */
+    static const uint8_t RATES[3] = {0, 16, 40}; /* the LR2021's first */
     for (int r = 0; r < 3; r++) {
         for (int i = 0; i < s_st.count; i++) {
             cl_cell_t *c = &s_st.cells[i];
@@ -1667,13 +1844,13 @@ static void read_all(void)
             s_st.all_done = done++;
             s_st.all_count = count;
             release(true);
-            if (c->gsm) {
+            if (cl_by_lora(c)) {
                 cl_beacon_t b;
-                gsm_read(c, &b);
+                lora_read(c, &b);
             } else {
                 cell_read(c, READ_WHOLE);
             }
-            if (gone() || s_st.err != CL_OK || !(c->gsm || s_air.s)) {
+            if (gone() || s_st.err != CL_OK || !(cl_by_lora(c) || s_air.s)) {
                 return;
             }
         }
@@ -1702,8 +1879,8 @@ static void serve(const request_t *r)
             read_all();
         } else if (r->arg < s_st.count) {
             cl_cell_t *c = &s_st.cells[r->arg];
-            if (c->gsm) {
-                gsm_open(c, r->again);
+            if (cl_by_lora(c)) {
+                lora_open(c, r->again);
                 break;
             }
             bool found = false;
@@ -1900,7 +2077,7 @@ void cl_air_spectrum(int band)
 }
 void cl_air_resume(void)
 {
-    /* A search it stopped had its 2G part behind it: that is another radio's. */
+    /* A search it stopped had the LR2021's part behind it: that is another radio's. */
     ask(s_req.job, s_req.arg, s_req.job == CL_SCAN || s_req.again);
 }
 void cl_air_idle(void)
@@ -1924,6 +2101,9 @@ void cl_air_copy(cl_state_t *out)
 
 int cl_tech(const cl_cell_t *c)
 {
+    if (c->iot) {
+        return CL_IOT;
+    }
     if (c->gsm) {
         return 2;
     }
@@ -1931,6 +2111,9 @@ int cl_tech(const cl_cell_t *c)
 }
 int cl_band_step(int band)
 {
+    if (band == CL_BAND_IOT) {
+        return CL_N_KHZ;
+    }
     return band == CL_BAND_2G ? CL_G_KHZ : CL_SPEC_KHZ;
 }
 
@@ -1939,6 +2122,11 @@ bool cl_cell_span(const cl_cell_t *c, uint32_t *centre_khz, uint32_t *width_khz)
     if (c->gsm) {
         *centre_khz = c->khz;
         *width_khz = CL_G_KHZ;
+        return true;
+    }
+    if (c->iot) {
+        *centre_khz = c->khz;
+        *width_khz = 180;
         return true;
     }
     if (!c->nr) {

@@ -2,7 +2,7 @@
  * The simulator's stand-in for the LR2021 as an I/Q receiver (board_iq.h):
  * made-up bands at the rate the chip hands them over, so what listens to them
  * is the firmware's and the apps' own. FM broadcast (fm_air.h), and 2G beacons
- * at 900 MHz (gsm_air.h).
+ * at 900 MHz (gsm_air.h), and NB-IoT cells at 800 MHz (nb_air.h).
  *
  * With AETHER_SIM_LORA=lr2021 on V1, or as V2 and the AIR. A clear one, one
  * whose name turns, a noisy one, one without RDS and one whose clock is off;
@@ -22,6 +22,7 @@
 #include "board_iq.h"
 #include "fm_air.h"
 #include "gsm_air.h"
+#include "nb_air.h"
 
 #define PAIRS 1000 /* 4 ms */
 
@@ -125,6 +126,51 @@ static void build_towers(void)
     }
 }
 
+/* NB-IoT: one operator beside its 4G carrier with a second cell under the
+ * first, one with a channel of its own that another carrier announces, and one
+ * that bars. */
+typedef struct {
+    uint32_t khz;
+    int raster, place, pci, ports, mnc, tac;
+    uint32_t cell;
+    float amplitude, dbm;
+    bool barred, more; /* more: it announces another carrier */
+} thing_t;
+static const thing_t THINGS[] = {
+    {796100, 7500, 2, 61, 2, 1, 1000, 100 << 8 | 41, 60, -68, false, false},
+    {796100, 7500, 2, 184, 2, 1, 1000, 102 << 8 | 42, 24, -76, false, false},
+    {801000, 0, 3, 302, 1, 7, 7000, 731 << 8 | 41, 50, -74, false, false},
+    {812400, 2500, 2, 303, 2, 7, 7000, 731 << 8 | 42, 45, -79, false, true},
+    {816300, -7500, 2, 77, 2, 3, 3000, 415 << 8 | 43, 40, -83, true, false},
+};
+#define THINGS_N (int)(sizeof THINGS / sizeof THINGS[0])
+static nb_air_cell_t s_things[THINGS_N];
+static void build_things(void)
+{
+    /* Their second and third messages, as srsRAN's encoder packs invented ones:
+     * answered at 837 MHz with three levels of coverage; at 801 MHz, more. */
+    static const char SI[] = "004269ab165960447d41fa1025232a225ab33466331af125420158dfa0205844449f8317a2120e050140107884ad";
+    static const char NEXT[] = "000c0260c352cf1884d0";
+    for (int i = 0; i < THINGS_N; i++) {
+        const thing_t *t = &THINGS[i];
+        nb_air_cell_t *c = &s_things[i];
+        *c = (nb_air_cell_t){.khz = t->khz,
+            .raster = t->raster,
+            .place = t->place,
+            .pci = t->pci,
+            .ports = t->ports,
+            .amplitude = t->amplitude,
+            .dbm = t->dbm,
+            .ahead = 0.00231 * i,
+            .frame = 700 * i + 5,
+            .ppm = 0.2f,
+            .sib1 = 6};
+        nb_air_sib1(c, 214, t->mnc, t->tac, t->cell, t->barred, t->more ? 2 : 1, 1);
+        nb_air_hex(&c->si[0].m, 440, SI);
+        nb_air_hex(&c->si[1].m, 120, NEXT);
+    }
+}
+
 static pthread_t s_thread;
 static bool s_joinable;
 static atomic_bool s_run;
@@ -156,6 +202,7 @@ static void *air(void *arg)
     uint32_t seed = 5;
     static int64_t at_pair; /* the stations go on while nobody listens */
     build_towers();
+    build_things();
     struct timespec due;
     clock_gettime(CLOCK_MONOTONIC, &due);
     while (atomic_load(&s_run)) {
@@ -164,10 +211,14 @@ static void *air(void *arg)
         if (first) {
             hz = want;
             fm_air_tune(&a, hz);
-            atomic_store(&s_dbm, gsm_air_dbm(s_cells, a.n ? TOWERS_N : 0, hz / 1000, -106));
+            atomic_store(&s_dbm, hz < 900000000 ? nb_air_dbm(s_things, a.n ? THINGS_N : 0, hz / 1000, -108)
+                                                : gsm_air_dbm(s_cells, a.n ? TOWERS_N : 0, hz / 1000, -106));
             atomic_store(&s_state, BOARD_IQ_RUNNING);
         }
-        if (hz < 900000000) {
+        if (hz >= 700000000 && hz < 900000000) {
+            memset(iq, 0, sizeof iq);
+            nb_air_read(s_things, a.n ? THINGS_N : 0, hz / 1000, at_pair, 7, &seed, iq, PAIRS);
+        } else if (hz < 900000000) {
             fm_air_read(&a, iq, PAIRS);
         } else {
             gsm_air_read(s_cells, a.n ? TOWERS_N : 0, hz / 1000, at_pair, 12, &seed, iq, PAIRS);
