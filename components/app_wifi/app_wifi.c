@@ -35,6 +35,7 @@
 #include "os_signal.h"
 #include "os_tabs.h"
 #include "scan_metrics.h"
+#include "svc_net.h"
 #include "svc_scan.h"
 #include "vendor_db.h"
 
@@ -265,20 +266,27 @@ static void band_chips(lv_obj_t *parent)
     }
 }
 
+/* Why there is nothing to show. A receiver that is searching, one that is busy
+ * joining and one that is not there leave the same empty list. */
+static void nothing(lv_obj_t *parent)
+{
+    net_join_t join;
+    net_status_t net;
+    svc_net_wifi_join_state(&join);
+    if (join.state >= NET_JOIN_SWITCHING && join.state <= NET_JOIN_GETTING_IP) {
+        os_empty(parent, T(T_JOINING), T(T_JOINING_WHY));
+    } else if (svc_net_wifi_status(&net) && net.connected) {
+        os_empty(parent, T(T_SEARCHING), T(T_SEARCHING_NET));
+    } else if (svc_scan_source() == SCAN_SOURCE_NONE) {
+        os_empty(parent, T(T_NO_RX), T(T_NO_RX_WHY));
+    } else {
+        os_empty(parent, T(T_SEARCHING), T(T_SEARCHING_WHY));
+    }
+}
+
 static void view_list(lv_obj_t *parent)
 {
     const scan_net_table_t *t = svc_scan_networks();
-    /* THE ONE PLACE IN THIS OS WHERE THE HINT IS NOT DECORATION — UI-DESIGN §13.
-     *
-     * An empty list of networks has two completely different causes and they
-     * look identical: the receiver is listening and the air is quiet, or there
-     * is no receiver at all. svc_scan_source() knows which. On a board with no C6 link the honest answer is not
-     * "give it a moment" — waiting will never help. */
-    if (t->n == 0) {
-        bool no_src = svc_scan_source() == SCAN_SOURCE_NONE;
-        os_empty(parent, T(T_EMPTY), no_src ? T(T_EMPTY_NOSRC) : "");
-        return;
-    }
     band_chips(parent);
 
     for (size_t i = 0; i < t->n; i++) {
@@ -903,6 +911,10 @@ static void build_body(void)
     int32_t keep = lv_obj_get_scroll_y(s_body);
     lv_obj_clean(s_body);
     os_tabs_set(s_tabs, (int)s_view);
+    if (svc_scan_networks()->n == 0) {
+        nothing(s_body);
+        return;
+    }
 
     switch (s_view) {
     case VIEW_CHAN:
@@ -934,6 +946,9 @@ static void build_body(void)
 static void refresh(void)
 {
     svc_scan_poll(lv_tick_get());
+    /* On a network the receiver no longer listens by itself: each survey has
+     * to be asked for (svc_net.h), and somebody is looking at this list. */
+    svc_net_wifi_scan();
 
     /* THE LIST STOPS BEING REWRITTEN WHILE A FINGER IS ON IT.
      *
@@ -1050,6 +1065,8 @@ static void on_create(lv_obj_t *root)
      * moment. */
     os_power_wake_lock();
     s_root = root;
+    s_view = VIEW_LIST;
+    s_pick = SCAN_BAND_UNKNOWN;
     /* Zeroed so the first refresh sorts: opening on arrival order, with the
      * strongest network somewhere in the middle, is what the throttle would
      * otherwise buy for its first five seconds. */

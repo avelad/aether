@@ -1543,6 +1543,7 @@ static void on_create(lv_obj_t *parent)
 {
     root = parent;
     page = next_page = P_MANDOS;
+    filter[0] = 0;
     dirty = true;
     was_wide = sg_wide();
     model = heap_caps_calloc(1, sizeof(*model), MALLOC_CAP_SPIRAM);

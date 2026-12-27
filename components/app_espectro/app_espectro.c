@@ -259,6 +259,7 @@ static void settings_load(void)
     }
     /* The view is not a setting: every opening starts on the bars. */
     s_view = VIEW_BARS;
+    s_paused = false;
     s_window = window;
     board_nrf_set_window(window);
     board_nrf_set_cadence((board_nrf_cadence_t)cadence);

@@ -15,6 +15,7 @@
  */
 #include "app_meshtastic.h"
 #include "os_chips.h"
+#include "os_sort.h"
 #include "os_palette.h"
 #include "os_swipe.h"
 
@@ -8066,6 +8067,7 @@ static void sort_picked(int group, int index, void *user_data)
     (void)group;
     (void)user_data;
     s_sort = (node_sort_t)index;
+    os_sort_save("meshtastic", index);
     nodes_again();
 }
 
@@ -8648,6 +8650,10 @@ static void on_create(lv_obj_t *root)
     s_map_origin = false;
     s_wp_map_origin = false;
     s_sec = SEC_CHATS;
+    s_fav_only = false;
+    s_pin_filter = 0;
+    s_search[0] = '\0';
+    s_sort = (node_sort_t)os_sort_load("meshtastic", SORT_COUNT);
     mesh_config_load(&s_cfg);
     mesh_config_ensure_identity(&s_cfg);
     svc_mesh_waypoints_load();

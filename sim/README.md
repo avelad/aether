@@ -260,6 +260,11 @@ cd sim
 SDL_VIDEODRIVER=dummy ./build/aether_sim --test-calculator
 ```
 
+`--test-reopen` checks what an app remembers when it is opened again
+(`docs/COMPONENTS.md` §3): the order stays, the section and the filter do not;
+and that the Wi-Fi app says why its list is empty and asks for surveys only
+while it is open.
+
 `--test-espectro` checks the CC1101 extended panorama against the
 Momentum/Unleashed band limits: all 532 samples, exact endpoints, excluded
 gaps, single-carrier peaks in every added interval, column taps, waterfall

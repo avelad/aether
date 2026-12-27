@@ -1297,6 +1297,7 @@ static void on_create(lv_obj_t *root)
     /* Watched: the screen stays on while it is open. */
     os_power_wake_lock();
     s_root = root;
+    s_tab_on = TAB_LIST;
     if (svc_gnss_enabled()) {
         svc_gnss_acquire();
         s_gnss_held = true;

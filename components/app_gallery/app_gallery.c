@@ -20,6 +20,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "os_chips.h"
+#include "os_sort.h"
 #include "os_codeinfo.h"
 #include "os_core.h"
 #include "os_dirwalk.h"
@@ -785,6 +786,7 @@ static void sort_picked(int group, int index, void *user_data)
     (void)group;
     (void)user_data;
     s_newest = index != 0;
+    os_sort_save("gallery", index);
     if (s_directory) {
         qsort(s_directory->entries, (size_t)s_directory->count, sizeof(entry_t), compare_entries);
     }
@@ -1368,6 +1370,7 @@ static void on_create(lv_obj_t *root)
 {
     s_root = root;
     s_scroll = 0;
+    s_newest = os_sort_load("gallery", 2) != 0;
     if (!start_workers()) {
         os_empty(root, T(G_READFAIL), NULL);
         return;

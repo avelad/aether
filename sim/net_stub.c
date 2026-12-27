@@ -196,8 +196,14 @@ void net_hosted_install(void)
 
 /* Nothing to survey up here: the network list comes from the Mac's own radio
  * through the scan bridge, and it never stops the way the board's does. */
+static int s_surveys;
 void net_hosted_scan(void)
 {
+    s_surveys++;
+}
+int sim_net_surveys(void)
+{
+    return s_surveys;
 }
 
 /* ==========================================================================

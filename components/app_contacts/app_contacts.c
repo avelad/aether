@@ -1802,6 +1802,7 @@ static void on_create(lv_obj_t *root)
 {
     s_root = root;
     s_open = -1;
+    s_query[0] = '\0';
     column_root(root);
     lv_obj_set_scrollable(root, false);
 

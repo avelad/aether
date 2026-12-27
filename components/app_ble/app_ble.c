@@ -11,6 +11,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_chips.h"
+#include "os_sort.h"
 #include "os_core.h"
 #include "os_palette.h"
 #include "os_power.h"
@@ -237,6 +238,7 @@ static void sort_cb(int group, int index, void *user_data)
     LV_UNUSED(group);
     LV_UNUSED(user_data);
     s_sort = (scan_sort_t)index;
+    os_sort_save("ble", index);
     os_haptic_tick();
     os_chip_sort_set(s_sort_btn, s_sort == SCAN_SORT_SIGNAL ? NULL : sort_name(s_sort));
     svc_scan_sort_devices(s_sort);
@@ -1153,6 +1155,8 @@ static void on_create(lv_obj_t *root)
      * moment. */
     os_power_wake_lock();
     s_root = root;
+    s_filter = (scan_filter_t){0};
+    s_sort = (scan_sort_t)os_sort_load("ble", 3);
     s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     build_face(root);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);

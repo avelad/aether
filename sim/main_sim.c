@@ -96,6 +96,7 @@ bool os_ui_sim_screenshot(const char *path);
 #include "svc_alarms.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
+#include "os_sort.h"
 #include "svc_netscan.h"
 #include "svc_tiles.h"
 #include "svc_calendar.h"
@@ -1877,6 +1878,7 @@ static void type_keys(const char *keys)
 #include "net_tests.inc"
 #include "setup_tests.inc"
 #include "espectro_tests.inc"
+#include "reopen_tests.inc"
 
 /* Swap a calibration into NVS just long enough for os_magcal_init() to load
  * it, then restore whatever was there. Frame 4, identity: the simulated field
@@ -1923,7 +1925,8 @@ int main(int argc, char **argv)
     int click_n = 0;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
-    bool calculator_test = false, subghz_test = false, espectro_test = false, infrared_test = false;
+    bool calculator_test = false, subghz_test = false, espectro_test = false, reopen_test = false,
+         infrared_test = false;
     bool appload_test = false;
     bool remoteid_test = false, traffic_test = false, net_test = false;
     bool lock_test = false;
@@ -2005,6 +2008,9 @@ int main(int argc, char **argv)
         }
         if (!strcmp(argv[i], "--test-espectro")) {
             espectro_test = true;
+        }
+        if (!strcmp(argv[i], "--test-reopen")) {
+            reopen_test = true;
         }
         if (!strcmp(argv[i], "--test-calculator")) {
             calculator_test = true;
@@ -2358,6 +2364,9 @@ int main(int argc, char **argv)
     }
     if (espectro_test) {
         return run_espectro_test();
+    }
+    if (reopen_test) {
+        return run_reopen_test();
     }
     if (calculator_test) {
         return run_calculator_test();

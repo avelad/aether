@@ -1,8 +1,8 @@
 idf_component_register(
-    SRCS "os_chips.c"
+    SRCS "os_chips.c" "os_sort.c"
     INCLUDE_DIRS "include"
     REQUIRES lvgl__lvgl
-    PRIV_REQUIRES assets os_i18n os_metrics os_modal os_palette
+    PRIV_REQUIRES nvs_flash assets os_i18n os_metrics os_modal os_palette
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

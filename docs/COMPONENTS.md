@@ -77,6 +77,23 @@ os_tabs_set(tabs, 1);             /* when the screen is not rebuilt */
 Sideways, where height is short, the tabs share a row with the chips: put both
 in an `os_chips()` row and give the tabs `lv_obj_set_flex_grow(tabs, 1)`.
 
+### What an app remembers
+
+An app opens the same way every time: on its first section, with the whole list.
+
+| Remembered | Not remembered |
+|---|---|
+| The order of a list | The section in view |
+| Settings: a radio's band or channel, units, thresholds | The filter, the search and a band that hides rows |
+| What the person made: favourites, names, keys | Pause, the place in a scrolled list, an open sheet |
+
+A filter left on from another day hides things, and the list looks broken. The
+order hides nothing. Set the second column in `on_create()`: a built-in app's
+`static` outlives its screen, so leaving it alone is remembering it.
+
+An app opened to show one thing (from a notification, from Maps, back from a
+viewer) goes to that thing instead.
+
 ## 4. Choices: `os_chip`
 
 A pill, for a secondary choice whose answers are worth seeing at once: a band, a
@@ -114,6 +131,14 @@ static void sort_cb(lv_event_t *e)
 }
 ```
 
+A built-in app keeps the order with `os_sort.h`; a card app, in its own settings
+file.
+
+```c
+s_by = os_sort_load("files", 3);  /* in on_create(); 0 is the usual order */
+os_sort_save("files", index);     /* in sorted() */
+```
+
 One question with one answer closes the sheet on the tap. Several questions, or
 answers that add up (`.several`), keep it open until *Close*. A list the filter
 emptied offers the way out:
@@ -133,7 +158,20 @@ os_empty(list, T(T_NO_NOTES), NULL);     /* needs no explaining */
 
 The title says what is missing; the hint **why, and what to do**. A radio that
 has heard nothing looks like a radio that is off, so a screen that listens
-always has the hint. It goes inside the list, not beside it.
+always always has the hint. It goes inside the list, not beside it.
+
+The same empty list has several causes. Ask for each, in this order, and say the
+one that holds:
+
+| Cause | Title | Hint |
+|---|---|---|
+| What it needs is off or missing | *No receiver*, *Bluetooth is off* | what to do, with its button when a tap solves it |
+| Something else has it for now | *Joining a network* | when it comes back |
+| It is working | *Searching for networks* | how long the first one takes |
+| There is nothing | *No notes yet* | how to make one, or none |
+
+`nothing()` in `app_wifi.c` does this. Never say *nothing here* about something
+that was not looked for.
 
 ## 7. Over the screen: `os_modal`
 

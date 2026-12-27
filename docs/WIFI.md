@@ -233,3 +233,12 @@ literal text. After *Join* the ordinary join screen takes over (§3.2, §3.3).
 `os_core` drives `svc_scan_poll()`, not the apps: the scanner is a service, and
 the Settings Wi-Fi screen (which is not an app) sees the same network table the
 Wi-Fi app does.
+
+**On a network, a survey has to be asked for.** The co-processor's one radio
+stops listening to every channel when it joins, so the table would empty in a
+minute (`SVC_SCAN_NET_TTL_MS`). The two screens that list networks, Settings and
+the Wi-Fi app, call `svc_net_wifi_scan()` on every tick while they are open, and
+`net_hosted.c` runs a survey at most once every 8 s. It is an active scan that
+steps off the working channel, so nothing else asks for one: Espectro would see
+its probes in the band it measures. `sta.c` reports each network's width and PHY
+from the driver's record, as the sniffer does from the beacon.

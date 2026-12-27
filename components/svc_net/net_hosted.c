@@ -81,6 +81,7 @@ static volatile bool s_pause_req, s_paused;
 /* Set by whoever wants a survey, acted on by the worker: requests go out on the
  * one task that owns the link, like everything else here. */
 static volatile bool s_scan_req;
+#define SURVEY_EVERY_US (8 * 1000000LL)
 static volatile hosted_state_t s_state;
 
 static bool s_link_up;       /* the far side says it is associated */
@@ -717,7 +718,12 @@ static const net_wifi_ops_t HOSTED_OPS = {
 
 void net_hosted_scan(void)
 {
-    if (s_task != NULL) {
+    /* A scan steps off the working channel, so the pace is kept here and the
+     * screens just ask on every tick. */
+    static int64_t next;
+    const int64_t now = esp_timer_get_time();
+    if (s_task != NULL && s_link_up && now >= next) {
+        next = now + SURVEY_EVERY_US;
         s_scan_req = true;
     }
 }

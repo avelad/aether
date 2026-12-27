@@ -17,6 +17,7 @@
 #include "image_decode.h"
 #include "lvgl.h"
 #include "os_chips.h"
+#include "os_sort.h"
 #include "os_core.h"
 #include "os_dirwalk.h"
 #include "os_empty.h"
@@ -1080,6 +1081,7 @@ static void sort_picked(int group, int index, void *user_data)
     (void)group;
     (void)user_data;
     s_sort = (sort_t)index;
+    os_sort_save("files", index);
     if (s_count > 1) {
         qsort(s_entries, (size_t)s_count, sizeof *s_entries, compare_entries);
     }
@@ -1472,6 +1474,7 @@ static void on_create(lv_obj_t *root)
     s_busy = s_selecting = false;
     s_read_error = 0;
     s_selected = 0;
+    s_sort = (sort_t)os_sort_load("files", 3);
     if (!s_restore) {
         strlcpy(s_path, OS_SD_ROOT, sizeof s_path);
         s_query[0] = s_focus[0] = 0;
