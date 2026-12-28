@@ -24,12 +24,14 @@ typedef struct {
     bool gsm;          /* 2G */
     bool iot;          /* NB-IoT; none of the three: 4G */
     bool weak;         /* the last try to read it fell short of signal */
+    bool old;          /* from a search before the last, which did not look for its kind */
     bool unread;       /* 5G: a set-up this reader does not take */
     uint16_t pci;      /* 2G: its BSIC */
     uint32_t khz;      /* 2G: its beacon's; 4G, NB-IoT: its centre; 5G: its synchronisation block's */
     uint8_t nrb;       /* 4G: its width, resource blocks; 0 until its MIB is read */
     uint8_t ports, ng;
     uint8_t place;     /* NB-IoT: cl_nb_place_t */
+    int64_t seen;      /* when it was last received, or 0 with the clock not set */
     float level;       /* dB, relative: the receiver's gain is fixed, not calibrated */
     /* 5G, from its MIB */
     uint8_t kssb, coreset, search, dmrs, ssb, half;
@@ -102,11 +104,18 @@ typedef struct {
     float spec[CL_BANDS][CL_SPEC_MAX]; /* dB, from lo_khz up */
 } cl_state_t;
 
+/* What a search looks for. */
+#define CL_WANT_2G   1u
+#define CL_WANT_IOT  2u
+#define CL_WANT_WIDE 4u /* 4G and 5G: the same bands, in one pass */
+
 /* Loads the last search and starts the task. */
 bool cl_air_start(void);
 void cl_air_stop(void);
 
-void cl_air_scan(void);
+/* What of `want` this board receives, or all it does when it is none. The cells
+ * of the other kinds stay in the list, as old. */
+void cl_air_scan(unsigned want);
 /* What the Wi-Fi did not let end (CL_WIFI_ON), once it is off. */
 void cl_air_resume(void);
 /* Reads a cell if it has not been, or again, then follows its signal. */

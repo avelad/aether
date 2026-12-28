@@ -34,6 +34,11 @@ void cl_n_clock_forget(void)
 {
     s_clock = NOT_KNOWN;
 }
+bool cl_n_clock_known(float *ppm)
+{
+    *ppm = s_ppm;
+    return s_clock != NOT_KNOWN;
+}
 
 int cl_n_look(uint32_t khz, cl_iot_t *out, uint32_t then)
 {

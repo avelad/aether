@@ -24,6 +24,7 @@
 #include "freertos/task.h"
 #include "os_appdata.h"
 #include "os_rf.h"
+#include "os_time.h"
 
 #define GAIN     60         /* the receiver's gain index: fixed, so levels compare */
 #define MS       16000u     /* ticks */
@@ -805,6 +806,12 @@ static bool cell_read(cl_cell_t *c, read_t what)
 }
 
 /* Held. */
+/* It has just been received. With the state held. */
+static void renew(cl_cell_t *c)
+{
+    c->old = false;
+    c->seen = os_time_is_set() ? os_time_now() : 0;
+}
 static void history_add(float level)
 {
     if (s_st.history_count == CL_HISTORY) {
@@ -853,6 +860,7 @@ static void cell_watch(cl_cell_t *c, bool found)
         hold();
         if (level > CL_LEVEL_NONE) {
             c->level = level;
+            renew(c);
         }
         history_add(level);
         release(true);
@@ -957,6 +965,21 @@ static bool window_quiet(int bursts, float *floor_db)
     return hi < *floor_db + 3;
 }
 
+/* A place in the list for one more, or in a full one an old one's; NULL: none.
+ * With the state held. */
+static cl_cell_t *place(void)
+{
+    if (s_st.count < CL_CELLS_MAX) {
+        return &s_st.cells[s_st.count++];
+    }
+    for (int i = 0; i < s_st.count; i++) {
+        if (s_st.cells[i].old) {
+            return &s_st.cells[i];
+        }
+    }
+    return NULL;
+}
+
 /* The window's cells that are sure, or were found again, into the list. */
 static void found_put(void)
 {
@@ -967,14 +990,17 @@ static void found_put(void)
             continue;
         }
         cl_cell_t *c = cell_for(&f->h);
-        if (!c && s_st.count < CL_CELLS_MAX) {
-            c = &s_st.cells[s_st.count++];
-            memset(c, 0, sizeof *c);
-            c->nr = f->h.nr;
-            c->pci = (uint16_t)f->h.pci;
-            c->khz = (uint32_t)(f->h.hz / 1000 + 0.5);
+        if (!c) {
+            c = place();
+            if (c) {
+                memset(c, 0, sizeof *c);
+                c->nr = f->h.nr;
+                c->pci = (uint16_t)f->h.pci;
+                c->khz = (uint32_t)(f->h.hz / 1000 + 0.5);
+            }
         }
         if (c) {
+            renew(c);
             c->level = f->h.level;
         }
     }
@@ -1036,11 +1062,14 @@ typedef struct {
     uint32_t version, size;
     int32_t count;
     float ppm;
-    bool ppm_known, spec_ok[CL_BANDS];
+    float lora_ppm; /* the LR2021's clock, by NB-IoT's cells or 2G's */
+    bool ppm_known, lora_known, spec_ok[CL_BANDS];
     float spec[CL_BANDS][CL_SPEC_MAX];
     cl_cell_t cells[CL_CELLS_MAX];
 } saved_t;
 static saved_t s_saved;
+static float s_lora_ppm;
+static bool s_lora_known;
 
 static void save(void)
 {
@@ -1050,6 +1079,8 @@ static void save(void)
     s_saved.count = s_st.count;
     s_saved.ppm = s_ppm;
     s_saved.ppm_known = s_ppm_known;
+    s_saved.lora_ppm = s_lora_ppm;
+    s_saved.lora_known = s_lora_known;
     memcpy(s_saved.spec_ok, s_st.spec_ok, sizeof s_saved.spec_ok);
     memcpy(s_saved.spec, s_st.spec, sizeof s_saved.spec);
     memcpy(s_saved.cells, s_st.cells, sizeof s_saved.cells);
@@ -1065,6 +1096,8 @@ static void load(void)
     if (s_saved.ppm_known) {
         ppm_add(clipf(s_saved.ppm, 40)); /* one voice among the new ones */
     }
+    s_lora_ppm = s_saved.lora_ppm;
+    s_lora_known = s_saved.lora_known;
     s_st.scanned = true;
     s_st.count = s_saved.count;
     memcpy(s_st.spec_ok, s_saved.spec_ok, sizeof s_st.spec_ok);
@@ -1208,8 +1241,10 @@ static bool gsm_channel(uint32_t khz, bool last, bool *cut)
         for (int k = 0; k < s_st.count; k++) {
             there = there || (s_st.cells[k].gsm && s_st.cells[k].khz == khz && s_st.cells[k].pci == probe.pci);
         }
-        if (!there && s_st.count < CL_CELLS_MAX) {
-            s_st.cells[s_st.count++] = probe;
+        cl_cell_t *to = there ? NULL : place();
+        if (to) {
+            renew(&probe);
+            *to = probe;
         }
         release(true);
         if (broke) {
@@ -1397,8 +1432,10 @@ static bool iot_channel(uint32_t khz, uint32_t then, bool *cut)
                 break;
             }
             hold();
-            if (s_st.count < CL_CELLS_MAX) {
-                s_st.cells[s_st.count++] = probe;
+            cl_cell_t *to = place();
+            if (to) {
+                renew(&probe);
+                *to = probe;
             }
             release(true);
         }
@@ -1519,6 +1556,7 @@ static void lora_watch(cl_cell_t *c, cl_beacon_t *b, bool found)
         hold();
         if (level > CL_LEVEL_NONE) {
             c->level = level;
+            renew(c);
         }
         history_add(level);
         release(true);
@@ -1529,16 +1567,44 @@ static void lora_watch(cl_cell_t *c, cl_beacon_t *b, bool found)
 }
 static struct {
     int total; /* the sweep's */
+    unsigned want;
     cl_cell_t *cell;
     cl_beacon_t beacon;
     bool found;
 } s_g_job;
+static int count_iot(void)
+{
+    int n = 0;
+    for (int i = 0; i < s_st.count; i++) {
+        n += s_st.cells[i].iot;
+    }
+    return n;
+}
 static void sweep_lane(int lane)
 {
     (void)lane;
+    const bool gsm = s_g_job.want & CL_WANT_2G;
+    float ppm;
     cl_n_clock_forget();
-    if (gsm_sweep(s_g_job.total)) {
-        iot_sweep(CL_G_CHANNELS, s_g_job.total);
+    if ((gsm && !gsm_sweep(s_g_job.total)) || !(s_g_job.want & CL_WANT_IOT)) {
+        return;
+    }
+    /* Without a beacon to say it, the clock is the last search's. It may be
+     * another board's, on a card that moved: finding nothing with it, once more
+     * without. */
+    const bool kept = !cl_n_clock_known(&ppm) && s_lora_known;
+    if (kept) {
+        cl_n_clock(s_lora_ppm);
+    }
+    const int from = gsm ? CL_G_CHANNELS : 0;
+    bool done = iot_sweep(from, s_g_job.total);
+    if (done && kept && !count_iot()) {
+        cl_n_clock_forget();
+        done = iot_sweep(from, s_g_job.total);
+    }
+    if (done && count_iot() && cl_n_clock_known(&ppm)) {
+        s_lora_ppm = ppm;
+        s_lora_known = true;
     }
 }
 static void read_lane(int lane)
@@ -1630,7 +1696,7 @@ static bool clock_find(void)
     return true;
 }
 
-#define WINDOW_STEPS 25 /* a window takes as long as so many 2G channels */
+#define WINDOW_STEPS 10 /* a window takes as long as so many of the LR2021's channels */
 /* Every window of the co-processor's bands once. False when the app or the radio went. */
 static bool sweep(int from, int total, float *floor_db)
 {
@@ -1663,23 +1729,35 @@ static int count_wide(void)
     return n;
 }
 static void name_all(void);
+static unsigned want_of(const cl_cell_t *c)
+{
+    if (c->iot) {
+        return CL_WANT_IOT;
+    }
+    return c->gsm ? CL_WANT_2G : CL_WANT_WIDE;
+}
 
 /* `go_on`: a search the Wi-Fi stopped, whose LR2021's part is done. */
-static void scan(bool go_on)
+static void scan(unsigned want, bool go_on)
 {
+    const bool wide = want & CL_WANT_WIDE;
+    const unsigned lora = go_on ? 0 : want & (CL_WANT_2G | CL_WANT_IOT);
     int total = 0;
     float floor_db = 99;
-    for (int b = 0; b < WIDE_BANDS && s_st.has_4g; b++) {
+    for (int b = 0; b < WIDE_BANDS && wide; b++) {
         total += WINDOW_STEPS * windows(b);
     }
-    const int first = s_st.has_2g && !go_on ? CL_G_CHANNELS + CL_N_CHANNELS : 0;
+    const int first =
+        (lora & CL_WANT_2G ? CL_G_CHANNELS : 0) + (lora & CL_WANT_IOT ? CL_N_CHANNELS : 0);
     cl_err_t err_2g = CL_OK;
     total += first;
     hold();
     int kept = 0;
-    for (int i = 0; i < s_st.count && go_on; i++) {
-        if (cl_by_lora(&s_st.cells[i])) {
-            s_st.cells[kept++] = s_st.cells[i];
+    for (int i = 0; i < s_st.count; i++) {
+        const cl_cell_t *c = &s_st.cells[i];
+        if (!(want & want_of(c)) || (go_on && cl_by_lora(c))) {
+            s_st.cells[kept] = *c;
+            s_st.cells[kept++].old |= !(want & want_of(c));
         }
     }
     s_st.count = kept;
@@ -1689,12 +1767,13 @@ static void scan(bool go_on)
     release(true);
     if (first) {
         s_g_job.total = total;
+        s_g_job.want = lora;
         elsewhere(sweep_lane);
         if (gone()) {
             return;
         }
         hold();
-        if (s_st.has_4g) { /* the other radio works without this one */
+        if (wide) { /* the other radio works without this one */
             err_2g = s_st.err;
             s_st.err = CL_OK;
         }
@@ -1704,10 +1783,10 @@ static void scan(bool go_on)
             save();
         }
     }
-    if (!s_st.has_4g) {
+    if (!wide) {
         hold();
         s_st.scanned = true;
-        if (!s_st.has_2g) {
+        if (!want) {
             s_st.err = CL_NO_RADIO;
         }
         release(true);
@@ -1853,6 +1932,11 @@ static void read_all(void)
             if (gone() || s_st.err != CL_OK || !(cl_by_lora(c) || s_air.s)) {
                 return;
             }
+            if (!c->weak) {
+                hold();
+                renew(c);
+                release(false);
+            }
         }
     }
     save();
@@ -1872,7 +1956,7 @@ static void serve(const request_t *r)
     release(true);
     switch (r->job) {
     case CL_SCAN:
-        scan(r->again);
+        scan((unsigned)r->arg, r->again);
         break;
     case CL_READ:
         if (r->arg < 0) {
@@ -2059,9 +2143,10 @@ static void ask(cl_job_t job, int arg, bool again)
     s_seq++;
     release(true);
 }
-void cl_air_scan(void)
+void cl_air_scan(unsigned want)
 {
-    ask(CL_SCAN, 0, false);
+    const unsigned all = (s_st.has_2g ? CL_WANT_2G | CL_WANT_IOT : 0) | (s_st.has_4g ? CL_WANT_WIDE : 0);
+    ask(CL_SCAN, (int)(want & all ? want & all : all), false);
 }
 void cl_air_open(int cell, bool again)
 {

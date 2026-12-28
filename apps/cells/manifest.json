@@ -11,12 +11,12 @@
     "pt": "Células"
   },
   "description": {
-    "en": "The 2G, 4G, 5G and NB-IoT cells around you: whose they are, how wide, how strong and which neighbours they announce.",
-    "es": "Las celdas 2G, 4G, 5G y NB-IoT que te rodean: de quién son, su ancho, su señal y qué vecinas anuncian.",
-    "fr": "Les cellules 2G, 4G, 5G et NB-IoT autour de vous : leur opérateur, leur largeur, leur signal et les voisines qu'elles annoncent.",
-    "de": "Die 2G-, 4G-, 5G- und NB-IoT-Zellen um Sie herum: Betreiber, Breite, Signal und die Nachbarn, die sie ankündigen.",
-    "it": "Le celle 2G, 4G, 5G e NB-IoT intorno a te: di chi sono, quanto sono larghe, il segnale e le vicine che annunciano.",
-    "pt": "As células 2G, 4G, 5G e NB-IoT à sua volta: de quem são, a largura, o sinal e as vizinhas que anunciam."
+    "en": "The 2G, 4G, 5G and IoT (NB-IoT) cells around you: choose what to look for and see whose they are, their width, their signal and the neighbours they announce.",
+    "es": "Las celdas 2G, 4G, 5G e IoT (NB-IoT) que te rodean: elige qué buscar y mira de quién son, su ancho, su señal y qué vecinas anuncian.",
+    "fr": "Les cellules 2G, 4G, 5G et IoT (NB-IoT) autour de vous : choisissez quoi chercher et voyez opérateur, largeur, signal et voisines annoncées.",
+    "de": "Die 2G-, 4G-, 5G- und IoT-Zellen (NB-IoT) um Sie herum: Wählen Sie, was gesucht wird, und sehen Sie Betreiber, Breite, Signal und angekündigte Nachbarn.",
+    "it": "Le celle 2G, 4G, 5G e IoT (NB-IoT) intorno a te: scegli che cosa cercare e vedi di chi sono, la larghezza, il segnale e le vicine che annunciano.",
+    "pt": "As células 2G, 4G, 5G e IoT (NB-IoT) à sua volta: escolha o que procurar e veja de quem são, a largura, o sinal e as vizinhas que anunciam."
   },
   "color": "#9a8cff",
   "category": "radio",

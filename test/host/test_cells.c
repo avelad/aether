@@ -502,7 +502,7 @@ static void test_scan(void)
     lte_cell(83, 2132.5, 25, 1, 1.5f, 3, 1);
     lte_cell(400, 1865.0, 25, 4, 1.5f, 1, 3);
     nr_cell(437, 2151.65, 1.2f);
-    scan(false);
+    scan(CL_WANT_WIDE, false);
     assert(s_st.err == CL_OK && s_st.scanned && s_st.count == 4 && s_halves);
     assert(fabsf(s_ppm + 1.9f) < 0.4f);
     check_lte(get(false, 277), 50, 2, 1);
@@ -516,6 +516,45 @@ static void test_scan(void)
     cl_air_start();
     assert(s_st.scanned && s_st.count == count && fabsf(s_ppm + 1.9f) < 0.4f);
 }
+/* What a search does not look for stays, as old; what it does is found anew. */
+static void test_kept(void)
+{
+    lte_cell(277, 2115.0, 50, 2, 1.2f, 1, 1);
+    s_st.count = 3;
+    s_st.cells[0] = (cl_cell_t){.gsm = true, .khz = 935000, .pci = 9, .seen = 5};
+    s_st.cells[1] = (cl_cell_t){.pci = 11, .khz = 1865000};
+    s_st.cells[2] = (cl_cell_t){.iot = true, .khz = 801000, .pci = 12, .seen = 6};
+    scan(CL_WANT_WIDE, false);
+    assert(s_st.err == CL_OK && s_st.scanned && s_st.count == 3);
+    assert(s_st.cells[0].gsm && s_st.cells[0].old && s_st.cells[0].seen == 5);
+    assert(s_st.cells[1].iot && s_st.cells[1].old && s_st.cells[1].seen == 6);
+    assert(s_st.cells[2].khz == 2115000 && !s_st.cells[2].old && s_st.cells[2].seen == os_time_now());
+    /* A full list gives an old one's place, and no other's. */
+    s_st.count = CL_CELLS_MAX;
+    assert(place() == &s_st.cells[0]);
+    s_st.cells[0].old = s_st.cells[1].old = false;
+    assert(!place());
+}
+/* Only what the board receives is looked for, and all of it when that is none. */
+static void test_want(void)
+{
+    static const struct {
+        bool lora, wide;
+        unsigned want, asked;
+    } CASE[] = {{true, true, CL_WANT_IOT, CL_WANT_IOT}, {true, true, 7, 7}, {true, true, 0, 7},
+        {true, false, 7, CL_WANT_2G | CL_WANT_IOT}, {true, false, CL_WANT_WIDE, CL_WANT_2G | CL_WANT_IOT},
+        {false, true, CL_WANT_2G, CL_WANT_WIDE}};
+    s_running = true;
+    for (unsigned i = 0; i < sizeof CASE / sizeof *CASE; i++) {
+        s_st.has_2g = CASE[i].lora;
+        s_st.has_4g = CASE[i].wide;
+        cl_air_scan(CASE[i].want);
+        assert(s_req.job == CL_SCAN && (unsigned)s_req.arg == CASE[i].asked && !s_req.again);
+        cl_air_resume(); /* the same, from where the Wi-Fi stopped it */
+        assert(s_req.job == CL_SCAN && (unsigned)s_req.arg == CASE[i].asked && s_req.again);
+    }
+    s_running = false;
+}
 /* A crystal further off than the search reaches: found first, and quickly.
  * Kept from another board, `kept`, it is found again. */
 static void test_drift(double fast, float kept)
@@ -525,7 +564,7 @@ static void test_drift(double fast, float kept)
     s_ppm_known = kept != 0;
     lte_cell(277, 2115.0, 50, 2, 1.2f, 1, 1);
     lte_cell(400, 1865.0, 25, 4, 1.5f, 1, 3);
-    scan(false);
+    scan(CL_WANT_WIDE, false);
     assert(s_st.err == CL_OK && s_st.scanned && s_st.count == 2);
     assert(fabs(s_ppm + fast * 1e6) < 0.6);
     check_lte(get(false, 277), 50, 2, 1);
@@ -651,6 +690,8 @@ int main(int argc, char **argv)
     SECTION("lte100", test_lte(100, 4))
     SECTION("nr", test_nr())
     SECTION("scan", test_scan())
+    SECTION("kept", test_kept())
+    SECTION("want", test_want())
     SECTION("slow", test_drift(-9e-6, 0))
     SECTION("fast", test_drift(9e-6, 0))
     SECTION("moved", test_drift(4e-6, 5))

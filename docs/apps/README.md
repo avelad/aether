@@ -1047,6 +1047,8 @@ meters and trackers, and the 4G and 5G ones between 1850 and 2700 MHz, as an
 external app, from what each one broadcasts. It only listens.
 
 **What it does**
+- Searches the kinds of cell you choose, among those the board receives, and
+  keeps the others with the time they were found.
 - Lists the cells by operator with their frequency, width, who shares them and
   their signal.
 - Reads a cell on opening it: band, networks, tracking area, cell number,

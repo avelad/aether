@@ -20,12 +20,26 @@ one, where its carrier is against the operator's 4G), who shares it (*with DIGI*
 or offers 5G, and its signal. The filter shows one technology, and says how many
 cells of each there are. 3G cannot be received, nor 2G on a board without the
 LR2021 (§2): their filters list the ones that 4G cells announce as neighbours,
-and by whom. *Search* looks for cells and names each one it finds:
+and by whom. *Search* looks for what is chosen (below) and names each cell it finds:
 until there is a first cell its progress is in the middle of the screen, and
 then in the line above the list;
 *Read all* reads each one whole; *Spectrum* opens the bands. The last search is
 kept on the card and is there when the app opens again; the app never starts
 one by itself.
+
+**What to search.** On a board with the LR2021 the first screen asks, with a
+switch each: 2G (900 MHz, about 2 min), NB-IoT (800 MHz, about 3 min) and, with
+the co-processor's radio, 4G and 5G (1850–2700 MHz, about 5 min), which are one
+because they share the bands and the pass over them. Below, how long the chosen
+ones take together and what pauses meanwhile. Once there is a list, the chip
+*Looks for* beside the filter names the choice and opens the same switches in a
+sheet, while *Search* stays one tap. The choice is a setting: it is kept on the
+card, as what is left out, so a board that receives more searches that too. At
+least one has to be on. With only 4G and 5G to receive nothing is asked.
+
+A search replaces the cells of the kinds it looks for. The others stay, with the
+time they were last received (*from 18:10*, or the day if it is another), and
+give up their place first when the list is full.
 
 **A cell.** It reads itself on opening, message by message, and then follows
 its signal once a second while it is open, with a graph of the last minute.
@@ -91,7 +105,7 @@ system information: it is listed with its frequency and code, with no name.
 
 The co-processor's radio is one: Meshtastic, Bluetooth and the Wi-Fi scans
 pause while the app receives, and come back 5 s after it ends. The Wi-Fi
-connection takes that radio whole: with it on, the search does its 2G and NB-IoT part and
+connection takes that radio whole: with it on, a search that includes 4G and 5G does its 2G and NB-IoT part and
 then says so, with a button that turns the Wi-Fi off (`os_rf_wifi_off()`) and
 goes on from there. The Wi-Fi comes back when the app closes: the setting is not
 touched. 2G and NB-IoT need none of it: they pause Meshtastic only.
@@ -228,7 +242,9 @@ codes the cell has and where in eight frames it is. A carrier sits 2.5 or
 7.5 kHz off the raster, or on it, and the radio's own clock moves that by up to
 2.8 kHz more. A 2G beacon or a first cell gives the clock's error away: from
 then on a third of the frequencies are enough with a beacon, and a ninth with a
-cell of its own, whose pilots say it better. The radio is sent on to the next
+cell of its own, whose pilots say it better. Without 2G before it, the search
+takes the clock the last one ended with, and repeats itself without it if that
+finds nothing, as the kept clock may be another board's. The radio is sent on to the next
 channel while the last one's samples are worked on.
 
 A primary signal answers by chance now and then, and 4G and 2G carriers make it
@@ -277,7 +293,7 @@ system running:
 | | |
 |---|---|
 | Cells found | 31 of three operators, 28 of them named: the other three too weak |
-| Search of the band | 1.5 to 2.5 min, with no break in the stream |
+| Search of the band | 1 min 20 s to 2.5 min, with no break in the stream |
 | A cell's page, everything it says | 1 to 3 s |
 | Looking through 115 ms for tones | 68 ms of the P4; 290 ms at most, on a pure tone |
 | One synchronisation burst, one message | 4 ms, 10 ms |
@@ -292,6 +308,7 @@ NB-IoT, on the same board and place, with the whole system running:
 |---|---|
 | Cells found | 7 on five carriers of three operators, all in guard bands and all named |
 | Search of 2G and NB-IoT together | 3 min 54 s, with no break in the stream |
+| Search of NB-IoT alone | 2 min 44 s with the clock unknown, the first cell at 5.5 s; 2 min 22 s with the last search's clock |
 | A cell's page, everything it says | 2.5 to 11.6 s; 22 s or more for one about as strong as what covers it, and not always whole |
 | Looking through 115 ms for cells | 0.84 s of the P4 with the clock unknown, 0.25 s after a 2G beacon |
 | One subframe | 0.38 ms, of the 1 ms it lasts |

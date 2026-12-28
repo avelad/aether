@@ -19,10 +19,12 @@
 #include "cl_plan.h"
 #include "esp_timer.h"
 #include "lvgl.h"
+#include "os_appdata.h"
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_modal.h"
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_rf.h"
@@ -30,6 +32,7 @@
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_signal.h"
+#include "os_time.h"
 
 #include "cells_i18n_T.inc"
 
@@ -76,6 +79,8 @@ static cl_state_t s;
 static uint32_t s_gen_seen, s_signature;
 static bool s_pending, s_wide;
 static view_t s_view;
+static unsigned s_want; /* what to search: CL_WANT_* */
+static bool s_nag;      /* a search was asked for with nothing chosen */
 static int s_filter; /* 0 for all, or the technology */
 static int s_cell;
 static int s_band;
@@ -83,6 +88,7 @@ static int s_pick = -1; /* the map's node, or the spectrum's cell */
 static bool s_more;     /* all of a 2G cell's announced channels */
 static bool s_asked;    /* the open cell's reading has been asked for */
 static lv_obj_t *s_status, *s_graph, *s_level;
+static lv_obj_t *s_sheet; /* the switches over the list, while they are open */
 static lv_obj_t *s_ring; /* the search's, before the first cell */
 /* A list screen's parts, kept while it is the same screen: its scroller stays,
  * so what changes under it does not move it. */
@@ -175,6 +181,8 @@ static lv_obj_t *card(lv_obj_t *parent)
 
 typedef enum {
     A_FILTER,
+    A_WANT,
+    A_TOGGLE,
     A_SCAN,
     A_STOP,
     A_ALL,
@@ -234,15 +242,20 @@ static void pair(lv_obj_t *parent, const char *k, const char *v, uint32_t colour
     lv_obj_set_flex_grow(l, 1);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
 }
-static void tag(lv_obj_t *parent, int tech, bool filled)
+static void name_tag(lv_obj_t *parent, const char *name, uint32_t colour, bool filled)
 {
-    lv_obj_t *b = box(parent, filled ? tech_colour(tech) : OS_C_CARD, 12);
-    lv_obj_set_size(b, 60, 48);
+    lv_obj_t *b = box(parent, filled ? colour : OS_C_CARD, 12);
+    lv_obj_set_size(b, strlen(name) > 3 ? LV_SIZE_CONTENT : 60, 48);
+    lv_obj_set_style_pad_hor(b, 8, LV_PART_MAIN);
     if (!filled) {
         lv_obj_set_style_border_width(b, 2, LV_PART_MAIN);
-        lv_obj_set_style_border_color(b, lv_color_hex(tech_colour(tech)), LV_PART_MAIN);
+        lv_obj_set_style_border_color(b, lv_color_hex(colour), LV_PART_MAIN);
     }
-    lv_obj_center(text(b, tech_name(tech), &aether_font_26, filled ? OS_C_DARK : tech_colour(tech)));
+    lv_obj_center(text(b, name, &aether_font_26, filled ? OS_C_DARK : colour));
+}
+static void tag(lv_obj_t *parent, int tech, bool filled)
+{
+    name_tag(parent, tech_name(tech), tech_colour(tech), filled);
 }
 
 /* ------------------------------------------------------------------- texts */
@@ -301,6 +314,66 @@ static bool seeking(void)
 {
     return s_view == V_LIST && s.job == CL_SCAN && !s.count;
 }
+/* ---- what to search ---- */
+
+static const struct {
+    unsigned want;
+    const char *name, *where;
+    uint8_t tech; /* whose colour it wears */
+    uint8_t minutes; /* measured on V1 */
+} KIND[] = {
+    {CL_WANT_2G, "2G", "900 MHz", 2, 2},
+    {CL_WANT_IOT, "IoT", "800 MHz", CL_IOT, 3},
+    {CL_WANT_WIDE, "4G/5G", "1850–2700 MHz", 4, 5},
+};
+#define KINDS ((int)(sizeof KIND / sizeof KIND[0]))
+#define WANT_FILE    "want"
+#define WANT_VERSION 1
+
+static unsigned can(void)
+{
+    return (s.has_2g ? CL_WANT_2G | CL_WANT_IOT : 0) | (s.has_4g ? CL_WANT_WIDE : 0);
+}
+/* More than one answer: with the co-processor alone there is nothing to ask. */
+static bool choice(void)
+{
+    return s.has_2g;
+}
+/* The file has what is left out, so what another board receives besides is in. */
+static void want_load(void)
+{
+    uint8_t b[2];
+    s_want = can();
+    if (os_appdata_read(WANT_FILE, b, sizeof b) == (int)sizeof b && b[0] == WANT_VERSION && s_want & ~(unsigned)b[1]) {
+        s_want &= ~(unsigned)b[1];
+    }
+}
+static void want_save(void)
+{
+    const uint8_t b[2] = {WANT_VERSION, (uint8_t)(~s_want & can())};
+    if (s_want) {
+        os_appdata_write(WANT_FILE, b, sizeof b);
+    }
+}
+static int minutes(unsigned want)
+{
+    int n = 0;
+    for (int i = 0; i < KINDS; i++) {
+        n += want & KIND[i].want ? KIND[i].minutes : 0;
+    }
+    return n;
+}
+/* The switches are the list's screen before the first search. */
+static bool asking(void)
+{
+    return s_view == V_LIST && choice() && !s.count && s.job != CL_SCAN;
+}
+/* The Wi-Fi stopped a search, and is in the way of the next one too. */
+static bool wifi_stops(void)
+{
+    return s.err == CL_WIFI_ON && s_want & CL_WANT_WIDE;
+}
+
 /* What the task is at; the line under each screen's title. */
 static void status_text(char *out, size_t cap)
 {
@@ -342,6 +415,25 @@ static int place_text(const cl_cell_t *c)
     default:
         return T_PLACE_IN;
     }
+}
+/* "de las 18:10", or "del 27/12/2026" on another day. */
+static void fmt_seen(int64_t seen, char *out, size_t cap)
+{
+    char at[48];
+    char now[48];
+    os_time_stamp(seen, at, sizeof at);
+    os_time_stamp(os_time_now(), now, sizeof now);
+    char *clock = strchr(at, ':'); /* the date, a space and the time */
+    while (clock && clock > at && *clock != ' ') {
+        clock--;
+    }
+    if (!seen || !os_time_is_set() || !clock || clock == at) {
+        snprintf(out, cap, "%s", T(T_EARLIER));
+        return;
+    }
+    const bool today = !strncmp(at, now, (size_t)(clock - at) + 1);
+    *clock = '\0';
+    snprintf(out, cap, T(today ? T_OF_TIME : T_OF_DAY), today ? clock + 1 : at);
 }
 static void cell_row(lv_obj_t *list, int i)
 {
@@ -404,6 +496,10 @@ static void cell_row(lv_obj_t *list, int i)
         snprintf(line, sizeof line, "PCI %u", c->pci);
     }
     wrap_text(mid, line, &aether_font_20, OS_C_DIM);
+    if (c->old) {
+        fmt_seen(c->seen, t, sizeof t);
+        wrap_text(mid, t, &aether_font_20, OS_C_DIM);
+    }
 
     os_fmt_unit(t, sizeof t, c->level, 0, "dB");
     os_signal_set_level(os_signal_create(row), level_bars(c->level), t);
@@ -462,13 +558,123 @@ static int announced(lv_obj_t *list, int tech)
     return shown;
 }
 
-/* The words for what this board's radios search. */
-static int by_radio(int wide, int both, int gsm)
+/* A switch for each kind this board receives; the whole row is what is tapped. */
+static void build_want(lv_obj_t *list)
 {
-    if (!s.has_2g) {
-        return wide;
+    lv_obj_t *l = wrap_text(list, T(s.scanned && !s.count ? T_NONE_FOUND : T_WANT), &aether_font_32, OS_C_TEXT);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    if (!s_wide) { /* sideways the three rows take the height there is */
+        lv_obj_set_style_pad_top(l, 16, LV_PART_MAIN);
+        l = wrap_text(list, T(T_ONLY_RX), &aether_font_20, OS_C_DIM);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_pad_bottom(l, 16, LV_PART_MAIN);
     }
-    return s.has_4g ? both : gsm;
+    /* Sideways the first two share a line. */
+    lv_obj_t *line = s_wide ? flex(list, LV_FLEX_FLOW_ROW, OS_TOUCH_GAP) : list;
+    for (int i = 0; i < KINDS; i++) {
+        if (!(can() & KIND[i].want)) {
+            continue;
+        }
+        char t[48];
+        const bool shared = s_wide && KIND[i].want != CL_WANT_WIDE;
+        lv_obj_t *row =
+            press(shared ? line : list, OS_C_CARD, 16, A_TOGGLE, (int)KIND[i].want);
+        lv_obj_set_width(row, shared ? 0 : lv_pct(100));
+        lv_obj_set_flex_grow(row, shared ? 1 : 0);
+        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
+        const int pad = s_sheet ? 12 : 20;
+        lv_obj_set_style_pad_hor(row, pad, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(row, 12, LV_PART_MAIN);
+        lv_obj_set_style_pad_column(row, pad, LV_PART_MAIN);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        name_tag(row, KIND[i].name, tech_colour(KIND[i].tech), true);
+        lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+        lv_obj_set_width(mid, 0);
+        lv_obj_set_flex_grow(mid, 1);
+        wrap_text(mid, KIND[i].where, &aether_font_26, OS_C_TEXT);
+        snprintf(t, sizeof t, T(T_ABOUT_MIN), KIND[i].minutes);
+        wrap_text(mid, t, &aether_font_20, OS_C_DIM);
+        lv_obj_t *sw = lv_switch_create(row);
+        lv_obj_set_size(sw, 64, 36);
+        lv_obj_set_clickable(sw, false);
+        lv_obj_set_style_bg_color(
+            sw, lv_color_hex(C_ACCENT), (lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);
+        if (s_want & KIND[i].want) {
+            lv_obj_add_state(sw, LV_STATE_CHECKED);
+        }
+    }
+}
+/* How long it takes and what stops meanwhile, by the button. */
+static void want_cost(lv_obj_t *parent)
+{
+    char t[64];
+    lv_obj_t *c = flex(parent, LV_FLEX_FLOW_COLUMN, 4);
+    if (s_wide) {
+        lv_obj_set_width(c, 0);
+        lv_obj_set_flex_grow(c, 1);
+    } else {
+        lv_obj_set_style_pad_bottom(c, 20, LV_PART_MAIN);
+    }
+    const lv_text_align_t side = s_wide ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER;
+    const bool several = s_want & (s_want - 1);
+    snprintf(t, sizeof t, T(several ? T_ABOUT_TOTAL : T_ABOUT_MIN), minutes(s_want));
+    lv_obj_t *l = wrap_text(c, s_want ? t : T(T_WANT_NONE), &aether_font_26, s_nag ? OS_C_WARN : OS_C_TEXT);
+    lv_obj_set_style_text_align(l, side, LV_PART_MAIN);
+    if (s_want) {
+        l = wrap_text(c, T(s_want & CL_WANT_WIDE ? T_PAUSES_ALL : T_PAUSES_MESH), &aether_font_20, OS_C_DIM);
+        lv_obj_set_style_text_align(l, side, LV_PART_MAIN);
+    }
+}
+static void want_foot(lv_obj_t *parent)
+{
+    if (!s_wide) {
+        want_cost(parent);
+    }
+    lv_obj_t *r = buttons(parent);
+    if (s_wide) {
+        want_cost(r);
+    }
+    button(r, T(T_SEARCH), A_SCAN, 0, true);
+}
+static void sheet_gone(lv_event_t *e)
+{
+    (void)e;
+    s_sheet = NULL;
+}
+static void sheet_fill(void)
+{
+    lv_obj_clean(s_sheet);
+    build_want(s_sheet);
+    want_foot(s_sheet);
+}
+static void sheet_open(void)
+{
+    s_sheet = os_modal_open(OS_MODAL_SHEET);
+    lv_obj_add_event_cb(s_sheet, sheet_gone, LV_EVENT_DELETE, NULL);
+    sheet_fill();
+}
+/* The chip over the list: what the next search looks for. */
+static void want_chip(lv_obj_t *row)
+{
+    char t[64] = "";
+    char all[112];
+    for (int i = 0; i < KINDS; i++) {
+        if (s_want & KIND[i].want) {
+            const size_t n = strlen(t);
+            snprintf(t + n, sizeof t - n, "%s%s", n ? ", " : "", KIND[i].name);
+        }
+    }
+    const bool every = s_want == can();
+    const char *what = every ? T(T_SEEKS_ALL) : t;
+    snprintf(all, sizeof all, T(T_SEEKS), s_want ? what : "—");
+    const size_t len = strlen(all);
+    snprintf(all + len, sizeof all - len, " " LV_SYMBOL_DOWN);
+    lv_obj_t *c = chip(row, all, A_WANT, 0, !every);
+    if (s.job == CL_SCAN) {
+        os_chip_disable(c);
+    }
 }
 
 /* The search's progress in the middle of the list, until there is a first cell. */
@@ -486,8 +692,9 @@ static void build_seeking(lv_obj_t *list)
     const lv_flex_align_t side = s_wide ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER;
     lv_obj_set_flex_align(words, LV_FLEX_ALIGN_START, side, side);
     text(words, T(T_SEEKING), &aether_font_32, OS_C_TEXT);
-    text(words, T(by_radio(T_SEEKING_SUB, T_SEEKING_BOTH, T_SEEKING_2G)), &aether_font_20,
-        OS_C_DIM);
+    char t[48];
+    snprintf(t, sizeof t, T(T_ABOUT_MIN), minutes(s_want));
+    text(words, t, &aether_font_20, OS_C_DIM);
 }
 
 /* By operator, in the order they were found; those not read yet last. */
@@ -530,8 +737,12 @@ static void build_list(lv_obj_t *list)
         build_seeking(list);
         return;
     }
+    if (asking()) {
+        build_want(list);
+        return;
+    }
     if (!s.count) {
-        os_empty(list, T(s.scanned ? T_NONE_FOUND : T_EMPTY), T(by_radio(T_EMPTY_SUB, T_EMPTY_BOTH, T_EMPTY_2G)));
+        os_empty(list, T(s.scanned ? T_NONE_FOUND : T_EMPTY), T(T_EMPTY_SUB));
         return;
     }
     if (s_filter && !listed_count()) {
@@ -841,9 +1052,6 @@ static void build_cell(lv_obj_t *list)
 
     cell_signal(c, cols, left);
 
-    if (o->sib1) {
-        wrap_text(right, T(T_CONFIRMED), &aether_font_20, OS_C_GOOD);
-    }
     cell_place(c, right);
     cell_identity(c, right);
     snprintf(v, sizeof v, "%u", c->pci);
@@ -1232,6 +1440,7 @@ static uint32_t signature(void)
         MIX(c->info.nb_count);
         MIX(c->own_count << 8 | c->near_count);
         MIX(c->info.up_khz);
+        MIX(c->old);
     }
     for (int i = 0; i < CL_BANDS; i++) {
         MIX(s.spec_ok[i]);
@@ -1246,18 +1455,22 @@ static bool busy(void)
 }
 static void footer(lv_obj_t *page)
 {
+    if (asking() && !wifi_stops()) {
+        want_foot(page);
+        return;
+    }
     lv_obj_t *r = buttons(page);
     switch (s_view) {
     case V_LIST:
         if (busy()) {
             button(r, T(T_STOP), A_STOP, 0, false);
-        } else if (s.err == CL_WIFI_ON) {
+        } else if (wifi_stops()) {
             button(r, T(T_WIFI_TURN_OFF), A_WIFI, 0, true);
         } else {
             button(r, T(T_SEARCH), A_SCAN, 0, true);
         }
         if (s.count) {
-            if (!busy() && s.err != CL_WIFI_ON) {
+            if (!busy() && !wifi_stops()) {
                 button(r, T(T_READ_ALL), A_ALL, 0, false);
             }
             button(r, T(T_SPECTRUM), A_SPECTRUM, 0, false);
@@ -1324,6 +1537,9 @@ static void head(lv_obj_t *page)
         lv_obj_set_style_pad_ver(r, 4, LV_PART_MAIN);
         if (list) {
             os_chip_filter(r, s_filter ? tech_name(s_filter) : NULL, C_ACCENT, act_cb, ACT(A_FILTER, 0));
+            if (choice()) {
+                want_chip(r);
+            }
             lv_obj_set_hidden(r, !s.count);
         }
         static const uint8_t BY_MHZ[CL_BANDS] = {CL_BAND_IOT, CL_BAND_2G, 0, 1, 2, 3};
@@ -1419,6 +1635,9 @@ static void render(void)
         lv_obj_delete(old);
     }
     footer(s_foot);
+    if (s_sheet) {
+        sheet_fill();
+    }
 }
 
 static void render_async(void *arg)
@@ -1480,8 +1699,27 @@ static void act_cb(lv_event_t *e)
     case A_FILTER:
         filter_open();
         return;
+    case A_WANT:
+        s_nag = false;
+        sheet_open();
+        return;
+    case A_TOGGLE:
+        s_want ^= (unsigned)v;
+        s_nag = false;
+        want_save();
+        break;
     case A_SCAN:
-        cl_air_scan();
+        if (!s_want) {
+            s_nag = true;
+            if (s.count && !s_sheet) {
+                sheet_open();
+            }
+            break;
+        }
+        if (s_sheet) {
+            os_modal_close();
+        }
+        cl_air_scan(s_want);
         break;
     case A_STOP:
         cl_air_idle();
@@ -1549,12 +1787,13 @@ static void on_create(lv_obj_t *root)
     s_view = V_LIST;
     s_filter = s_cell = s_band = 0;
     s_pick = -1;
-    s_asked = s_more = false;
+    s_asked = s_more = s_nag = false;
     s_fresh = true;
     os_power_wake_lock(); /* a search takes minutes, and so does watching a signal */
     cl_air_start();
     s_gen_seen = cl_air_gen();
     cl_air_copy(&s);
+    want_load();
     s_band = s.has_4g ? 0 : CL_BAND_2G;
     for (int i = CL_BANDS - 1; i >= 0; i--) {
         if (s.spec_ok[i] && i != 1) {
@@ -1575,12 +1814,19 @@ static void on_destroy(void)
         lv_async_call_cancel(render_async, NULL);
         s_pending = false;
     }
+    if (s_sheet) {
+        os_modal_close();
+    }
     cl_air_stop();
     os_power_wake_unlock();
     s_root = s_scroll = NULL;
 }
 static bool on_back(void)
 {
+    if (s_sheet) {
+        os_modal_close();
+        return true;
+    }
     if (s_view == V_LIST) {
         return false;
     }

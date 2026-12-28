@@ -28,6 +28,8 @@ typedef struct {
 void cl_n_clock(float ppm);
 /* It may be another by now: every frequency again. */
 void cl_n_clock_forget(void);
+/* What it is taken to be; false while nothing has said it. */
+bool cl_n_clock_known(float *ppm);
 /* The cells on the tuned carrier, strongest first; -1: the radio stopped, or
  * it is time to give up. `then` is where to send the radio meanwhile, or 0. */
 int cl_n_look(uint32_t khz, cl_iot_t *out, uint32_t then);
