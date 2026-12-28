@@ -304,8 +304,9 @@ It is written the way a built-in app is, so the firmware's rules apply:
 - [APP-PATTERN.md](APP-PATTERN.md): the lifecycle, fonts that cover every
   language, text input, gestures that must not reach the shade, what runs on
   the LVGL task;
-- [COMPONENTS.md](COMPONENTS.md): which shared component to use for tabs,
-  choices, filters, empty lists, signal and figures, with examples;
+- [COMPONENTS.md](COMPONENTS.md): which shared component to use for
+  containers, texts, tabs, choices, filters, empty lists, signal and figures,
+  with examples;
 - [UI-DESIGN.md](UI-DESIGN.md): sizes in dp (1 dp = 2 px, so a 48 dp touch
   target is 96 px), colours, both orientations, both panels.
 

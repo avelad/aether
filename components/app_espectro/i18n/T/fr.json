@@ -36,8 +36,6 @@
   "T_NETS_NONE": "Aucun sur 2,4 GHz",
   "T_NETS_NORX": "Aucun récepteur Wi-Fi",
   "T_NOTHING_OVER": "rien sur le plancher",
-  "T_NOW": "maintenant",
-  "T_NOW_DB": "Maintenant",
   "T_NO_COVER": "Hors balayage",
   "T_NO_TUNE": "Cet intervalle est hors des bandes du balayage étendu.",
   "T_OCCUPANCY": "Occupation",

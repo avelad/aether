@@ -35,8 +35,10 @@
 #include "esp_attr.h"       /* EXT_RAM_BSS_ATTR: keep big caches out of internal RAM */
 #include "nvs.h"
 #include "os_air_marker.h"
+#include "os_box.h"
 #include "os_core.h"
 #include "os_haptic.h"
+#include "os_label.h"
 #include "os_map_layers.h"
 #include "os_i18n.h"
 #include "os_palette.h"
@@ -44,6 +46,7 @@
 #include "os_time.h"
 #include "os_ui.h"
 #include "os_fmt.h"
+#include "os_words.h"
 #include "svc_gnss.h"
 #include "aether_font.h"
 #include "rid_table.h"
@@ -94,6 +97,9 @@
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = M_STR[os_i18n_lang()][id];
     return s ? s : M_STR[OS_LANG_EN][id];
 }
@@ -4236,8 +4242,7 @@ static void help_sync(bool tiles_busy)
 
 static void build_wp_help(void)
 {
-    s_wp_help = lv_obj_create(s_stage);
-    lv_obj_remove_style_all(s_wp_help);
+    s_wp_help = os_box(s_stage);
     lv_obj_set_height(s_wp_help, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_wp_help, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_bg_color(s_wp_help, lv_color_hex(OS_C_CARD), 0);
@@ -4245,29 +4250,16 @@ static void build_wp_help(void)
     lv_obj_set_style_radius(s_wp_help, 16, 0);
     lv_obj_set_style_pad_all(s_wp_help, 20, 0);
     lv_obj_set_style_pad_column(s_wp_help, 16, 0);
-    lv_obj_set_clickable(s_wp_help, false);
-    lv_obj_set_scrollable(s_wp_help, false);
-    lv_obj_t *pin = lv_label_create(s_wp_help);
-    lv_obj_set_style_text_font(pin, &aether_icons_28, 0);
-    lv_obj_set_style_text_color(pin, lv_color_hex(WP_PURPLE), 0);
-    lv_label_set_text(pin, AETHER_SYM_PIN);
-    lv_obj_t *copy = lv_obj_create(s_wp_help);
-    lv_obj_remove_style_all(copy);
+    os_label(s_wp_help, AETHER_SYM_PIN, &aether_icons_28, WP_PURPLE);
+    lv_obj_t *copy = os_box(s_wp_help);
     lv_obj_set_width(copy, 0);
     lv_obj_set_flex_grow(copy, 1);
     lv_obj_set_height(copy, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(copy, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(copy, 8, 0);
-    lv_obj_set_clickable(copy, false);
-    lv_obj_set_scrollable(copy, false);
     const int keys[] = {M_WP_ADD, M_WP_HINT};
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *label = lv_label_create(copy);
-        lv_obj_set_width(label, LV_PCT(100));
-        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_style_text_font(label, &aether_font_26, 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(i ? OS_C_DIM : 0xf0f3f6), 0);
-        lv_label_set_text(label, T(keys[i]));
+        os_label_wrap(copy, T(keys[i]), &aether_font_26, i ? OS_C_DIM : 0xf0f3f6);
     }
     lv_obj_set_hidden(s_wp_help, true);
 }
@@ -4301,18 +4293,11 @@ static void build_pick_panel(void)
         lv_obj_set_style_text_color(label, lv_color_hex(i ? OS_C_DIM : 0xf0f3f6), 0);
         lv_label_set_text(label, T(keys[i]));
     }
-    s_pick_coords = lv_label_create(s_pick_panel);
-    lv_obj_set_width(s_pick_coords, LV_PCT(100));
-    lv_obj_set_style_text_font(s_pick_coords, &aether_font_20, 0);
-    lv_obj_set_style_text_color(s_pick_coords, lv_color_hex(OS_C_DIM), 0);
-    lv_label_set_text(s_pick_coords, "");
-    lv_obj_t *buttons = lv_obj_create(s_pick_panel);
-    lv_obj_remove_style_all(buttons);
+    s_pick_coords = os_label_wrap(s_pick_panel, "", &aether_font_20, OS_C_DIM);
+    lv_obj_t *buttons = os_box(s_pick_panel);
     lv_obj_set_size(buttons, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(buttons, OS_TOUCH_GAP, 0);
-    lv_obj_set_clickable(buttons, false);
-    lv_obj_set_scrollable(buttons, false);
     for (int i = 0; i < 2; i++) {
         lv_obj_t *button = lv_button_create(buttons);
         lv_obj_set_size(button, 0, OS_ROW_MIN);
@@ -4326,7 +4311,7 @@ static void build_pick_panel(void)
         lv_obj_set_style_text_font(label, &aether_font_26, 0);
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-        lv_label_set_text(label, T(i ? M_WP_USE : M_WP_CANCEL));
+        lv_label_set_text(label, T(i ? M_WP_USE : OS_W_CANCEL));
         lv_obj_center(label);
     }
     lv_obj_set_hidden(s_pick_panel, true);
@@ -4424,10 +4409,7 @@ static lv_obj_t *layer_row(
     lv_obj_set_scrollable(d, false);
     lv_obj_set_clickable(d, false);
 
-    lv_obj_t *text = lv_obj_create(row);
-    lv_obj_remove_style_all(text);
-    lv_obj_set_clickable(text, false);
-    lv_obj_set_scrollable(text, false);
+    lv_obj_t *text = os_box(row);
     lv_obj_set_size(text, 0, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(text, 1);
     lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
@@ -4622,7 +4604,7 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     if (!board_sd_mounted()) {
-        message(root, T(M_NOSD));
+        message(root, os_word(OS_W_CARD_NOT_MOUNTED));
         return;
     }
     check_tiles_present();
@@ -4774,31 +4756,22 @@ static void on_create(lv_obj_t *root)
     }
 
     /* What apps from the card put on the map. */
-    s_apps = lv_obj_create(s_stage);
-    lv_obj_remove_style_all(s_apps);
+    s_apps = os_box(s_stage);
     lv_obj_set_size(s_apps, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_clickable(s_apps, false);
-    lv_obj_set_scrollable(s_apps, false);
     lv_obj_add_event_cb(s_apps, draw_apps, LV_EVENT_DRAW_MAIN, NULL);
 
     /* The mesh layer, above the tiles and below the controls. Its own canvas
      * rather than a branch inside draw_aircraft(): two layers that share a
      * draw callback share a redraw, and a mesh node moving would repaint every
      * aircraft track for nothing. */
-    s_mesh = lv_obj_create(s_stage);
-    lv_obj_remove_style_all(s_mesh);
+    s_mesh = os_box(s_stage);
     lv_obj_set_size(s_mesh, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_clickable(s_mesh, false);
-    lv_obj_set_scrollable(s_mesh, false);
     lv_obj_add_event_cb(s_mesh, draw_mesh, LV_EVENT_DRAW_MAIN, NULL);
 
     /* Waypoints above the nodes, for the same reason nodes are above aircraft:
      * the newest thing somebody put on the map is the one they want to see. */
-    s_wp = lv_obj_create(s_stage);
-    lv_obj_remove_style_all(s_wp);
+    s_wp = os_box(s_stage);
     lv_obj_set_size(s_wp, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_clickable(s_wp, false);
-    lv_obj_set_scrollable(s_wp, false);
     lv_obj_add_event_cb(s_wp, draw_wp, LV_EVENT_DRAW_MAIN, NULL);
 
     s_plus = round_btn(s_stage, LV_SYMBOL_PLUS, zoom_cb, (void *)(intptr_t)1);
@@ -4854,11 +4827,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(attrib, LV_OPA_70, LV_PART_MAIN);
     lv_obj_set_style_pad_all(attrib, 3, LV_PART_MAIN);
 
-    s_scale_widget = lv_obj_create(s_stage);
-    lv_obj_remove_style_all(s_scale_widget);
+    s_scale_widget = os_box(s_stage);
     lv_obj_set_size(s_scale_widget, SCALE_MAX_PX + 4, 2 * aether_font_20.line_height + 15);
-    lv_obj_set_clickable(s_scale_widget, false);
-    lv_obj_set_scrollable(s_scale_widget, false);
     lv_obj_align(s_scale_widget, LV_ALIGN_BOTTOM_RIGHT, -SCALE_RIGHT, -SCALE_BOTTOM);
     lv_obj_add_event_cb(s_scale_widget, draw_scale, LV_EVENT_DRAW_MAIN, NULL);
 

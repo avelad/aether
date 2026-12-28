@@ -10,6 +10,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_box.h"
 #include "os_chips.h"
 #include "os_sort.h"
 #include "os_core.h"
@@ -24,6 +25,7 @@
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_signal.h"
+#include "os_words.h"
 #include "scan_metrics.h"
 #include "svc_gatt.h"
 #include "svc_scan.h"
@@ -303,14 +305,8 @@ static lv_obj_t *detail_label(lv_obj_t *parent, const char *text, uint32_t color
 
 static lv_obj_t *detail_column(lv_obj_t *parent, int32_t width)
 {
-    lv_obj_t *obj = lv_obj_create(parent);
-    lv_obj_set_size(obj, width, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(obj, 0, 0);
-    lv_obj_set_style_pad_all(obj, 0, 0);
-    lv_obj_set_style_pad_row(obj, 12, 0);
-    lv_obj_set_scrollable(obj, false);
-    lv_obj_set_flex_flow(obj, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *obj = os_column(parent, 12);
+    lv_obj_set_width(obj, width);
     return obj;
 }
 
@@ -420,7 +416,7 @@ static void detail_status_paint(const gatt_result_t *g)
                   g->state == GATT_LIVE;
     const char *status;
     if (g->state == GATT_CONNECTING) {
-        status = T(T_CONNECTING);
+        status = os_word(OS_W_CONNECTING);
     } else if (g->state == GATT_DISCOVERING) {
         status = T(T_DISCOVERING);
     } else {
@@ -586,7 +582,7 @@ static void detail_build(lv_obj_t *root)
     lv_obj_set_width(s_detail_action_label, LV_PCT(100));
     lv_label_set_long_mode(s_detail_action_label, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(s_detail_action_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(s_detail_action_label, T(T_CANCEL));
+    lv_label_set_text(s_detail_action_label, os_word(OS_W_CANCEL));
     lv_obj_center(s_detail_action_label);
     s_detail_scroll = lv_obj_create(root);
     lv_obj_set_size(s_detail_scroll, LV_PCT(100), 0);

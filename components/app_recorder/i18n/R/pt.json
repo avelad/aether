@@ -2,7 +2,5 @@
   "R_EMPTY": "Ainda sem gravações",
   "R_NAME": "Gravador",
   "R_NOMIC": "Sem microfone",
-  "R_NOSD": "microSD não montada",
-  "R_REC": "Gravar",
-  "R_STOP": "Parar"
+  "R_REC": "Gravar"
 }

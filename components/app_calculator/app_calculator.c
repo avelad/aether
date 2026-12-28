@@ -25,10 +25,12 @@
 #include "calc_engine.h"
 #include "conv_engine.h"
 #include "nvs.h"
+#include "os_box.h"
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_core.h"
 #include "os_haptic.h"
+#include "os_label.h"
 #include "os_modal.h"
 #include "os_i18n.h"
 #include "os_fmt.h"
@@ -780,15 +782,8 @@ static void style_key(lv_obj_t *b, kstyle_t st, bool big)
 
 static lv_obj_t *make_row(lv_obj_t *parent)
 {
-    lv_obj_t *r = lv_obj_create(parent);
-    lv_obj_set_width(r, LV_PCT(100));
+    lv_obj_t *r = os_flex(parent, LV_FLEX_FLOW_ROW, 6);
     lv_obj_set_flex_grow(r, 1);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(r, 6, LV_PART_MAIN);
-    lv_obj_set_scrollable(r, false);
     return r;
 }
 
@@ -808,18 +803,6 @@ static void add_key(lv_obj_t *row, const calc_key_t *k, bool big)
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, lbl);
     lv_obj_center(l);
-}
-
-static lv_obj_t *make_grid(lv_obj_t *parent)
-{
-    lv_obj_t *g = lv_obj_create(parent);
-    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_bg_opa(g, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(g, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(g, 6, LV_PART_MAIN);
-    lv_obj_set_scrollable(g, false);
-    return g;
 }
 
 static void fill_funcs(lv_obj_t *g)
@@ -860,8 +843,8 @@ static void rebuild_keys(void)
      * computing an equivalent spacer got close, and close still moved them. */
     lv_obj_set_flex_flow(s_keys, landscape ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
 
-    lv_obj_t *funcs = make_grid(s_keys);
-    lv_obj_t *pad = make_grid(s_keys);
+    lv_obj_t *funcs = os_column(s_keys, 6);
+    lv_obj_t *pad = os_column(s_keys, 6);
     if (landscape) {
         lv_obj_set_height(funcs, LV_PCT(100));
         lv_obj_set_height(pad, LV_PCT(100));
@@ -1017,10 +1000,7 @@ static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, lv_event_cb_t c
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, sym);
-    lv_obj_set_style_text_font(l, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    lv_obj_t *l = os_label(b, sym, &aether_icons_20, OS_C_TEXT);
     lv_obj_center(l);
     return b;
 }
@@ -1439,10 +1419,7 @@ static void open_mode_menu(lv_event_t *e)
         lv_obj_set_flex_flow(it, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(it, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(it, 10, LV_PART_MAIN);
-        lv_obj_t *l = lv_label_create(it);
-        lv_label_set_text(l, labels[i]);
-        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_mode ? OS_C_LINK : OS_C_TEXT), LV_PART_MAIN);
+        os_label(it, labels[i], &aether_font_26, i == (int)s_mode ? OS_C_LINK : OS_C_TEXT);
     }
 }
 
@@ -1479,11 +1456,8 @@ static void build(void)
     if (s_mode != MODE_CONV) {
         round_button(bar, AETHER_SYM_HISTORY, open_history);
     } else {
-        lv_obj_t *spacer = lv_obj_create(bar);
-        lv_obj_remove_style_all(spacer);
+        lv_obj_t *spacer = os_box(bar);
         lv_obj_set_size(spacer, 40, 40);
-        lv_obj_set_clickable(spacer, false);
-        lv_obj_set_scrollable(spacer, false);
     }
 
     const char *labels[] = {T(T_MODE_BASIC), T(T_MODE_SCI), T(T_MODE_CONV)};
@@ -1496,12 +1470,8 @@ static void build(void)
         return;
     }
 
-    s_display = lv_label_create(s_root);
-    lv_obj_set_width(s_display, LV_PCT(100));
+    s_display = os_label_wrap(s_root, "0", &aether_display_48, OS_C_WHITE);
     lv_obj_set_style_text_align(s_display, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_display, &aether_display_48, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_display, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-    lv_label_set_text(s_display, "0");
 
     s_modelbl = lv_label_create(s_root);
     lv_obj_set_width(s_modelbl, LV_PCT(100));

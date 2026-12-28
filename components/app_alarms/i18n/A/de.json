@@ -1,10 +1,8 @@
 {
   "A_ALARM": "Wecker",
   "A_ALL": "Alle",
-  "A_CANCEL": "Abbrechen",
   "A_DELETE_QUESTION": "Diesen Alarm löschen?",
   "A_DISMISS": "Beenden",
-  "A_DONE": "Fertig",
   "A_EMPTY_HINT": "Stelle deinen ersten Alarm",
   "A_EVERY": "Täglich",
   "A_FULL": "24 Wecker sind das Maximum",
@@ -19,7 +17,6 @@
   "A_NO_ENABLED": "Keine aktiven Alarme",
   "A_ONCE": "Einmal",
   "A_REPEAT": "Wiederholen",
-  "A_SAVE": "Speichern",
   "A_SNOOZE": "Schlummern",
   "A_VIBRATE": "Vibration",
   "A_WEEKDAYS": "Mo–Fr"

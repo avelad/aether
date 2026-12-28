@@ -19,11 +19,13 @@
 #include "aether_icons.h"
 #include "os_confirm.h"
 #include "os_core.h"
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_svc.h"
 #include "os_filesvc.h"
 #include "os_loading.h"
 #include "os_power.h"
+#include "os_words.h"
 #include "settings_internal.h"
 #include "svc_periph.h"
 
@@ -98,7 +100,7 @@ static void draw(void)
             break;
         }
         case RID_LINK_PERIPH_CONNECTED:
-            snprintf(title, sizeof title, "%s", settings_d(D_BLE_CONNECTING));
+            snprintf(title, sizeof title, "%s", os_word(OS_W_CONNECTING));
             break;
         case RID_LINK_PERIPH_PASSKEY:
             snprintf(title, sizeof title, "%s", settings_d(D_BLE_CODE));
@@ -136,7 +138,7 @@ static void draw(void)
                 icon_colour = OS_C_DIM;
                 again = true;
             } else {
-                snprintf(title, sizeof title, "%s", settings_d(D_BLE_CONNECTING));
+                snprintf(title, sizeof title, "%s", os_word(OS_W_CONNECTING));
             }
             break;
         }
@@ -188,13 +190,8 @@ static void again_cb(lv_event_t *e)
 
 static lv_obj_t *centred(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *l = os_label_wrap(parent, "", font, colour);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_label_set_text(l, "");
     return l;
 }
 
@@ -306,10 +303,7 @@ static void list_draw(void)
         /* The name it gave, with the address under it to tell two alike apart;
          * a device that gave none is "Unnamed device" over its address. */
         lv_obj_t *r = settings_stacked(s_list, s_shown[i].name[0] ? s_shown[i].name : settings_d(D_BLE_UNNAMED));
-        lv_obj_t *a = lv_label_create(r);
-        lv_obj_set_style_text_color(a, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
-        lv_obj_set_style_text_font(a, &aether_font_20, LV_PART_MAIN);
-        lv_label_set_text(a, addr);
+        os_label(r, addr, &aether_font_20, OS_C_DIM);
         lv_obj_t *b = lv_button_create(r);
         lv_obj_set_ignore_layout(b, true);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);

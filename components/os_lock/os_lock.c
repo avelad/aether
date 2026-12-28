@@ -1,5 +1,6 @@
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_box.h"
 #include "os_metrics.h"
 #include "os_lock.h"
 
@@ -512,14 +513,11 @@ static void sync_notifications(void)
 
 static void build_notifications(lv_obj_t *head)
 {
-    s_notes_box = lv_obj_create(head);
-    lv_obj_remove_style_all(s_notes_box);
+    s_notes_box = os_box(head);
     lv_obj_set_height(s_notes_box, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_notes_box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_notes_box, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_top(s_notes_box, 14, LV_PART_MAIN);
-    lv_obj_set_scrollable(s_notes_box, false);
-    lv_obj_set_clickable(s_notes_box, false);
     sync_notifications();
 }
 
@@ -536,14 +534,8 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
     lv_obj_set_scrollable(dots, false);
     s_dot_count = (int)strlen(s_pin);
     for (int i = 0; i < s_dot_count && i < PIN_MAX; i++) {
-        lv_obj_t *d = lv_obj_create(dots);
+        lv_obj_t *d = os_box_fill(dots, OS_C_LINE, LV_RADIUS_CIRCLE);
         lv_obj_set_size(d, 16, 16);   /* in proportion to a 112 px key */
-        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(d, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-        lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(d, 0, LV_PART_MAIN);
-        lv_obj_set_clickable(d, false);
-        lv_obj_set_scrollable(d, false);
         s_dots[i] = d;
     }
 
@@ -625,16 +617,10 @@ static void build_pin_page(void)
     lv_obj_set_gesture_bubble(s_pin_page, false);
     lv_obj_set_flex_flow(s_pin_page, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_pin_page, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_pin_column = lv_obj_create(s_pin_page);
-    lv_obj_remove_style_all(s_pin_column);
-    lv_obj_set_scrollable(s_pin_column, false);
-    lv_obj_set_clickable(s_pin_column, false);
+    s_pin_column = os_box(s_pin_page);
     lv_obj_set_flex_flow(s_pin_column, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_pin_column, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_pin_header = lv_obj_create(s_pin_column);
-    lv_obj_remove_style_all(s_pin_header);
-    lv_obj_set_scrollable(s_pin_header, false);
-    lv_obj_set_clickable(s_pin_header, false);
+    s_pin_header = os_box(s_pin_column);
     s_pin_hint = lv_label_create(s_pin_header);
     lv_label_set_long_mode(s_pin_hint, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(s_pin_hint, LV_TEXT_ALIGN_CENTER, 0);
@@ -755,10 +741,7 @@ static void show(void)
     lv_obj_set_scrollable(head, false);
     s_head = head;
 
-    s_clock_row = lv_obj_create(head);
-    lv_obj_remove_style_all(s_clock_row);
-    lv_obj_set_clickable(s_clock_row, false);
-    lv_obj_set_scrollable(s_clock_row, false);
+    s_clock_row = os_box(head);
     s_clock = lv_label_create(s_clock_row);
     lv_obj_set_style_text_color(s_clock, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
@@ -779,12 +762,9 @@ static void show(void)
      * cannot: everything packs at the top and a third of the screen is empty
      * under it. One growing spacer, and a real height on the block in the
      * reflow, is what turns a stack into a layout. */
-    s_spacer = lv_obj_create(head);
-    lv_obj_remove_style_all(s_spacer);
+    s_spacer = os_box(head);
     lv_obj_set_width(s_spacer, 1);
     lv_obj_set_height(s_spacer, 0);
-    lv_obj_set_scrollable(s_spacer, false);
-    lv_obj_set_clickable(s_spacer, false);
 
     lv_obj_t *np = os_nowplaying_bar(head, false);
     s_np_bar = np;
@@ -792,10 +772,7 @@ static void show(void)
     s_entry_len = 0;
     s_entry[0] = '\0';
     s_pin_error = false;
-    s_footer = lv_obj_create(head);
-    lv_obj_remove_style_all(s_footer);
-    lv_obj_set_clickable(s_footer, false);
-    lv_obj_set_scrollable(s_footer, false);
+    s_footer = os_box(head);
     lv_obj_set_flex_align(s_footer, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_flex_flow(s_footer, LV_FLEX_FLOW_COLUMN);
     s_hint = lv_label_create(s_footer);

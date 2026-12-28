@@ -52,6 +52,7 @@
 #include "app_store.h"
 #include "app_updates.h"
 #include "os_update.h"
+#include "os_words.h"
 #include "app_settings.h"
 #include "os_codeinfo.h"
 #include "app_stopwatch.h"

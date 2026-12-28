@@ -116,36 +116,17 @@ static void thumb_retry(void)
     }
 }
 
-static lv_obj_t *flat_box(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_clickable(o, false);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
-
-static lv_obj_t *text_label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, text);
-    os_label_cut(l);
-    lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
-    return l;
-}
-
 /* A directory never supplies artwork for its tracks. No APIC means a note,
  * even when cover.jpg/cover.png happens to be next to the song. */
 static lv_obj_t *track_thumb(lv_obj_t *parent, const char *directory, const track_t *t, bool folder)
 {
-    lv_obj_t *box = flat_box(parent);
+    lv_obj_t *box = os_box(parent);
     lv_obj_set_size(box, THUMB_SIDE, THUMB_SIDE);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(box, lv_color_hex(0x302930), 0);
     lv_obj_set_style_radius(box, 12, 0);
     lv_obj_set_style_clip_corner(box, true, 0);
-    lv_obj_t *note = text_label(
+    lv_obj_t *note = os_label(
         box, folder ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_AUDIO, &aether_font_26, folder ? 0xc6b1a5 : 0x8e818a);
     lv_obj_center(note);
     if (!t || !t->art_len || t->art_len > ART_MAX) {
@@ -377,7 +358,7 @@ static lv_obj_t *round_btn(
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
     lv_obj_set_style_text_color(b, lv_color_hex(0xf6eee9), 0);
-    lv_obj_t *l = text_label(b, symbol, &aether_font_26, 0xf6eee9);
+    lv_obj_t *l = os_label(b, symbol, &aether_font_26, 0xf6eee9);
     lv_obj_center(l);
     lv_obj_add_event_cb(b, callback, LV_EVENT_CLICKED, NULL);
     return b;
@@ -478,12 +459,9 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
     lv_obj_set_width(nm, LV_PCT(100));
     lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
 
-    lv_obj_t *ar = lv_label_create(col);
-    lv_label_set_text(ar, tr->artist[0] ? tr->artist : T(M_UNKNOWN));
-    lv_obj_set_style_text_font(ar, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
+    lv_obj_t *ar = os_label_wrap(
+        col, tr->artist[0] ? tr->artist : T(M_UNKNOWN), &aether_font_20, 0x8b949e);   /* §7: caption */
     os_label_scroll(ar);
-    lv_obj_set_width(ar, LV_PCT(100));
-    lv_obj_set_style_text_color(ar, lv_color_hex(0x8b949e), LV_PART_MAIN);
 }
 
 /* os_list counts from zero; the queue starts one past whatever is playing. */
@@ -770,24 +748,24 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 0, 0);
     lv_obj_set_style_bg_color(root, lv_color_hex(MUSIC_BG), 0);
     lv_obj_add_event_cb(root, player_resized, LV_EVENT_SIZE_CHANGED, NULL);
-    s_head = flat_box(root);
-    s_now_label = text_label(s_head, T(M_NOWPLAYING), &aether_font_26, 0xb6a8b0);
+    s_head = os_box(root);
+    s_now_label = os_label(s_head, T(M_NOWPLAYING), &aether_font_26, 0xb6a8b0);
     s_queuebtn = round_btn(s_head, LV_SYMBOL_LIST, 96, MUSIC_SURFACE, queue_cb);
     s_stopbtn = round_btn(s_head, LV_SYMBOL_STOP, 96, MUSIC_SURFACE, stop_cb);
-    s_art_box = flat_box(root);
+    s_art_box = os_box(root);
     lv_obj_set_style_bg_opa(s_art_box, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_art_box, lv_color_hex(MUSIC_SURFACE), 0);
     lv_obj_set_style_radius(s_art_box, 20, 0);
     lv_obj_set_style_clip_corner(s_art_box, true, 0);
-    s_art_note = text_label(s_art_box, LV_SYMBOL_AUDIO, &aether_font_32, 0x8e818a);
+    s_art_note = os_label(s_art_box, LV_SYMBOL_AUDIO, &aether_font_32, 0x8e818a);
     s_art_img = lv_image_create(s_art_box);
     lv_obj_set_hidden(s_art_img, true);
-    s_meta = flat_box(root);
-    s_title = text_label(s_meta, "", &aether_font_32, 0xf6eee9);
-    s_artist = text_label(s_meta, "", &aether_font_26, 0xb6a8b0);
+    s_meta = os_box(root);
+    s_title = os_label(s_meta, "", &aether_font_32, 0xf6eee9);
+    s_artist = os_label(s_meta, "", &aether_font_26, 0xb6a8b0);
     os_label_scroll(s_title);
     os_label_scroll(s_artist);
-    s_progress = flat_box(root);
+    s_progress = os_box(root);
     lv_obj_set_gesture_bubble(s_progress, false);
     s_bar = lv_slider_create(s_progress);
     lv_slider_set_range(s_bar, 0, 1000);
@@ -799,15 +777,15 @@ static void now_playing(lv_obj_t *root)
     lv_obj_set_style_bg_color(s_bar, lv_color_hex(MUSIC_ACCENT), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s_bar, lv_color_hex(MUSIC_ACCENT), LV_PART_KNOB);
     lv_obj_set_style_pad_all(s_bar, 7, LV_PART_KNOB);
-    s_elapsed = text_label(s_progress, "0:00", &aether_font_20, 0xb6a8b0);
-    s_total = text_label(s_progress, "0:00", &aether_font_20, 0xb6a8b0);
+    s_elapsed = os_label(s_progress, "0:00", &aether_font_20, 0xb6a8b0);
+    s_total = os_label(s_progress, "0:00", &aether_font_20, 0xb6a8b0);
     lv_obj_set_style_text_align(s_total, LV_TEXT_ALIGN_RIGHT, 0);
-    s_transport = flat_box(root);
+    s_transport = os_box(root);
     s_prevbtn = round_btn(s_transport, LV_SYMBOL_PREV, 96, MUSIC_SURFACE, prev_cb);
     s_playbtn = round_btn(s_transport, LV_SYMBOL_PAUSE, 128, MUSIC_ACCENT, playpause_cb);
     lv_obj_set_style_text_color(lv_obj_get_child(s_playbtn, 0), lv_color_hex(0x281b16), 0);
     s_nextbtn = round_btn(s_transport, LV_SYMBOL_NEXT, 96, MUSIC_SURFACE, next_cb);
-    s_modes = flat_box(root);
+    s_modes = os_box(root);
     s_shufbtn = round_btn(s_modes, LV_SYMBOL_SHUFFLE, 96, MUSIC_SURFACE, shuffle_cb);
     round_btn(s_modes, "-10", 96, MUSIC_SURFACE, back10_cb);
     round_btn(s_modes, "+30", 96, MUSIC_SURFACE, fwd30_cb);
@@ -916,33 +894,31 @@ static void catalog_entry(lv_obj_t *parent, int index, int width)
     guard_music_row(row);
     lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
     track_thumb(row, s_dir, t, entry->isdir);
-    lv_obj_t *col = flat_box(row);
+    lv_obj_t *col = os_box(row);
     lv_obj_set_height(col, 72);
     lv_obj_set_flex_grow(col, 1);
     char name[NAME_LEN];
     os_text_label(entry->name, name, sizeof name);
     /* One line each: a wrapped title runs into the artist placed under it. */
-    lv_obj_t *title = text_label(col, t ? disp_title(t) : name, &aether_font_26, 0xf6eee9);
-    lv_obj_set_width(title, LV_PCT(100));
+    lv_obj_t *title = os_label_wrap(col, t ? disp_title(t) : name, &aether_font_26, 0xf6eee9);
     os_label_scroll(title);
     if (!t) {
         lv_obj_align(title, LV_ALIGN_LEFT_MID, 0, 0);
     }
     if (t) {
-        lv_obj_t *artist =
-            text_label(col, t->artist[0] ? t->artist : T(M_UNKNOWN), &aether_font_20, 0xab9ea7);
+        lv_obj_t *artist = os_label(col, t->artist[0] ? t->artist : T(M_UNKNOWN), &aether_font_20, 0xab9ea7);
         lv_obj_set_width(artist, LV_PCT(100));
         lv_obj_set_y(artist, 39);
         os_label_scroll(artist);
     }
     if (entry->isdir) {
-        text_label(row, LV_SYMBOL_RIGHT, &aether_font_26, 0xab9ea7);
+        os_label(row, LV_SYMBOL_RIGHT, &aether_font_26, 0xab9ea7);
     }
 }
 static void build_row(lv_obj_t *parent, int row_index, void *user)
 {
     (void)user;
-    lv_obj_t *row = flat_box(parent);
+    lv_obj_t *row = os_box(parent);
     lv_obj_set_size(row, LV_PCT(100), 112);
     int width = lv_obj_get_content_width(parent);
     for (int col = 0; col < s_columns; col++) {
@@ -977,7 +953,7 @@ static void refresh_view(void)
     update_header();
     os_list_set(s_list, s_loading ? 0 : (s_ecount + s_columns - 1) / s_columns, build_row, NULL);
     if (s_loading) {
-        os_loading_page(s_list, T(M_LOADING), NULL, MUSIC_ACCENT);
+        os_loading_page(s_list, os_word(OS_W_LOADING), NULL, MUSIC_ACCENT);
     }
     if (!s_loading && s_restore_scroll) {
         lv_obj_update_layout(s_list);
@@ -1051,7 +1027,7 @@ static void browser_update(void)
         if (s_mini) {
             lv_obj_delete(s_mini);
         }
-        s_mini = flat_box(s_browser_root);
+        s_mini = os_box(s_browser_root);
         lv_obj_set_clickable(s_mini, true);
         lv_obj_set_style_bg_opa(s_mini, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(s_mini, lv_color_hex(0x34282a), 0);
@@ -1063,15 +1039,13 @@ static void browser_update(void)
         guard_music_row(s_mini);
         lv_obj_add_event_cb(s_mini, open_player, LV_EVENT_CLICKED, NULL);
         track_thumb(s_mini, s_pl_dir, &t, false);
-        lv_obj_t *col = flat_box(s_mini);
+        lv_obj_t *col = os_box(s_mini);
         lv_obj_set_height(col, 72);
         lv_obj_set_flex_grow(col, 1);
-        s_mini_title = text_label(col, disp_title(&t), &aether_font_26, 0xf6eee9);
-        lv_obj_set_width(s_mini_title, LV_PCT(100));
-        s_mini_artist = text_label(col, t.artist[0] ? t.artist : T(M_UNKNOWN), &aether_font_20, 0xb6a8b0);
+        s_mini_title = os_label_wrap(col, disp_title(&t), &aether_font_26, 0xf6eee9);
+        s_mini_artist = os_label_wrap(col, t.artist[0] ? t.artist : T(M_UNKNOWN), &aether_font_20, 0xb6a8b0);
         os_label_scroll(s_mini_title);
         os_label_scroll(s_mini_artist);
-        lv_obj_set_width(s_mini_artist, LV_PCT(100));
         lv_obj_set_y(s_mini_artist, 40);
         s_mini_play = round_btn(s_mini, LV_SYMBOL_PAUSE, 96, 0x513b36, playpause_cb);
         s_mini_track = ti;
@@ -1144,8 +1118,8 @@ static void on_create(lv_obj_t *root)
     s_columns = lv_obj_get_width(root) > lv_obj_get_height(root) ? 2 : 1;
     lv_obj_set_style_pad_all(root, 0, 0);
     lv_obj_set_style_bg_color(root, lv_color_hex(MUSIC_BG), 0);
-    s_folder_label = text_label(root, T(M_NAME), &aether_font_32, 0xf6eee9);
-    s_path_label = text_label(root, "", &aether_font_20, 0xab9ea7);
+    s_folder_label = os_label(root, T(M_NAME), &aether_font_32, 0xf6eee9);
+    s_path_label = os_label(root, "", &aether_font_20, 0xab9ea7);
     s_list = os_list_create(root);
     lv_obj_set_flex_grow(s_list, 0);
     os_list_set_virtual(s_list, 112);

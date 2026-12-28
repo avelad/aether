@@ -7,6 +7,7 @@
 #include "os_list.h"
 #include "os_modal.h"
 #include "os_palette.h"
+#include "os_words.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,9 @@ static uint8_t s_selected[16];
 
 static const char *t(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *translated = T_STR[os_i18n_lang()][id];
     return translated ? translated : T_STR[OS_LANG_EN][id];
 }
@@ -89,7 +93,7 @@ static lv_obj_t *open_dialog(int title)
 static void dialog_actions(lv_event_cb_t commit, int action, bool destructive)
 {
     lv_obj_t *actions = nf_box(s_dialog, true, false);
-    lv_obj_t *cancel = nf_button(actions, t(T_CANCEL), close_dialog, OS_C_WELL, NULL);
+    lv_obj_t *cancel = nf_button(actions, os_word(OS_W_CANCEL), close_dialog, OS_C_WELL, NULL);
     lv_obj_t *primary = nf_button(actions, t(action), commit, destructive ? OS_C_WELL : NF_ACCENT, NULL);
     if (destructive) {
         lv_obj_set_style_text_color(lv_obj_get_child(primary, 0), lv_color_hex(OS_C_WARN), 0);
@@ -165,7 +169,7 @@ static void add_key(lv_event_t *event)
     lv_obj_add_event_cb(s_field, save_key, LV_EVENT_READY, NULL);
     s_message = nf_text(modal, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_message, true);
-    dialog_actions(save_key, T_SAVE, false);
+    dialog_actions(save_key, OS_W_SAVE, false);
 }
 
 static void masked(char out[40], const uint8_t *key)
@@ -239,9 +243,9 @@ static void view_key(lv_event_t *event)
     s_secret = nf_text(modal, preview, &aether_font_26, OS_C_TEXT);
     nf_button(modal, t(T_DICT_SHOW), reveal_key, OS_C_WELL, NULL);
     lv_obj_t *actions = nf_box(modal, true, false);
-    nf_grow(nf_button(actions, t(T_DONE), close_dialog, OS_C_WELL, NULL));
+    nf_grow(nf_button(actions, os_word(OS_W_DONE), close_dialog, OS_C_WELL, NULL));
     if (!s_system) {
-        nf_grow(nf_button(actions, t(T_DELETE), confirm_delete, OS_C_WELL, NULL));
+        nf_grow(nf_button(actions, os_word(OS_W_DELETE), confirm_delete, OS_C_WELL, NULL));
     }
 }
 

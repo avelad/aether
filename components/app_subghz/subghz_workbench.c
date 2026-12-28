@@ -20,6 +20,7 @@
 #include "os_fmt.h"
 #include "os_label.h"
 #include "os_loading.h"
+#include "os_words.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -132,7 +133,7 @@ static void notice(const char *s)
 {
     lv_obj_t *m = os_modal_open(OS_MODAL_CENTRE);
     prose(m, s, &aether_font_26, OS_C_WHITE);
-    full_button(m, W(W_CLOSE), OS_C_WELL, close_modal, 0);
+    full_button(m, os_word(OS_W_CLOSE), OS_C_WELL, close_modal, 0);
 }
 static void radio_text(const board_subghz_signal_t *sig, char *out, size_t cap)
 {
@@ -310,8 +311,8 @@ static void save_form_for_remote(uint32_t id)
     os_input_set_autocap(button_field, true);
     form_error = prose(content, "", &aether_font_20, OS_C_BAD);
     lv_obj_t *row = sg_row(m, OS_ROW_MIN);
-    sg_grow(button(row, W(W_CANCEL), OS_ROW_MIN, OS_C_WELL, close_modal, 0));
-    sg_grow(button(row, W(W_SAVE), OS_ROW_MIN, BLUE, save_commit, 0));
+    sg_grow(button(row, os_word(OS_W_CANCEL), OS_ROW_MIN, OS_C_WELL, close_modal, 0));
+    sg_grow(button(row, os_word(OS_W_SAVE), OS_ROW_MIN, BLUE, save_commit, 0));
 }
 static void save_form(lv_event_t *e)
 {
@@ -329,7 +330,7 @@ static bool prepare_save(
     if (count) {
         pending_pulses = heap_caps_malloc(count * sizeof(int32_t), MALLOC_CAP_SPIRAM);
         if (!pending_pulses) {
-            notice(W(W_MEMORY_ERROR));
+            notice(os_word(OS_W_NO_MEMORY));
             return false;
         }
         memcpy(pending_pulses, pulses, count * sizeof(int32_t));
@@ -359,7 +360,7 @@ void subghz_workbench_save(
         snprintf(name, sizeof(name), W(W_ADD_TO), library->remotes[i].name);
         full_button(choices, name, OS_C_WELL, save_form, library->remotes[i].id);
     }
-    full_button(m, W(W_CANCEL), OS_C_WELL, close_modal, 0);
+    full_button(m, os_word(OS_W_CANCEL), OS_C_WELL, close_modal, 0);
 }
 static void save_choice(lv_event_t *e)
 {
@@ -462,10 +463,10 @@ static void search_commit(lv_event_t *e)
 static void search_open(lv_event_t *e)
 {
     lv_obj_t *m = os_modal_open(OS_MODAL_CENTRE);
-    label(m, W(W_SEARCH), &aether_font_32, OS_C_WHITE);
+    label(m, os_word(OS_W_SEARCH), &aether_font_32, OS_C_WHITE);
     remote_field = field(m, W(W_REMOTE_NAME), filter, sizeof(filter));
-    full_button(m, W(W_SEARCH), BLUE, search_commit, 0);
-    full_button(m, W(W_CANCEL), OS_C_WELL, close_modal, 0);
+    full_button(m, os_word(OS_W_SEARCH), BLUE, search_commit, 0);
+    full_button(m, os_word(OS_W_CANCEL), OS_C_WELL, close_modal, 0);
 }
 static void button_edit_save(lv_event_t *e)
 {
@@ -517,9 +518,9 @@ static void button_edit(lv_event_t *e)
     os_input_set_autocap(button_field, true);
     prose(m, library->buttons[form_button].file, &aether_font_20, MUTED);
     form_error = prose(m, "", &aether_font_20, OS_C_BAD);
-    full_button(m, W(W_SAVE), BLUE, button_edit_save, 0);
+    full_button(m, os_word(OS_W_SAVE), BLUE, button_edit_save, 0);
     full_button(m, W(W_UNLINK), OS_C_WELL, button_unlink, 0);
-    full_button(m, W(W_CANCEL), OS_C_WELL, close_modal, 0);
+    full_button(m, os_word(OS_W_CANCEL), OS_C_WELL, close_modal, 0);
 }
 static void remote_edit_save(lv_event_t *e)
 {
@@ -579,14 +580,14 @@ static void library_edit(lv_event_t *e)
         lv_obj_add_state(favorite_switch, LV_STATE_CHECKED);
     }
     form_error = prose(m, "", &aether_font_20, OS_C_BAD);
-    full_button(m, W(W_SAVE), BLUE, remote_edit_save, 0);
+    full_button(m, os_word(OS_W_SAVE), BLUE, remote_edit_save, 0);
     for (size_t i = 0; i < library->button_count; i++) {
         if (library->buttons[i].remote == r->id) {
             full_button(m, library->buttons[i].name, OS_C_WELL, button_edit, i);
         }
     }
     full_button(m, W(W_REMOVE_REMOTE), OS_C_WELL, remote_unlink, 0);
-    full_button(m, W(W_CANCEL), OS_C_WELL, close_modal, 0);
+    full_button(m, os_word(OS_W_CANCEL), OS_C_WELL, close_modal, 0);
 }
 static void library_raw(lv_event_t *e)
 {
@@ -638,8 +639,8 @@ static void library_signals(lv_event_t *e)
             }
         }
     }
-    full_button(m, W(W_EDIT), OS_C_WELL, library_edit, 0);
-    full_button(m, W(W_CLOSE), OS_C_WELL, close_modal, 0);
+    full_button(m, os_word(OS_W_EDIT), OS_C_WELL, library_edit, 0);
+    full_button(m, os_word(OS_W_CLOSE), OS_C_WELL, close_modal, 0);
 }
 static void send_status_restore(void)
 {
@@ -717,11 +718,11 @@ static void library_header(lv_obj_t *left, bool controls)
     sg_grow(title);
     os_label_scroll(title);
     if (!controls) {
-        button(h, wide() ? W(W_SEARCH) : W(W_ADD), OS_CHIP_H, wide() ? OS_C_CARD : BLUE,
+        button(h, wide() ? os_word(OS_W_SEARCH) : W(W_ADD), OS_CHIP_H, wide() ? OS_C_CARD : BLUE,
             wide() ? search_open : wizard_open, 0);
     }
     if (!wide() && !controls) {
-        full_button(left, W(W_SEARCH), OS_C_WELL, search_open, 0);
+        full_button(left, os_word(OS_W_SEARCH), OS_C_WELL, search_open, 0);
         lv_obj_t *filters = os_chips(left);
         os_chip(filters, W(W_ALL), !favorites_only, SG_ACCENT, favorites_changed, (void *)0);
         os_chip(filters, W(W_FAVORITES), favorites_only, SG_ACCENT, favorites_changed, (void *)1);
@@ -1202,7 +1203,7 @@ static void wizard_build(void)
     if (wizard_failed) {
         prose(content, W(W_RADIO_ERROR), &aether_font_26, OS_C_TEXT);
         sg_grow(button(actions, W(W_REPEAT), OS_ROW_MIN, BLUE, wizard_repeat, 0));
-        sg_grow(button(actions, W(W_CANCEL), OS_ROW_MIN, OS_C_WELL, tool_cancel, 0));
+        sg_grow(button(actions, os_word(OS_W_CANCEL), OS_ROW_MIN, OS_C_WELL, tool_cancel, 0));
     } else if (wizard_done) {
         show_result(content, &tool_signal);
         sg_grow(button(actions, W(W_REPEAT), OS_ROW_MIN, OS_C_WELL, wizard_repeat, 0));
@@ -1246,7 +1247,7 @@ static void wizard_build(void)
             prose(content, radio, &aether_font_20, MUTED);
             tool_status = prose(content, W(W_CHECKING_PROTOCOL), &aether_font_20, MUTED);
         }
-        sg_grow(button(actions, W(W_CANCEL), OS_ROW_MIN, OS_C_WELL, tool_cancel, 0));
+        sg_grow(button(actions, os_word(OS_W_CANCEL), OS_ROW_MIN, OS_C_WELL, tool_cancel, 0));
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(actions); i++) {
         lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(actions, i), 0);
@@ -1503,7 +1504,7 @@ static void raw_decode(lv_event_t *e)
     raw_result_shown = false;
     result_index = 0;
     if (!decode_start(tool_pulses, tool_count, &tool_signal)) {
-        notice(W(W_MEMORY_ERROR));
+        notice(os_word(OS_W_NO_MEMORY));
         return;
     }
     tool_wake_set(true);
@@ -1539,7 +1540,7 @@ static void results_open(lv_event_t *e)
     if (job->found == RESULTS_MAX) {
         prose(m, W(W_RESULT_LIMIT), &aether_font_20, MUTED);
     }
-    full_button(m, W(W_CLOSE), OS_C_WELL, close_modal, 0);
+    full_button(m, os_word(OS_W_CLOSE), OS_C_WELL, close_modal, 0);
 }
 static void raw_keep(lv_event_t *e)
 {
@@ -1700,7 +1701,7 @@ void subghz_workbench_raw_open(
     }
     int32_t *p = heap_caps_malloc(count * sizeof(int32_t), MALLOC_CAP_SPIRAM);
     if (!p) {
-        notice(W(W_MEMORY_ERROR));
+        notice(os_word(OS_W_NO_MEMORY));
         return;
     }
     memcpy(p, pulses, count * sizeof(int32_t));

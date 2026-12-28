@@ -22,7 +22,6 @@
   "T_MOD_TURNS": "(OOK und FSK abwechselnd)",
   "T_NAME": "Name",
   "T_NAME_HELP": "Ein benannter Sensor wird angeheftet, sein Name bleibt beim nächsten Mal erhalten.",
-  "T_NAME_HINT": "Ohne Namen",
   "T_NOTHING_ON": "Kein Funkmodul hört",
   "T_NOT_HEARD": "noch nicht gehört",
   "T_NOT_LISTENING": "Hört nicht: das Funkmodul ist belegt",

@@ -300,6 +300,10 @@ edited and forgotten. The generated `.inc` is not versioned: a checked-in
 generated file fails *silently* — the old string simply stays — and a 570-line
 diff for one new string hides the line that changed.
 
+**The general texts are not in an app's table**: *Cancel*, *Save*, *Paused*,
+*No microSD card*… are `os_word(OS_W_…)`, from `os_words.h`
+([COMPONENTS](COMPONENTS.md) §11), and `npm run lint:ui` refuses a copy.
+
 ### What the generator refuses to build
 
 Each of these is a build error naming the file and the key:
@@ -324,6 +328,7 @@ If the ids are declared somewhere else — `app_calculator`'s converter categori
 are `conv_engine.h`'s, and `app_settings`' detail ids live in
 `settings_internal.h` because two files draw from them — put a file called
 `external-enum` in the folder saying so, and the generator emits only the table.
+A line `base: NAME` in that file says the ids start at `NAME` and not at 0.
 
 ### The one place position still means something
 

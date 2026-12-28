@@ -1,0 +1,42 @@
+/* os_box — the containers a screen is laid out with.
+ *
+ * An lv_obj comes with the theme's fill, border, corners and gaps, scrolls,
+ * and keeps every tap that lands on it from the row it is in. These start with
+ * none of that: what one has is what its name says (docs/COMPONENTS.md §8).
+ * One that has to answer a tap, a swipe or a drag says so with
+ * lv_obj_set_clickable(): LVGL scrolls only what a finger can hit. */
+#pragma once
+
+#include <stdint.h>
+#include "lvgl.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Nothing but a place for other objects. The caller gives it its size. */
+lv_obj_t *os_box(lv_obj_t *parent);
+
+/* The same with a colour under it. A whole screen takes os_box(): its ground is
+ * the shell's, and differs with the panel. */
+lv_obj_t *os_box_fill(lv_obj_t *parent, uint32_t colour, int32_t radius);
+
+/* As wide as its parent and as tall as its contents, `gap` between them. */
+lv_obj_t *os_flex(lv_obj_t *parent, lv_flex_flow_t flow, int32_t gap);
+lv_obj_t *os_column(lv_obj_t *parent, int32_t gap);
+/* Its contents start at the left and are centred on one line. */
+lv_obj_t *os_row(lv_obj_t *parent, int32_t gap);
+
+/* A column on OS_C_CARD, with its margins. */
+lv_obj_t *os_card(lv_obj_t *parent);
+
+/* A column that takes the height left in its parent and scrolls. */
+lv_obj_t *os_scroller(lv_obj_t *parent, int32_t gap);
+
+/* A line of a card: what it is, dim, and its value at the right, which wraps
+ * when it is long. Returns the value's label, for a screen that updates it. */
+lv_obj_t *os_pair(lv_obj_t *parent, const char *name, const char *value, uint32_t colour);
+
+#ifdef __cplusplus
+}
+#endif

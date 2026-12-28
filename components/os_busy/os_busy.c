@@ -70,18 +70,10 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
     lv_obj_set_flex_align(s_root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_hor(s_root, 48, LV_PART_MAIN);   /* §6: `l`, 24 dp */
 
-    s_icon = lv_label_create(s_root);
-    lv_label_set_text(s_icon, icon ? icon : AETHER_SYM_COPROC);
-    lv_obj_set_style_text_font(s_icon, &aether_icons_40, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_icon, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
+    s_icon = os_label(s_root, icon ? icon : AETHER_SYM_COPROC, &aether_icons_40, OS_C_WARN);
 
-    s_title = lv_label_create(s_root);
-    lv_label_set_text(s_title, title ? title : "");
-    lv_label_set_long_mode(s_title, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(s_title, LV_PCT(100));
+    s_title = os_label_wrap(s_root, title ? title : "", &aether_font_32, OS_C_TEXT);
     lv_obj_set_style_text_align(s_title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_title, &aether_font_32, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_title, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_title, 48, LV_PART_MAIN);
 
     s_detail = lv_label_create(s_root);
@@ -94,10 +86,7 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
 
     /* aether_font_32 and not the display face: that one is a deliberate subset
      * of digits and compass points, and it has no per-cent sign. */
-    s_pct = lv_label_create(s_root);
-    lv_label_set_text(s_pct, "");
-    lv_obj_set_style_text_font(s_pct, &aether_font_32, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_pct, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    s_pct = os_label(s_root, "", &aether_font_32, OS_C_TEXT);
     lv_obj_set_style_margin_top(s_pct, 48, LV_PART_MAIN);
 
     s_bar = lv_bar_create(s_root);

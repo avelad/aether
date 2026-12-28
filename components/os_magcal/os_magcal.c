@@ -1,3 +1,5 @@
+#include "os_box.h"
+#include "os_label.h"
 #include "os_magcal.h"
 
 #include <math.h>
@@ -11,6 +13,7 @@
 #include "os_modal.h"
 #include "os_palette.h"
 #include "os_power.h"
+#include "os_words.h"
 #include "svc_motion.h"
 
 #include "os_magcal_i18n_M.inc"
@@ -192,7 +195,7 @@ static void to_retry(const char *why)
     release();
     s_phase = PH_STOPPED;
     show_state(why, OS_C_WARN);
-    lv_label_set_text(s_go_label, T(M_RETRY));
+    lv_label_set_text(s_go_label, os_word(OS_W_TRY_AGAIN));
     lv_obj_set_hidden(s_go, false);
 }
 
@@ -292,7 +295,7 @@ static void start_cb(lv_event_t *e)
     lv_obj_set_hidden(s_go, true);
     lv_obj_set_hidden(s_body, true);
     lv_obj_set_hidden(s_status, false);
-    lv_label_set_text(lv_obj_get_child(s_quit, 0), T(M_CANCEL));
+    lv_label_set_text(lv_obj_get_child(s_quit, 0), os_word(OS_W_CANCEL));
     show_state(T(M_WAIT), OS_C_DIM);
     if (!s_timer) {
         s_timer = lv_timer_create(tick, TICK_MS, NULL);
@@ -337,14 +340,9 @@ static void reflow(lv_event_t *e)
 
 static lv_obj_t *container(lv_obj_t *p, lv_flex_flow_t flow)
 {
-    lv_obj_t *o = lv_obj_create(p);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_size(o, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_row(o, 16, 0);
-    lv_obj_set_style_pad_column(o, 24, 0);
-    lv_obj_set_flex_flow(o, flow);
+    lv_obj_t *o = os_flex(p, flow, 24);
+    lv_obj_set_style_pad_row(o, 16, LV_PART_MAIN);
     lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_clickable(o, false);
     return o;
 }
 
@@ -367,18 +365,9 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
     s_layout = container(s_card, LV_FLEX_FLOW_COLUMN);
     s_text = container(s_layout, LV_FLEX_FLOW_COLUMN);
 
-    lv_obj_t *t = lv_label_create(s_text);
-    lv_obj_set_width(t, LV_PCT(100));
-    lv_label_set_text(t, T(M_TITLE));
-    lv_obj_set_style_text_font(t, &aether_font_32, LV_PART_MAIN);
-    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    os_label_wrap(s_text, T(M_TITLE), &aether_font_32, OS_C_TEXT);
 
-    s_body = lv_label_create(s_text);
-    lv_obj_set_width(s_body, LV_PCT(100));
-    lv_label_set_long_mode(s_body, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_font(s_body, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_body, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
-    lv_label_set_text(s_body, T(M_BODY));
+    s_body = os_label_wrap(s_text, T(M_BODY), &aether_font_26, OS_C_DIM);
 
     /* The track: a grey circle, with the touched runs drawn over it in red,
      * both by draw_ring(). */
@@ -415,9 +404,9 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
     lv_obj_set_hidden(s_bar, true);
 
     s_actions = container(s_card, LV_FLEX_FLOW_COLUMN);
-    s_go = button(s_actions, T(M_START), OS_C_BLUE, start_cb);
+    s_go = button(s_actions, os_word(OS_W_START), OS_C_BLUE, start_cb);
     s_go_label = lv_obj_get_child(s_go, 0);
-    s_quit = button(s_actions, allow_skip ? T(M_SKIP) : T(M_CANCEL), OS_C_BTN, quit_cb);
+    s_quit = button(s_actions, allow_skip ? T(M_SKIP) : os_word(OS_W_CANCEL), OS_C_BTN, quit_cb);
     lv_obj_add_event_cb(s_card, reflow, LV_EVENT_SIZE_CHANGED, NULL);
     reflow(NULL);
 }

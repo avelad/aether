@@ -1,3 +1,4 @@
+#include "os_box.h"
 #include "os_palette.h"
 #include "os_signal.h"
 
@@ -44,21 +45,12 @@ uint32_t os_signal_color(int level)
     return level == 2 ? OS_C_WARN : OS_C_DIM;
 }
 
-static lv_obj_t *box(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_clickable(o, false);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
-
 lv_obj_t *os_signal_bars(lv_obj_t *parent)
 {
-    lv_obj_t *o = box(parent);
+    lv_obj_t *o = os_box(parent);
     lv_obj_set_size(o, BARS_W, BARS_H);
     for (int i = 0; i < OS_SIGNAL_MAX; i++) {
-        lv_obj_t *b = box(o);
+        lv_obj_t *b = os_box(o);
         const int h = BARS_H - (OS_SIGNAL_MAX - 1 - i) * 6;
         lv_obj_set_size(b, BAR_W, h);
         lv_obj_set_pos(b, i * (BAR_W + BAR_GAP), BARS_H - h);
@@ -84,7 +76,7 @@ void os_signal_bars_set(lv_obj_t *bars, int level)
 
 lv_obj_t *os_signal_create(lv_obj_t *parent)
 {
-    lv_obj_t *o = box(parent);
+    lv_obj_t *o = os_box(parent);
     lv_obj_set_size(o, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);

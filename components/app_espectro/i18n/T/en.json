@@ -36,8 +36,6 @@
   "T_NETS_NONE": "None heard on 2.4 GHz",
   "T_NETS_NORX": "No Wi-Fi receiver",
   "T_NOTHING_OVER": "nothing over floor",
-  "T_NOW": "now",
-  "T_NOW_DB": "Now",
   "T_NO_COVER": "Outside sweep",
   "T_NO_TUNE": "This interval is outside the extended sweep bands.",
   "T_OCCUPANCY": "Occupancy",

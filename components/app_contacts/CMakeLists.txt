@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS "app_contacts.c"
     INCLUDE_DIRS "include"
+    PRIV_REQUIRES os_words os_box
     REQUIRES os_label os_palette os_metrics assets lvgl__lvgl os_core os_empty os_i18n os_input os_list os_swipe
              os_haptic os_store os_storage os_codeview vcard board
 )

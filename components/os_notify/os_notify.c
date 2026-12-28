@@ -1,3 +1,4 @@
+#include "os_box.h"
 #include "os_notify.h"
 #include "os_front_led.h"
 
@@ -472,16 +473,11 @@ static void banner_show(const note_t *n)
     lv_obj_t *sym = os_glyph_create(badge, icon ? icon : AETHER_SYM_BELL, icon_img, &aether_icons_20, OS_C_WHITE);
     lv_obj_center(sym);
 
-    lv_obj_t *col = lv_obj_create(s_banner);
+    lv_obj_t *col = os_box(s_banner);
     lv_obj_set_flex_grow(col, 1);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
-    lv_obj_set_clickable(col, false);
-    lv_obj_set_scrollable(col, false);
 
     lv_obj_t *a = lv_label_create(col);
     lv_label_set_text(a, appnm);
@@ -715,16 +711,11 @@ static void add_row(lv_obj_t *panel, note_t *n)
     lv_obj_t *sym = os_glyph_create(badge, icon ? icon : AETHER_SYM_BELL, icon_img, &aether_icons_20, OS_C_WHITE);
     lv_obj_center(sym);
 
-    lv_obj_t *col = lv_obj_create(card);
+    lv_obj_t *col = os_box(card);
     lv_obj_set_flex_grow(col, 1);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
-    lv_obj_set_clickable(col, false);
-    lv_obj_set_scrollable(col, false);
 
     lv_obj_t *app = lv_label_create(col);
     lv_label_set_text(app, appnm);
@@ -750,10 +741,7 @@ static void add_row(lv_obj_t *panel, note_t *n)
         lv_obj_set_style_pad_hor(b, 32, LV_PART_MAIN);
         lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
         lv_obj_add_event_cb(b, action_cb, LV_EVENT_CLICKED, n);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, n->action);
-        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
+        lv_obj_t *l = os_label(b, n->action, &aether_font_26, OS_C_WHITE);
         lv_obj_center(l);
     }
 }

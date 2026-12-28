@@ -5,7 +5,6 @@
   "J_BACKGROUND": "You can leave and return to progress. Remote positions receive fewer updates during the scan.",
   "J_BRIEF": "Nodes may take time to transmit. A short scan may hear no activity.",
   "J_BUSY": "Sends are pending or the radio is busy. Wait until they finish before scanning.",
-  "J_CANCEL": "Cancel",
   "J_CHANGE": "Change mesh",
   "J_CHOOSE": "What to explore",
   "J_COMMUNITY": "Community",

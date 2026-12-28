@@ -268,9 +268,7 @@ static void telemetry_open(lv_event_t *e)
 
 static lv_obj_t *config_caption(lv_obj_t *parent, const char *value)
 {
-    lv_obj_t *l = text(parent, value, &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *l = os_label_wrap(parent, value, &aether_font_20, OS_C_DIM);
     return l;
 }
 
@@ -305,10 +303,7 @@ static lv_obj_t *config_body(lv_obj_t *root, const char *title)
 static lv_obj_t *config_field(
     lv_obj_t *parent, const char *label, const char *value, size_t maximum, bool prose)
 {
-    lv_obj_t *c = box(parent);
-    lv_obj_set_size(c, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(c, 12, 0);
+    lv_obj_t *c = os_column(parent, 12);
     config_caption(c, label);
     lv_obj_t *field = lv_textarea_create(c);
     lv_obj_set_size(field, LV_PCT(100), OS_ROW_MIN);
@@ -336,11 +331,11 @@ static void config_error(lv_obj_t *label, const char *message)
 
 static void config_actions(lv_obj_t *parent, const char *save, lv_event_cb_t cb)
 {
-    lv_obj_t *row = box(parent);
+    lv_obj_t *row = os_box(parent);
     lv_obj_set_size(row, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, 16, 0);
-    lv_obj_t *cancel = config_button(row, NULL, N(N_CANCEL), false, config_cancel, NULL);
+    lv_obj_t *cancel = config_button(row, NULL, os_word(OS_W_CANCEL), false, config_cancel, NULL);
     lv_obj_t *apply = config_button(row, NULL, save, true, cb, NULL);
     lv_obj_set_width(cancel, 0);
     lv_obj_set_flex_grow(cancel, 1);
@@ -507,7 +502,7 @@ static void own_editor_create(lv_obj_t *root)
     position_dropdown_options(s_own_policy, N(N_SIGNATURE_OPTIONS));
     lv_dropdown_set_selected(s_own_policy, cfg.signature_policy);
     config_caption(left, N(N_SIGNATURE_NOTE));
-    config_actions(right, N(N_SAVE), own_save);
+    config_actions(right, os_word(OS_W_SAVE), own_save);
 }
 
 static void own_edit_open(lv_event_t *e)
@@ -557,7 +552,7 @@ static void own_layout(lv_event_t *e)
 
 static void own_build(lv_obj_t *parent)
 {
-    lv_obj_t *body = box(parent);
+    lv_obj_t *body = os_box(parent);
     lv_obj_set_size(body, LV_PCT(100), 0);
     lv_obj_set_flex_grow(body, 1);
     lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
@@ -574,16 +569,13 @@ static void own_build(lv_obj_t *parent)
     lv_obj_t *card = group_card(left);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_set_style_pad_row(card, 16, 0);
-    lv_obj_t *name = text(card, cfg.long_name, &aether_font_32, OS_C_TEXT);
-    lv_obj_set_width(name, LV_PCT(100));
+    lv_obj_t *name = os_label_wrap(card, cfg.long_name, &aether_font_32, OS_C_TEXT);
     os_label_scroll(name);
     char identity[80];
     snprintf(identity, sizeof identity, "%s · !%08x", cfg.short_name, (unsigned)cfg.node_num);
     config_caption(card, identity);
     if (cfg.status[0]) {
-        lv_obj_t *status = text(card, cfg.status, &aether_font_26, OS_C_TEXT);
-        lv_obj_set_width(status, LV_PCT(100));
-        lv_label_set_long_mode(status, LV_LABEL_LONG_MODE_WRAP);
+        os_label_wrap(card, cfg.status, &aether_font_26, OS_C_TEXT);
         s_own_when = config_caption(card, "");
         own_status_when(NULL);
         s_own_timer = lv_timer_create(own_status_when, 2000, NULL);
@@ -641,11 +633,11 @@ static void own_build(lv_obj_t *parent)
 
 static void config_channel_heading(lv_obj_t *body)
 {
-    lv_obj_t *row = box(body);
+    lv_obj_t *row = os_box(body);
     lv_obj_set_size(row, LV_PCT(100), 88);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    text(row, M(M_CHANNELS), &aether_font_20, OS_C_FAINT);
+    os_label(row, M(M_CHANNELS), &aether_font_20, OS_C_FAINT);
     lv_obj_t *button = tool_button(row, AETHER_SYM_ADD, N(N_ADD), false, C_ACC_TXT, config_add_open);
     lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
@@ -785,7 +777,7 @@ static void config_channel_create(lv_obj_t *root)
     lv_obj_set_style_pad_top(view_title(body, N(N_CHAN_CREATE)), 0, 0);
     /* Keep Save/Cancel below the form in both orientations. Only the fields
      * scroll, so finishing or discarding never depends on finding the footer. */
-    lv_obj_t *form = box(body);
+    lv_obj_t *form = os_box(body);
     lv_obj_set_size(form, LV_PCT(100), 0);
     lv_obj_set_flex_grow(form, 1);
     body_scrolls(form);
@@ -798,13 +790,10 @@ static void config_channel_create(lv_obj_t *root)
     lv_obj_set_style_text_align(s_config_key_choice, LV_TEXT_ALIGN_LEFT, 0);
     glyph(choice, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM);
     s_config_key_note = config_caption(left, "");
-    s_config_key_area = box(right);
-    lv_obj_set_size(s_config_key_area, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_config_key_area, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_config_key_area, 16, 0);
+    s_config_key_area = os_column(right, 16);
     s_config_key = config_field(s_config_key_area, N(N_CHAN_KEY_VALUE), "", 96, false);
     lv_textarea_set_placeholder_text(s_config_key, N(N_CHAN_KEY_HINT));
-    lv_obj_t *tools = box(s_config_key_area);
+    lv_obj_t *tools = os_box(s_config_key_area);
     lv_obj_set_size(tools, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_flow(tools, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(tools, 16, 0);
@@ -823,7 +812,7 @@ static void config_channel_create(lv_obj_t *root)
     s_config_error = config_caption(body, "");
     lv_obj_set_hidden(s_config_error, true);
     lv_obj_set_style_text_color(s_config_error, lv_color_hex(OS_C_BAD), 0);
-    config_actions(body, N(N_CHAN_SAVE), config_channel_save);
+    config_actions(body, os_word(OS_W_SAVE), config_channel_save);
     s_config_key_kind = CONFIG_KEY_DEFAULT;
     config_key_refresh();
 }
@@ -896,7 +885,7 @@ static void config_link_create(lv_obj_t *root)
     lv_textarea_set_placeholder_text(s_config_link, "https://meshtastic.org/e/#...");
     config_button(right, NULL, N(N_CHAN_PASTE), false, config_link_paste, NULL);
     config_button(right, NULL, N(N_CHAN_PREVIEW), true, config_link_preview, NULL);
-    config_button(left, NULL, N(N_CANCEL), false, config_cancel, NULL);
+    config_button(left, NULL, os_word(OS_W_CANCEL), false, config_cancel, NULL);
 }
 
 static void config_link_open(lv_event_t *e)

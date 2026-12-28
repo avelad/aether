@@ -1,3 +1,4 @@
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_powermenu.h"
 
@@ -56,20 +57,11 @@ static void curtain(const char *what, const char *why, uint32_t colour)
     lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(o, 24, LV_PART_MAIN);   /* §6: `m` */
 
-    lv_obj_t *ico = lv_label_create(o);
-    lv_label_set_text(ico, AETHER_SYM_POWER);
-    lv_obj_set_style_text_font(ico, &aether_icons_40, LV_PART_MAIN);
-    lv_obj_set_style_text_color(ico, lv_color_hex(colour), LV_PART_MAIN);
+    os_label(o, AETHER_SYM_POWER, &aether_icons_40, colour);
 
-    lv_obj_t *t = lv_label_create(o);
-    lv_label_set_text(t, what);
-    lv_obj_set_style_text_font(t, &aether_font_32, LV_PART_MAIN);   /* §7: title */
-    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    os_label(o, what, &aether_font_32, OS_C_TEXT);   /* §7: title */
 
-    lv_obj_t *s = lv_label_create(o);
-    lv_label_set_text(s, why);
-    lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_obj_set_style_text_color(s, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+    os_label(o, why, &aether_font_20, OS_C_FAINT);   /* §7: caption */
 }
 
 /* The curtain has to be ON THE PANEL before the rails start going away, and
@@ -224,10 +216,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg, const ch
     lv_obj_set_style_border_width(ico, 0, LV_PART_MAIN);
     lv_obj_set_clickable(ico, false);
     lv_obj_set_scrollable(ico, false);
-    lv_obj_t *si = lv_label_create(ico);
-    lv_label_set_text(si, sym);
-    lv_obj_set_style_text_font(si, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(si, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
+    lv_obj_t *si = os_label(ico, sym, &aether_icons_28, OS_C_WHITE);
     lv_obj_center(si);
 
     lv_obj_t *col = lv_obj_create(r);
@@ -243,10 +232,7 @@ static lv_obj_t *row(lv_obj_t *card, const char *sym, uint32_t icon_bg, const ch
     lv_obj_set_clickable(col, false);
     lv_obj_set_scrollable(col, false);
 
-    lv_obj_t *t = lv_label_create(col);
-    lv_label_set_text(t, title);
-    lv_obj_set_style_text_font(t, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    os_label(col, title, &aether_font_26, OS_C_TEXT);   /* §7: body */
 
     lv_obj_t *s = lv_label_create(col);
     lv_label_set_text(s, sub);
@@ -276,10 +262,7 @@ void os_powermenu_open(void)
 
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
 
-    lv_obj_t *h = lv_label_create(card);
-    lv_label_set_text(h, T(P_TITLE));
-    lv_obj_set_style_text_font(h, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(h, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+    lv_obj_t *h = os_label(card, T(P_TITLE), &aether_font_20, OS_C_FAINT);
     lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
 
     row(card, AETHER_SYM_POWER, OS_C_BAD_FILL, T(P_OFF), "", off_cb, false);

@@ -16,6 +16,7 @@
 #include "board.h"
 #include "esp_attr.h"   /* EXT_RAM_BSS_ATTR: see the note on the buffers below */
 #include "lvgl.h"
+#include "os_box.h"
 #include "os_core.h"
 #include "os_empty.h"
 #include "os_haptic.h"
@@ -29,6 +30,7 @@
 #include "os_label.h"
 #include "os_signal.h"
 #include "os_tabs.h"
+#include "os_words.h"
 
 #define SUBGHZ_DIR "/sdcard/subghz"
 /* One recording's worth of runs. Matches board_subghz's own ceiling; a signal
@@ -39,6 +41,9 @@
 #include "app_subghz_i18n_T.inc"
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
@@ -865,7 +870,7 @@ static void build_listen(lv_obj_t *left, lv_obj_t *right)
     if (!s_signal_count) {
         lv_obj_add_state(s_review_btn, LV_STATE_DISABLED);
     }
-    action(row, T(T_REC_STOP), capture_stop, OS_C_WELL);
+    action(row, os_word(OS_W_STOP), capture_stop, OS_C_WELL);
 }
 
 /* --- RECORD --------------------------------------------------------------- */
@@ -915,7 +920,7 @@ static void build_record(lv_obj_t *left, lv_obj_t *right)
     s_rec_time = sg_prose(live, "00:00", &aether_font_32, OS_C_TEXT);
     s_rssi_lbl = sg_prose(live, "—", &aether_font_26, OS_C_GOOD);
     lv_obj_t *row = sg_row(right, OS_ROW_MIN);
-    lv_obj_t *b = action(row, T(s_recording ? T_REC_STOP : T_REC_START), record_toggle, SG_ACCENT);
+    lv_obj_t *b = action(row, T(s_recording ? OS_W_STOP : T_REC_START), record_toggle, SG_ACCENT);
     s_rec_btn_lbl = lv_obj_get_child(b, 0);
     action(row, T(T_DISCARD), capture_stop, OS_C_WELL);
 }
@@ -1272,17 +1277,11 @@ static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(c, 12, LV_PART_MAIN);
 
-    lv_obj_t *left = lv_obj_create(c);
+    lv_obj_t *left = os_box(c);
     lv_obj_set_height(left, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(left, 1);
-    lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(left, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(left, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(left, 4, LV_PART_MAIN);
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(left, false);
-    /* Not clickable: an inner container swallows the tap otherwise. */
-    lv_obj_set_clickable(left, false);
 
     char hz[24];
     os_fmt_mhz(hz, sizeof(hz), p->frequency, 2, 3);
@@ -1408,7 +1407,7 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right)
     s_an_pos = muted(live, "");
     lv_obj_t *actions = sg_row(right, OS_ROW_MIN);
     action(actions, T(T_LISTEN_HERE), analyse_listen_clicked, SG_ACCENT);
-    action(actions, T(T_REC_STOP), analyse_stop_clicked, OS_C_WELL);
+    action(actions, os_word(OS_W_STOP), analyse_stop_clicked, OS_C_WELL);
     s_an_rows = 0;
     for (uint8_t i = 0; i < AN_ROWS_MAX; i++) {
         s_an_row_signal[i] = s_an_row_meta[i] = NULL;

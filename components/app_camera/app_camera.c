@@ -37,6 +37,7 @@
 #include "esp_timer.h"
 #include "os_power.h"
 #include "os_i18n.h"
+#include "os_words.h"
 #include "esp_attr.h"
 
 #define DCIM_DIR "/sdcard/DCIM"
@@ -676,7 +677,7 @@ static void shutter_cb(lv_event_t *e)
         return;           /* the last shot is still being saved */
     }
     if (!board_sd_mounted()) {
-        toast_err(T(C_NOSD));
+        toast_err(os_word(OS_W_CARD_NOT_MOUNTED));
         return;
     }
 
@@ -880,7 +881,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     if (!board_sd_mounted()) {
-        message(root, T(C_NOSD));
+        message(root, os_word(OS_W_CARD_NOT_MOUNTED));
         return;
     }
 

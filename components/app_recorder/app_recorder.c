@@ -29,6 +29,7 @@
 #include "os_label.h"
 #include "os_swipe.h"
 #include "os_ui.h"
+#include "os_words.h"
 #include "esp_attr.h"
 
 #define REC_DIR      "/sdcard/recordings"
@@ -441,7 +442,7 @@ static void ui_tick(lv_timer_t *t)
     if (strcmp(lv_label_get_text(s_timer_lbl), b) != 0) {
         lv_label_set_text(s_timer_lbl, b);
     }
-    const char *action = s_recording ? T(R_STOP) : T(R_REC);
+    const char *action = s_recording ? os_word(OS_W_STOP) : T(R_REC);
     if (strcmp(lv_label_get_text(s_reclbl), action) != 0) {
         lv_label_set_text(s_reclbl, action);
     }
@@ -594,10 +595,7 @@ static void rebuild_list(void)
 
         char dur[16];
         mmss(secs_of(s_sizes[i]), dur, sizeof(dur));
-        lv_obj_t *dl = lv_label_create(col);
-        lv_obj_set_style_text_font(dl, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-        lv_label_set_text(dl, dur);
-        lv_obj_set_style_text_color(dl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+        os_label(col, dur, &aether_font_20, OS_C_DIM); /* §7: caption */
     }
     refresh_play_icons();
 }
@@ -627,7 +625,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     if (!board_info()->sd_mounted) {
-        message(root, T(R_NOSD));
+        message(root, os_word(OS_W_CARD_NOT_MOUNTED));
         return;
     }
     if (!board_info()->has_mic) {
@@ -647,11 +645,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(s_header, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(s_header, false);
 
-    s_timer_lbl = lv_label_create(s_header);
-    lv_label_set_text(s_timer_lbl, "0:00");
+    s_timer_lbl = os_label(s_header, "0:00", &aether_display_28, OS_C_WHITE);
     lv_obj_set_style_text_align(s_timer_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_timer_lbl, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_timer_lbl, &aether_display_28, LV_PART_MAIN);
 
     s_wave = lv_obj_create(s_header);
     lv_obj_set_size(s_wave, LV_PCT(100), 146);

@@ -1,3 +1,5 @@
+#include "os_box.h"
+#include "os_label.h"
 #include "os_loading.h"
 
 #include <string.h>
@@ -89,10 +91,7 @@ lv_obj_t *os_loading(lv_obj_t *parent, os_loading_size_t size, uint32_t color)
         lv_obj_set_style_arc_color(ring, lv_color_hex(i ? color : OS_C_BTN), part);
     }
     if (SIZES[size].font) {
-        lv_obj_t *figure = lv_label_create(ring);
-        lv_label_set_text(figure, "");
-        lv_obj_set_style_text_font(figure, SIZES[size].font, LV_PART_MAIN);
-        lv_obj_set_style_text_color(figure, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+        lv_obj_t *figure = os_label(ring, "", SIZES[size].font, OS_C_TEXT);
         lv_obj_center(figure);
     }
     appear(ring); /* first: a turn on screen is what appear() asks about */
@@ -133,40 +132,22 @@ void os_loading_set(lv_obj_t *ring, int pct)
     }
 }
 
-static lv_obj_t *flex(lv_obj_t *parent, lv_flex_flow_t flow, int32_t gap)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_size(o, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_clickable(o, false);
-    lv_obj_set_scrollable(o, false);
-    lv_obj_set_flex_flow(o, flow);
-    lv_obj_set_style_pad_row(o, gap, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(o, gap, LV_PART_MAIN);
-    return o;
-}
-
 static void word(lv_obj_t *parent, const lv_font_t *font, uint32_t color, lv_text_align_t align)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, "");
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_t *l = os_label_wrap(parent, "", font, color);
     lv_obj_set_style_text_align(l, align, LV_PART_MAIN);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), LV_PART_MAIN);
 }
 
 static lv_obj_t *box_make(lv_obj_t *parent, bool page, const char *title, const char *line, uint32_t color)
 {
-    lv_obj_t *box = flex(parent, page ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW, 24);
+    lv_obj_t *box = os_flex(parent, page ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW, 24);
     lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     if (page) {
         lv_obj_set_style_pad_hor(box, 32, LV_PART_MAIN);
         lv_obj_set_style_pad_top(box, 48, LV_PART_MAIN);
     }
     os_loading(box, page ? OS_LOADING_LARGE : OS_LOADING_MEDIUM, color);
-    lv_obj_t *words = flex(box, LV_FLEX_FLOW_COLUMN, page ? 16 : 4);
+    lv_obj_t *words = os_column(box, page ? 16 : 4);
     if (!page) {
         lv_obj_set_width(words, 0);
         lv_obj_set_flex_grow(words, 1);

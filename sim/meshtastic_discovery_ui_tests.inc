@@ -192,9 +192,9 @@ static void run_mesh_discovery_ui_test(void)
             mesh_ui_shot("discovery-stop", lang, wide);
             audit_all_layers("mesh-discovery-stop", OS_LANG_LABELS[lang]);
             discovery_ui_centered(J_STR[lang][J_STOP]);
-            discovery_ui_centered(J_STR[lang][J_CANCEL]);
+            discovery_ui_centered(os_word(OS_W_CANCEL));
             step("discovery UI: cancel keeps listening",
-                mesh_ui_click(J_STR[lang][J_CANCEL]) && svc_mesh_discovery_active());
+                mesh_ui_click(os_word(OS_W_CANCEL)) && svc_mesh_discovery_active());
             mesh_ui_click(J_STR[lang][J_STOP]);
             mesh_ui_click(J_STR[lang][J_STOP]);
             step("discovery UI: stop restores home", discovery_wait_state(SVC_MESH_DISCOVERY_STOPPED));
@@ -228,9 +228,9 @@ static void run_mesh_discovery_ui_test(void)
             mesh_ui_shot("discovery-apply", lang, wide);
             audit_all_layers("mesh-discovery-apply", OS_LANG_LABELS[lang]);
             discovery_ui_centered(J_STR[lang][J_CHANGE]);
-            discovery_ui_centered(J_STR[lang][J_CANCEL]);
+            discovery_ui_centered(os_word(OS_W_CANCEL));
             step("discovery UI: cancel leaves home configuration unchanged",
-                mesh_ui_click(J_STR[lang][J_CANCEL]));
+                mesh_ui_click(os_word(OS_W_CANCEL)));
             mesh_config_t actual;
             mesh_config_load(&actual);
             step("discovery UI: exploring and previews do not change radio settings",

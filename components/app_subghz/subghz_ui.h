@@ -43,10 +43,7 @@ static inline lv_obj_t *sg_box(lv_obj_t *parent, lv_flex_flow_t flow, bool solid
 
 static inline lv_obj_t *sg_label(lv_obj_t *p, const char *s, const lv_font_t *font, uint32_t color)
 {
-    lv_obj_t *l = lv_label_create(p);
-    lv_label_set_text(l, s);
-    lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_obj_t *l = os_label(p, s, font, color);
     return l;
 }
 

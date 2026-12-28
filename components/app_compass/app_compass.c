@@ -30,6 +30,7 @@
 #include "os_core.h"
 #include "os_fmt.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_ui.h"
@@ -269,10 +270,8 @@ static void build_face(lv_obj_t *root)
     const int card_r = wide ? 96 : 116;
     for (int i = 0; i < 4; i++) {
         double a = (i * 90 - 90) * M_PI / 180.0;
-        lv_obj_t *l = lv_label_create(s_dial);
-        lv_label_set_text(l, card[i]);
-        lv_obj_set_style_text_font(l, wide ? &aether_display_20 : &aether_display_28, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(i == 0 ? OS_C_BAD : OS_C_TEXT), LV_PART_MAIN);
+        lv_obj_t *l = os_label(
+            s_dial, card[i], wide ? &aether_display_20 : &aether_display_28, i == 0 ? OS_C_BAD : OS_C_TEXT);
         lv_obj_align(l, LV_ALIGN_CENTER, (int)(card_r * cos(a)), (int)(card_r * sin(a)));
     }
     const int deg_r = wide ? 106 : 128;

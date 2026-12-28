@@ -18,6 +18,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_box.h"
 #include "os_core.h"
 #include "codes.h"
 #include "os_codeview.h"
@@ -41,6 +42,7 @@
 #include "os_loading.h"
 #include "os_palette.h"
 #include "os_signal.h"
+#include "os_words.h"
 #include "svc_mesh.h"
 #include "mesh_access.h"
 #include "app_settings.h"
@@ -623,12 +625,7 @@ static void wj_build(lv_obj_t *parent)
     wj_auto_row(c);
 
     if (s_wj_cred == SCAN_CRED_ENTERPRISE) {
-        s_wj_err = lv_label_create(parent);
-        lv_label_set_text(s_wj_err, settings_d(D_WH_E_USER));
-        lv_label_set_long_mode(s_wj_err, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_width(s_wj_err, LV_PCT(100));
-        lv_obj_set_style_text_font(s_wj_err, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_wj_err, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
+        s_wj_err = os_label_wrap(parent, settings_d(D_WH_E_USER), &aether_font_26, OS_C_BAD);
         lv_obj_set_style_pad_hor(s_wj_err, 4, LV_PART_MAIN);
         lv_obj_set_hidden(s_wj_err, true);
     }
@@ -767,7 +764,7 @@ static void net_info_create(lv_obj_t *root)
     char buf[64];
 
     /* --- signal --- */
-    lv_obj_t *r = settings_row(c, settings_d(D_NOW));
+    lv_obj_t *r = settings_row(c, os_word(OS_W_NOW_CAP));
     os_fmt_dbm(buf, sizeof buf, lroundf(n->rssi.value));
     lv_obj_t *v = lv_label_create(r);
     lv_label_set_text(v, buf);
@@ -936,30 +933,17 @@ static lv_obj_t *net_row_base(
 
     /* NOT CLICKABLE, or it swallows the tap on the name: LVGL containers are
      * clickable by default and the click does not bubble to the row. */
-    lv_obj_t *col = lv_obj_create(r);
-    lv_obj_set_clickable(col, false);
+    lv_obj_t *col = os_box(r);
     lv_obj_set_flex_grow(col, 1);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(col, false);
 
-    lv_obj_t *nm = lv_label_create(col);
-    lv_obj_set_width(nm, LV_PCT(100));
-    os_label_scroll(nm);
-    lv_label_set_text(nm, name);
-    lv_obj_set_style_text_font(nm, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_set_style_text_color(nm, lv_color_hex(name_col), LV_PART_MAIN);
+    lv_obj_t *nm = os_label_wrap(col, name, &aether_font_26, name_col);
+    os_label_scroll(nm);   /* §7: body */
 
-    lv_obj_t *sl = lv_label_create(col);
-    lv_obj_set_width(sl, LV_PCT(100));
-    os_label_cut(sl);
-    lv_label_set_text(sl, sub);
-    lv_obj_set_style_text_font(sl, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_obj_set_style_text_color(sl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    lv_obj_t *sl = os_label_wrap(col, sub, &aether_font_20, OS_C_DIM);
+    os_label_cut(sl);   /* §7: caption */
 
     lv_obj_t *signal = os_signal_create(r);
     if (rssi) {
@@ -1013,14 +997,11 @@ static void net_row(lv_obj_t *card, const scan_net_t *n)
     lv_obj_set_style_shadow_width(info, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(info, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(info, net_info_clicked, LV_EVENT_CLICKED, (void *)n);
-    lv_obj_t *il = lv_label_create(info);
     /* The info glyph, not the gear LVGL ships as SYMBOL_SETTINGS -- a cog on a
      * network row reads as "configure this network", which is not what is
      * behind it. Blue because that is the colour every other tappable piece of
      * text on these screens uses. */
-    lv_label_set_text(il, AETHER_SYM_INFO);
-    lv_obj_set_style_text_font(il, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(il, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
+    lv_obj_t *il = os_label(info, AETHER_SYM_INFO, &aether_icons_20, OS_C_LINK);
     lv_obj_center(il);
 }
 
@@ -1155,24 +1136,15 @@ static void w_colour(lv_obj_t *o, uint32_t hex, lv_style_selector_t part, bool b
  * clickable wrapper inside a clickable card swallows the tap on its text. */
 static lv_obj_t *w_box(lv_obj_t *parent, lv_flex_flow_t flow)
 {
-    lv_obj_t *b = lv_obj_create(parent);
-    lv_obj_set_clickable(b, false);
-    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
+    lv_obj_t *b = os_box(parent);
     lv_obj_set_flex_flow(b, flow);
-    lv_obj_set_scrollable(b, false);
     return b;
 }
 
 static lv_obj_t *w_label(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_t *l = os_label_wrap(parent, "", font, colour);
     os_label_scroll(l);
-    lv_label_set_text(l, "");
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
     return l;
 }
 
@@ -1189,10 +1161,7 @@ static lv_obj_t *w_button(lv_obj_t *parent, const char *text, uint32_t colour, u
     lv_obj_set_style_radius(b, 14, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_obj_t *l = os_label(b, text, &aether_font_26, colour);
     lv_obj_center(l);
     return b;
 }
@@ -1432,10 +1401,7 @@ static void cur_create(lv_obj_t *root)
     lv_obj_set_style_text_color(lv_obj_get_child(s_c_share, 0), lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_set_clickable(s_c_share, true);
     lv_obj_add_event_cb(s_c_share, c_share_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *qr = lv_label_create(s_c_share);
-    lv_label_set_text(qr, AETHER_SYM_QR);
-    lv_obj_set_style_text_font(qr, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(qr, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
+    os_label(s_c_share, AETHER_SYM_QR, &aether_icons_28, OS_C_LINK);
 
     s_c_disc = w_button(root, settings_d(D_WJ_DISCONNECT), OS_C_TEXT, OS_C_BTN, c_disc_cb);
     s_c_forget = w_button(root, settings_d(D_WJ_FORGET), OS_C_BAD, 0, c_forget_cb);
@@ -1942,10 +1908,7 @@ void settings_wifi_detail(lv_obj_t *root)
     lv_obj_t *hl = lv_obj_get_child(hr, 0);
     lv_obj_set_style_text_color(hl, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_set_flex_grow(hl, 1);
-    lv_obj_t *plus = lv_label_create(hr);
-    lv_label_set_text(plus, AETHER_SYM_ADD);
-    lv_obj_set_style_text_font(plus, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(plus, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
+    lv_obj_t *plus = os_label(hr, AETHER_SYM_ADD, &aether_icons_28, OS_C_LINK);
     lv_obj_move_to_index(plus, 0);
     lv_obj_set_width(plus, 32);
     lv_obj_set_style_pad_column(hr, 14, LV_PART_MAIN);

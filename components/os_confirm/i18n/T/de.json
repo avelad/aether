@@ -1,8 +1,5 @@
 {
-  "T_CANCEL": "Abbrechen",
   "T_CLEAR": "Leeren",
-  "T_CLOSE": "Schließen",
-  "T_DELETE": "Löschen",
   "T_FORGET": "Vergessen",
   "T_FOR_GOOD": "Das lässt sich nicht rückgängig machen.",
   "T_REMOVE": "Entfernen"

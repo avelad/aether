@@ -15,6 +15,10 @@ All of it is in the app API (2.0) except where a row says *system only*.
 
 | The screen has to… | Use | Not |
 | --- | --- | --- |
+| Hold other objects | `os_box()`, `os_flex()`, `os_column()`, `os_row()` | `lv_obj_create()` and seven styles |
+| Put a card, a line of name and value, a body that scrolls | `os_card()`, `os_pair()`, `os_scroller()` | a helper of its own |
+| Write a text | `os_label()`, `os_label_wrap()` | `lv_label_create()` and three styles |
+| Say Cancel, Save, Paused, No microSD card… | `os_word()` | its own translation |
 | Switch between the sections of an app | `os_tabs()` | chips, `lv_tabview` |
 | Choose one of a few values in view | a row of `os_chip()` | a dropdown, tabs |
 | Hide some rows of a list | `os_chip_filter()` and `os_choice_open()` | one chip per value |
@@ -246,6 +250,39 @@ colours.
   under each row, to the edge of the glass) for long lists that are skimmed:
   Bluetooth, Wi-Fi, Notes, the Store.
 
+### The pieces: `os_box` and `os_label`
+
+An `lv_obj` comes with the theme's fill, border, corners and gaps, scrolls, and
+keeps every tap that lands on it from the row it is in. The pieces of `os_box.h`
+start with none of that.
+
+| For | Use |
+| --- | --- |
+| A place of a size the app sets | `os_box(parent)` |
+| The same with a colour: a bar, a mark, a well | `os_box_fill(parent, colour, radius)` |
+| Things one under another, or side by side | `os_column(parent, gap)`, `os_row(parent, gap)` |
+| Any other flow, such as rows that wrap | `os_flex(parent, flow, gap)` |
+| A card with its margins | `os_card(parent)` |
+| What it is, dim, and its value at the right | `os_pair(parent, name, value, colour)` |
+| The part of a page that scrolls | `os_scroller(parent, gap)` |
+
+```c
+#include "os_box.h"
+#include "os_label.h"
+
+lv_obj_t *body = os_scroller(page, OS_TOUCH_GAP);
+lv_obj_t *card = os_card(body);
+os_label(card, name, &aether_font_32, OS_C_TEXT);
+s_level = os_pair(card, T(T_LEVEL), "", OS_C_TEXT);   /* the value's label */
+os_label_wrap(body, T(T_WHAT_IT_MEANS), &aether_font_20, OS_C_DIM);
+```
+
+- One that answers a tap or a swipe, or scrolls, says so:
+  `lv_obj_set_clickable(o, true)`. `os_scroller()` already does.
+- A whole screen takes `os_box()`, not a fill: its ground is the shell's.
+- `os_label()` is as wide as its text; `os_label_wrap()` as wide as its parent,
+  on the lines it needs.
+
 ## 9. Signal and figures
 
 ```c
@@ -304,6 +341,19 @@ os_fmt_transfer(s, sizeof s, done, total, bps);
 other languages: *Save* is *Speichern* in every app, never *Sichern*. A text
 whose English is a term of the glossary takes its translations as they are.
 
+**The general texts are in `os_words`**: the verbs of the buttons, *Paused*,
+*Loading…*, *No microSD card*, *Not enough memory*… An app uses them by name and
+has no translation of them:
+
+```c
+#include "os_words.h"
+os_label(button, os_word(OS_W_CANCEL), &aether_font_26, OS_C_TEXT);
+```
+
+`os_words.h` lists them. An app that passes text ids around may mix them with
+its own: they start at `OS_W_FIRST`, and its `T()` hands those on. The names of
+figures (*Signal*, *Battery*…) and what only one app says stay in that app.
+
 - A button is a verb: *Save*, *Search*, *Try again*.
 - An option names what one gets: *Signal* in the order sheet, not *Sort by
   signal*.
@@ -325,6 +375,9 @@ CI runs it on every pull request. It fails on:
 | `palette` | a palette colour written as a number, or a bare hexadecimal in a call |
 | `figures` | decimals, percentages and sizes put together with `printf` |
 | `tabs`, `chips`, `signal` | a home-made version of the shared component |
+| `pieces` | a function that only repeats `os_label()` or `os_box()` |
+| `touch` | a piece that scrolls and that no finger can hit |
+| `shared` | a text of an app that `os_words` already has |
 | `volume` | an app that changes the volume |
 | `loading` | a spinner of its own, or a wait shown as an empty list |
 | `names` | a label that cuts or moves its text by hand |

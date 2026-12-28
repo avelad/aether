@@ -1,3 +1,4 @@
+#include "os_box.h"
 #include "os_codeinfo.h"
 
 #include <math.h>
@@ -10,6 +11,7 @@
 #include "os_clipboard.h"
 #include "aether_font.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_input.h"
 #include "os_core.h"
@@ -27,6 +29,7 @@
 #include "ical.h"
 #include "os_palette.h"
 #include "os_time.h"
+#include "os_words.h"
 #ifdef ESP_PLATFORM
 #include "esp_attr.h"
 #else
@@ -397,22 +400,10 @@ static lv_obj_t *action(lv_obj_t *root, const char *text, bool on, lv_event_cb_t
     return b;
 }
 
-static lv_obj_t *mesh_plain(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_scrollable(o, false);
-    lv_obj_set_clickable(o, false);
-    return o;
-}
 static lv_obj_t *mesh_label(lv_obj_t *parent, const char *text, bool body)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, body ? &aether_font_26 : &aether_font_20, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(body ? OS_C_TEXT : OS_C_DIM), 0);
+    lv_obj_t *l =
+        os_label_wrap(parent, text, body ? &aether_font_26 : &aether_font_20, body ? OS_C_TEXT : OS_C_DIM);
     return l;
 }
 static void mesh_preview_layout(lv_event_t *e)
@@ -505,13 +496,13 @@ static void mesh_preview_create(lv_obj_t *root)
     lv_obj_set_scrollable(root, false);
     lv_obj_t *title = mesh_label(root, pick(T_MESH_PREVIEW), true);
     lv_obj_set_style_text_font(title, &aether_font_32, 0);
-    lv_obj_t *columns = mesh_plain(root);
+    lv_obj_t *columns = os_box(root);
     lv_obj_set_size(columns, LV_PCT(100), 0);
     lv_obj_set_flex_grow(columns, 1);
     lv_obj_set_style_pad_column(columns, 32, 0);
     lv_obj_set_style_pad_row(columns, 24, 0);
-    lv_obj_t *info = mesh_plain(columns);
-    lv_obj_t *actions = mesh_plain(columns);
+    lv_obj_t *info = os_box(columns);
+    lv_obj_t *actions = os_box(columns);
     lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(info, 16, 0);
     /* LVGL scrolls only what a press lands on (or its parents), and a press
@@ -546,7 +537,7 @@ static void mesh_preview_create(lv_obj_t *root)
         lv_obj_set_style_bg_color(
             join, lv_color_hex(decoded && !s_mesh_url_work.add_only ? 0x5a1e1e : OS_C_BLUE), 0);
     }
-    lv_obj_t *copy = action(actions, pick(T_COPY), true, copy_cb, s_payload);
+    lv_obj_t *copy = action(actions, os_word(OS_W_COPY), true, copy_cb, s_payload);
     lv_obj_set_height(copy, OS_ROW_MIN);
     lv_obj_set_style_text_font(lv_obj_get_child(copy, 0), &aether_font_26, 0);
     const char *error = mesh_preview_error(decoded, ready);
@@ -654,15 +645,15 @@ static void kind_actions(lv_obj_t *root, kind_t k)
         return;
     case K_GEO:
         action(root, pick(T_MAPS), true, maps_cb, NULL);
-        action(root, pick(T_COPY), true, copy_cb, s_payload);
+        action(root, os_word(OS_W_COPY), true, copy_cb, s_payload);
         return;
     case K_URL:
-        action(root, pick(T_COPY), true, copy_cb, s_payload);
+        action(root, os_word(OS_W_COPY), true, copy_cb, s_payload);
         action(root, pick(T_NO_BROWSER), false, NULL, NULL);
         return;
     case K_TEL:
     case K_SMS:
-        action(root, pick(T_COPY), true, copy_cb, s_payload);
+        action(root, os_word(OS_W_COPY), true, copy_cb, s_payload);
         action(root, pick(T_NO_PHONE), false, NULL, NULL);
         return;
     case K_CONTACT:
@@ -676,7 +667,7 @@ static void kind_actions(lv_obj_t *root, kind_t k)
     default:
         break;
     }
-    action(root, pick(T_COPY), true, copy_cb, s_payload);
+    action(root, os_word(OS_W_COPY), true, copy_cb, s_payload);
     action(root, pick(T_NOTE), true, note_cb, NULL);
 }
 static void on_create(lv_obj_t *root)

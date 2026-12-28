@@ -11,6 +11,7 @@
 #include "aether_icons.h"
 #include "esp_attr.h"
 #include "lvgl.h"
+#include "os_box.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -22,6 +23,7 @@
 #include "os_ui.h"
 #include "os_fmt.h"
 #include "os_label.h"
+#include "os_words.h"
 #include "svc_net.h"
 #include "svc_netscan.h"
 
@@ -104,24 +106,9 @@ static void wake_sync(uint32_t busy_mask)
     }
 }
 
-static lv_obj_t *plain(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    lv_obj_set_clickable(o, false);
-    return o;
-}
-
 static lv_obj_t *label(lv_obj_t *parent, const char *str, uint32_t color, bool big)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, str);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), LV_PART_MAIN);
-    lv_obj_set_style_text_font(l, big ? &aether_font_26 : &aether_font_20, LV_PART_MAIN);
+    lv_obj_t *l = os_label(parent, str, big ? &aether_font_26 : &aether_font_20, color);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     if (parent == s_body) {
         lv_obj_set_width(l, LV_PCT(100));
@@ -140,7 +127,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, vo
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, arg);
-    lv_obj_t *face = plain(b);
+    lv_obj_t *face = os_box(b);
     lv_obj_set_width(face, LV_PCT(100));
     lv_obj_set_height(face, OS_CHIP_H);
     lv_obj_set_style_radius(face, 10, LV_PART_MAIN);
@@ -274,18 +261,9 @@ static void detail_label(lv_obj_t *parent, const char *text, uint32_t color, boo
  * detail pane an intrinsic width larger than its share of the viewport. */
 static lv_obj_t *column(lv_obj_t *parent, int32_t height, bool scroll)
 {
-    lv_obj_t *o = plain(parent);
-    lv_obj_set_width(o, LV_PCT(100));
+    lv_obj_t *o = scroll ? os_scroller(parent, 12) : os_column(parent, 12);
+    lv_obj_set_flex_grow(o, 0);
     lv_obj_set_height(o, height);
-    lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(o, 12, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, scroll);
-    /* LVGL starts a drag only on a hit-testable object. Keep passive rows
-     * transparent to input, but let their scrolling viewport receive it. */
-    lv_obj_set_clickable(o, scroll);
-    if (scroll) {
-        lv_obj_set_scroll_dir(o, LV_DIR_VER);
-    }
     return o;
 }
 
@@ -339,7 +317,7 @@ static void help_clicked(lv_event_t *e)
 
 static void host_actions(lv_obj_t *parent)
 {
-    lv_obj_t *actions = plain(parent);
+    lv_obj_t *actions = os_box(parent);
     lv_obj_set_width(actions, LV_PCT(100));
     lv_obj_set_height(actions, OS_TOUCH_FLOOR);
     lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
@@ -354,11 +332,7 @@ static void host_actions(lv_obj_t *parent)
 
 static void property(lv_obj_t *parent, const char *key, const char *value)
 {
-    lv_obj_t *row = plain(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
+    lv_obj_t *row = os_flex(parent, LV_FLEX_FLOW_ROW, 16);
     lv_obj_t *k = label(row, key, OS_C_DIM, false);
     lv_obj_set_width(k, LV_PCT(30));
     lv_obj_t *v = label(row, value, OS_C_WHITE, !s_wide);
@@ -464,11 +438,7 @@ static void host_rows(lv_obj_t *parent)
         if (!named && !h->is_gateway && !h->is_self) {
             continue;
         }
-        lv_obj_t *meta = plain(row);
-        lv_obj_set_width(meta, LV_PCT(100));
-        lv_obj_set_height(meta, LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(meta, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(meta, 12, LV_PART_MAIN);
+        lv_obj_t *meta = os_flex(row, LV_FLEX_FLOW_ROW, 12);
         if (named) {
             lv_obj_t *ip = label(meta, h->ip, OS_C_DIM, true);
             lv_obj_set_width(ip, 0);
@@ -494,7 +464,7 @@ static void lan_view(void)
     }
     lv_obj_set_scrollable(s_body, false);
     lv_obj_set_scroll_dir(s_body, LV_DIR_NONE);
-    lv_obj_t *bar = plain(s_body);
+    lv_obj_t *bar = os_box(s_body);
     lv_obj_set_width(bar, LV_PCT(100));
     lv_obj_set_height(bar, OS_TOUCH_FLOOR);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
@@ -510,14 +480,14 @@ static void lan_view(void)
     snprintf(buf, sizeof buf, s_wide ? "%s · %s" : "%s\n%s",
         net.backend == NET_BACKEND_ETH ? "Ethernet" : "Wi-Fi", net.ip);
     detail_label(summary, buf, OS_C_DIM, false);
-    lv_obj_t *scan = s_snap.busy ? button(bar, T(N_CANCEL), cancel_clicked, NULL)
+    lv_obj_t *scan = s_snap.busy ? button(bar, os_word(OS_W_CANCEL), cancel_clicked, NULL)
                                  : button(bar, T(N_SCAN), start_clicked, (void *)(intptr_t)NETSCAN_SCAN);
     lv_obj_set_width(scan, s_wide ? 180 : 164);
     lv_obj_t *help = button(bar, "i", help_clicked, NULL);
     lv_obj_set_width(help, OS_ROW_MIN);
     lv_obj_set_style_bg_color(lv_obj_get_child(help, 0), lv_color_hex(OS_C_BTN), LV_PART_MAIN);
 
-    lv_obj_t *split = plain(s_body);
+    lv_obj_t *split = os_box(s_body);
     lv_obj_set_width(split, LV_PCT(100));
     lv_obj_set_height(split, 0);
     lv_obj_set_flex_grow(split, 1);
@@ -568,12 +538,12 @@ static lv_obj_t *result_area(void)
 static void services_view(void)
 {
     lv_obj_set_scrollable(s_body, false);
-    lv_obj_t *bar = plain(s_body);
+    lv_obj_t *bar = os_box(s_body);
     lv_obj_set_width(bar, LV_PCT(100));
     lv_obj_set_height(bar, OS_TOUCH_FLOOR);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(bar, 16, LV_PART_MAIN);
-    lv_obj_t *action = s_snap.busy ? button(bar, T(N_CANCEL), cancel_clicked, NULL)
+    lv_obj_t *action = s_snap.busy ? button(bar, os_word(OS_W_CANCEL), cancel_clicked, NULL)
                                    : button(bar, T(N_REFRESH), start_clicked, (void *)(intptr_t)NETSCAN_MDNS);
     lv_obj_set_width(action, 0);
     lv_obj_set_flex_grow(action, 1);
@@ -653,13 +623,13 @@ static void target_controls(netscan_job_t job, int start_label)
         target_input(controls, true);
     } else {
         target_input(controls, false);
-        parent = plain(controls);
+        parent = os_box(controls);
         lv_obj_set_width(parent, LV_PCT(100));
         lv_obj_set_height(parent, OS_TOUCH_FLOOR);
         lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(parent, 16, LV_PART_MAIN);
     }
-    lv_obj_t *action = s_snap.busy ? button(parent, T(N_CANCEL), cancel_clicked, NULL)
+    lv_obj_t *action = s_snap.busy ? button(parent, os_word(OS_W_CANCEL), cancel_clicked, NULL)
                                    : button(parent, T(start_label), start_clicked, (void *)(intptr_t)job);
     lv_obj_set_width(action, s_wide ? 250 : 0);
     if (!s_wide) {
@@ -737,11 +707,7 @@ static void ping_view(void)
         sum_ms += ms;
         ++samples;
     }
-    lv_obj_t *metrics = plain(results);
-    lv_obj_set_width(metrics, LV_PCT(100));
-    lv_obj_set_height(metrics, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(metrics, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(metrics, 16, LV_PART_MAIN);
+    lv_obj_t *metrics = os_flex(results, LV_FLEX_FLOW_ROW, 16);
     if (samples) {
         snprintf(buf, sizeof buf, "%d ms", (sum_ms + samples / 2) / samples);
     } else {
@@ -761,12 +727,12 @@ static void ping_view(void)
     if (axis_max < 20) {
         axis_max = 20;
     }
-    lv_obj_t *chart = plain(results);
+    lv_obj_t *chart = os_box(results);
     lv_obj_set_width(chart, LV_PCT(100));
     lv_obj_set_height(chart, s_wide ? 110 : 140);
     lv_obj_set_flex_flow(chart, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(chart, 8, LV_PART_MAIN);
-    lv_obj_t *axis = plain(chart);
+    lv_obj_t *axis = os_box(chart);
     lv_obj_set_width(axis, 74);
     lv_obj_set_height(axis, LV_PCT(100));
     lv_obj_set_flex_flow(axis, LV_FLEX_FLOW_COLUMN);
@@ -776,7 +742,7 @@ static void ping_view(void)
     snprintf(buf, sizeof buf, "%d", axis_max / 2);
     label(axis, buf, OS_C_DIM, false);
     label(axis, "0", OS_C_DIM, false);
-    lv_obj_t *strip = plain(chart);
+    lv_obj_t *strip = os_box(chart);
     lv_obj_set_flex_grow(strip, 1);
     lv_obj_set_height(strip, LV_PCT(100));
     lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
@@ -797,16 +763,12 @@ static void ping_view(void)
 
 static lv_obj_t *table_row(lv_obj_t *parent)
 {
-    lv_obj_t *row = plain(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_t *row = os_flex(parent, LV_FLEX_FLOW_ROW, 12);
     lv_obj_set_style_min_height(row, 52, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(row, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
     return row;
 }
 

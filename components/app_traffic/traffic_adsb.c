@@ -22,12 +22,15 @@
 #include "adsb.h"
 #include "app_maps.h"
 #include "esp_attr.h"
+#include "os_box.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_fmt.h"
 #include "os_palette.h"
+#include "os_words.h"
 #include "svc_adsb.h"
 
 #ifndef M_PI
@@ -38,6 +41,9 @@
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = A_STR[os_i18n_lang()][id];
     return s ? s : A_STR[OS_LANG_EN][id];
 }
@@ -133,26 +139,6 @@ static bool s_map_origin;
 
 /* ---------------------------------------------------------------- pieces */
 
-static lv_obj_t *plain(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    lv_obj_set_clickable(o, false);
-    return o;
-}
-
-static lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    return l;
-}
-
 static void set_text(lv_obj_t *l, const char *s)
 {
     if (strcmp(lv_label_get_text(l), s) != 0) {
@@ -212,23 +198,14 @@ enum {
 
 static lv_obj_t *detail_field(lv_obj_t *grid, int caption, bool wide)
 {
-    lv_obj_t *cell = lv_obj_create(grid);
+    lv_obj_t *cell = os_box_fill(grid, OS_C_CARD, 10);
     lv_obj_set_size(cell, wide ? LV_PCT(100) : LV_PCT(48), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(cell, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(cell, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(cell, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(cell, 6, LV_PART_MAIN);
     lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(cell, false);
-    lv_obj_set_clickable(cell, false);
-    lv_obj_t *c = text(cell, &aether_font_20, OS_C_DIM);
+    lv_obj_t *c = os_label_wrap(cell, "", &aether_font_20, OS_C_DIM);
     lv_label_set_text(c, T(caption));
-    lv_obj_set_width(c, LV_PCT(100));
-    lv_label_set_long_mode(c, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *v = text(cell, &aether_font_26, OS_C_TEXT);
-    lv_obj_set_width(v, LV_PCT(100));
-    lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *v = os_label_wrap(cell, "", &aether_font_26, OS_C_TEXT);
     lv_label_set_text(v, "");
     return v;
 }
@@ -433,18 +410,12 @@ static void detail_create(lv_obj_t *root)
         lv_obj_center(l);
     }
 
-    s_detail_title = text(root, &aether_font_32, OS_C_WHITE);
-    lv_obj_set_width(s_detail_title, LV_PCT(100));
-    lv_label_set_long_mode(s_detail_title, LV_LABEL_LONG_MODE_WRAP);
+    s_detail_title = os_label_wrap(root, "", &aether_font_32, OS_C_WHITE);
     lv_label_set_text(s_detail_title, "");
-    s_detail_sub = text(root, &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(s_detail_sub, LV_PCT(100));
-    lv_label_set_long_mode(s_detail_sub, LV_LABEL_LONG_MODE_WRAP);
+    s_detail_sub = os_label_wrap(root, "", &aether_font_20, OS_C_DIM);
     lv_label_set_text(s_detail_sub, "");
 
-    s_detail_grid = plain(root);
-    lv_obj_set_size(s_detail_grid, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_detail_grid, LV_FLEX_FLOW_ROW_WRAP);
+    s_detail_grid = os_flex(root, LV_FLEX_FLOW_ROW_WRAP, 0);
     lv_obj_set_style_pad_row(s_detail_grid, 16, LV_PART_MAIN);
     lv_obj_set_flex_align(
         s_detail_grid, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -454,9 +425,8 @@ static void detail_create(lv_obj_t *root)
         s_detail_vals[i] = detail_field(s_detail_grid, CAPS[i], i >= F_DIST || i == F_AIRLINE);
     }
     /* Under the airline's radio name, who it is: registered name and state. */
-    s_detail_airline_sub = text(lv_obj_get_parent(s_detail_vals[F_AIRLINE]), &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(s_detail_airline_sub, LV_PCT(100));
-    lv_label_set_long_mode(s_detail_airline_sub, LV_LABEL_LONG_MODE_WRAP);
+    s_detail_airline_sub =
+        os_label_wrap(lv_obj_get_parent(s_detail_vals[F_AIRLINE]), "", &aether_font_20, OS_C_DIM);
     lv_label_set_text(s_detail_airline_sub, "");
 
     s_detail_map = lv_button_create(root);

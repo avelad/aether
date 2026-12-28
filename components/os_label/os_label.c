@@ -1,5 +1,22 @@
 #include "os_label.h"
 
+lv_obj_t *os_label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t colour)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    return l;
+}
+
+lv_obj_t *os_label_wrap(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t colour)
+{
+    /* A label wraps by itself once something limits its width. */
+    lv_obj_t *l = os_label(parent, text, font, colour);
+    lv_obj_set_width(l, LV_PCT(100));
+    return l;
+}
+
 void os_label_scroll(lv_obj_t *label)
 {
     static lv_style_t scroll_style;

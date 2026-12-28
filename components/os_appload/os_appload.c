@@ -33,6 +33,8 @@
 #include "os_core.h"
 #include "os_empty.h"
 #include "os_i18n.h"
+#include "os_box.h"
+#include "os_label.h"
 #include "os_notify.h"
 #include "os_appdata.h"
 #include "os_fm.h"
@@ -246,10 +248,7 @@ static void paused_screen(slot_t *s, lv_obj_t *root)
     lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, open_anyway_cb, LV_EVENT_CLICKED, s);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, T(A_OPEN_ANYWAY));
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    lv_obj_t *l = os_label(b, T(A_OPEN_ANYWAY), &aether_font_26, OS_C_TEXT);
     lv_obj_center(l);
 }
 

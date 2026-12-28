@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkSource, palette, unusedStrings, wordErrors } from "../../tools/ci/check-ui.mjs";
+import { checkSource, palette, sharedWords, unusedStrings, wordErrors } from "../../tools/ci/check-ui.mjs";
 
 const ctx = { palette: palette("#define OS_C_CARD 0x161b22 /* a card */\n#define OS_C_WHITE 0xffffff\n") };
 const APP = "components/app_x/app_x.c";
@@ -60,4 +60,45 @@ test("the glossary, the apostrophe and the ellipsis", () => {
   const tables = { en: { K: "Save", L: "Wait" }, de: { K: "Sichern", L: "Warten..." }, fr: { K: "Enregistrer", L: "l\u2019attente" } };
   const glossary = { Save: { de: "Speichern", fr: "Enregistrer" } };
   assert.equal(wordErrors(tables, glossary).length, 3);
+});
+
+test("a private copy of os_label or os_box is found, a row that uses them is not", () => {
+  const label = `static lv_obj_t *txt(lv_obj_t *p, const char *t, const lv_font_t *f, uint32_t c)
+{
+    lv_obj_t *l = lv_label_create(p);
+    lv_label_set_text(l, t);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(c), 0);
+    return l;
+}
+`;
+  const box = `static lv_obj_t *plain(lv_obj_t *p)
+{
+    lv_obj_t *o = lv_obj_create(p);
+    lv_obj_remove_style_all(o);
+    return o;
+}
+`;
+  const row = `static lv_obj_t *line(lv_obj_t *p)
+{
+    lv_obj_t *r = os_row(p, 8);
+    os_label(r, "x", F, C);
+    return r;
+}
+`;
+  assert.deepEqual(rules(label), ["1:pieces"]);
+  assert.deepEqual(rules(box), ["1:pieces"]);
+  assert.deepEqual(rules(row), []);
+  assert.deepEqual(rules(label, "components/os_label/os_label.c"), []);
+  assert.deepEqual(rules(`/* ui-ok(pieces): takes the taps */\n${box}`), []);
+});
+
+test("a table that repeats a shared text is told its name", () => {
+  assert.deepEqual(sharedWords({ T_A: "Cancel", T_B: "Cancel it" }, { OS_W_CANCEL: "Cancel" }), ['T_A: "Cancel" is os_word(OS_W_CANCEL)']);
+});
+
+test("a piece that scrolls has to be hit by a finger", () => {
+  const src = (more) => `    s->list = os_column(p, 8);\n${more}    lv_obj_set_scrollable(s->list, true);\n}\n`;
+  assert.deepEqual(rules(src("")), ["1:touch"]);
+  assert.deepEqual(rules(src("    lv_obj_set_clickable(s->list, true);\n")), []);
 });

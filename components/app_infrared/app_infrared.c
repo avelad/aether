@@ -17,6 +17,7 @@
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_tabs.h"
+#include "os_words.h"
 #include "esp_heap_caps.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -26,6 +27,9 @@
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
@@ -456,11 +460,11 @@ static void library_view(void)
     sg_grow(title);
     os_label_scroll(title);
     if (!controls) {
-        button(
-            h, T(sg_wide() ? T_SEARCH : T_ADD), sg_wide() ? A_SEARCH : A_ADD_REMOTE, 0, OS_C_WELL, OS_CHIP_H);
+        button(h, T(sg_wide() ? OS_W_SEARCH : T_ADD), sg_wide() ? A_SEARCH : A_ADD_REMOTE, 0, OS_C_WELL,
+            OS_CHIP_H);
     }
     if (!controls && !sg_wide()) {
-        full(left, T(T_SEARCH), A_SEARCH, 0, OS_C_WELL);
+        full(left, os_word(OS_W_SEARCH), A_SEARCH, 0, OS_C_WELL);
         h = os_chips(left);
         os_chip(h, T(T_ALL), !favorites, SG_ACCENT, action, (void *)token(A_ALL, 0));
         os_chip(h, T(T_FAVORITES), favorites, SG_ACCENT, action, (void *)token(A_FAVORITES, 0));
@@ -598,9 +602,9 @@ static void receiving_view(void)
     if (page == P_RECORD) {
         count_label = label(card, "00:00", &aether_display_48, OS_C_TEXT);
         status_label = label(card, "", &aether_font_20, OS_C_DIM);
-        row_buttons(right, T(T_STOP), A_STOP, T(T_DISCARD), A_DISCARD);
+        row_buttons(right, os_word(OS_W_STOP), A_STOP, T(T_DISCARD), A_DISCARD);
     } else {
-        full(right, T(T_CANCEL), A_DISCARD, 0, OS_C_WELL);
+        full(right, os_word(OS_W_CANCEL), A_DISCARD, 0, OS_C_WELL);
     }
 }
 static void review_view(void)
@@ -717,7 +721,7 @@ static int library_error(os_fetch_err_t error)
     case OS_FETCH_E_OFFLINE:
         return T_LIB_OFFLINE;
     case OS_FETCH_E_CARD:
-        return T_LIB_CARD;
+        return OS_W_CARD_WRITE_FAILED;
     case OS_FETCH_E_CORRUPT:
         return T_LIB_CORRUPT;
     default:
@@ -733,14 +737,14 @@ static void library_card(lv_obj_t *parent)
     lv_obj_set_style_pad_row(card, 12, 0);
     if (u->state == IR_LIB_DOWNLOADING) {
         lib_wait = os_loading_row(card, T(T_LIB_DOWNLOADING), "", SG_ACCENT);
-        full(card, T(T_CANCEL), A_LIB_CANCEL, 0, OS_C_WELL);
+        full(card, os_word(OS_W_CANCEL), A_LIB_CANCEL, 0, OS_C_WELL);
         library_progress_paint();
         return;
     }
     if (u->state == IR_LIB_FAILED) {
         label(card, T(library_error(u->error)), &aether_font_26, OS_C_TEXT);
         label(card, T(T_LIB_COPY), &aether_font_20, OS_C_DIM);
-        full(card, T(T_RETRY), A_LIB_DOWNLOAD, 0, SG_ACCENT);
+        full(card, os_word(OS_W_TRY_AGAIN), A_LIB_DOWNLOAD, 0, SG_ACCENT);
         return;
     }
     uint32_t missing = 0;
@@ -839,7 +843,7 @@ static void search_view(void)
     lv_obj_t *panel = sg_box(left, LV_FLEX_FLOW_COLUMN, true);
     lv_obj_set_height(panel, 0);
     lv_obj_set_flex_grow(panel, 1);
-    status_label = label(panel, T(model->paused ? T_PAUSED : T_TRYING), &aether_font_32, OS_C_TEXT);
+    status_label = label(panel, T(model->paused ? OS_W_PAUSED : T_TRYING), &aether_font_32, OS_C_TEXT);
     count_label = label(panel, "", &aether_display_48, OS_C_TEXT);
     progress_ring = os_loading(panel, OS_LOADING_MEDIUM, SG_ACCENT);
     panel = sg_box(right, LV_FLEX_FLOW_COLUMN, true);
@@ -847,7 +851,7 @@ static void search_view(void)
     lv_obj_set_flex_grow(panel, 1);
     label(panel, T(T_POINT_DEVICE), &aether_font_20, OS_C_DIM);
     full(panel, T(T_RESPONDED), A_RESPONDED, 0, SG_ACCENT);
-    row_buttons(right, T(model->paused ? T_CONTINUE : T_PAUSE), A_PAUSE, T(T_STOP), A_USTOP);
+    row_buttons(right, T(model->paused ? T_CONTINUE : T_PAUSE), A_PAUSE, os_word(OS_W_STOP), A_USTOP);
 }
 static void build(void)
 {
@@ -868,7 +872,7 @@ static void build(void)
         if (model->state == IR_FAILED) {
             label(body, T(T_ERROR), &aether_font_26, OS_C_DIM);
         } else {
-            os_loading_page(body, T(T_LOADING), NULL, SG_ACCENT);
+            os_loading_page(body, os_word(OS_W_LOADING), NULL, SG_ACCENT);
         }
         return;
     }
@@ -1029,11 +1033,11 @@ static void commit_button(lv_obj_t *row, modal_t kind)
     if (commit) {
         int commit_label;
         if (kind == M_SEARCH) {
-            commit_label = T_SEARCH;
+            commit_label = OS_W_SEARCH;
         } else if (kind == M_DETAILS) {
-            commit_label = T_EDIT;
+            commit_label = OS_W_EDIT;
         } else {
-            commit_label = T_SAVE;
+            commit_label = OS_W_SAVE;
         }
         sg_grow(button(row, T(commit_label), commit, 0, SG_ACCENT, OS_ROW_MIN));
     }
@@ -1053,7 +1057,7 @@ static void modal_build(modal_t kind, const char *remote_name, const char *butto
     if (kind == M_CHOOSE || kind == M_SAVE) {
         title = T_SAVE_BUTTON;
     } else if (kind == M_SEARCH) {
-        title = T_SEARCH;
+        title = OS_W_SEARCH;
     } else if (kind == M_DETAILS) {
         title = T_DETAILS;
     } else if (kind == M_REMOTE) {
@@ -1086,8 +1090,8 @@ static void modal_build(modal_t kind, const char *remote_name, const char *butto
     }
     lv_obj_t *row = sg_row(card, OS_ROW_MIN);
     lv_obj_set_style_pad_column(row, 32, 0);
-    sg_grow(button(row, T(kind == M_NOTICE || kind == M_DETAILS ? T_CLOSE : T_CANCEL), A_CLOSE, 0, OS_C_WELL,
-        OS_ROW_MIN));
+    sg_grow(button(row, T(kind == M_NOTICE || kind == M_DETAILS ? OS_W_CLOSE : OS_W_CANCEL), A_CLOSE, 0,
+        OS_C_WELL, OS_ROW_MIN));
     commit_button(row, kind);
 }
 static void save_form(uint32_t id)
@@ -1453,11 +1457,11 @@ static void search_progress_paint(void)
                                       : (int)(model->universal_progress * 100 / model->universal_total));
     int status_id;
     if (model->state == IR_LOADING) {
-        status_id = T_LOADING;
+        status_id = OS_W_LOADING;
     } else if (model->paused && model->universal_progress >= model->universal_total) {
         status_id = T_FINISHED;
     } else if (model->paused) {
-        status_id = T_PAUSED;
+        status_id = OS_W_PAUSED;
     } else {
         status_id = T_TRYING;
     }

@@ -31,6 +31,7 @@
 #include "os_power.h"
 #include "os_tabs.h"
 #include "os_ui.h"
+#include "os_words.h"
 #include "esp_attr.h"
 #include "lvgl.h"
 #include <dirent.h>
@@ -44,6 +45,9 @@
 #include "app_nfc_i18n_T.inc"
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
@@ -874,7 +878,7 @@ static void render_transit(void)
         nf_grow(reading);
         lv_obj_set_style_text_align(reading, LV_TEXT_ALIGN_RIGHT, 0);
     }
-    button(s_right, T_DONE, detail_back, OS_C_WELL);
+    button(s_right, OS_W_DONE, detail_back, OS_C_WELL);
 }
 static void operation_start(operation_t op)
 {
@@ -1021,7 +1025,7 @@ static void sync_ask(lv_event_t *event)
     }
     small(card, T(confirm_id));
     lv_obj_t *actions = row(card);
-    nf_grow(nf_button(actions, T(T_CANCEL), sync_close, OS_C_WELL, NULL));
+    nf_grow(nf_button(actions, os_word(OS_W_CANCEL), sync_close, OS_C_WELL, NULL));
     nf_grow(nf_button(actions, T(T_SYNC_CONFIRM), sync_confirmed, NF_ACCENT, (void *)(uintptr_t)action));
 }
 
@@ -1038,7 +1042,7 @@ static void sync_menu(lv_event_t *event)
     lv_obj_t *card = sync_dialog(T_SYNC);
     if (snapshot == SNAPSHOT_PENDING) {
         small(card, T(T_SYNC_SAVING));
-        button(card, T_DONE, sync_close, OS_C_WELL);
+        button(card, OS_W_DONE, sync_close, OS_C_WELL);
         return;
     }
     char path[128];
@@ -1060,7 +1064,7 @@ static void sync_menu(lv_event_t *event)
         }
         nf_grow(nf_button(second, T(T_SYNC_DISCARD), sync_ask, OS_C_WELL, (void *)(uintptr_t)SYNC_DISCARD));
     }
-    button(card, T_DONE, sync_close, OS_C_WELL);
+    button(card, OS_W_DONE, sync_close, OS_C_WELL);
 }
 
 static int nib(char c)
@@ -1219,7 +1223,7 @@ static void render_magic(void)
         lv_obj_t *actions = nf_box(s_right, false, false);
         lv_obj_set_flex_grow(actions, 1);
         lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        button(actions, T_STOP, magic_stop, OS_C_WELL);
+        button(actions, OS_W_STOP, magic_stop, OS_C_WELL);
         return;
     }
     if (s_magic_ready) {
@@ -1258,7 +1262,7 @@ static void render_magic(void)
         lv_obj_t *actions = nf_box(s_right, false, false);
         lv_obj_set_flex_grow(actions, 1);
         lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        pair(actions, T_MAGIC_OTHER, magic_again, T_DONE, magic_exit);
+        pair(actions, T_MAGIC_OTHER, magic_again, OS_W_DONE, magic_exit);
         return;
     }
     heading(s_right, T(T_MAGIC_PREPARE));
@@ -1357,7 +1361,7 @@ static void block_read_actions(lv_obj_t *parent)
     }
 
     lv_obj_t *actions = row(parent);
-    nf_grow(nf_button(actions, T(T_SAVE), save_cb, OS_C_WELL, NULL));
+    nf_grow(nf_button(actions, os_word(OS_W_SAVE), save_cb, OS_C_WELL, NULL));
     if (nfc_card_writable(&s_tag, s_dump_len)) {
         nf_grow(nf_button(actions, T(T_WRITE), write_cb, OS_C_WELL, NULL));
     }
@@ -1389,7 +1393,7 @@ static void wide_read_actions(lv_obj_t *p)
     lv_obj_set_flex_grow(actions, 1);
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_t *last = row(actions);
-    nf_grow(nf_button(last, T(T_SAVE), save_cb, OS_C_WELL, NULL));
+    nf_grow(nf_button(last, os_word(OS_W_SAVE), save_cb, OS_C_WELL, NULL));
     if (nfc_card_writable(&s_tag, s_dump_len)) {
         nf_grow(nf_button(last, T(T_WRITE), write_cb, OS_C_WELL, NULL));
     }
@@ -1428,9 +1432,9 @@ static void card_actions(lv_obj_t *p, bool saved)
     }
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     if (!saved) {
-        pair(actions, s_saved ? T_SAVED_OK : T_SAVE, save_cb, T_DETAILS, details_cb);
+        pair(actions, s_saved ? T_SAVED_OK : OS_W_SAVE, save_cb, T_DETAILS, details_cb);
     } else {
-        pair(actions, T_RENAME, rename_cb, T_DELETE, delete_cb);
+        pair(actions, T_RENAME, rename_cb, OS_W_DELETE, delete_cb);
     }
     lv_obj_t *r = row(actions);
     if (nfc_card_writable(&s_tag, s_dump_len)) {
@@ -1574,7 +1578,7 @@ static void render_read_mode(void)
         s_read_options[i] = b;
     }
     r = row(card);
-    nf_grow(nf_button(r, T(T_CANCEL), read_mode_cancel, OS_C_WELL, NULL));
+    nf_grow(nf_button(r, os_word(OS_W_CANCEL), read_mode_cancel, OS_C_WELL, NULL));
     nf_grow(nf_button(r, T(T_READ_APPLY), read_mode_apply, NF_ACCENT, NULL));
 }
 
@@ -2215,7 +2219,7 @@ static void render_passport(void)
     passport_verdict(scroll);
     lv_obj_t *actions = row(s_root);
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *done = nf_button(actions, T(T_DONE), passport_done, OS_C_WELL, NULL);
+    lv_obj_t *done = nf_button(actions, os_word(OS_W_DONE), passport_done, OS_C_WELL, NULL);
     if (s_wide) {
         lv_obj_set_width(done, LV_PCT(34));
         lv_obj_set_height(done, OS_TOUCH_FLOOR);
@@ -2306,7 +2310,7 @@ static void render_memory_wide(void)
     render_lds(summary);
     info(summary);
     lv_obj_set_style_pad_row(lv_obj_get_child(summary, 0), 8, 0);
-    button(s_right, T_DONE, detail_back, OS_C_WELL);
+    button(s_right, OS_W_DONE, detail_back, OS_C_WELL);
 }
 /* The structured part at the page offset: its header lines, then its bytes into hex. */
 static size_t structured_memory(lv_obj_t *scroll, bool decoded, char *hex, size_t size)
@@ -2415,7 +2419,7 @@ static void render_memory(void)
     lv_obj_t *actions = nf_box(s_right, false, false);
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     pair(actions, T_PREVIOUS, prev_memory, T_NEXT, next_memory);
-    button(actions, T_DONE, detail_back, OS_C_WELL);
+    button(actions, OS_W_DONE, detail_back, OS_C_WELL);
 }
 static void render_tech(void)
 {
@@ -2460,9 +2464,9 @@ static void render_tech(void)
         button(s_right, T_RECOVER_KEYS, recover_cb, NF_ACCENT);
     }
     if (magic_source()) {
-        pair(s_right, T_CLONE_MAGIC, magic_cb, T_DONE, detail_back);
+        pair(s_right, T_CLONE_MAGIC, magic_cb, OS_W_DONE, detail_back);
     } else {
-        button(s_right, T_DONE, detail_back, OS_C_WELL);
+        button(s_right, OS_W_DONE, detail_back, OS_C_WELL);
     }
 }
 static void op_screen(int title_id)
@@ -2494,8 +2498,8 @@ static void op_screen(int title_id)
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     button(actions,
         s_page == EMULATE || s_page == CLASSIC || s_operation == OP_SYNC || s_operation == OP_DESFIRE_WRITE
-            ? T_STOP
-            : T_DONE,
+            ? OS_W_STOP
+            : OS_W_DONE,
         return_cb, OS_C_WELL);
 }
 static void ultralight_result(void)
@@ -2517,7 +2521,7 @@ static void ultralight_result(void)
     heading(s_right, T(T_MEMORY));
     lv_obj_t *r = row(s_right);
     nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, OS_C_WELL, NULL));
-    nf_grow(nf_button(r, T(T_SAVE), save_cb, NF_ACCENT, NULL));
+    nf_grow(nf_button(r, os_word(OS_W_SAVE), save_cb, NF_ACCENT, NULL));
     if (magic_source()) {
         nf_grow(nf_button(r, T(T_MAGIC_CLONE), magic_cb, NF_TINT, NULL));
     }
@@ -2559,7 +2563,7 @@ static void structured_result(void)
     const bool ndef = s_tag.kind == BOARD_NFC_A && s_tag.ndef_captured;
     lv_obj_t *options = ndef && s_wide ? s_left : s_right;
     heading(s_right, T(T_CONTENT));
-    pair(s_right, T_VIEW_MEMORY, memory_cb, T_SAVE, save_cb);
+    pair(s_right, T_VIEW_MEMORY, memory_cb, OS_W_SAVE, save_cb);
     if (s_transit.profile) {
         pair(options, T_TRANSIT, transit_cb, T_CONTENT_OPTIONS, content_options);
     } else {
@@ -2602,7 +2606,7 @@ static void classic_wide_actions(int opened)
     } else {
         lv_obj_t *r = row(s_right);
         nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, OS_C_WELL, NULL));
-        nf_grow(nf_button(r, T(T_SAVE), save_cb, NF_ACCENT, NULL));
+        nf_grow(nf_button(r, os_word(OS_W_SAVE), save_cb, NF_ACCENT, NULL));
         if (magic_source()) {
             nf_grow(nf_button(r, T(T_MAGIC_CLONE), magic_cb, NF_TINT, NULL));
         }
@@ -2662,7 +2666,7 @@ static void render_result(void)
     } else {
         lv_obj_t *r = row(s_right);
         nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, OS_C_WELL, NULL));
-        nf_grow(nf_button(r, T(T_SAVE), save_cb, NF_ACCENT, NULL));
+        nf_grow(nf_button(r, os_word(OS_W_SAVE), save_cb, NF_ACCENT, NULL));
         if (magic_source()) {
             nf_grow(nf_button(r, T(T_MAGIC_CLONE), magic_cb, NF_TINT, NULL));
         }
@@ -2847,7 +2851,7 @@ static void render_ul_unlock(void)
         nf_button(methods, T(type == 6 ? T_UL_AMIIBO : T_UL_XIAOMI), ul_derive, OS_C_WELL,
             (void *)(uintptr_t)(type == 6 ? NFC_UL_AMIIBO : NFC_UL_XIAOMI));
     }
-    button(s_right, T_CANCEL, ul_unlock_back, OS_C_WELL);
+    button(s_right, OS_W_CANCEL, ul_unlock_back, OS_C_WELL);
 }
 
 static void render_ul_reader(void)
@@ -2859,10 +2863,10 @@ static void render_ul_reader(void)
     if (s_ul_capture == BOARD_NFC_DATA_DONE) {
         text(status, T(T_UL_CAPTURED));
         small(status, T(T_UL_ORIGINAL));
-        pair(s_right, T_CANCEL, ul_reader_exit, T_READ_DATA, ul_reader_continue);
+        pair(s_right, OS_W_CANCEL, ul_reader_exit, T_READ_DATA, ul_reader_continue);
     } else {
         text(status, T(s_ul_capture == BOARD_NFC_DATA_ERROR ? T_UL_CAPTURE_ERR : T_UL_READER_HOLD));
-        button(s_right, T_CANCEL, ul_reader_exit, OS_C_WELL);
+        button(s_right, OS_W_CANCEL, ul_reader_exit, OS_C_WELL);
     }
 }
 
@@ -2901,7 +2905,7 @@ static void render_ultralight_key(void)
     if (!s_ul_writing && s_tag.ultralight_identified && s_tag.ultralight_type == 2) {
         button(actions, T_UL_DICT, ultralight_dictionary, NF_ACCENT);
     }
-    pair(actions, T_CANCEL, ultralight_key_cancel, s_ul_writing ? T_WRITE : T_READ_DATA,
+    pair(actions, OS_W_CANCEL, ultralight_key_cancel, s_ul_writing ? T_WRITE : T_READ_DATA,
         ultralight_key_commit);
 }
 static void content_fields_save(void)
@@ -3371,7 +3375,7 @@ static void render_v_key(void)
     }
     s_error = nf_text(fields, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
-    pair(s_right, T_CANCEL, v_cancel, s_v_writing ? T_WRITE : T_READ_DATA, v_commit);
+    pair(s_right, OS_W_CANCEL, v_cancel, s_v_writing ? T_WRITE : T_READ_DATA, v_commit);
 }
 static void content_options(lv_event_t *e)
 {
@@ -3496,7 +3500,7 @@ static void render_content_key(void)
     s_error = nf_text(fields, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
     lv_obj_t *actions = row(s_right);
-    nf_grow(nf_button(actions, T(T_CANCEL), content_cancel, OS_C_WELL, NULL));
+    nf_grow(nf_button(actions, os_word(OS_W_CANCEL), content_cancel, OS_C_WELL, NULL));
     int commit_id;
     if (writing) {
         commit_id = T_WRITE;
@@ -3601,7 +3605,7 @@ static void render_name(void)
     if (!s_wide) {
         small(actions, T(T_NAME_OPTIONAL));
     }
-    pair(actions, T_CANCEL, name_cancel, T_SAVE, name_commit);
+    pair(actions, OS_W_CANCEL, name_cancel, OS_W_SAVE, name_commit);
 }
 static void delete_yes(void *arg)
 {

@@ -61,6 +61,7 @@
 #include "esp_heap_caps.h"
 #include "nvs.h"
 #include "svc_sdr.h"
+#include "os_box.h"
 #include "os_chips.h"
 #include "os_core.h"
 #include "os_i18n.h"
@@ -72,6 +73,7 @@
 #include "os_ui.h"
 #include "os_fmt.h"
 #include "os_label.h"
+#include "os_words.h"
 #include "rfscan_acc.h"
 
 #include "espectro_priv.h"
@@ -583,7 +585,7 @@ static void waterfall_clock_draw(lv_layer_t *layer, const geom_t *g, int32_t h)
     for (int q = 0; q <= 4; q++) {
         char buf[16];
         if (q == 0) {
-            snprintf(buf, sizeof buf, "%s", T(T_NOW));
+            snprintf(buf, sizeof buf, "%s", os_word(OS_W_NOW));
         } else {
             snprintf(buf, sizeof buf, "-%ds", span_s * q / 4);
         }
@@ -1157,25 +1159,15 @@ static void sheet_gone(lv_event_t *ev)
 /* Half of a landscape options sheet. */
 static lv_obj_t *sheet_column(lv_obj_t *parent)
 {
-    lv_obj_t *c = lv_obj_create(parent);
+    lv_obj_t *c = os_column(parent, 12);
     lv_obj_set_flex_grow(c, 1);
-    lv_obj_set_height(c, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(c, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(c, 12, LV_PART_MAIN);
-    lv_obj_set_scrollable(c, false);
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     return c;
 }
 
 static void sheet_group_values(
     lv_obj_t *card, const char *title, uint8_t group, const char *const *labels, const int *values, int n)
 {
-    lv_obj_t *lab = lv_label_create(card);
-    lv_label_set_text(lab, title);
-    lv_obj_set_style_text_font(lab, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(lab, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+    os_label(card, title, &aether_font_20, OS_C_FAINT);
 
     /* WRAPPING, AND THE CHIPS MEASURE THEMSELVES. Three equal columns clipped
      * "Equilibrado" to "quilibrad" in the simulator, and that is the shortest
@@ -1275,12 +1267,7 @@ static void options_open(lv_event_t *ev)
         os_fmt_unit(half + strlen(half), sizeof half - strlen(half), 62.5, 1, "kHz");
         const char *span[2] = {"±125 kHz", half};
         sheet_group(colA, T(T_SPAN), G_SPAN, span, 2);
-        lv_obj_t *foot = lv_label_create(card);
-        lv_label_set_text(foot, T(T_FOOT_ZOOM));
-        lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_width(foot, LV_PCT(100));
-        lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
-        lv_obj_set_style_text_color(foot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+        os_label_wrap(card, T(T_FOOT_ZOOM), &aether_font_16, OS_C_FAINT);
         return;
     }
 
@@ -1294,12 +1281,7 @@ static void options_open(lv_event_t *ev)
             const char *range[SDR_RANGE_COUNT] = {"1850–2700", ism, "B1 2100", "B7 2600"};
             sheet_group(colA, T(T_SDR_WIDTH), G_SDR_WIDTH, width, SVC_SDR_VIEW_COUNT);
             sheet_group(colB, T(T_RANGE), G_SDR_RANGE, range, SDR_RANGE_COUNT);
-            lv_obj_t *foot = lv_label_create(card);
-            lv_label_set_text(foot, T(T_FOOT_SDR));
-            lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
-            lv_obj_set_width(foot, LV_PCT(100));
-            lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
-            lv_obj_set_style_text_color(foot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+            os_label_wrap(card, T(T_FOOT_SDR), &aether_font_16, OS_C_FAINT);
             return;
         }
         /* The LR2021's 2.4 GHz has the Wi-Fi layer too; sideways its switch
@@ -1319,12 +1301,7 @@ static void options_open(lv_event_t *ev)
         lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
         lv_obj_set_style_text_color(foot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
         if (lr24) {
-            lv_obj_t *nfoot = lv_label_create(card);
-            lv_label_set_text(nfoot, T(T_FOOT_NETS));
-            lv_label_set_long_mode(nfoot, LV_LABEL_LONG_MODE_WRAP);
-            lv_obj_set_width(nfoot, LV_PCT(100));
-            lv_obj_set_style_text_font(nfoot, &aether_font_16, LV_PART_MAIN);
-            lv_obj_set_style_text_color(nfoot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+            os_label_wrap(card, T(T_FOOT_NETS), &aether_font_16, OS_C_FAINT);
         }
         return;
     }
@@ -1346,19 +1323,9 @@ static void options_open(lv_event_t *ev)
         sheet_group(card, T(T_NETS), G_NETS, net, 2);
     }
 
-    lv_obj_t *foot = lv_label_create(card);
-    lv_label_set_text(foot, T(s_osrc == ESP_SRC_LORA ? T_FOOT_LR_OCC : T_FOOT));
-    lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(foot, LV_PCT(100));
-    lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(foot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+    os_label_wrap(card, T(s_osrc == ESP_SRC_LORA ? T_FOOT_LR_OCC : T_FOOT), &aether_font_16, OS_C_FAINT);
 
-    lv_obj_t *nfoot = lv_label_create(card);
-    lv_label_set_text(nfoot, T(T_FOOT_NETS));
-    lv_label_set_long_mode(nfoot, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(nfoot, LV_PCT(100));
-    lv_obj_set_style_text_font(nfoot, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(nfoot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+    os_label_wrap(card, T(T_FOOT_NETS), &aether_font_16, OS_C_FAINT);
 }
 
 /* Sideways the band has its own chip, and its own small sheet. */
@@ -1497,28 +1464,18 @@ static lv_obj_t *card_make(lv_obj_t *parent)
 /* One reading in the telemetry box: a small grey tag over a value. */
 static lv_obj_t *stat_col(lv_obj_t *parent, bool grow)
 {
-    lv_obj_t *c = lv_obj_create(parent);
+    lv_obj_t *c = os_column(parent, 2);
     if (grow) {
         lv_obj_set_flex_grow(c, 1);
     } else {
         lv_obj_set_width(c, LV_SIZE_CONTENT);
     }
-    lv_obj_set_height(c, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(c, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(c, 2, LV_PART_MAIN);
-    lv_obj_set_scrollable(c, false);
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     return c;
 }
 
 static void stat_tag(lv_obj_t *parent, const char *txt)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, txt);
-    lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+    os_label(parent, txt, &aether_font_16, OS_C_FAINT);
 }
 
 /* The dot (green while the radio sweeps) and the chip's name, at the end of
@@ -1541,10 +1498,7 @@ lv_obj_t *esp_status(lv_obj_t *tel, const char *chip_name)
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(dot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 
-    lv_obj_t *chip = lv_label_create(statusrow);
-    lv_label_set_text(chip, chip_name);
-    lv_obj_set_style_text_font(chip, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(chip, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    os_label(statusrow, chip_name, &aether_font_16, OS_C_DIM);
     return dot;
 }
 
@@ -1603,17 +1557,12 @@ static void build_face(lv_obj_t *root)
 
     /* As tall as the bar, and its chips' reach overflows it sideways: LVGL
      * looks for children inside the parent's area. */
-    lv_obj_t *acts = lv_obj_create(head);
+    lv_obj_t *acts = os_box(head);
     lv_obj_set_height(acts, LV_PCT(100));
     lv_obj_set_width(acts, LV_SIZE_CONTENT);
-    lv_obj_set_clickable(acts, false);
     lv_obj_set_overflow_visible(acts, true);
     lv_obj_set_ext_draw_size(acts, OS_CHIP_EXT);
-    lv_obj_set_style_bg_opa(acts, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(acts, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(acts, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(acts, OS_CHIP_GAP, LV_PART_MAIN);
-    lv_obj_set_scrollable(acts, false);
     lv_obj_set_flex_flow(acts, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(acts, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
@@ -1677,23 +1626,15 @@ static void build_face(lv_obj_t *root)
     lv_label_set_text(s_peak_big, s_wide ? "CH 0 · 2400 MHz" : "2400 MHz");
     lv_obj_set_style_text_font(s_peak_big, s_wide ? &aether_font_26 : &aether_font_32, LV_PART_MAIN);
     if (!s_wide) {
-        s_peak_sub = lv_label_create(left);
-        lv_label_set_text(s_peak_sub, "");
+        s_peak_sub = os_label_wrap(left, "", &aether_font_20, OS_C_DIM);
         /* "· en el último barrido" is longer than the column in every
          * language: it scrolls, as the networks line does. */
         os_label_scroll(s_peak_sub);
-        lv_obj_set_width(s_peak_sub, LV_PCT(100));
-        lv_obj_set_style_text_font(s_peak_sub, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_peak_sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
-        s_net_lbl = lv_label_create(left);
-        lv_label_set_text(s_net_lbl, "");
+        s_net_lbl = os_label_wrap(left, "", &aether_font_20, ESP_C_NET);
         /* A long SSID scrolls rather than being cut: the name is the answer
          * this line exists to give. The shell's marquee, as on Home. */
         os_label_scroll(s_net_lbl);
-        lv_obj_set_width(s_net_lbl, LV_PCT(100));
-        lv_obj_set_style_text_font(s_net_lbl, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(ESP_C_NET), LV_PART_MAIN);
     } else {
         lv_obj_t *occ = stat_col(tel, false);
         stat_tag(occ, T(T_OCCUPANCY));
@@ -1703,12 +1644,8 @@ static void build_face(lv_obj_t *root)
 
         s_net_col = stat_col(tel, true);
         stat_tag(s_net_col, T(T_NETS_HERE));
-        s_net_lbl = lv_label_create(s_net_col);
-        lv_label_set_text(s_net_lbl, "");
+        s_net_lbl = os_label_wrap(s_net_col, "", &aether_font_26, ESP_C_NET_HOT);
         os_label_scroll(s_net_lbl);
-        lv_obj_set_width(s_net_lbl, LV_PCT(100));
-        lv_obj_set_style_text_font(s_net_lbl, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(ESP_C_NET_HOT), LV_PART_MAIN);
     }
     net_col_show();
 

@@ -241,7 +241,7 @@ static void beacon_tx_request(bool periodic)
     modal_caption(card, value);
     config_button(card, AETHER_SYM_SEND, B(periodic ? B_CONFIRM_PERIODIC : B_CONFIRM_ONCE), true,
         beacon_tx_confirm, NULL);
-    config_button(card, NULL, B(B_CANCEL), false, beacon_tx_cancel_confirm, NULL);
+    config_button(card, NULL, os_word(OS_W_CANCEL), false, beacon_tx_cancel_confirm, NULL);
     beacon_tx_update(NULL);
 }
 

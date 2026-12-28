@@ -1,7 +1,9 @@
 /* Control-center composition. The configuration retains every stable ID,
  * including controls temporarily unavailable on the attached hardware. */
 #include "settings_internal.h"
+#include "os_box.h"
 #include "os_ctrl.h"
+#include "os_label.h"
 #include "os_notify.h"
 #include "os_palette.h"
 #include "os_ui.h"
@@ -201,11 +203,8 @@ static void handle_event(lv_event_t *event)
 
 static lv_obj_t *plain(lv_obj_t *parent, int height)
 {
-    lv_obj_t *obj = lv_obj_create(parent);
-    lv_obj_remove_style_all(obj);
+    lv_obj_t *obj = os_box(parent);
     lv_obj_set_size(obj, LV_PCT(100), height);
-    lv_obj_set_scrollable(obj, false);
-    lv_obj_set_clickable(obj, false);
     return obj;
 }
 static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t callback, control_editor_t *editor)
@@ -258,10 +257,7 @@ static void item_row(lv_obj_t *list, os_ctrl_item_t id, bool checked, control_ed
      * same glyph as the shade. The whole checkbox, including the glyph and
      * caption, remains one touch and keyboard target. */
     lv_obj_set_style_pad_column(cb, 64, LV_PART_MAIN);
-    lv_obj_t *icon = lv_label_create(cb);
-    lv_label_set_text(icon, os_ctrl_item_icon(id));
-    lv_obj_set_style_text_font(icon, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(icon, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    lv_obj_t *icon = os_label(cb, os_ctrl_item_icon(id), &aether_icons_28, OS_C_DIM);
     lv_obj_align(icon, LV_ALIGN_LEFT_MID, 52, 0);
     if (checked) {
         lv_obj_t *handle = button(row, "", NULL, editor);
@@ -270,16 +266,13 @@ static void item_row(lv_obj_t *list, os_ctrl_item_t id, bool checked, control_ed
         lv_obj_set_style_bg_opa(handle, LV_OPA_10, LV_STATE_PRESSED);
         /* A neutral six-dot grip: decorative children never take the tap. */
         for (int dot = 0; dot < 6; ++dot) {
-            lv_obj_t *mark = lv_obj_create(handle);
-            lv_obj_remove_style_all(mark);
+            lv_obj_t *mark = os_box(handle);
             lv_obj_set_size(mark, 5, 5);
             lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, LV_PART_MAIN);
             lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, LV_PART_MAIN);
             lv_obj_set_style_bg_color(
                 mark, lv_color_hex(editor->selected == (int)id ? OS_C_BLUE : OS_C_DIM), LV_PART_MAIN);
             lv_obj_align(mark, LV_ALIGN_CENTER, (dot % 2) * 12 - 6, (dot / 2) * 12 - 12);
-            lv_obj_set_clickable(mark, false);
-            lv_obj_set_scrollable(mark, false);
         }
         lv_obj_set_size(handle, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
         lv_obj_set_scroll_chain(handle, false);

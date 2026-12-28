@@ -2,7 +2,7 @@ idf_component_register(
     SRCS "os_confirm.c"
     INCLUDE_DIRS "include"
     REQUIRES lvgl__lvgl
-    PRIV_REQUIRES assets os_i18n os_metrics os_modal os_palette
+    PRIV_REQUIRES os_box os_words os_label assets os_i18n os_metrics os_modal os_palette
 )
 
 # String tables from i18n/<PREFIX>/*.json, regenerated on every build.

@@ -20,8 +20,10 @@
 #include "g2048.h"
 #include "lvgl.h"
 #include "os_appdata.h"
+#include "os_box.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_palette.h"
 
@@ -109,28 +111,6 @@ static void load(void)
 
 /* ------------------------------------------------------------------ helpers */
 
-static lv_obj_t *box(lv_obj_t *parent, uint32_t bg, int radius)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_color(o, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, radius, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
-
-static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_label_set_text(l, s);
-    return l;
-}
-
 static lv_obj_t *button(lv_obj_t *parent, const char *s, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(parent);
@@ -138,7 +118,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *s, lv_event_cb_t cb)
     lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_min_height(b, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_center(text(b, s, &aether_font_26, OS_C_TEXT));
+    lv_obj_center(os_label(b, s, &aether_font_26, OS_C_TEXT));
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     return b;
 }
@@ -146,14 +126,13 @@ static lv_obj_t *button(lv_obj_t *parent, const char *s, lv_event_cb_t cb)
 /* A score card: a caption over a number. Returns the number's label. */
 static lv_obj_t *score_card(lv_obj_t *parent, const char *caption)
 {
-    lv_obj_t *c = box(parent, OS_C_CARD, 16);
-    lv_obj_set_clickable(c, false);
+    lv_obj_t *c = os_box_fill(parent, OS_C_CARD, 16);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_ver(c, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_row(c, 0, LV_PART_MAIN);
-    text(c, caption, &aether_font_20, OS_C_DIM);
-    return text(c, "0", &aether_font_32, OS_C_TEXT);
+    os_label(c, caption, &aether_font_20, OS_C_DIM);
+    return os_label(c, "0", &aether_font_32, OS_C_TEXT);
 }
 
 /* For each digit count, the largest face whose widest number fits a tile.
@@ -236,17 +215,15 @@ static void keep_cb(lv_event_t *e)
 static void overlay_open(bool won)
 {
     overlay_close();
-    s_overlay = box(s_board, OS_C_WELL, 16);
+    s_overlay = os_box_fill(s_board, OS_C_WELL, 16);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_80, LV_PART_MAIN);
     lv_obj_set_size(s_overlay, lv_pct(100), lv_pct(100));
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(s_overlay, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_overlay, OS_TOUCH_GAP, LV_PART_MAIN);
-    lv_obj_t *title = text(s_overlay, T(won ? T_WIN : T_OVER), &aether_font_32, OS_C_TEXT);
+    lv_obj_t *title = os_label_wrap(s_overlay, T(won ? T_WIN : T_OVER), &aether_font_32, OS_C_TEXT);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_width(title, lv_pct(100));
-    lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
     if (won) {
         lv_obj_set_width(button(s_overlay, T(T_KEEP), keep_cb), lv_pct(80));
     }
@@ -302,11 +279,12 @@ static void undo_cb(lv_event_t *e)
 
 static void build_board(lv_obj_t *parent, int size)
 {
-    s_board = box(parent, C_BOARD, 16);
+    s_board = os_box_fill(parent, C_BOARD, 16);
     lv_obj_set_size(s_board, size, size);
     /* The board takes its own swipes: stop them before the screen's shade
      * handler sees a downward one. */
     lv_obj_set_gesture_bubble(s_board, false);
+    lv_obj_set_clickable(s_board, true); /* a swipe starts on what a finger can hit */
     static const lv_event_code_t CODES[] = {
         LV_EVENT_GESTURE_LEFT, LV_EVENT_GESTURE_RIGHT, LV_EVENT_GESTURE_UP, LV_EVENT_GESTURE_DOWN};
     static const g2048_dir_t DIRS[] = {G2048_LEFT, G2048_RIGHT, G2048_UP, G2048_DOWN};
@@ -318,11 +296,10 @@ static void build_board(lv_obj_t *parent, int size)
     const int tile = (size - gap * (G2048_N + 1)) / G2048_N;
     const int inset = (size - tile * G2048_N - gap * (G2048_N - 1)) / 2;
     for (int i = 0; i < G2048_CELLS; i++) {
-        s_tile[i] = box(s_board, C_EMPTY, tile / 10);
-        lv_obj_set_clickable(s_tile[i], false);
+        s_tile[i] = os_box_fill(s_board, C_EMPTY, tile / 10);
         lv_obj_set_size(s_tile[i], tile, tile);
         lv_obj_set_pos(s_tile[i], inset + (i % G2048_N) * (tile + gap), inset + (i / G2048_N) * (tile + gap));
-        s_num[i] = text(s_tile[i], "", &aether_display_64, OS_C_WHITE);
+        s_num[i] = os_label(s_tile[i], "", &aether_display_64, OS_C_WHITE);
         lv_obj_center(s_num[i]);
     }
     fit_fonts(tile);
@@ -339,9 +316,7 @@ static void build(void)
     const bool wide = w > h;
     const int pad = wide ? 16 : 24;
 
-    lv_obj_t *page = box(s_root, 0, 0);
-    lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_clickable(page, false);
+    lv_obj_t *page = os_box(s_root);
     lv_obj_set_size(page, lv_pct(100), lv_pct(100));
     lv_obj_set_style_pad_all(page, pad, LV_PART_MAIN);
     lv_obj_set_style_pad_row(page, OS_TOUCH_GAP, LV_PART_MAIN);
@@ -354,9 +329,7 @@ static void build(void)
          * two buttons in a column beside it. */
         const int size = h - 2 * pad;
         build_board(page, size);
-        lv_obj_t *side = box(page, 0, 0);
-        lv_obj_set_style_bg_opa(side, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_clickable(side, false);
+        lv_obj_t *side = os_box(page);
         /* A fixed width, so the pair centres; wider buttons on a wide
          * panel would only be longer bars. */
         int side_w = w - size - 2 * pad - OS_TOUCH_GAP;
@@ -366,9 +339,7 @@ static void build(void)
         lv_obj_set_size(side, side_w, size);
         lv_obj_set_flex_flow(side, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(side, OS_TOUCH_GAP, LV_PART_MAIN);
-        lv_obj_t *row = box(side, 0, 0);
-        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_clickable(row, false);
+        lv_obj_t *row = os_box(side);
         lv_obj_set_size(row, lv_pct(100), OS_TOUCH_COMFY);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
@@ -378,9 +349,7 @@ static void build(void)
         s_best = score_card(row, T(T_BEST));
         lv_obj_set_flex_grow(lv_obj_get_parent(s_best), 1);
         lv_obj_set_height(lv_obj_get_parent(s_best), lv_pct(100));
-        lv_obj_t *hint = text(side, T(T_HINT), &aether_font_20, OS_C_DIM);
-        lv_obj_set_width(hint, lv_pct(100));
-        lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+        lv_obj_t *hint = os_label_wrap(side, T(T_HINT), &aether_font_20, OS_C_DIM);
         lv_obj_set_flex_grow(hint, 1);
         s_undo = button(side, T(T_UNDO), undo_cb);
         lv_obj_set_width(s_undo, lv_pct(100));
@@ -388,9 +357,7 @@ static void build(void)
     } else {
         /* Scores over the board, the hint under it, Undo and New at the
          * bottom where the thumb is. */
-        lv_obj_t *row = box(page, 0, 0);
-        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_clickable(row, false);
+        lv_obj_t *row = os_box(page);
         lv_obj_set_size(row, lv_pct(100), OS_TOUCH_COMFY);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
@@ -409,15 +376,11 @@ static void build(void)
             size = room;
         }
         build_board(page, size);
-        lv_obj_t *hl = text(page, T(T_HINT), &aether_font_20, OS_C_DIM);
+        lv_obj_t *hl = os_label_wrap(page, T(T_HINT), &aether_font_20, OS_C_DIM);
         lv_obj_set_style_text_align(hl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_set_width(hl, lv_pct(100));
-        lv_label_set_long_mode(hl, LV_LABEL_LONG_WRAP);
         lv_obj_set_flex_grow(hl, 1);
 
-        lv_obj_t *bar = box(page, 0, 0);
-        lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_clickable(bar, false);
+        lv_obj_t *bar = os_box(page);
         lv_obj_set_size(bar, lv_pct(100), buttons);
         lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(bar, OS_TOUCH_GAP, LV_PART_MAIN);

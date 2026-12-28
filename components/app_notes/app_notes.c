@@ -23,6 +23,7 @@
  *   - a row shows the first line of the body and a relative time.
  *   - a search field finds a note.
  */
+#include "os_box.h"
 #include "os_palette.h"
 #include "os_storage.h"
 #include "app_notes.h"
@@ -53,6 +54,7 @@
 #include "os_swipe.h"
 #include "os_text.h"
 #include "os_time.h"
+#include "os_words.h"
 #include "esp_attr.h"
 
 #define NOTES_DIR "/sdcard/notes"
@@ -88,6 +90,9 @@
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
@@ -560,17 +565,6 @@ static void editor_long_cb(lv_event_t *ev)
 
 /* --- small builders --------------------------------------------------- */
 
-static lv_obj_t *bare(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
-
 /* §2 and §17: a chip is DRAWN at OS_CHIP_H and reaches the floor with an
  * invisible margin. Taking the drawing itself to 96 px is what came back as
  * "horrible y enormes" the first time it was tried across the OS. */
@@ -586,13 +580,10 @@ static lv_obj_t *chip(lv_obj_t *bar, const char *sym, uint32_t colour, lv_event_
     if (cb) {
         lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     }
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, sym);
     /* The row mixes FontAwesome, which the text face carries, with Material
      * Symbols, which only the icon face has. A Material glyph that does not
      * name its own face draws as an empty box — APP-PATTERN §3. */
-    lv_obj_set_style_text_font(l, material ? &aether_icons_20 : &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
+    lv_obj_t *l = os_label(b, sym, material ? &aether_icons_20 : &aether_font_20, colour);
     lv_obj_center(l);
     return b;
 }
@@ -724,15 +715,16 @@ static void build_editor(lv_obj_t *parent, const char *name)
     }
     s_selecting = false;
 
-    lv_obj_t *col = bare(parent);
+    lv_obj_t *col = os_box(parent);
     lv_obj_set_size(col, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(col, 10, LV_PART_MAIN);
 
     EXT_RAM_BSS_ATTR static char body[NOTE_MAX];
     load_note(name, body, sizeof body);
 
     /* --- what you can do with it ------------------------------------- */
-    lv_obj_t *bar = bare(col);
+    lv_obj_t *bar = os_box(col);
     lv_obj_set_width(bar, LV_PCT(100));
     lv_obj_set_height(bar, OS_ROW_MIN);
     lv_obj_set_style_pad_hor(bar, s_edge, LV_PART_MAIN);
@@ -743,7 +735,7 @@ static void build_editor(lv_obj_t *parent, const char *name)
     /* NO BACK BUTTON. The shell has one, 96 px, and a left-edge swipe does the
      * same thing; this screen is a pushed view so both of them land on the
      * list. */
-    lv_obj_t *lead = bare(bar);
+    lv_obj_t *lead = os_box(bar);
     lv_obj_set_size(lead, 1, 1);
     lv_obj_set_flex_grow(lead, 1);
 
@@ -754,15 +746,16 @@ static void build_editor(lv_obj_t *parent, const char *name)
     /* The trash sat 6 px from undo in a row of four identical icons. §2 puts
      * the point at which two targets stop merging under a thumb at 16 px, and
      * this pair is "put it back" next to "it is gone". */
-    lv_obj_t *sp = bare(bar);
+    lv_obj_t *sp = os_box(bar);
     lv_obj_set_size(sp, 40, 1);
     chip(bar, LV_SYMBOL_TRASH, OS_C_BAD, delete_cb, false);
 
     /* --- the note ---------------------------------------------------- */
-    lv_obj_t *wrap = bare(col);
+    lv_obj_t *wrap = os_box(col);
     lv_obj_set_width(wrap, LV_PCT(100));
     lv_obj_set_flex_grow(wrap, 1);
     lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(wrap, 10, LV_PART_MAIN);
     lv_obj_set_flex_align(wrap, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     /* Metadata this note has always had and the editor never showed. */
@@ -808,7 +801,7 @@ static void build_editor(lv_obj_t *parent, const char *name)
     lv_textarea_set_text(s_editor, body);
 
     /* --- the selection toolbar, at the end of the reach --------------- */
-    s_toolbar = bare(col);
+    s_toolbar = os_box(col);
     lv_obj_set_width(s_toolbar, LV_PCT(100));
     lv_obj_set_height(s_toolbar, OS_ROW_MIN);
     lv_obj_set_style_bg_color(s_toolbar, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
@@ -823,10 +816,10 @@ static void build_editor(lv_obj_t *parent, const char *name)
         lv_event_cb_t cb;
     } tools[] = {
         {T_ALL, sel_all_cb},
-        {T_COPY, copy_cb},
+        {OS_W_COPY, copy_cb},
         {T_CUT, cut_cb},
         {T_PASTE, paste_cb},
-        {T_DONE, end_selection},
+        {OS_W_DONE, end_selection},
     };
     for (int i = 0; i < 5; i++) {
         lv_obj_t *b = lv_button_create(s_toolbar);
@@ -836,10 +829,7 @@ static void build_editor(lv_obj_t *parent, const char *name)
         lv_obj_set_style_pad_hor(b, 10, LV_PART_MAIN);
         os_touch_reach(b, 90, OS_CHIP_H);
         lv_obj_add_event_cb(b, tools[i].cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, T(tools[i].id));
-        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(i == 4 ? OS_C_DIM : OS_C_LINK), LV_PART_MAIN);
+        lv_obj_t *l = os_label(b, T(tools[i].id), &aether_font_26, i == 4 ? OS_C_DIM : OS_C_LINK);
         lv_obj_center(l);
         if (tools[i].id == T_PASTE) {
             s_paste_btn = b;
@@ -959,31 +949,21 @@ static void build_row(lv_obj_t *parent, int k, void *user)
      * — which is why this is set per caller rather than once in os_swipe. */
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
-    lv_obj_t *top = bare(row);
+    lv_obj_t *top = os_row(row, 12);
     /* Layout only. Left clickable it counted as a 34 px control of its own on
      * top of the row. */
     lv_obj_set_clickable(top, false);
-    lv_obj_set_width(top, LV_PCT(100));
-    lv_obj_set_height(top, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(top, 12, LV_PART_MAIN);
 
-    lv_obj_t *t = lv_label_create(top);
-    lv_label_set_text(t, e->title[0] ? e->title : T(T_UNTITLED));
+    lv_obj_t *t = os_label(
+        top, e->title[0] ? e->title : T(T_UNTITLED), &aether_font_26, e->title[0] ? OS_C_TEXT : OS_C_FAINT);
     os_label_scroll(t);
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_width(t, 0);
-    lv_obj_set_height(t, LINE_BODY);           /* one line, then dots */
-    lv_obj_set_style_text_font(t, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_set_style_text_color(t, lv_color_hex(e->title[0] ? OS_C_TEXT : OS_C_FAINT), LV_PART_MAIN);
+    lv_obj_set_height(t, LINE_BODY); /* one line, then dots */   /* §7: body */
 
     char when[40];
     when_label(e->mtime, when, sizeof when);
-    lv_obj_t *w = lv_label_create(top);
-    lv_label_set_text(w, when);
-    lv_obj_set_style_text_font(w, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_obj_set_style_text_color(w, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+    os_label(top, when, &aether_font_20, OS_C_FAINT);   /* §7: caption */
 
     /* THE SECOND LINE IS THE NOTE, not the date. A title on its own tells you
      * the name of a thing you already named. And no filler line for a note that
@@ -993,13 +973,9 @@ static void build_row(lv_obj_t *parent, int k, void *user)
         return;
     }
 
-    lv_obj_t *s = lv_label_create(row);
-    lv_label_set_text(s, e->snip);
+    lv_obj_t *s = os_label_wrap(row, e->snip, &aether_font_20, OS_C_DIM);
     os_label_cut(s);
-    lv_obj_set_width(s, LV_PCT(100));
     lv_obj_set_height(s, LINE_CAPTION);
-    lv_obj_set_style_text_font(s, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 }
 
 static void fill_list(void)
@@ -1039,7 +1015,7 @@ static void search_field(void)
     /* A search field, because there was no way at all to find a note and the
      * notebook only grows. It is a band, not an icon that reveals a band: one
      * 96 px row is cheaper than a mode. */
-    lv_obj_t *sw = bare(s_root);
+    lv_obj_t *sw = os_box(s_root);
     lv_obj_set_width(sw, LV_PCT(100));
     /* A DEFINITE height. The wrapper was LV_SIZE_CONTENT around a textarea that
      * is itself LV_SIZE_CONTENT and LV_PCT(100) wide — a circular measurement,
@@ -1052,7 +1028,7 @@ static void search_field(void)
 
     s_search = lv_textarea_create(sw);
     lv_textarea_set_one_line(s_search, true);
-    lv_textarea_set_placeholder_text(s_search, T(T_SEARCH));
+    lv_textarea_set_placeholder_text(s_search, os_word(OS_W_SEARCH));
     lv_textarea_set_text(s_search, s_query);
     lv_obj_set_width(s_search, LV_PCT(CONTENT_PCT));
     /* Its height comes from the padding: a one-line textarea puts its label at
@@ -1094,7 +1070,7 @@ static void show_list(void)
      * tall and a 112 px circle over it costs a whole row. */
     bool compact = landscape();
 
-    lv_obj_t *head = bare(s_root);
+    lv_obj_t *head = os_box(s_root);
     lv_obj_set_width(head, LV_PCT(100));
     lv_obj_set_height(head, OS_ROW_MIN);
     lv_obj_set_style_pad_hor(head, s_edge, LV_PART_MAIN);
@@ -1104,14 +1080,11 @@ static void show_list(void)
     /* §7's `title`. The screen still names itself: os_core's status bar carries
      * a comment saying the title moved up there and no label was ever created,
      * so there is nothing above this to read. */
-    lv_obj_t *h = lv_label_create(head);
-    lv_label_set_text(h, T(T_NAME));
-    lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
-    lv_obj_set_style_text_color(h, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    os_label(head, T(T_NAME), &aether_font_32, OS_C_TEXT);
 
     /* One trailing group, so the header is a title on one side and everything
      * else on the other, however many things "everything else" becomes. */
-    lv_obj_t *tail = bare(head);
+    lv_obj_t *tail = os_box(head);
     lv_obj_set_size(tail, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(tail, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(tail, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);

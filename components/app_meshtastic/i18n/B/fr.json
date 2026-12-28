@@ -1,7 +1,6 @@
 {
   "B_BUSY": "La file radio est pleine. Réessayez dans quelques instants.",
   "B_BYTE_COUNT": "%u / 60 octets",
-  "B_CANCEL": "Annuler",
   "B_CHANNEL": "Canal proposé",
   "B_CONFIRM_BODY": "L'invitation contient le nom et la clé de %s. Les destinataires pouvant ouvrir l'annonce pourront rejoindre le canal.",
   "B_CONFIRM_ONCE": "Partager et émettre",

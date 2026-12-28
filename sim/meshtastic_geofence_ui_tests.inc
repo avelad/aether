@@ -165,7 +165,7 @@ static void run_mesh_geofence_ui_test(void)
             }
             os_view_pop();
             settle(30);
-            step("geometry editor opens", mesh_ui_click(M_STR[lang][M_WP_EDIT]));
+            step("geometry editor opens", mesh_ui_click(os_word(OS_W_EDIT)));
             mesh_ui_shot("geofence-editor", lang, wide);
             audit_all_layers("geofence-editor", OS_LANG_LABELS[lang]);
             lv_obj_t *radius_label = mesh_test_trace_label(lv_screen_active(), G_STR[lang][G_RADIUS]);
@@ -176,7 +176,7 @@ static void run_mesh_geofence_ui_test(void)
                 app_maps_sim_area_preview() && app_maps_sim_zoom() >= 12);
             mesh_ui_shot("geofence-picker", lang, wide);
             audit_all_layers("geofence-picker", OS_LANG_LABELS[lang]);
-            step("picker cancels back to the draft", mesh_ui_click(M_STR[lang][M_WP_CANCEL]));
+            step("picker cancels back to the draft", mesh_ui_click(os_word(OS_W_CANCEL)));
             step("draft survives the map",
                 find_by_text(lv_screen_active(), M_STR[lang][M_WP_TITLE_EDIT]) != NULL);
             lv_obj_t *shape = mesh_ui_dropdown(lv_screen_active());
@@ -188,7 +188,7 @@ static void run_mesh_geofence_ui_test(void)
                 mesh_ui_click(G_STR[lang][G_SW]) && app_maps_sim_area_preview());
             mesh_ui_shot("geofence-rectangle-picker", lang, wide);
             audit_all_layers("geofence-rectangle-picker", OS_LANG_LABELS[lang]);
-            step("rectangle corner cancel keeps the draft", mesh_ui_click(M_STR[lang][M_WP_CANCEL]));
+            step("rectangle corner cancel keeps the draft", mesh_ui_click(os_word(OS_W_CANCEL)));
             step("rectangle opposite corner opens Maps",
                 mesh_ui_click(G_STR[lang][G_NE]) && app_maps_sim_area_preview());
             const char *use[] = {"Use location", "Usar ubicación", "Utiliser la position",

@@ -1,10 +1,8 @@
 {
   "A_ALARM": "Sveglia",
   "A_ALL": "Tutti",
-  "A_CANCEL": "Annulla",
   "A_DELETE_QUESTION": "Eliminare questa sveglia?",
   "A_DISMISS": "Ignora",
-  "A_DONE": "Fatto",
   "A_EMPTY_HINT": "Imposta la tua prima sveglia",
   "A_EVERY": "Ogni giorno",
   "A_FULL": "Il limite è 24 sveglie",
@@ -19,7 +17,6 @@
   "A_NO_ENABLED": "Nessuna sveglia attiva",
   "A_ONCE": "Una volta",
   "A_REPEAT": "Ripeti",
-  "A_SAVE": "Salva",
   "A_SNOOZE": "Posticipa",
   "A_VIBRATE": "Vibrazione",
   "A_WEEKDAYS": "Lun–ven"

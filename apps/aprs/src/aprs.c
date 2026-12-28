@@ -19,6 +19,7 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "os_appdata.h"
+#include "os_box.h"
 #include "os_chips.h"
 #include "os_confirm.h"
 #include "os_empty.h"
@@ -36,6 +37,7 @@
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_signal.h"
+#include "os_words.h"
 #include "aprs_packet.h"
 #include "aprs_store.h"
 
@@ -584,65 +586,9 @@ static void radio_tick(void)
 
 /* ------------------------------------------------------------------ widgets */
 
-static lv_obj_t *box(lv_obj_t *parent, uint32_t bg, int radius)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_color(o, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, radius, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
-
-static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_label_set_text(l, s);
-    return l;
-}
-
-static lv_obj_t *wrap_text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour)
-{
-    lv_obj_t *l = text(parent, s, font, colour);
-    lv_obj_set_width(l, lv_pct(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    return l;
-}
-
-/* A transparent container that lays its children out and takes no touches. */
-static lv_obj_t *flex(lv_obj_t *parent, lv_flex_flow_t flow, int gap)
-{
-    lv_obj_t *o = box(parent, 0, 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_clickable(o, false);
-    lv_obj_set_width(o, lv_pct(100));
-    lv_obj_set_height(o, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(o, flow);
-    lv_obj_set_style_pad_row(o, gap, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(o, gap, LV_PART_MAIN);
-    return o;
-}
-
-static lv_obj_t *card(lv_obj_t *parent)
-{
-    lv_obj_t *c = box(parent, OS_C_CARD, 16);
-    lv_obj_set_clickable(c, false);
-    lv_obj_set_width(c, lv_pct(100));
-    lv_obj_set_height(c, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(c, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(c, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-    return c;
-}
-
 static void group(lv_obj_t *parent, const char *s)
 {
-    lv_obj_t *l = text(parent, s, &aether_font_20, OS_C_DIM);
+    lv_obj_t *l = os_label(parent, s, &aether_font_20, OS_C_DIM);
     lv_obj_set_style_pad_top(l, 16, LV_PART_MAIN);
 }
 
@@ -661,29 +607,6 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bo
     return os_chip(parent, label, active, C_ACCENT, act_cb, ACT(a, v));
 }
 
-/* A label and its value, side by side. */
-static void pair(lv_obj_t *parent, const char *k, const char *v)
-{
-    lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW, 16);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    text(r, k, &aether_font_20, OS_C_DIM);
-    lv_obj_t *l = text(r, v, &aether_font_26, OS_C_TEXT);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_set_flex_grow(l, 1);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-}
-
-static lv_obj_t *scroller(lv_obj_t *parent)
-{
-    lv_obj_t *o = flex(parent, LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
-    lv_obj_set_clickable(o, true);
-    lv_obj_set_scrollable(o, true);
-    lv_obj_set_scroll_dir(o, LV_DIR_VER);
-    lv_obj_set_flex_grow(o, 1);
-    lv_obj_set_height(o, lv_pct(100));
-    return o;
-}
-
 static lv_obj_t *wide_button(lv_obj_t *parent, const char *label, uint32_t bg, uint32_t fg, action_t a)
 {
     lv_obj_t *b = lv_button_create(parent);
@@ -692,17 +615,16 @@ static lv_obj_t *wide_button(lv_obj_t *parent, const char *label, uint32_t bg, u
     lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
     lv_obj_set_size(b, lv_pct(100), OS_ROW_MIN);
     lv_obj_add_event_cb(b, act_cb, LV_EVENT_CLICKED, ACT(a, 0));
-    lv_obj_center(text(b, label, &aether_font_26, fg));
+    lv_obj_center(os_label(b, label, &aether_font_26, fg));
     return b;
 }
 
 /* A symbol on a square of its colour. Returns the symbol's label. */
 static lv_obj_t *tile(lv_obj_t *parent, const char *sym, int side, uint32_t bg)
 {
-    lv_obj_t *o = box(parent, bg, side / 4);
-    lv_obj_set_clickable(o, false);
+    lv_obj_t *o = os_box_fill(parent, bg, side / 4);
     lv_obj_set_size(o, side, side);
-    lv_obj_t *l = text(o, sym, side >= 64 ? &aether_icons_40 : &aether_icons_28, OS_C_DARK);
+    lv_obj_t *l = os_label(o, sym, side >= 64 ? &aether_icons_40 : &aether_icons_28, OS_C_DARK);
     lv_obj_center(l);
     return l;
 }
@@ -941,20 +863,19 @@ static void row_create(row_t *r, int slot)
     lv_obj_add_event_cb(row, act_cb, LV_EVENT_CLICKED, ACT(A_ENTRY, slot));
 
     r->icon = tile(row, "", 56, C_ACCENT);
-    lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+    lv_obj_t *mid = os_column(row, 4);
     lv_obj_set_width(mid, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(mid, 1);
-    r->title = text(mid, "", &aether_font_26, OS_C_TEXT);
-    lv_obj_set_width(r->title, lv_pct(100));
+    r->title = os_label_wrap(mid, "", &aether_font_26, OS_C_TEXT);
     os_label_scroll(r->title);
-    r->sub = wrap_text(mid, "", &aether_font_20, OS_C_DIM);
+    r->sub = os_label_wrap(mid, "", &aether_font_20, OS_C_DIM);
 
-    lv_obj_t *right = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+    lv_obj_t *right = os_column(row, 4);
     lv_obj_set_width(right, LV_SIZE_CONTENT);
     lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    r->right = text(right, "", &aether_font_26, OS_C_TEXT);
+    r->right = os_label(right, "", &aether_font_26, OS_C_TEXT);
     r->signal = os_signal_create(right);
-    r->state = text(right, "", &aether_font_20, OS_C_DIM);
+    r->state = os_label(right, "", &aether_font_20, OS_C_DIM);
     r->row = row;
     r->entry = -1;
 }
@@ -1065,7 +986,7 @@ static void build_empty(lv_obj_t *list)
 
 static void build_entries(lv_obj_t *page)
 {
-    lv_obj_t *list = scroller(page);
+    lv_obj_t *list = os_scroller(page, OS_TOUCH_GAP);
     const bool rep = s_tab == TAB_REPEATERS;
     const int n = rep ? aprs_store_count(s_store, true) : total();
     if (n == 0 && !rep) {
@@ -1081,14 +1002,14 @@ static void build_entries(lv_obj_t *page)
         return;
     }
     s_scroll = list;
-    s_list = flex(list, LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
-    s_more = wrap_text(list, "", &aether_font_20, OS_C_DIM);
+    s_list = os_column(list, OS_TOUCH_GAP);
+    s_more = os_label_wrap(list, "", &aether_font_20, OS_C_DIM);
     list_fill();
     if (rep) {
-        wrap_text(list, T(T_REP_NOTE), &aether_font_20, OS_C_DIM);
+        os_label_wrap(list, T(T_REP_NOTE), &aether_font_20, OS_C_DIM);
     }
     if (s_here.state == OS_LOCATION_OFF) {
-        wrap_text(list, T(T_LOCATION_OFF), &aether_font_20, OS_C_DIM);
+        os_label_wrap(list, T(T_LOCATION_OFF), &aether_font_20, OS_C_DIM);
     }
     if (s_return_to >= 0) {
         lv_obj_update_layout(list);
@@ -1106,18 +1027,18 @@ static void frame_card(lv_obj_t *list, const heard_t *h)
 {
     aprs_packet_t p;
     const bool ok = aprs_parse(h->raw, h->len, &p);
-    lv_obj_t *c = card(list);
+    lv_obj_t *c = os_card(list);
     lv_obj_set_style_pad_all(c, 16, LV_PART_MAIN);
-    lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 16);
+    lv_obj_t *r = os_flex(c, LV_FLEX_FLOW_ROW, 16);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     char s[300];
     snprintf(s, sizeof s, "%s", ok ? p.from : T(T_NOT_APRS));
     if (ok && p.kind == APRS_OBJECT) {
         join(s, sizeof s, p.name);
     }
-    text(r, s, &aether_font_26, ok ? OS_C_TEXT : OS_C_WARN);
+    os_label(r, s, &aether_font_26, ok ? OS_C_TEXT : OS_C_WARN);
     fmt_time(h->t_us, s, sizeof s);
-    text(r, s, &aether_font_20, OS_C_DIM);
+    os_label(r, s, &aether_font_20, OS_C_DIM);
 
     char a[48];
     s[0] = '\0';
@@ -1131,14 +1052,14 @@ static void frame_card(lv_obj_t *list, const heard_t *h)
     os_fmt_num(n, sizeof n, h->snr_x4 / 4.0, 0, 1);
     snprintf(a, sizeof a, "SNR %s dB", n);
     join(s, sizeof s, a);
-    wrap_text(c, s, &aether_font_20, OS_C_DIM);
+    os_label_wrap(c, s, &aether_font_20, OS_C_DIM);
     aprs_text(h->raw, h->len, s, sizeof s);
-    wrap_text(c, s, &aether_font_20, OS_C_DIM);
+    os_label_wrap(c, s, &aether_font_20, OS_C_DIM);
 }
 
 static void build_frames(lv_obj_t *page)
 {
-    lv_obj_t *list = scroller(page);
+    lv_obj_t *list = os_scroller(page, OS_TOUCH_GAP);
     if (s_heard_count == 0) {
         os_empty(list, T(T_FRAMES_SUB), T(T_FRAMES_SESSION));
         return;
@@ -1153,14 +1074,14 @@ static void build_frames(lv_obj_t *page)
 static lv_obj_t *sheet_open(int heading)
 {
     lv_obj_t *c = os_modal_open(OS_MODAL_SHEET);
-    text(c, T(heading), &aether_font_26, OS_C_TEXT);
+    os_label(c, T(heading), &aether_font_26, OS_C_TEXT);
     return c;
 }
 
 /* A sheet can fill the screen, with no edge left to tap outside it. */
 static void close_button(lv_obj_t *c)
 {
-    wide_button(c, T(T_CLOSE), OS_C_BTN, OS_C_TEXT, A_CLOSE);
+    wide_button(c, os_word(OS_W_CLOSE), OS_C_BTN, OS_C_TEXT, A_CLOSE);
 }
 
 static void channel_paint(void)
@@ -1175,46 +1096,43 @@ static void channel_paint(void)
 static void settings_open(void)
 {
     lv_obj_t *c = sheet_open(T_SETTINGS);
-    text(c, T(T_CHANNEL), &aether_font_20, OS_C_DIM);
+    os_label(c, T(T_CHANNEL), &aether_font_20, OS_C_DIM);
     for (int i = 0; i < CHANNEL_COUNT; i++) {
-        lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 20);
+        lv_obj_t *r = os_row(c, 20);
         lv_obj_set_clickable(r, true);
-        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);
         lv_obj_add_event_cb(r, act_cb, LV_EVENT_CLICKED, ACT(A_CHANNEL, i));
-        lv_obj_t *dot = box(r, 0, 18);
-        lv_obj_set_clickable(dot, false);
-        lv_obj_set_style_bg_opa(dot, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_t *dot = os_box(r);
+        lv_obj_set_style_radius(dot, 18, LV_PART_MAIN);
         lv_obj_set_style_border_width(dot, 4, LV_PART_MAIN);
         lv_obj_set_size(dot, 36, 36);
-        lv_obj_t *in = box(dot, C_ACCENT, 9);
-        lv_obj_set_clickable(in, false);
+        lv_obj_t *in = os_box_fill(dot, C_ACCENT, 9);
         lv_obj_set_size(in, 18, 18);
         lv_obj_center(in);
         s_channel_dot[i] = dot;
-        lv_obj_t *col = flex(r, LV_FLEX_FLOW_COLUMN, 4);
+        lv_obj_t *col = os_column(r, 4);
         lv_obj_set_width(col, LV_SIZE_CONTENT);
         lv_obj_set_flex_grow(col, 1);
         char s[96];
         char mhz[24];
         os_fmt_mhz(mhz, sizeof mhz, CHANNELS[i].freq_hz, 3, 4);
         snprintf(s, sizeof s, "%s · %s", T(CHANNELS[i].name), mhz);
-        wrap_text(col, s, &aether_font_26, OS_C_TEXT);
+        os_label_wrap(col, s, &aether_font_26, OS_C_TEXT);
         snprintf(s, sizeof s, "SF%u · 125 kHz", CHANNELS[i].sf);
-        text(col, s, &aether_font_20, OS_C_DIM);
+        os_label(col, s, &aether_font_20, OS_C_DIM);
     }
     channel_paint();
-    wrap_text(c, T(T_PAUSES_MESH), &aether_font_20, OS_C_DIM);
+    os_label_wrap(c, T(T_PAUSES_MESH), &aether_font_20, OS_C_DIM);
     group(c, T(T_KEPT));
     char s[64];
     snprintf(s, sizeof s, "%d", aprs_store_count(s_store, false));
-    pair(c, T(T_TAB_STATIONS), s);
+    os_pair(c, T(T_TAB_STATIONS), s, OS_C_TEXT);
     snprintf(s, sizeof s, "%d", aprs_store_count(s_store, true));
-    pair(c, T(T_TAB_REPEATERS), s);
+    os_pair(c, T(T_TAB_REPEATERS), s, OS_C_TEXT);
     snprintf(s, sizeof s, T(T_EXPIRE_V), APRS_KEEP_DAYS);
-    pair(c, T(T_EXPIRE), s);
+    os_pair(c, T(T_EXPIRE), s, OS_C_TEXT);
     if (s_no_card) {
-        wrap_text(c, T(T_NO_CARD), &aether_font_20, OS_C_WARN);
+        os_label_wrap(c, T(T_NO_CARD), &aether_font_20, OS_C_WARN);
     }
     if (total()) {
         wide_button(c, T(T_FORGET), OS_C_BAD_DIM, OS_C_BAD, A_FORGET);
@@ -1226,8 +1144,8 @@ static void settings_open(void)
 static lv_obj_t *notice(int heading, int body)
 {
     lv_obj_t *c = os_modal_open(OS_MODAL_CENTRE);
-    wrap_text(c, T(heading), &aether_font_26, OS_C_TEXT);
-    wrap_text(c, T(body), &aether_font_20, OS_C_DIM);
+    os_label_wrap(c, T(heading), &aether_font_26, OS_C_TEXT);
+    os_label_wrap(c, T(body), &aether_font_20, OS_C_DIM);
     return c;
 }
 
@@ -1358,16 +1276,15 @@ static void detail_line(int i, char *out, size_t cap)
 
 static void detail_head(lv_obj_t *list, int i)
 {
-    lv_obj_t *r = flex(list, LV_FLEX_FLOW_ROW, 20);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *r = os_row(list, 20);
     tile(r, kind_icon(entry(i)), 72, C_ACCENT);
-    lv_obj_t *col = flex(r, LV_FLEX_FLOW_COLUMN, 4);
+    lv_obj_t *col = os_column(r, 4);
     lv_obj_set_width(col, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(col, 1);
-    wrap_text(col, entry(i)->name, &aether_font_32, OS_C_TEXT);
+    os_label_wrap(col, entry(i)->name, &aether_font_32, OS_C_TEXT);
     char line[160];
     detail_line(i, line, sizeof line);
-    s_heard_line = wrap_text(col, line, &aether_font_20, OS_C_DIM);
+    s_heard_line = os_label_wrap(col, line, &aether_font_20, OS_C_DIM);
 }
 
 static void quote_card(lv_obj_t *list, const char *s)
@@ -1375,7 +1292,7 @@ static void quote_card(lv_obj_t *list, const char *s)
     if (s[0]) {
         char q[APRS_COMMENT_LEN + 16];
         snprintf(q, sizeof q, T(T_QUOTE), s);
-        wrap_text(card(list), q, &aether_font_26, OS_C_TEXT);
+        os_label_wrap(os_card(list), q, &aether_font_26, OS_C_TEXT);
     }
 }
 
@@ -1384,9 +1301,8 @@ static void quote_card(lv_obj_t *list, const char *s)
 static void arrow(lv_obj_t *parent, double degrees)
 {
     enum { SIDE = 104, STEPS = 12 };
-    lv_obj_t *ring = box(parent, 0, SIDE / 2);
-    lv_obj_set_clickable(ring, false);
-    lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_t *ring = os_box(parent);
+    lv_obj_set_style_radius(ring, SIDE / 2, LV_PART_MAIN);
     lv_obj_set_style_border_width(ring, 3, LV_PART_MAIN);
     lv_obj_set_style_border_color(ring, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_size(ring, SIDE, SIDE);
@@ -1418,25 +1334,24 @@ static void place_card(lv_obj_t *list, const aprs_saved_t *s)
     if (!(s->has & APRS_HAS_POS)) {
         return;
     }
-    lv_obj_t *c = card(list);
+    lv_obj_t *c = os_card(list);
     char where[48];
     char place[64];
     char v[96] = "";
     char n[24];
     where_text(s, where, sizeof where);
     fmt_place(s, place, sizeof place);
-    lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 24);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *r = os_row(c, 24);
     if (where[0]) {
         arrow(r, bearing(s));
     }
-    lv_obj_t *col = flex(r, LV_FLEX_FLOW_COLUMN, 4);
+    lv_obj_t *col = os_column(r, 4);
     lv_obj_set_width(col, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(col, 1);
     if (where[0]) {
-        wrap_text(col, where, &aether_font_32, OS_C_TEXT);
+        os_label_wrap(col, where, &aether_font_32, OS_C_TEXT);
     }
-    wrap_text(col, place, where[0] ? &aether_font_20 : &aether_font_26, where[0] ? OS_C_DIM : OS_C_TEXT);
+    os_label_wrap(col, place, where[0] ? &aether_font_20 : &aether_font_26, where[0] ? OS_C_DIM : OS_C_TEXT);
     if ((s->has & APRS_HAS_MOVE) && s->speed_kmh >= 0.5f) {
         os_fmt_num(n, sizeof n, s->speed_kmh, 0, 0);
         snprintf(v, sizeof v, "%s km/h", n);
@@ -1453,10 +1368,11 @@ static void place_card(lv_obj_t *list, const aprs_saved_t *s)
         join(v, sizeof v, alt);
     }
     if (v[0]) {
-        wrap_text(col, v, &aether_font_20, OS_C_DIM);
+        os_label_wrap(col, v, &aether_font_20, OS_C_DIM);
     }
     if (!where[0]) {
-        wrap_text(col, T(s_here.state == OS_LOCATION_OFF ? T_LOCATION_OFF : T_LOCATION_WAIT), &aether_font_20, OS_C_DIM);
+        os_label_wrap(col, T(s_here.state == OS_LOCATION_OFF ? T_LOCATION_OFF : T_LOCATION_WAIT),
+            &aether_font_20, OS_C_DIM);
     }
     wide_button(list, T(T_SEE_ON_MAP), C_ACCENT, OS_C_DARK, A_MAP_ONE);
 }
@@ -1466,44 +1382,44 @@ static void weather_card(lv_obj_t *list, const aprs_saved_t *s)
     if (!(s->has & APRS_WEATHER_BITS)) {
         return;
     }
-    lv_obj_t *c = card(list);
-    text(c, T(T_WEATHER), &aether_font_20, OS_C_DIM);
+    lv_obj_t *c = os_card(list);
+    os_label(c, T(T_WEATHER), &aether_font_20, OS_C_DIM);
     char n[24];
     char v[96];
     if (s->has & APRS_HAS_TEMP) {
         os_fmt_num(n, sizeof n, s->temp_c, 0, 1);
         snprintf(v, sizeof v, "%s °C", n);
-        pair(c, T(T_TEMPERATURE), v);
+        os_pair(c, T(T_TEMPERATURE), v, OS_C_TEXT);
     }
     if (s->has & APRS_HAS_HUM) {
         os_fmt_percent(v, sizeof v, s->humidity, 0);
-        pair(c, T(T_HUMIDITY), v);
+        os_pair(c, T(T_HUMIDITY), v, OS_C_TEXT);
     }
     if (s->has & APRS_HAS_PRESS) {
         os_fmt_num(n, sizeof n, s->press_hpa, 0, 1);
         snprintf(v, sizeof v, "%s hPa", n);
-        pair(c, T(T_PRESSURE), v);
+        os_pair(c, T(T_PRESSURE), v, OS_C_TEXT);
     }
     if (s->has & APRS_HAS_WIND) {
         static const int DIR_T[8] = {T_N, T_NE, T_E, T_SE, T_S, T_SW, T_W, T_NW};
         os_fmt_num(n, sizeof n, s->wind_kmh, 0, 0);
         snprintf(v, sizeof v, "%s km/h %s", n, T(DIR_T[(s->wind_dir % 360 * 2 + 45) / 90 % 8]));
-        pair(c, T(T_WIND), v);
+        os_pair(c, T(T_WIND), v, OS_C_TEXT);
     }
     if (s->has & APRS_HAS_GUST) {
         os_fmt_num(n, sizeof n, s->gust_kmh, 0, 0);
         snprintf(v, sizeof v, "%s km/h", n);
-        pair(c, T(T_GUSTS), v);
+        os_pair(c, T(T_GUSTS), v, OS_C_TEXT);
     }
     if (s->has & APRS_HAS_RAIN1) {
         os_fmt_num(n, sizeof n, s->rain1_mm, 0, 1);
         snprintf(v, sizeof v, "%s mm", n);
-        pair(c, T(T_RAIN_1H), v);
+        os_pair(c, T(T_RAIN_1H), v, OS_C_TEXT);
     }
     if (s->has & APRS_HAS_RAIN24) {
         os_fmt_num(n, sizeof n, s->rain24_mm, 0, 1);
         snprintf(v, sizeof v, "%s mm", n);
-        pair(c, T(T_RAIN_24H), v);
+        os_pair(c, T(T_RAIN_24H), v, OS_C_TEXT);
     }
 }
 
@@ -1519,22 +1435,21 @@ static void signal_text(const aprs_saved_t *s, char *out, size_t cap)
 
 static void hop(lv_obj_t *c, const char *icon, uint32_t colour, const char *name, const char *what)
 {
-    lv_obj_t *r = flex(c, LV_FLEX_FLOW_ROW, 16);
+    lv_obj_t *r = os_row(c, 16);
     lv_obj_set_style_pad_top(r, 8, LV_PART_MAIN);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     tile(r, icon, 48, colour);
-    lv_obj_t *col = flex(r, LV_FLEX_FLOW_COLUMN, 2);
+    lv_obj_t *col = os_column(r, 2);
     lv_obj_set_width(col, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(col, 1);
-    text(col, name, &aether_font_26, OS_C_TEXT);
-    wrap_text(col, what, &aether_font_20, OS_C_DIM);
+    os_label(col, name, &aether_font_26, OS_C_TEXT);
+    os_label_wrap(col, what, &aether_font_20, OS_C_DIM);
 }
 
 /* Who wrote it, whose signal it was and with what strength it came. */
 static void way_card(lv_obj_t *list, const aprs_saved_t *s)
 {
-    lv_obj_t *c = card(list);
-    text(c, T(T_WAY), &aether_font_20, OS_C_DIM);
+    lv_obj_t *c = os_card(list);
+    os_label(c, T(T_WAY), &aether_font_20, OS_C_DIM);
     hop(c, kind_icon(s), C_ACCENT, s->name, T(s->via[0] ? T_AUTHOR : T_AUTHOR_DIRECT));
     if (s->via[0]) {
         hop(c, AETHER_SYM_NODES, C_RELAY, s->via, T(T_HEARD_THIS));
@@ -1546,37 +1461,37 @@ static void way_card(lv_obj_t *list, const aprs_saved_t *s)
 
 static void author_card(lv_obj_t *list, const aprs_saved_t *s)
 {
-    lv_obj_t *c = card(list);
+    lv_obj_t *c = os_card(list);
     char v[64];
-    text(c, T(T_WHO), &aether_font_20, OS_C_DIM);
-    pair(c, T(T_K_STATION), s->by);
-    pair(c, T(T_THROUGH), s->via[0] ? s->via : T(T_DIRECT));
+    os_label(c, T(T_WHO), &aether_font_20, OS_C_DIM);
+    os_pair(c, T(T_K_STATION), s->by, OS_C_TEXT);
+    os_pair(c, T(T_THROUGH), s->via[0] ? s->via : T(T_DIRECT), OS_C_TEXT);
     signal_text(s, v, sizeof v);
-    pair(c, T(T_SIGNAL), v);
+    os_pair(c, T(T_SIGNAL), v, OS_C_TEXT);
 }
 
 static void activity_card(lv_obj_t *list, const aprs_entry_t *e)
 {
     const aprs_saved_t *s = &e->s;
-    lv_obj_t *c = card(list);
+    lv_obj_t *c = os_card(list);
     char v[64];
-    text(c, T(T_ACTIVITY), &aether_font_20, OS_C_DIM);
+    os_label(c, T(T_ACTIVITY), &aether_font_20, OS_C_DIM);
     if (s->first) {
         os_time_stamp((long long)s->first, v, sizeof v);
-        pair(c, T(T_FIRST), v);
+        os_pair(c, T(T_FIRST), v, OS_C_TEXT);
     }
     snprintf(v, sizeof v, "%u", (unsigned)s->count);
-    pair(c, T(T_BEACONS_HEARD), v);
+    os_pair(c, T(T_BEACONS_HEARD), v, OS_C_TEXT);
     const uint32_t every = aprs_store_interval(e);
     if (every) {
         snprintf(v, sizeof v, T(every < 120 ? T_EVERY_S : T_EVERY_M), (int)(every < 120 ? every : (every + 30) / 60));
-        pair(c, T(T_INTERVAL), v);
+        os_pair(c, T(T_INTERVAL), v, OS_C_TEXT);
     }
     if (s->has & APRS_HAS_BATT) {
         char n[16];
         os_fmt_num(n, sizeof n, s->batt_mv / 1000.0, 0, 2);
         snprintf(v, sizeof v, "%s V", n);
-        pair(c, T(T_BATTERY), v);
+        os_pair(c, T(T_BATTERY), v, OS_C_TEXT);
     }
 }
 
@@ -1584,13 +1499,13 @@ static void tune_cards(lv_obj_t *list, const aprs_saved_t *s)
 {
     char v[96];
     char w[24];
-    lv_obj_t *c = card(list);
-    text(c, T(T_LISTEN_ON), &aether_font_20, OS_C_DIM);
+    lv_obj_t *c = os_card(list);
+    os_label(c, T(T_LISTEN_ON), &aether_font_20, OS_C_DIM);
     os_fmt_mhz(v, sizeof v, s->freq_hz, 3, 4);
-    wrap_text(c, v, &aether_font_32, OS_C_TEXT);
+    os_label_wrap(c, v, &aether_font_32, OS_C_TEXT);
 
-    c = card(list);
-    text(c, T(T_TO_USE), &aether_font_20, OS_C_DIM);
+    c = os_card(list);
+    os_label(c, T(T_TO_USE), &aether_font_20, OS_C_DIM);
     if (s->has & APRS_HAS_SHIFT) {
         os_fmt_mhz(v, sizeof v, (uint32_t)((int32_t)s->freq_hz + s->shift_hz), 3, 4);
         if (s->shift_hz) {
@@ -1600,23 +1515,23 @@ static void tune_cards(lv_obj_t *list, const aprs_saved_t *s)
     } else {
         snprintf(v, sizeof v, "%s", T(T_NOT_SAID));
     }
-    pair(c, T(T_SEND_ON), v);
-    pair(c, T(T_MODE), mode_name(s) ? mode_name(s) : T(T_NOT_SAID));
+    os_pair(c, T(T_SEND_ON), v, OS_C_TEXT);
+    os_pair(c, T(T_MODE), mode_name(s) ? mode_name(s) : T(T_NOT_SAID), OS_C_TEXT);
     tone_text(s, v, sizeof v);
-    pair(c, T(T_TONE), v);
+    os_pair(c, T(T_TONE), v, OS_C_TEXT);
     if (s->has & APRS_HAS_RANGE) {
         os_fmt_distance(v, sizeof v, s->range_km * 1000);
     } else {
         snprintf(v, sizeof v, "%s", T(T_NOT_SAID));
     }
-    pair(c, T(T_RANGE), v);
+    os_pair(c, T(T_RANGE), v, OS_C_TEXT);
 }
 
 static void build_detail(lv_obj_t *page, int i)
 {
     const aprs_entry_t *e = &s_store->e[i];
     const aprs_saved_t *s = &e->s;
-    lv_obj_t *list = scroller(page);
+    lv_obj_t *list = os_scroller(page, OS_TOUCH_GAP);
     detail_head(list, i);
     if (s->repeater) {
         tune_cards(list, s);
@@ -1632,7 +1547,7 @@ static void build_detail(lv_obj_t *page, int i)
     }
     activity_card(list, e);
     if (s->repeater) {
-        wrap_text(list, T(T_REP_UNCHECKED), &aether_font_20, OS_C_DIM);
+        os_label_wrap(list, T(T_REP_UNCHECKED), &aether_font_20, OS_C_DIM);
     }
 }
 
@@ -1653,13 +1568,11 @@ static void render(void)
     lv_obj_update_layout(s_root);
     s_wide = lv_obj_get_width(s_root) > lv_obj_get_height(s_root);
     if (!s_store) {
-        text(s_root, T(T_NO_MEMORY), &aether_font_26, OS_C_TEXT);
+        os_label(s_root, T(T_NO_MEMORY), &aether_font_26, OS_C_TEXT);
         return;
     }
 
-    lv_obj_t *page = box(s_root, 0, 0);
-    lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_clickable(page, false);
+    lv_obj_t *page = os_box(s_root);
     lv_obj_set_size(page, lv_pct(100), lv_pct(100));
     lv_obj_set_style_pad_hor(page, 32, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(page, s_wide ? 8 : 16, LV_PART_MAIN);
@@ -1694,9 +1607,9 @@ static void render(void)
     }
     char st[160];
     status_text(st, sizeof st);
-    s_status = wrap_text(page, st, &aether_font_20, OS_C_DIM);
+    s_status = os_label_wrap(page, st, &aether_font_20, OS_C_DIM);
     if (s_no_card) {
-        wrap_text(page, T(T_NO_CARD), &aether_font_20, OS_C_WARN);
+        os_label_wrap(page, T(T_NO_CARD), &aether_font_20, OS_C_WARN);
     }
     if (s_tab == TAB_FRAMES) {
         build_frames(page);

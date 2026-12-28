@@ -164,7 +164,7 @@ static void discovery_stop_clicked(lv_event_t *event)
     config_caption(card, J(J_STOP_TITLE));
     config_caption(card, J(J_STOP_NOTE));
     discovery_button(card, J(J_STOP), true, discovery_stop_confirmed, NULL);
-    discovery_button(card, J(J_CANCEL), false, discovery_cancel_modal, NULL);
+    discovery_button(card, os_word(OS_W_CANCEL), false, discovery_cancel_modal, NULL);
 }
 static void discovery_repeat(lv_event_t *event)
 {
@@ -227,21 +227,17 @@ static void discovery_apply_clicked(lv_event_t *event)
     config_caption(card, title);
     config_caption(card, J(J_APPLY_NOTE));
     discovery_button(card, J(J_CHANGE), true, discovery_apply_confirmed, NULL);
-    discovery_button(card, J(J_CANCEL), false, discovery_cancel_modal, NULL);
+    discovery_button(card, os_word(OS_W_CANCEL), false, discovery_cancel_modal, NULL);
 }
 static void discovery_metric_row(lv_obj_t *card, const char *label, const char *value)
 {
-    lv_obj_t *row = box(card);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *row = os_row(card, 20);
     lv_obj_set_style_pad_ver(row, 8, 0);
-    lv_obj_set_style_pad_column(row, 20, 0);
-    lv_obj_t *name = text(row, label, &aether_font_26, OS_C_DIM);
+    lv_obj_t *name = os_label(row, label, &aether_font_26, OS_C_DIM);
     lv_obj_set_width(name, 0);
     lv_obj_set_flex_grow(name, 1);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *number = text(row, value, &aether_font_26, OS_C_TEXT);
+    lv_obj_t *number = os_label(row, value, &aether_font_26, OS_C_TEXT);
     lv_obj_set_style_max_width(number, LV_PCT(45), 0);
     lv_label_set_long_mode(number, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(number, LV_TEXT_ALIGN_RIGHT, 0);
@@ -289,13 +285,9 @@ static void discovery_progress_update(void)
 }
 static void discovery_target_row(lv_obj_t *card, unsigned i, const mesh_discovery_target_t *target)
 {
-    lv_obj_t *row = box(card);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_t *row = os_row(card, 16);
     lv_obj_set_style_min_height(row, OS_ROW_MIN, 0);
     lv_obj_set_style_pad_ver(row, 16, 0);
-    lv_obj_set_style_pad_column(row, 16, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *cb = lv_checkbox_create(row);
     lv_checkbox_set_text(cb, "");
     lv_obj_set_style_pad_all(cb, 0, 0);
@@ -305,14 +297,12 @@ static void discovery_target_row(lv_obj_t *card, unsigned i, const mesh_discover
         lv_obj_add_state(cb, LV_STATE_CHECKED);
     }
     lv_obj_add_event_cb(cb, discovery_checkbox, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)i);
-    lv_obj_t *middle = box(row);
+    lv_obj_t *middle = os_box(row);
     lv_obj_set_size(middle, 0, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(middle, 1);
     lv_obj_set_flex_flow(middle, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(middle, 4, 0);
-    lv_obj_t *name = text(middle, discovery_name(target), &aether_font_26, OS_C_TEXT);
-    lv_obj_set_width(name, LV_PCT(100));
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
+    os_label_wrap(middle, discovery_name(target), &aether_font_26, OS_C_TEXT);
     char note[112];
     discovery_target_text(target, note, sizeof note);
     config_caption(middle, note);
@@ -431,7 +421,7 @@ static bool discovery_detail_render(lv_obj_t *left, lv_obj_t *right)
         return false;
     }
     lv_obj_t *card = discovery_card(left);
-    text(card, discovery_name(&target), &aether_font_32, OS_C_TEXT);
+    os_label(card, discovery_name(&target), &aether_font_32, OS_C_TEXT);
     char note[128];
     discovery_target_text(&target, note, sizeof note);
     config_caption(card, note);
@@ -521,9 +511,7 @@ static void discovery_view_destroy(void)
 static void discovery_view_create(lv_obj_t *root)
 {
     s_discovery_body = config_body_section(root, J(J_TITLE), SEC_OWN);
-    s_discovery_content = box(s_discovery_body);
-    lv_obj_set_size(s_discovery_content, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_discovery_content, LV_FLEX_FLOW_COLUMN);
+    s_discovery_content = os_column(s_discovery_body, 0);
     discovery_view_render();
     s_discovery_timer = lv_timer_create(discovery_view_tick, 500, NULL);
 }

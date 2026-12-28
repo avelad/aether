@@ -1,7 +1,6 @@
 {
   "T_BUSY": "Channel busy",
   "T_BUSY_SUB": "A signal without your code",
-  "T_CANCEL": "Cancel",
   "T_CHANNEL": "Channel",
   "T_CH_FOOT": "PMR446 · 16 analogue channels, 12.5 kHz apart",
   "T_CODE": "Code",

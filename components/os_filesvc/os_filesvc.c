@@ -61,6 +61,7 @@
 #include "os_appload.h"
 #include "os_busy.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_lock.h"
 #include "os_metrics.h"
 #include "os_modal.h"
@@ -68,6 +69,7 @@
 #include "os_power.h"
 #include "os_ui.h"
 #include "os_update.h"
+#include "os_words.h"
 #ifdef ESP_PLATFORM
 #include "svc_periph.h"
 #endif
@@ -292,12 +294,7 @@ static uint8_t errno_status(void)
 
 static lv_obj_t *label(lv_obj_t *parent, const char *str, const lv_font_t *font, uint32_t colour)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, str);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_t *l = os_label_wrap(parent, str, font, colour);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     return l;
 }
@@ -319,10 +316,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *str, bool primary, int ans
     } else {
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
     }
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, str);
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(primary ? OS_C_WHITE : OS_C_LINK), LV_PART_MAIN);
+    lv_obj_t *l = os_label(b, str, &aether_font_26, primary ? OS_C_WHITE : OS_C_LINK);
     lv_obj_center(l);
     lv_obj_add_event_cb(b, answer_cb, LV_EVENT_CLICKED, (void *)(intptr_t)answer);
     return b;
@@ -370,8 +364,8 @@ static void question_install(lv_obj_t *c)
     label(c, AETHER_SYM_UPDATE, &aether_icons_40, OS_C_LINK);
     label(c, title, &aether_font_32, OS_C_TEXT);
     label(c, body, &aether_font_20, OS_C_DIM);
-    button(c, T(F_INSTALL), true, 1);
-    button(c, T(F_CANCEL), false, 0);
+    button(c, os_word(OS_W_INSTALL), true, 1);
+    button(c, os_word(OS_W_CANCEL), false, 0);
 }
 
 static void show_question(void)

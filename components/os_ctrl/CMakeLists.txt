@@ -7,6 +7,7 @@ endif()
 idf_component_register(
     SRCS ${CTRL_SOURCE} "os_ctrl_layout.c"
     INCLUDE_DIRS "include"
+    PRIV_REQUIRES os_words os_box
     REQUIRES ${CTRL_VOLUME_REQUIRES} assets os_notify os_screenshot lvgl__lvgl os_power os_ui os_audio os_i18n os_nowplaying os_svc svc_gnss svc_air board nvs_flash
 )
 

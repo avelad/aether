@@ -8,7 +8,6 @@
   "T_JOINING_WHY": "La lista vuelve en cuanto el aparato se conecte.",
   "T_LOAD": "ocupación",
   "T_NAME": "Wi-Fi",
-  "T_NOW": "ahora",
   "T_NO_RX": "Sin receptor",
   "T_NO_RX_WHY": "El coprocesador está ocupado o no responde. La lista se llena cuando vuelva.",
   "T_OPEN_WARN": "red abierta",

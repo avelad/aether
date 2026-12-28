@@ -1,3 +1,4 @@
+#include "os_box.h"
 #include "os_codeview.h"
 
 #include <stdio.h>
@@ -143,14 +144,8 @@ static void on_create(lv_obj_t *root)
 
     /* A white plate a little larger than the symbol. The quiet zone is already
      * in the bitmap; this is what keeps the corner rounding off the modules. */
-    lv_obj_t *plate = lv_obj_create(root);
+    lv_obj_t *plate = os_box_fill(root, OS_C_WHITE, 12);
     lv_obj_set_size(plate, s_dsc.header.w + 16, s_dsc.header.h + 16);
-    lv_obj_set_style_bg_color(plate, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-    lv_obj_set_style_radius(plate, 12, LV_PART_MAIN);
-    lv_obj_set_style_border_width(plate, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(plate, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(plate, false);
-    lv_obj_set_clickable(plate, false);
 
     lv_obj_t *img = lv_image_create(plate);
     lv_image_set_src(img, &s_dsc);

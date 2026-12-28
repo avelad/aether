@@ -23,8 +23,10 @@
 #include "settings_internal.h"
 #include "os_confirm.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "os_loading.h"
 #include "os_palette.h"
+#include "os_words.h"
 #include "aether_font.h"
 #include "svc_net.h"
 #include "svc_vendor.h"
@@ -61,7 +63,7 @@ static const char *state_text(const vendor_job_t *j, const vendor_installed_t *i
         case VENDOR_ERR_SPACE:
             return settings_d(D_VDB_E_SPACE);
         case VENDOR_ERR_MEMORY:
-            return settings_d(D_VDB_E_MEMORY);
+            return os_word(OS_W_NO_MEMORY);
         case VENDOR_ERR_NO_CARD:
             return settings_d(D_ADB_E_CARD);
         default:
@@ -116,7 +118,7 @@ static void delete_cb(lv_event_t *e)
 static void fmt_when(char *out, size_t cap, const vendor_installed_t *inst)
 {
     if (!inst->present) {
-        snprintf(out, cap, "%s", settings_d(D_VDB_NEVER));
+        snprintf(out, cap, "%s", os_word(OS_W_NEVER));
         return;
     }
     /* PRESENT AND UNDATED IS A REAL STATE, not a bug: a device filled by the
@@ -190,7 +192,7 @@ static void tick_cb(lv_timer_t *t)
         lv_obj_set_hidden(s_warn, true);
     }
 
-    lv_label_set_text(s_update_lbl, busy ? settings_d(D_VDB_CANCEL) : settings_d(D_VDB_UPDATE));
+    lv_label_set_text(s_update_lbl, busy ? os_word(OS_W_CANCEL) : settings_d(D_VDB_UPDATE));
     const bool armed = busy || online;
     if (armed) {
         lv_obj_remove_state(s_update, LV_STATE_DISABLED);
@@ -210,7 +212,7 @@ static void tick_cb(lv_timer_t *t)
     } else {
         lv_obj_add_state(s_del, LV_STATE_DISABLED);
     }
-    lv_label_set_text(s_del_lbl, settings_d(D_VDB_DELETE));
+    lv_label_set_text(s_del_lbl, os_word(OS_W_DELETE));
     lv_obj_set_style_text_color(s_del_lbl, lv_color_hex(can_delete ? OS_C_BAD : OS_C_FAINT), LV_PART_MAIN);
 }
 
@@ -275,12 +277,7 @@ void settings_vendor_detail(lv_obj_t *root)
 
     settings_group_head(root, settings_q(Q_MANAGE));
     c = settings_card(root);
-    s_warn = lv_label_create(c);
-    lv_label_set_text(s_warn, settings_d(D_VDB_NEED_NET));
-    lv_label_set_long_mode(s_warn, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(s_warn, LV_PCT(100));
-    lv_obj_set_style_text_font(s_warn, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_warn, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
+    s_warn = os_label_wrap(c, settings_d(D_VDB_NEED_NET), &aether_font_26, OS_C_WARN);
     lv_obj_set_style_bg_color(s_warn, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_warn, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(s_warn, 12, LV_PART_MAIN);

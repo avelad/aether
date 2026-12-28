@@ -2,7 +2,6 @@
   "N_ARP_HINT": "ARP und MAC-Adressen gelten nur für dieses lokale Segment. Keine ICMP-Antwort bedeutet nicht, dass ein Gerät aus ist.",
   "N_AVG": "Mittel",
   "N_BACKGROUND": "Andere Netzwerkwerkzeuge laufen",
-  "N_CANCEL": "Abbrechen",
   "N_CLOSED": "abgewiesen",
   "N_ERR_ADDRESS": "Ungültige IPv4-Adresse oder Netzmaske.",
   "N_ERR_ICMP": "ICMP ist nicht verfügbar.",

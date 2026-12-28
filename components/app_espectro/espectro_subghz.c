@@ -50,6 +50,7 @@
 #include "os_ui.h"
 #include "os_fmt.h"
 #include "os_label.h"
+#include "os_words.h"
 #include "spec_acc.h"
 #include "svc_sdr.h"
 
@@ -951,7 +952,7 @@ static void waterfall_clock_draw(lv_layer_t *layer, const geom_t *g)
     const int span_s = (int)((uint32_t)visible * BANDS[s_band].row_sweeps * 10u / rate);
     for (int q = 0; q <= 4; q++) {
         if (q == 0) {
-            snprintf(buf, sizeof buf, "%s", T(T_NOW));
+            snprintf(buf, sizeof buf, "%s", os_word(OS_W_NOW));
         } else {
             snprintf(buf, sizeof buf, "-%ds", span_s * q / 4);
         }
@@ -1571,23 +1572,15 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
     esp_stat_tag(left, T(T_PEAK));
     s_big = value_label(left, wide ? &aether_font_26 : &aether_font_32);
     if (!wide) {
-        s_sub = lv_label_create(left);
-        lv_label_set_text(s_sub, "");
+        s_sub = os_label_wrap(left, "", &aether_font_20, OS_C_DIM);
         os_label_scroll(s_sub);
-        lv_obj_set_width(s_sub, LV_PCT(100));
-        lv_obj_set_style_text_font(s_sub, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         if (s_band == ESP_BAND_LR24) {
-            s_net = lv_label_create(left);
-            lv_label_set_text(s_net, "");
+            s_net = os_label_wrap(left, "", &aether_font_20, ESP_C_NET);
             os_label_scroll(s_net);
-            lv_obj_set_width(s_net, LV_PCT(100));
-            lv_obj_set_style_text_font(s_net, &aether_font_20, LV_PART_MAIN);
-            lv_obj_set_style_text_color(s_net, lv_color_hex(ESP_C_NET), LV_PART_MAIN);
         }
     } else {
         s_now_col = esp_stat_col(tel, false);
-        esp_stat_tag(s_now_col, T(T_NOW_DB));
+        esp_stat_tag(s_now_col, os_word(OS_W_NOW_CAP));
         s_now = value_label(s_now_col, &aether_font_26);
         s_max_col = esp_stat_col(tel, false);
         esp_stat_tag(s_max_col, T(T_MAX));
@@ -1599,12 +1592,8 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
 
         s_note_col = esp_stat_col(tel, true);
         esp_stat_tag(s_note_col, T(T_NO_COVER));
-        s_note = lv_label_create(s_note_col);
-        lv_label_set_text(s_note, "");
+        s_note = os_label_wrap(s_note_col, "", &aether_font_20, OS_C_TEXT);
         os_label_scroll(s_note);
-        lv_obj_set_width(s_note, LV_PCT(100));
-        lv_obj_set_style_text_font(s_note, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_note, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
         lv_obj_set_hidden(s_note_col, true);
 
         /* What is left of the strip goes before the rate, so the rate and the
@@ -1612,12 +1601,8 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
         if (s_band == ESP_BAND_LR24) {
             s_net_col = esp_stat_col(tel, true);
             esp_stat_tag(s_net_col, T(T_NETS_HERE));
-            s_net = lv_label_create(s_net_col);
-            lv_label_set_text(s_net, "");
+            s_net = os_label_wrap(s_net_col, "", &aether_font_26, ESP_C_NET_HOT);
             os_label_scroll(s_net);
-            lv_obj_set_width(s_net, LV_PCT(100));
-            lv_obj_set_style_text_font(s_net, &aether_font_26, LV_PART_MAIN);
-            lv_obj_set_style_text_color(s_net, lv_color_hex(ESP_C_NET_HOT), LV_PART_MAIN);
         }
         lv_obj_t *spring = lv_obj_create(tel);
         lv_obj_set_style_bg_opa(spring, LV_OPA_TRANSP, LV_PART_MAIN);

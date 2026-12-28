@@ -7,20 +7,26 @@
 #include <time.h>
 #include "aether_icons.h"
 #include "chrono.h"
+#include "os_box.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_fmt.h"
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_ring.h"
 #include "os_time.h"
 #include "os_ui.h"
+#include "os_words.h"
 #include "svc_timer.h"
 
 #include "app_timer_i18n_T.inc"
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
@@ -52,26 +58,6 @@ static bool pointer_pressed(void)
     }
     return false;
 }
-static lv_obj_t *box(lv_obj_t *parent, lv_flex_flow_t flow)
-{
-    lv_obj_t *obj = lv_obj_create(parent);
-    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_gap(obj, 16, LV_PART_MAIN);
-    lv_obj_set_flex_flow(obj, flow);
-    lv_obj_set_scrollable(obj, false);
-    lv_obj_set_clickable(obj, false);
-    return obj;
-}
-static lv_obj_t *text(lv_obj_t *parent, const char *value, const lv_font_t *font, uint32_t color)
-{
-    lv_obj_t *label = lv_label_create(parent);
-    lv_label_set_text(label, value);
-    lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
-    return label;
-}
 static void set_text(lv_obj_t *label, const char *value)
 {
     if (label && strcmp(lv_label_get_text(label), value) != 0) {
@@ -89,7 +75,7 @@ static lv_obj_t *pill(
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
     lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
-    lv_obj_t *label = text(b, value, &aether_font_26, fg);
+    lv_obj_t *label = os_label(b, value, &aether_font_26, fg);
     lv_obj_center(label);
     return b;
 }
@@ -218,34 +204,31 @@ static void refresh_running(void)
 }
 static lv_obj_t *note(lv_obj_t *parent, const char *value)
 {
-    lv_obj_t *label = text(parent, value, &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(label, LV_PCT(100));
+    lv_obj_t *label = os_label_wrap(parent, value, &aether_font_20, OS_C_DIM);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     return label;
 }
 static void build_idle(void)
 {
-    lv_obj_t *primary = box(s_root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *primary = os_column(s_root, 16);
     lv_obj_set_size(primary, s_wide ? LV_PCT(52) : LV_PCT(100), s_wide ? LV_PCT(100) : 0);
     if (!s_wide) {
         lv_obj_set_flex_grow(primary, 1);
     }
-    text(primary, T(T_NAME), &aether_font_32, OS_C_WHITE);
-    lv_obj_t *editor = box(primary, LV_FLEX_FLOW_COLUMN);
+    os_label(primary, T(T_NAME), &aether_font_32, OS_C_WHITE);
+    lv_obj_t *editor = os_column(primary, 24);
     lv_obj_set_size(editor, LV_PCT(100), 0);
     lv_obj_set_flex_grow(editor, 1);
-    lv_obj_set_style_pad_row(editor, 24, LV_PART_MAIN);
     lv_obj_set_flex_align(editor, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *wheels = box(editor, LV_FLEX_FLOW_ROW);
+    lv_obj_t *wheels = os_flex(editor, LV_FLEX_FLOW_ROW, 16);
     lv_obj_set_size(wheels, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     const int units[] = {T_HOURS, T_MINUTES, T_SECONDS};
     const uint32_t values[] = {s_duration / 3600, s_duration / 60 % 60, s_duration % 60};
     for (int i = 0; i < 3; i++) {
-        lv_obj_t *col = box(wheels, LV_FLEX_FLOW_COLUMN);
+        lv_obj_t *col = os_column(wheels, 8);
         lv_obj_set_size(col, 112, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_row(col, 8, LV_PART_MAIN);
         lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        text(col, T(units[i]), &aether_font_20, OS_C_DIM);
+        os_label(col, T(units[i]), &aether_font_20, OS_C_DIM);
         lv_obj_t *roller = lv_roller_create(col);
         lv_obj_set_width(roller, 112);
         lv_obj_set_style_text_font(roller, &aether_font_26, LV_PART_MAIN);
@@ -258,15 +241,15 @@ static void build_idle(void)
         s_rollers[i] = roller;
         lv_obj_add_event_cb(roller, roller_cb, LV_EVENT_VALUE_CHANGED, NULL);
     }
-    s_duration_text = text(editor, "", &aether_font_26, OS_C_DIM);
-    lv_obj_t *controls = box(s_root, LV_FLEX_FLOW_COLUMN);
+    s_duration_text = os_label(editor, "", &aether_font_26, OS_C_DIM);
+    lv_obj_t *controls = os_column(s_root, 16);
     lv_obj_set_size(controls, s_wide ? 0 : LV_PCT(100), s_wide ? LV_PCT(100) : LV_SIZE_CONTENT);
     if (s_wide) {
         lv_obj_set_flex_grow(controls, 1);
         lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     }
-    text(controls, T(T_PRESETS), &aether_font_20, OS_C_DIM);
-    lv_obj_t *presets = box(controls, LV_FLEX_FLOW_ROW);
+    os_label(controls, T(T_PRESETS), &aether_font_20, OS_C_DIM);
+    lv_obj_t *presets = os_flex(controls, LV_FLEX_FLOW_ROW, 16);
     lv_obj_set_size(presets, LV_PCT(100), 2 * OS_ROW_MIN + 16);
     lv_obj_set_grid_dsc_array(presets, PRESET_COLUMNS, PRESET_ROWS);
     for (int i = 0; i < PRESET_COUNT; i++) {
@@ -278,23 +261,23 @@ static void build_idle(void)
         lv_obj_set_grid_cell(b, LV_GRID_ALIGN_STRETCH, i % 3, 1, LV_GRID_ALIGN_STRETCH, i / 3, 1);
         s_presets[i] = b;
     }
-    s_start = pill(controls, T(T_START), OS_C_GOOD_DIM, OS_C_GOOD, start_cb, NULL);
+    s_start = pill(controls, os_word(OS_W_START), OS_C_GOOD_DIM, OS_C_GOOD, start_cb, NULL);
     s_hint = note(controls, "");
     refresh_draft();
 }
 static void build_running(bool paused)
 {
-    lv_obj_t *primary = box(s_root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *primary = os_column(s_root, 16);
     lv_obj_set_size(primary, s_wide ? LV_PCT(48) : LV_PCT(100), s_wide ? LV_PCT(100) : 0);
     if (!s_wide) {
         lv_obj_set_flex_grow(primary, 1);
     }
     lv_obj_set_style_pad_row(primary, s_wide ? 12 : 18, LV_PART_MAIN);
     lv_obj_set_flex_align(primary, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    text(primary, T(T_NAME), &aether_font_32, OS_C_WHITE);
-    text(primary, T(paused ? T_PAUSED : T_RUNNING), &aether_font_26, paused ? OS_C_DIM : OS_C_WARN);
+    os_label(primary, T(T_NAME), &aether_font_32, OS_C_WHITE);
+    os_label(primary, T(paused ? OS_W_PAUSED : T_RUNNING), &aether_font_26, paused ? OS_C_DIM : OS_C_WARN);
     int size = s_wide ? 320 : 360;
-    lv_obj_t *dial = box(primary, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *dial = os_column(primary, 16);
     lv_obj_set_size(dial, size, size);
     lv_obj_set_layout(dial, LV_LAYOUT_NONE);
     s_arc = lv_arc_create(dial);
@@ -308,28 +291,26 @@ static void build_running(bool paused)
     lv_obj_set_style_arc_width(s_arc, 16, LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(s_arc, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_arc, lv_color_hex(paused ? OS_C_DIM : OS_C_WARN), LV_PART_INDICATOR);
-    lv_obj_t *copy = box(dial, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *copy = os_column(dial, 16);
     lv_obj_set_size(copy, size - 48, LV_SIZE_CONTENT);
     lv_obj_set_flex_align(copy, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_big = text(copy, "", &aether_digits_88, OS_C_WHITE);
-    s_sub = text(copy, "", &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(s_sub, LV_PCT(100));
+    s_big = os_label(copy, "", &aether_digits_88, OS_C_WHITE);
+    s_sub = os_label_wrap(copy, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_style_text_align(s_sub, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    s_duration_text = text(copy, "", &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(s_duration_text, LV_PCT(100));
+    s_duration_text = os_label_wrap(copy, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_style_text_align(s_duration_text, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_center(copy);
-    lv_obj_t *controls = box(s_root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *controls = os_column(s_root, 16);
     lv_obj_set_size(controls, s_wide ? 0 : LV_PCT(100), s_wide ? LV_PCT(100) : LV_SIZE_CONTENT);
     if (s_wide) {
         lv_obj_set_flex_grow(controls, 1);
         lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     }
-    lv_obj_t *buttons = box(controls, s_wide ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+    lv_obj_t *buttons = os_flex(controls, s_wide ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW, 16);
     lv_obj_set_size(buttons, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_t *pause = pill(buttons, T(paused ? T_RESUME : T_PAUSE), paused ? OS_C_GOOD_DIM : OS_C_BTN,
         paused ? OS_C_GOOD : OS_C_WHITE, pause_cb, NULL);
-    lv_obj_t *cancel = pill(buttons, T(T_CANCEL), OS_C_BAD_DIM, OS_C_BAD, cancel_cb, NULL);
+    lv_obj_t *cancel = pill(buttons, os_word(OS_W_CANCEL), OS_C_BAD_DIM, OS_C_BAD, cancel_cb, NULL);
     if (!s_wide) {
         lv_obj_set_width(pause, 0);
         lv_obj_set_flex_grow(pause, 1);
@@ -445,7 +426,7 @@ static const char *ring_repeat_label(void)
 }
 static const char *ring_stop_label(void)
 {
-    return T(T_STOP);
+    return os_word(OS_W_STOP);
 }
 static void ring_repeat(void)
 {

@@ -9,12 +9,10 @@
 #undef W_SAVE_ERROR
 #define M_COUNT SETUP_M_COUNT
 #define M_STR   SETUP_M_STR
-#define M_START SETUP_M_START
 #define M_SKIP  SETUP_M_SKIP
 #include "os_magcal_i18n_M.inc"
 #undef M_COUNT
 #undef M_STR
-#undef M_START
 #undef M_SKIP
 #include "os_modal.h"
 
@@ -289,7 +287,7 @@ static int run_setup_test(bool wide)
         return s_story_fail != before;
     }
     if (getenv("AETHER_SETUP_STOP") && !strcmp(getenv("AETHER_SETUP_STOP"), "calibration-running")) {
-        setup_press(SETUP_M_STR[os_i18n_lang()][SETUP_M_START]);
+        setup_press(os_word(OS_W_START));
         setup_checkpoint("calibration-running");
         return s_story_fail != before;
     }

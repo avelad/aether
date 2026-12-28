@@ -1,0 +1,2 @@
+The ids are in include/os_words.h: card apps carry them.
+base: OS_W_FIRST

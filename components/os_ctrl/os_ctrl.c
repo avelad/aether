@@ -1,3 +1,4 @@
+#include "os_box.h"
 #include "os_ctrl.h"
 
 #include <stdint.h>
@@ -20,6 +21,7 @@
 #include "aether_icons.h"
 #include "aether_font.h"
 #include "os_svc.h"
+#include "os_words.h"
 #include "board.h"
 #include "svc_air.h"
 #include "svc_gnss.h"
@@ -28,6 +30,9 @@
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = L_STR[os_i18n_lang()][id];
     return s ? s : L_STR[OS_LANG_EN][id];
 }
@@ -91,8 +96,8 @@ static void refresh_radios(void)
     if (s_t_traffic) {
         const bool on = os_radio_on(OS_RADIO_RID) || svc_air_lr() != SVC_AIR_LR_OFF;
         const bool paused = svc_air_lr_state() == SVC_AIR_BUSY;
-        style_tile(
-            s_t_traffic, AETHER_SYM_ADSB, T(paused ? L_PAUSED : L_TRAFFIC), on, paused ? 0x9a6a00 : 0x1a8a7d);
+        style_tile(s_t_traffic, AETHER_SYM_ADSB, T(paused ? OS_W_PAUSED : L_TRAFFIC), on,
+            paused ? 0x9a6a00 : 0x1a8a7d);
     }
     if (s_t_wifi) {
         style_tile(s_t_wifi, AETHER_SYM_WIFI_ON, T(L_WIFI), os_radio_on(OS_RADIO_WIFI), OS_C_BLUE);
@@ -107,7 +112,7 @@ static void refresh_radios(void)
         const bool on = os_radio_on(OS_RADIO_MESH);
         const bool paused = on && board_lora_lent();
         style_tile(
-            s_t_mesh, AETHER_SYM_MESH, T(paused ? L_PAUSED : L_MESH), on, paused ? 0x9a6a00 : 0x7048e8);
+            s_t_mesh, AETHER_SYM_MESH, T(paused ? OS_W_PAUSED : L_MESH), on, paused ? 0x9a6a00 : 0x7048e8);
     }
     if (s_t_air) {
         style_tile(s_t_air, AETHER_SYM_AIRPLANE, T(L_AIRPLANE), os_airplane(), OS_C_WARN);
@@ -174,23 +179,15 @@ static void gps_cb(lv_event_t *e)
 
 static lv_obj_t *make_grid(lv_obj_t *box)
 {
-    lv_obj_t *g = lv_obj_create(box);
-    lv_obj_set_width(g, LV_PCT(100));
-    lv_obj_set_height(g, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(g, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(g, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(g, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(g, 0, LV_PART_MAIN);
     /* One wrapping row rather than hand-built pairs: the column count changes
      * with the orientation, and a fixed two-per-row cannot follow it. */
-    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_t *g = os_flex(box, LV_FLEX_FLOW_ROW_WRAP, 14);
+    lv_obj_set_style_pad_column(g, 0, LV_PART_MAIN);
     /* Centre along the row, so a last row that is not full sits under the
      * middle of the ones above instead of hanging off the left edge. A full
      * row is unaffected — it has no slack to distribute. */
     /* Align the icons even when a translated caption wraps. */
     lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_scrollable(g, false);
     return g;
 }
 
@@ -224,18 +221,11 @@ static void style_tile(lv_obj_t *cell, const char *icon, const char *text, bool 
 
 static lv_obj_t *make_tile_ud(lv_obj_t *grid, lv_event_cb_t cb, const void *ud)
 {
-    lv_obj_t *cell = lv_obj_create(grid);
+    lv_obj_t *cell = os_box(grid);
     lv_obj_set_height(cell, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(cell, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(cell, 5, LV_PART_MAIN);
     lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    /* Not clickable: a clickable container eats the press meant for the button
-     * inside it — the same trap the scanner list rows fell into. */
-    lv_obj_set_scrollable(cell, false);
-    lv_obj_set_clickable(cell, false);
 
     lv_obj_t *btn = lv_button_create(cell);
     lv_obj_set_size(btn, TILE_D, TILE_D);

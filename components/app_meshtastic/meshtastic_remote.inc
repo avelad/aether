@@ -39,21 +39,18 @@ static const char *remote_field_label(const char *name)
 static void remote_readings(remote_node_t *ctx)
 {
     lv_obj_clean(ctx->readings);
-    lv_obj_t *title = text(ctx->readings, R(R_RECEIVED), &aether_font_26, OS_C_TEXT);
-    lv_obj_set_width(title, LV_PCT(100));
-    text(ctx->readings, R(REMOTE_KINDS[ctx->kind]), &aether_font_20, C_ACC_TXT);
+    os_label_wrap(ctx->readings, R(R_RECEIVED), &aether_font_26, OS_C_TEXT);
+    os_label(ctx->readings, R(REMOTE_KINDS[ctx->kind]), &aether_font_20, C_ACC_TXT);
     mesh_telemetry_report_t report;
     if (!svc_mesh_telemetry_snapshot(ctx->target, REMOTE_VARIANTS[ctx->kind], &report)) {
-        lv_obj_t *missing = text(ctx->readings, R(R_EMPTY), &aether_font_20, OS_C_DIM);
-        lv_obj_set_width(missing, LV_PCT(100));
-        lv_label_set_long_mode(missing, LV_LABEL_LONG_MODE_WRAP);
+        os_label_wrap(ctx->readings, R(R_EMPTY), &aether_font_20, OS_C_DIM);
         return;
     }
     char age[32];
     char when[96];
     ago(age, sizeof age, report.heard_s, now_s());
     snprintf(when, sizeof when, M(M_HEARD_AGO), age);
-    text(ctx->readings, when, &aether_font_20, OS_C_FAINT);
+    os_label(ctx->readings, when, &aether_font_20, OS_C_FAINT);
     for (unsigned i = 0; i < report.count; i++) {
         const mesh_telemetry_value_t *value = &report.values[i];
         const mesh_telemetry_field_t *field = mesh_telemetry_field(report.variant, value->field);
@@ -78,26 +75,15 @@ static void remote_readings(remote_node_t *ctx)
             snprintf(formatted, sizeof formatted, "%llu%s%s", (unsigned long long)value->integer,
                 field->unit[0] ? " " : "", field->unit);
         }
-        lv_obj_t *row = box(ctx->readings);
-        lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+        lv_obj_t *row = os_column(ctx->readings, 6);
         lv_obj_set_style_pad_ver(row, 12, 0);
-        lv_obj_set_style_pad_row(row, 6, 0);
-        lv_obj_t *label = text(row, remote_field_label(field->name), &aether_font_20, OS_C_DIM);
-        lv_obj_set_width(label, LV_PCT(100));
-        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_t *reading = text(row, formatted, &aether_font_32, OS_C_TEXT);
-        lv_obj_set_width(reading, LV_PCT(100));
-        lv_label_set_long_mode(reading, LV_LABEL_LONG_MODE_WRAP);
+        os_label_wrap(row, remote_field_label(field->name), &aether_font_20, OS_C_DIM);
+        os_label_wrap(row, formatted, &aether_font_32, OS_C_TEXT);
     }
     if (report.text[0]) {
-        lv_obj_t *value = text(ctx->readings, report.text, &aether_font_26, OS_C_TEXT);
-        lv_obj_set_width(value, LV_PCT(100));
-        lv_label_set_long_mode(value, LV_LABEL_LONG_MODE_WRAP);
+        os_label_wrap(ctx->readings, report.text, &aether_font_26, OS_C_TEXT);
     }
-    lv_obj_t *note = text(ctx->readings, R(R_RX_ONLY), &aether_font_20, OS_C_FAINT);
-    lv_obj_set_width(note, LV_PCT(100));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
+    os_label_wrap(ctx->readings, R(R_RX_ONLY), &aether_font_20, OS_C_FAINT);
 }
 
 static void remote_status(remote_node_t *ctx)
@@ -228,12 +214,10 @@ static void remote_node_create(lv_obj_t *body, lv_obj_t *left, lv_obj_t *right, 
     lv_obj_set_style_pad_all(ctx->readings, 20, 0);
     lv_obj_set_style_pad_row(ctx->readings, 12, 0);
     lv_obj_add_event_cb(ctx->root, remote_deleted, LV_EVENT_DELETE, ctx);
-    text(ctx->root, R(R_TITLE), &aether_font_26, OS_C_TEXT);
+    os_label(ctx->root, R(R_TITLE), &aether_font_26, OS_C_TEXT);
     ctx->position_button = wide_button(ctx->root, AETHER_SYM_PIN, R(R_POSITION), false, remote_query, ctx);
-    ctx->position_status = text(ctx->root, "", &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(ctx->position_status, LV_PCT(100));
-    lv_label_set_long_mode(ctx->position_status, LV_LABEL_LONG_MODE_WRAP);
-    text(ctx->root, R(R_TYPE), &aether_font_20, OS_C_DIM);
+    ctx->position_status = os_label_wrap(ctx->root, "", &aether_font_20, OS_C_DIM);
+    os_label(ctx->root, R(R_TYPE), &aether_font_20, OS_C_DIM);
     lv_obj_t *dd = lv_dropdown_create(ctx->root);
     lv_obj_set_width(dd, LV_PCT(100));
     lv_obj_set_height(dd, OS_ROW_MIN);
@@ -253,12 +237,8 @@ static void remote_node_create(lv_obj_t *body, lv_obj_t *left, lv_obj_t *right, 
     lv_obj_add_event_cb(dd, remote_select, LV_EVENT_VALUE_CHANGED, ctx);
     ctx->telemetry_button =
         wide_button(ctx->root, AETHER_SYM_REFRESH, R(R_TELEMETRY), true, remote_query, ctx);
-    ctx->telemetry_status = text(ctx->root, "", &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(ctx->telemetry_status, LV_PCT(100));
-    lv_label_set_long_mode(ctx->telemetry_status, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *note = text(ctx->root, R(R_NOTE), &aether_font_20, OS_C_FAINT);
-    lv_obj_set_width(note, LV_PCT(100));
-    lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
+    ctx->telemetry_status = os_label_wrap(ctx->root, "", &aether_font_20, OS_C_DIM);
+    os_label_wrap(ctx->root, R(R_NOTE), &aether_font_20, OS_C_FAINT);
     ctx->revision = svc_mesh_query_revision();
     remote_readings(ctx);
     remote_status(ctx);

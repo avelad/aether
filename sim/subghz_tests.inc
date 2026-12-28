@@ -350,7 +350,7 @@ static int run_subghz_test(void)
         step("library stops the receiver", !board_subghz_running());
         sg_shot(orientation, "02-library-empty");
         step("start detection", sg_click(orientation ? sg_t(SGT_ADD) : sg_w(W_ADD)));
-        sg_action_visible(sg_w(W_CANCEL));
+        sg_action_visible(os_word(OS_W_CANCEL));
         sg_shot(orientation, "03-noise");
         step("baseline advances to channel search", sg_wait(sg_w(W_HOLD_BUTTON), 6000));
         sg_shot(orientation, "04-channel");
@@ -372,7 +372,7 @@ static int run_subghz_test(void)
             sg_shot(orientation, "06-unknown");
             step("save unsupported capture", sg_click(sg_w(W_SAVE_RAW)) && sg_click(sg_w(W_NEW_REMOTE)));
             sg_set(0, "Sin identificar");
-            sg_click(sg_w(W_SAVE));
+            sg_click(os_word(OS_W_SAVE));
             settle(20);
             sg_library_t unknown_model;
             bool saved = sg_library_load(&unknown_model, "/sdcard/subghz/library.tsv") &&
@@ -398,14 +398,14 @@ static int run_subghz_test(void)
         sg_set(0, "Garaje");
         sg_shot(orientation, "08-name");
         /* Save must fit before the tap, without sg_click scrolling it. */
-        lv_obj_t *save_label = sg_find(lv_layer_top(), sg_w(W_SAVE));
+        lv_obj_t *save_label = sg_find(lv_layer_top(), os_word(OS_W_SAVE));
         lv_area_t save_area = {0};
         if (save_label) {
             lv_obj_get_coords(lv_obj_get_parent(save_label), &save_area);
         }
         step("save form action is visible without scrolling",
             save_label && save_area.y1 >= 0 && save_area.y2 < lv_display_get_vertical_resolution(NULL));
-        step("save button A", sg_click(sg_w(W_SAVE)));
+        step("save button A", sg_click(os_word(OS_W_SAVE)));
         settle(30);
         sg_library_t model;
         step("saved A has its own key file", sg_library_load(&model, "/sdcard/subghz/library.tsv") &&
@@ -424,7 +424,7 @@ static int run_subghz_test(void)
         sg_shot(orientation, "10-direct-send");
         step("inspect independently saved signals", sg_click(sg_w(W_DETAILS)));
         sg_shot(orientation, "11-signals");
-        sg_click(sg_w(W_CLOSE));
+        sg_click(os_word(OS_W_CLOSE));
         settle(60);
         step("open saved signals", sg_click(sg_t(SGT_SAVED)));
         settle(60);
@@ -449,7 +449,7 @@ static int run_subghz_test(void)
         snprintf(add, sizeof(add), sg_w(W_ADD_TO), "Garaje");
         step("group into existing remote", sg_click(add));
         sg_shot(orientation, "16-button-b");
-        step("save button B", sg_click(sg_w(W_SAVE)));
+        step("save button B", sg_click(os_word(OS_W_SAVE)));
         settle(20);
         step("A and B have separate files", sg_library_load(&model, "/sdcard/subghz/library.tsv") &&
                                                 model.remote_count == 1 && model.button_count == 2 &&
@@ -474,13 +474,13 @@ static int run_subghz_test(void)
         unsigned second_field = 1;
         step("adding a button asks only for its name", sg_field(lv_layer_top(), &second_field) == NULL);
         sg_set(0, "Auxiliar");
-        step("save the extra button", sg_click(sg_w(W_SAVE)));
+        step("save the extra button", sg_click(os_word(OS_W_SAVE)));
         settle(30);
         step("extra button preserves the selected remote",
             sg_library_load(&model, "/sdcard/subghz/library.tsv") && model.remote_count == 1 &&
                 model.button_count == 3 && !strcmp(model.buttons[2].name, "Auxiliar"));
         settle(80);
-        step("edit remote", (sg_click(sg_w(W_DETAILS)) && sg_click(sg_w(W_EDIT))));
+        step("edit remote", (sg_click(sg_w(W_DETAILS)) && sg_click(os_word(OS_W_EDIT))));
         sg_set(0, "Mi garaje");
         lv_obj_t *favorite = sg_switch(lv_layer_top());
         if (favorite) {
@@ -489,7 +489,7 @@ static int run_subghz_test(void)
             tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 20);
         }
         sg_shot(orientation, "18-edit");
-        step("rename remote", sg_click(sg_w(W_SAVE)));
+        step("rename remote", sg_click(os_word(OS_W_SAVE)));
         settle(30);
         step("favourite persists",
             sg_library_load(&model, "/sdcard/subghz/library.tsv") && model.remotes[0].favorite);
@@ -497,24 +497,24 @@ static int run_subghz_test(void)
             os_view_pop();
             settle(30);
         }
-        step("search library", sg_click(sg_w(W_SEARCH)));
+        step("search library", sg_click(os_word(OS_W_SEARCH)));
         sg_set(0, "garaje");
-        sg_click(sg_w(W_SEARCH));
+        sg_click(os_word(OS_W_SEARCH));
         settle(30);
         step("search finds renamed remote", sg_find(lv_screen_active(), "Mi garaje") != NULL);
         if (!orientation) {
             sg_click("Mi garaje");
             settle(30);
         }
-        (void)(sg_click(sg_w(W_DETAILS)) && sg_click(sg_w(W_EDIT)));
+        (void)(sg_click(sg_w(W_DETAILS)) && sg_click(os_word(OS_W_EDIT)));
         sg_click("A");
         sg_shot(orientation, "19-edit-button");
         sg_set(0, "Principal");
-        sg_click(sg_w(W_SAVE));
+        sg_click(os_word(OS_W_SAVE));
         settle(20);
         step("button rename persists", sg_library_load(&model, "/sdcard/subghz/library.tsv") &&
                                            !strcmp(model.buttons[0].name, "Principal"));
-        (void)(sg_click(sg_w(W_DETAILS)) && sg_click(sg_w(W_EDIT)));
+        (void)(sg_click(sg_w(W_DETAILS)) && sg_click(os_word(OS_W_EDIT)));
         sg_click("Principal");
         step("remove association", sg_click(sg_w(W_UNLINK)));
         settle(30);

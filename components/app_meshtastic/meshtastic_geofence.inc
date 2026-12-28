@@ -1,8 +1,6 @@
 static lv_obj_t *gf_wrap(lv_obj_t *parent, const char *label, uint32_t colour)
 {
-    lv_obj_t *l = text(parent, label, &aether_font_26, colour);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *l = os_label_wrap(parent, label, &aether_font_26, colour);
     return l;
 }
 
@@ -126,7 +124,7 @@ static void gf_positions_create(lv_obj_t *view)
     s_gf_positions_list = os_list_create(root);
     os_list_set_virtual(s_gf_positions_list, 160);
     lv_obj_set_flex_grow(s_gf_positions_list, 1);
-    lv_obj_t *buttons = box(root);
+    lv_obj_t *buttons = os_box(root);
     lv_obj_set_size(buttons, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(buttons, OS_TOUCH_GAP, 0);
@@ -440,7 +438,7 @@ static void gf_create(lv_obj_t *view)
         return;
     }
     s_gf_flags = w->alerts;
-    lv_obj_t *form = box(root);
+    lv_obj_t *form = os_box(root);
     lv_obj_set_width(form, LV_PCT(100));
     lv_obj_set_flex_grow(form, 1);
     lv_obj_set_flex_flow(form, LV_FLEX_FLOW_COLUMN);
@@ -449,7 +447,7 @@ static void gf_create(lv_obj_t *view)
     lv_obj_t *a;
     lv_obj_t *b;
     split_create(form, &a, &b);
-    text(a, w->name, &aether_font_32, OS_C_TEXT);
+    os_label(a, w->name, &aether_font_32, OS_C_TEXT);
     gf_wrap(a, G(G_ALERT_NOTE), OS_C_DIM);
     lv_obj_t *card = group_card(a);
     const int labels[] = {G_ON, G_ENTER, G_EXIT, G_FAVOURITES};
@@ -520,12 +518,8 @@ static void gf_share_cb(lv_event_t *event)
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
     modal_caption(card, G(G_SHARE));
     modal_caption(card, G(G_ALERT_NOTE));
-    lv_obj_t *list = box(card);
-    lv_obj_set_width(list, LV_PCT(100));
+    lv_obj_t *list = os_column(card, OS_TOUCH_GAP);
     lv_obj_set_style_max_height(list, lv_display_get_vertical_resolution(NULL) * 55 / 100, 0);
-    lv_obj_set_height(list, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, OS_TOUCH_GAP, 0);
     body_scrolls(list);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         if (s_cfg.channels[i].enabled) {

@@ -15,6 +15,7 @@
 
 #include "aether_icons.h"
 #include "os_core.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_palette.h"
 #include "os_power.h"
@@ -150,10 +151,7 @@ static void build_sky(lv_obj_t *tab)
         lv_label_set_text(cap, i == 0 ? T(G_INVIEW) : T(G_INUSE));
         lv_obj_set_style_text_color(cap, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
-        lv_obj_t *val = lv_label_create(col);
-        lv_label_set_text(val, "0");
-        lv_obj_set_style_text_color(val, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-        lv_obj_set_style_text_font(val, &aether_display_28, LV_PART_MAIN);
+        lv_obj_t *val = os_label(col, "0", &aether_display_28, OS_C_WHITE);
         if (i == 0) {
             s_inview_val = val;
         } else {
@@ -410,10 +408,7 @@ static void build_status(lv_obj_t *tab)
     lv_obj_set_style_pad_ver(tab, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(tab, 10, LV_PART_MAIN);
 
-    s_fix_lbl = lv_label_create(tab);
-    lv_label_set_text(s_fix_lbl, T(G_NOFIX));
-    lv_obj_set_style_text_color(s_fix_lbl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_fix_lbl, &aether_font_16, LV_PART_MAIN);
+    s_fix_lbl = os_label(tab, T(G_NOFIX), &aether_font_16, OS_C_DIM);
 
     lv_obj_t *card = lv_obj_create(tab);
     lv_obj_set_width(card, LV_PCT(100));

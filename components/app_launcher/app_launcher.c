@@ -13,6 +13,7 @@
 #include "nvs.h"
 #include "aether_icons.h"
 #include "board.h"
+#include "os_box.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_modal.h"
@@ -351,10 +352,8 @@ static char s_anchor[64];
 
 static lv_obj_t *new_page(lv_obj_t *pager)
 {
-    lv_obj_t *page = lv_obj_create(pager);
+    lv_obj_t *page = os_box(pager);
     lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(page, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(page, s_margin, LV_PART_MAIN);
     lv_obj_set_style_pad_top(page, s_page_top, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(page, 4, LV_PART_MAIN);
@@ -365,8 +364,6 @@ static lv_obj_t *new_page(lv_obj_t *pager)
      * page has its first, and s_page_top centres a full page. */
     lv_obj_set_flex_align(page, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_scrollable(page, false);
-    lv_obj_set_clickable(page, false);
     lv_obj_set_gesture_bubble(page, false);
     return page;
 }
@@ -413,17 +410,9 @@ static void build_dots(lv_obj_t *root, int pages)
         return;
     }
 
-    lv_obj_t *row = lv_obj_create(root);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_t *row = os_flex(root, LV_FLEX_FLOW_ROW, 12);
     lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);   /* §6: `s` */
-    lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(row, false);
-    lv_obj_set_clickable(row, false);
 
     for (int i = 0; i < pages; i++) {
         lv_obj_t *d = lv_obj_create(row);
@@ -537,14 +526,9 @@ static void tile_long_press_cb(lv_event_t *e)
     lv_obj_get_coords(cell, &ar);
 
     /* A copy on the top layer, so it draws over the grid and the bars. */
-    s_drag_ghost = lv_obj_create(lv_layer_top());
+    s_drag_ghost = os_box(lv_layer_top());
     lv_obj_set_size(s_drag_ghost, lv_area_get_width(&ar), lv_area_get_height(&ar));
     lv_obj_set_pos(s_drag_ghost, ar.x1, ar.y1);
-    lv_obj_set_style_bg_opa(s_drag_ghost, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_drag_ghost, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_drag_ghost, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(s_drag_ghost, false);
-    lv_obj_set_clickable(s_drag_ghost, false);
     lv_obj_set_style_transform_scale(s_drag_ghost, 280, LV_PART_MAIN);  /* ~1.1x */
     lv_obj_set_style_opa(s_drag_ghost, LV_OPA_90, LV_PART_MAIN);
 
@@ -558,11 +542,8 @@ static void tile_long_press_cb(lv_event_t *e)
     lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(icon, false);
     lv_obj_t *src_sym = lv_obj_get_child(src_icon, 0);
-    lv_obj_t *sym = lv_label_create(icon);
-    lv_label_set_text(sym, lv_label_get_text(src_sym));
-    lv_obj_set_style_text_font(sym, &aether_icons_40, LV_PART_MAIN);
+    lv_obj_t *sym = os_label(icon, lv_label_get_text(src_sym), &aether_icons_40, OS_C_WHITE);
     lv_obj_set_style_transform_scale(sym, 288, LV_PART_MAIN);
-    lv_obj_set_style_text_color(sym, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_center(sym);
 
     /* The cell it came from becomes the gap. */
@@ -905,16 +886,12 @@ static void build_home(lv_obj_t *root)
         lv_obj_set_style_transform_scale(sym, 288, LV_PART_MAIN);
         lv_obj_center(sym);
 
-        lv_obj_t *label = lv_label_create(cell);
-        lv_obj_set_width(label, LV_PCT(100));
-        lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
+        lv_obj_t *label = os_label_wrap(cell, os_app_name(a), &aether_font_20, OS_C_TEXT);
         lv_obj_set_style_text_letter_space(label, 0, LV_PART_MAIN);
         lv_obj_set_style_text_line_space(label, 0, LV_PART_MAIN);
-        lv_label_set_text(label, os_app_name(a));
         os_label_scroll(label);
         lv_obj_set_height(label, lv_font_get_line_height(&aether_font_20));
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_set_style_text_color(label, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     }
 
     build_dots(root, pages);

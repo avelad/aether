@@ -20,12 +20,15 @@
 #include "aether_icons.h"
 #include "chrono.h"
 #include "esp_timer.h"
+#include "os_box.h"
 #include "os_core.h"
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_fmt.h"
+#include "os_words.h"
 
 /* --- i18n ------------------------------------------------------------- */
 
@@ -33,6 +36,9 @@
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
@@ -98,11 +104,11 @@ static void refresh_buttons(void)
 
     const char *action;
     if (s_running) {
-        action = T(T_STOP);
+        action = os_word(OS_W_STOP);
     } else if (elapsed_ms() > 0) {
         action = T(T_RESUME);
     } else {
-        action = T(T_START);
+        action = os_word(OS_W_START);
     }
     lv_label_set_text(s_right_lbl, action);
     lv_obj_set_style_bg_color(s_right, lv_color_hex(s_running ? OS_C_BAD_DIM : OS_C_GOOD_DIM), LV_PART_MAIN);
@@ -121,7 +127,7 @@ static void refresh_buttons(void)
     if (s_running) {
         state_id = T_RUNNING;
     } else if (elapsed_ms() > 0) {
-        state_id = T_PAUSED;
+        state_id = OS_W_PAUSED;
     } else {
         state_id = T_IDLE;
     }
@@ -150,10 +156,7 @@ static lv_obj_t *lap_row(lv_obj_t *parent, int height)
 
 static void lap_cell(lv_obj_t *row, int column, const char *text, const lv_font_t *font, uint32_t color)
 {
-    lv_obj_t *label = lv_label_create(row);
-    lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
+    lv_obj_t *label = os_label(row, text, font, color);
     lv_obj_set_grid_cell(
         label, column ? LV_GRID_ALIGN_END : LV_GRID_ALIGN_START, column, 1, LV_GRID_ALIGN_CENTER, 0, 1);
 }
@@ -319,14 +322,9 @@ static lv_obj_t *action(lv_obj_t *parent, uint32_t bg, uint32_t fg, lv_event_cb_
 
 static lv_obj_t *pane(lv_obj_t *parent)
 {
-    lv_obj_t *p = lv_obj_create(parent);
-    lv_obj_set_style_bg_opa(p, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(p, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(p, 0, LV_PART_MAIN);
+    lv_obj_t *p = os_box(parent);
     lv_obj_set_style_pad_row(p, 24, LV_PART_MAIN);
     lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(p, false);
-    lv_obj_set_clickable(p, false);
     return p;
 }
 
@@ -394,12 +392,8 @@ static void on_create(lv_obj_t *root)
     s_left = action(row, OS_C_BTN, OS_C_TEXT, left_cb, &s_left_lbl);
     s_right = action(row, OS_C_GOOD_DIM, OS_C_GOOD, toggle_cb, &s_right_lbl);
 
-    lv_obj_t *note = lv_label_create(s_primary);
-    lv_label_set_text(note, T(T_LEAVES));
-    lv_obj_set_width(note, LV_PCT(100));
+    lv_obj_t *note = os_label_wrap(s_primary, T(T_LEAVES), &aether_font_20, OS_C_DIM);
     lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_font(note, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(note, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     s_lap_pane = pane(root);
     lv_obj_set_flex_grow(s_lap_pane, 1);
