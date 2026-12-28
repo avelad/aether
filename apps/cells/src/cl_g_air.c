@@ -18,7 +18,7 @@
 #define OWNER "cells"
 #define BURST 4096 /* 16 ms */
 #define HOLD  32   /* bursts the session holds: half a second */
-#define LOOK  (7 * BURST) /* 115 ms: two tones at least, which are up to 51 ms apart */
+#define LOOK  CL_G_LOOK /* two tones at least, which are up to 51 ms apart */
 #define WIN   (9 * BURST)
 #define GAIN  11 /* the chip's step: fixed */
 #define FINE  64 /* a place's parts of a sample */
@@ -31,8 +31,10 @@ static os_rf_session_t *s_ses;
 static uint32_t s_khz;
 static int16_t s_rec[2 * BURST];
 static int16_t s_buf[2 * WIN];
+static int s_head;          /* where in it the first held is */
 static int64_t s_from;      /* s_buf's first sample's place */
 static int s_n;
+static bool s_ahead;        /* tuned to s_khz already, by cl_g_ahead() */
 static bool s_started;      /* the first burst gave the stream's origin */
 static uint32_t s_tick;     /* the last burst's */
 static int64_t s_place;     /* and its place */
@@ -125,7 +127,7 @@ static bool have(int64_t from, int n, const int16_t **iq)
     const int64_t drop = from - s_from;
     if (s_n && drop > 0) {
         const int k = drop < s_n ? (int)drop : s_n;
-        memmove(s_buf, s_buf + 2 * (size_t)k, (size_t)(s_n - k) * 4);
+        s_head += k;
         s_n -= k;
         s_from += k;
     }
@@ -148,14 +150,60 @@ static bool have(int64_t from, int n, const int16_t **iq)
             skip = (int)(from - s_from);
             s_from = from;
         }
-        if (s_from > from || s_n + BURST - skip > WIN) {
+        if (s_n + BURST - skip > WIN) {
             return false;
         }
-        memcpy(s_buf + 2 * (size_t)s_n, s_rec + 2 * (size_t)skip, (size_t)(BURST - skip) * 4);
+        /* Moved back only when there is no room after them: a millisecond is
+         * asked for at a time. */
+        if (!s_n) {
+            s_head = 0;
+        } else if (s_head + s_n + BURST - skip > WIN) {
+            memmove(s_buf, s_buf + 2 * (size_t)s_head, (size_t)s_n * 4);
+            s_head = 0;
+        }
+        memcpy(s_buf + 2 * (size_t)(s_head + s_n), s_rec + 2 * (size_t)skip, (size_t)(BURST - skip) * 4);
         s_n += BURST - skip;
+        if (s_from > from) { /* what was asked for is gone: these are the first there are */
+            return false;
+        }
     }
-    *iq = s_buf + 2 * (from - s_from);
+    *iq = s_buf + 2 * (s_head + (from - s_from));
     return true;
+}
+
+bool cl_g_samples(int64_t from, int n, const int16_t **iq)
+{
+    return have(from, n, iq);
+}
+int64_t cl_g_first(void)
+{
+    return s_n ? s_from : 0;
+}
+bool cl_g_fresh(int64_t *from)
+{
+    /* What waited while nobody read is old: from the last there is on. */
+    const int stream = s_stream;
+    for (int i = 0; i < 2 * HOLD && next(0) == 1; i++) {
+    }
+    if (next(WAIT_MS) != 1 || stream != s_stream || !s_ses) {
+        return false;
+    }
+    s_n = 0;
+    s_from = s_place + BURST;
+    *from = s_from;
+    return true;
+}
+void cl_g_ahead(uint32_t khz)
+{
+    if (s_ses && khz != s_khz) {
+        s_khz = khz;
+        s_started = false;
+        s_ahead = os_rf_tune(s_ses, khz * 1000) == OS_RF_OK;
+    }
+}
+float cl_g_dbm(void)
+{
+    return s_dbm;
 }
 
 static cl_g_err_t opened(void)
@@ -190,13 +238,17 @@ cl_g_err_t cl_g_tune(uint32_t khz)
     if (s_ses && khz == s_khz && s_started) {
         return CL_G_OK;
     }
+    const bool ahead = s_ahead && khz == s_khz;
+    s_ahead = false;
     for (int i = 0; i < OPENS && !s_gone(); i++) {
         s_khz = khz;
         s_started = false;
         s_n = 0;
         s_dbm = 0;
         if (s_ses) {
-            os_rf_tune(s_ses, khz * 1000);
+            if (!ahead || i) {
+                os_rf_tune(s_ses, khz * 1000);
+            }
         } else {
             const cl_g_err_t e = opened();
             if (e != CL_G_OK) {
@@ -211,6 +263,7 @@ cl_g_err_t cl_g_tune(uint32_t khz)
             }
             /* The first burst is part of what is looked at. */
             memcpy(s_buf, s_rec, sizeof s_rec);
+            s_head = 0;
             s_from = s_place;
             s_n = BURST;
         }
@@ -359,15 +412,11 @@ bool cl_g_read(cl_beacon_t *b, bool whole, cl_gsm_info_t *o, unsigned *heard, vo
 bool cl_g_follow(cl_beacon_t *b, float *dbm)
 {
     const int stream = s_stream;
-    /* What waited while nobody read is old: from the last there is on. */
-    for (int i = 0; i < 2 * HOLD && next(0) == 1; i++) {
-    }
-    if (next(WAIT_MS) != 1 || stream != s_stream || !s_ses) {
+    int64_t from;
+    if (!cl_g_fresh(&from)) {
         return false;
     }
-    s_n = 0;
-    s_from = s_place + BURST;
-    int64_t frames = (int64_t)(((double)s_place + 2 * BURST - (double)b->at / FINE) / CL_G_FRAME);
+    int64_t frames = (int64_t)(((double)from + BURST - (double)b->at / FINE) / CL_G_FRAME);
     for (;; frames++) {
         const int64_t t3 = ((b->fn + frames) % 51 + 51) % 51;
         if (t3 % 10 == 0 && t3 < 50) {

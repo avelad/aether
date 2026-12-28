@@ -375,20 +375,19 @@ static uint64_t conv_step(float *pm, const float *br, const uint8_t *out)
     return w;
 }
 
-int cl_conv_msg(const float *e, int E, int size, uint8_t *b)
+bool cl_conv(const float *e, int E, int K, uint8_t *b)
 {
-    const int K = size + 16;
     const int Rw = (K + 31) / 32;
     const int nd = 32 * Rw - K;
-    static float a[3][64];
-    uint8_t ix[64];
+    static float a[3][CL_CONV_MAX];
+    static uint16_t ix[CL_CONV_MAX];
     int m = 0;
     memset(a, 0, sizeof a);
     for (int c = 0; c < 32; c++) {
         for (int r = 0; r < Rw; r++) {
             const int i = 32 * r + CL_CPERM[c] - nd;
             if (i >= 0) {
-                ix[m++] = i;
+                ix[m++] = (uint16_t)i;
             }
         }
     }
@@ -401,12 +400,16 @@ int cl_conv_msg(const float *e, int E, int size, uint8_t *b)
             }
         }
     }
+    /* Round the ends, which are one: a short message whole, a long one by as
+     * much as the code remembers. */
+    const int turn = K < CL_CONV_TURN ? K : CL_CONV_TURN;
+    const int steps = K + 2 * turn;
     const uint8_t *out = conv_out();
     float pm[64] = {0};
-    static uint64_t tb[3 * 64];
-    for (int t = 0; t < 3 * K; t++) {
+    static uint64_t tb[CL_CONV_MAX + 2 * CL_CONV_TURN];
+    for (int t = 0; t < steps; t++) {
         float br[8];
-        const int i = t % K;
+        const int i = (t + K - turn) % K;
         for (int v = 0; v < 8; v++) {
             br[v] =
                 (v & 1 ? -a[0][i] : a[0][i]) + (v & 2 ? -a[1][i] : a[1][i]) + (v & 4 ? -a[2][i] : a[2][i]);
@@ -419,15 +422,24 @@ int cl_conv_msg(const float *e, int E, int size, uint8_t *b)
             s = d;
         }
     }
-    int any = 0;
-    for (int t = 3 * K - 1; t >= K; t--) {
-        if (t < 2 * K) {
-            b[t - K] = s >> 5;
-            if (t - K < size) {
-                any |= s >> 5;
-            }
+    bool any = false;
+    for (int t = steps - 1; t >= turn; t--) {
+        if (t < turn + K) {
+            b[t - turn] = (uint8_t)(s >> 5);
+            any |= s >> 5;
         }
         s = (s & 31) << 1 | ((tb[t] >> s) & 1);
+    }
+    return any;
+}
+int cl_conv_msg(const float *e, int E, int size, uint8_t *b)
+{
+    if (!cl_conv(e, E, size + 16, b)) {
+        return -1;
+    }
+    bool any = false;
+    for (int i = 0; i < size; i++) {
+        any |= b[i];
     }
     return any ? (int)(cl_crc(b, size, 0x1021, 16, 0) ^ cl_bits(b + size, 16)) : -1;
 }

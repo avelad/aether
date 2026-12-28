@@ -38,7 +38,8 @@ apps/<id>/
 
 The `id` is the directory's name: lower-case letters, digits, `_` and `-`.
 The manifest gives the name in the six languages Aether speaks (`en`
-required), a one-line `description`, a `color`, a `category` from
+required), a one-line `description` (at most 159 bytes in each: with a longer
+one Aether does not list the app), a `color`, a `category` from
 `sdk/categories.txt` and what hardware it `requires` (EXTERNAL-APPS §6). Its
 `api` is the API the app is built for (§6).
 
