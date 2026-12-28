@@ -132,6 +132,12 @@ npm run web        # the same page, writing what is in dist/
 The co-processor is updated by the P4 itself on the next boot. Later updates can be copied to
 the microSD card and installed from the **Updates** app.
 
+> **A new V1 needs one extra step for Wi-Fi, Bluetooth and Remote ID.** Its
+> ESP32-C6 ships with LILYGO's firmware, which the P4 cannot replace: write
+> Aether's once with a 3.3 V USB-TTL adapter
+> ([how](coproc/README.md#the-first-flash-once-per-board-by-hand)). Everything
+> else works without it, and from then on the P4 keeps it up to date.
+
 ### Build from source
 
 **Clone recursively** — the LILYGO driver and its dependencies are git

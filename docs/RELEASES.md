@@ -142,6 +142,23 @@ one that introduced it, and `.release-please-manifest.json` holds `1.0.0` for
 both. The commit that introduced them carries `Release-As: 1.0.0`, so the first
 release proposed **1.0.0** for both components rather than a bump from it.
 
+### 2.3 In a fork
+
+`ci.yml` runs in a fork as it does here. The workflows that release and publish
+do not run on its pushes, because they need this repository's releases,
+secrets and Pages site:
+
+| Workflow | In a fork |
+|---|---|
+| `release.yml` | skipped on a push; by hand, with a `tag`, it rebuilds that release of the fork's |
+| `apps.yml` | always skipped |
+| `docs.yml` | skipped on a push; by hand, it publishes the fork's site, once Pages is enabled under **Settings › Pages › Source: GitHub Actions** |
+
+The condition is `github.repository == 'avelad/aether'` on the first job of
+each, and the jobs after it depend on it. A fork that makes releases of its own
+changes the name there. Signing apps with its own key is
+[APPS-SDK §8](APPS-SDK.md#8-in-a-fork).
+
 ## 3. The Updates app reads update.txt
 
 `OS_UPDATE_RELEASES "/latest/download/update.txt"` — GitHub redirects it to the

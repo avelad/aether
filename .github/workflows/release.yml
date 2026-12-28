@@ -31,8 +31,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Not in a fork: its main is not where Aether is released from.
   release-please:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.repository == 'avelad/aether'
     runs-on: ubuntu-latest
     outputs:
       created: ${{ steps.rp.outputs.releases_created }}

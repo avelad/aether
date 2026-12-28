@@ -27,7 +27,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A fork has no Pages site unless its owner enables one; then they publish it
+  # by running this workflow by hand. deploy needs this job and is skipped with it.
   build:
+    if: github.repository == 'avelad/aether' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
