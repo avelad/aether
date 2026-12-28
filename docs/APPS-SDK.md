@@ -34,6 +34,7 @@ apps/<id>/
     icon.png        white on transparency, up to 96 px
     src/*.c         the code; headers beside it
     i18n/<P>/*.json optional: string tables, one file per language
+    libs.txt        optional: the SDK's libraries it uses, one a line ("mqtt")
 ```
 
 The `id` is the directory's name: lower-case letters, digits, `_` and `-`.
@@ -289,6 +290,93 @@ is not offered.
 
 `test/apps/web` uses both.
 
+**A web page of the app's own**, to set it up from a phone, to take what a
+sensor posts or to hand out files, is an HTTP server, `os_server.h`. The app
+takes each request from a timer and answers it:
+
+```c
+#include "os_server.h"
+
+static const char *const JSON[] = {"Content-Type: application/json", NULL};
+os_server_cfg_t c = {.size = sizeof c, .port = 8080};
+os_server_t *s = os_server_open(&c);
+...
+os_server_call_t *q;                                  /* in an lv_timer */
+while ((q = os_server_next(s))) {
+    char v[8];
+    if (!strcmp(os_server_path(q), "/light") && os_server_value(q, "on", v, sizeof v) > 0) {
+        set_light(v[0] == '1');
+        os_server_reply(q, 200, JSON, "{}", 2);
+    } else {
+        os_server_reply_from(q, "/sdcard/appdata/mine/www");
+    }
+}
+```
+
+- **Every request is answered once**, by a `os_server_reply` function,
+  `os_server_begin()` for an answer that goes on, or `os_server_ws()`, which
+  makes a WebSocket of it. One the app leaves for `answer_ms` (30 s) gets a 503.
+- **Everybody on the network can call it.** Set `user` and `password` for what
+  not everybody may do, and remember that `http://` can be read on the way.
+  Orders sent by a page of another site are refused unless `any_origin` is set.
+- **A long body** goes to a file when there is a `spool_dir`; without one, more
+  than `max` bytes are refused with a 413.
+- **Six connections** at a time; the next ones wait, and are not refused.
+- **Say where it is.** Show `http://<address>:<port>`, with the address from
+  `os_net_status()`. `os_lan_announce("My app", "_http._tcp", 8080)` also makes
+  others list it and gives it a name, `aether-XXXX.local`. Keep the address on the
+  screen all the same: not every phone resolves such names, and a program that
+  asks for the IPv6 address too waits 5 s for it.
+
+**Who is on the network** is `os_lan.h`: the devices with their name and maker,
+the services they announce, the hops to an address, and which ports of a machine
+answer. Each is started, and read from a timer while it goes on:
+
+```c
+#include "os_lan.h"
+
+os_lan_start(OS_LAN_DEVICES, NULL);
+...
+os_lan_info_t i = {.size = sizeof i};                 /* in an lv_timer */
+os_lan_info(OS_LAN_DEVICES, &i);
+for (int k = 0; k < i.count; k++) {
+    os_lan_device_t d = {.size = sizeof d};
+    if (os_lan_device(k, &d)) {
+        show(d.ip, d.name[0] ? d.name : d.vendor);
+    }
+}
+```
+
+Start one when the person asks, not when the app opens: on a network that is
+not theirs a scan is often reported as an attack.
+
+**MQTT**, for Home Assistant and most of what talks to sensors, is a library
+that is compiled into the app: `mqtt` in its `libs.txt`, or `--lib mqtt` (§4).
+
+```c
+#include "mqtt.h"
+
+static void got(const mqtt_msg_t *m, void *ctx) { show(m->topic, m->data); }
+
+mqtt_t *m = mqtt_open(&(mqtt_cfg_t){.host = "192.168.1.10", .on_message = got});
+mqtt_subscribe(m, "home/+/temperature", 1);
+mqtt_publish(m, "home/hello", "hi", 2, 0, false);     /* QoS 0: only when online */
+...
+mqtt_poll(m);                                         /* in an lv_timer, each 50 ms */
+```
+
+It connects again by itself, waiting longer each time up to a minute, and asks for
+its subscriptions again. QoS 1 and 2 messages are kept until the broker confirms
+them, so they may be published before it is there. It speaks 3.1.1, with a will,
+TLS and a session that the broker keeps. A broker that refuses the user
+(`MQTT_REFUSED`) is not asked again: tell the person.
+
+**Any other protocol without a task** is `os_conn.h`: one TCP connection, in
+the clear or over TLS, that the firmware opens and moves while the app reads and
+writes from a timer. The MQTT library stands on it and is an example of its use.
+
+`test/apps/home` uses the server, the announcement, MQTT and the network tools.
+
 **The network, for everything else**, is the C library's sockets: TCP and UDP,
 client and server, multicast, IPv4 and IPv6. Code written for them elsewhere
 builds as it is, with two things to know: the header is `<sys/poll.h>`, not
@@ -389,7 +477,8 @@ python3 aether-sdk-2.0/build-app.py aether-sdk-2.0 out/app.elf apps/<id>/src/*.c
     --i18n apps/<id>/i18n --api 2.0
 ```
 
-`--api` is the manifest's. **In the simulator**, the same command with
+`--api` is the manifest's. `--lib mqtt` adds a library of the SDK's (`lib/`);
+`build-all-apps.py` takes those from the app's `libs.txt`. **In the simulator**, the same command with
 `sim/build` in place of the SDK builds `app.so`, a host library the
 simulator loads the same way. A directory is the unsigned form of an app, so
 put the three files in the simulator's card:

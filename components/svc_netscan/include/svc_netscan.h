@@ -112,6 +112,15 @@ bool svc_netscan_start(netscan_job_t job, const char *target);
 void svc_netscan_cancel(netscan_job_t job);
 void svc_netscan_snapshot(netscan_job_t job, netscan_snapshot_t *out);
 uint32_t svc_netscan_busy_mask(void);
+/* `fn` sees the result where it is, locked: it is some 60 KB to copy. */
+void svc_netscan_look(netscan_job_t job, void (*fn)(const netscan_snapshot_t *now, void *ctx), void *ctx);
+
+/* Announces a service of this device by mDNS: `type` is "_http._tcp". One at a
+ * time; another call replaces it, and is needed when the address changes. `host`
+ * gets the name that this device answers to, without ".local". Waits for the
+ * mDNS task: not from the LVGL task. */
+bool svc_netscan_announce(const char *name, const char *type, uint16_t port, char *host, size_t cap);
+void svc_netscan_withdraw(void);
 
 /* Caller holds its snapshot lock. Higher-ranked name sources replace lower ones. */
 void netscan_set_name(netscan_host_t *host, const char *name, netscan_name_source_t source);

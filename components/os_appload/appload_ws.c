@@ -1,4 +1,4 @@
-/* os_ws.h: a WebSocket (RFC 6455) as a job of appload_web.c.
+/* os_ws.h: a WebSocket (RFC 6455) as a job of appload_web.c, at either end.
  *
  * Messages wait in two lists, both locked: those to send, already framed, and
  * those that came. No extension is offered, so nothing is compressed. */
@@ -65,6 +65,10 @@ struct os_ws {
     msg_t *taken; /* the one os_ws_next() gave last */
 
     /* The task's. */
+    bool guest;    /* it came to a server of the app's: ours is the server's end */
+    bool awaiting; /* web_ws_join() is still to come. Locked. */
+    uint8_t *early; /* what came with the request */
+    size_t early_n;
     web_conn_t *conn;
     http_parser parser;
     web_heads_t heads;
@@ -76,6 +80,8 @@ struct os_ws {
     bool begun;    /* the first frame is partly sent */
     bool heard_bye;
     bool said_bye;
+    bool deaf;     /* what still comes is only read so that our goodbye arrives */
+    bool shut;     /* deaf, and it has been told that we say no more */
     bool ending;   /* nothing more is read for the app */
     uint32_t end_at;
     uint32_t heard; /* when something last came */
@@ -85,7 +91,7 @@ struct os_ws {
 
 /* --- frames to send -------------------------------------------------------------------- */
 
-static frame_t *frame_new(uint8_t op, const void *data, size_t len)
+static frame_t *frame_new(bool guest, uint8_t op, const void *data, size_t len)
 {
     frame_t *f = web_alloc(sizeof *f + WS_HEAD_MAX + len);
     if (f) {
@@ -93,7 +99,7 @@ static frame_t *frame_new(uint8_t op, const void *data, size_t len)
         esp_fill_random(key, sizeof key);
         f->next = NULL;
         f->at = 0;
-        f->len = ws_frame(f->bytes, op, data, len, key);
+        f->len = ws_frame(f->bytes, op, data, len, guest ? NULL : key);
     }
     return f;
 }
@@ -125,7 +131,7 @@ static void queue_first(os_ws_t *w, frame_t *f)
 
 static void control(os_ws_t *w, uint8_t op, const void *data, size_t len)
 {
-    frame_t *f = frame_new(op, data, len);
+    frame_t *f = frame_new(w->guest, op, data, len);
     if (f) {
         web_lock();
         if (op == WS_OP_CLOSE) {
@@ -370,7 +376,8 @@ static void protocol_error(os_ws_t *w, int code, uint32_t now)
     }
     over(w, state, code, NULL, 0);
     say_bye(w, code);
-    w->heard_bye = true; /* nothing it says now matters */
+    w->heard_bye = true;
+    w->deaf = true;
     wind_up(w, now);
 }
 
@@ -470,9 +477,38 @@ static bool held_back(os_ws_t *w)
     return full && !w->ending;
 }
 
+/* A connection closed with something unread is cut, and the other end may never
+ * see why: it is read until they close, or a moment. */
+static void drain(os_ws_t *w)
+{
+    web_lock();
+    const bool sent = !w->out;
+    web_unlock();
+    if (sent && !w->shut) {
+        w->shut = true;
+        NET(shutdown)(w->conn->fd, SHUT_WR);
+    }
+    for (int i = 0; i < WEB_TURNS && w->deaf; i++) {
+        const int got = web_conn_read(w->conn, web_rx(), WEB_RX);
+        if (got <= 0) {
+            w->deaf = got < 0 && errno == EWOULDBLOCK;
+            break;
+        }
+    }
+}
+
 /* False when the connection is over. */
 static bool receive_some(os_ws_t *w, uint32_t now, bool *again)
 {
+    if (w->deaf) {
+        drain(w);
+        return true;
+    }
+    if (w->early) {
+        take(w, w->early, w->early_n, now);
+        web_free(w->early);
+        w->early = NULL;
+    }
     for (int i = 0; i < WEB_TURNS && !w->heard_bye; i++) {
         if (held_back(w)) {
             w->heard = now; /* it is the app that does not listen */
@@ -528,7 +564,7 @@ static bool wound_up(os_ws_t *w, uint32_t now)
     web_lock();
     const bool sent = !w->out;
     web_unlock();
-    return w->ending && ((sent && w->heard_bye) || (int32_t)(now - w->end_at) >= 0);
+    return w->ending && ((sent && w->heard_bye && !w->deaf) || (int32_t)(now - w->end_at) >= 0);
 }
 
 static bool talk(os_ws_t *w, uint32_t now)
@@ -575,7 +611,11 @@ static bool step(web_job_t *j, uint32_t now)
     web_lock();
     const bool closed = j->closed;
     const bool ended = w->state >= OS_WS_CLOSED;
+    const bool awaiting = w->awaiting;
     web_unlock();
+    if (awaiting) {
+        return false;
+    }
     if (!w->conn && !ended && !closed) {
         w->conn = web_conn_take(&w->at, w->tls, true);
         if (!w->conn) {
@@ -609,7 +649,11 @@ static bool step(web_job_t *j, uint32_t now)
 
 static bool finished(const web_job_t *j)
 {
-    return ((const os_ws_t *)j)->conn == NULL;
+    const os_ws_t *w = (const os_ws_t *)j;
+    web_lock();
+    const bool awaiting = w->awaiting;
+    web_unlock();
+    return w->conn == NULL && !awaiting;
 }
 
 static bool ready(const web_job_t *j)
@@ -633,7 +677,7 @@ static void ws_free(web_job_t *j)
         /* The app has closed. One try: the goodbye is a courtesy. */
         if (w->shaken && !w->said_bye && !w->begun) {
             static const uint8_t AWAY[2] = {1001 >> 8, 1001 & 0xff};
-            frame_t *f = frame_new(WS_OP_CLOSE, AWAY, sizeof AWAY);
+            frame_t *f = frame_new(w->guest, WS_OP_CLOSE, AWAY, sizeof AWAY);
             if (f) {
                 web_conn_write(w->conn, f->bytes, f->len);
                 web_free(f);
@@ -650,7 +694,7 @@ static void ws_free(web_job_t *j)
     msg_free(w->taken);
     ws_rx_free(&w->rx);
     web_heads_clear(&w->heads);
-    void *const blocks[] = {w->url, w->headers, w->protocols, w->tls, w->head};
+    void *const blocks[] = {w->url, w->headers, w->protocols, w->tls, w->head, w->early};
     for (size_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++) {
         web_free(blocks[i]);
     }
@@ -686,7 +730,7 @@ static bool fill(os_ws_t *w, const os_ws_cfg_t *c)
         return false;
     }
     w->headers = web_headers_copy(c->headers, c->user, c->password);
-    if (!w->headers || !web_tls_copy(c->tls, &w->tls)) {
+    if (!w->headers || !web_tls_copy(c->tls, false, &w->tls)) {
         return false;
     }
     if (c->protocols) {
@@ -723,6 +767,52 @@ os_ws_t *os_ws_open(const os_ws_cfg_t *cfg)
     return w;
 }
 
+/* --- the server's end (appload_server.c) --------------------------------------------------------- */
+
+os_ws_t *web_ws_guest(char *head, const char *from, const char *protocol, size_t max)
+{
+    os_ws_t *w = head ? web_calloc(sizeof *w) : NULL;
+    if (!w) {
+        web_free(head);
+        return NULL;
+    }
+    w->guest = w->awaiting = w->shaken = true;
+    w->state = OS_WS_OPEN;
+    w->status = 101;
+    w->head = head;
+    w->head_n = strlen(head);
+    w->max = max ? max : LONGEST;
+    w->rx.max = w->max;
+    w->rx.server = true;
+    w->ping_ms = PING_S * 1000;
+    strlcpy(w->at.host, from, sizeof w->at.host);
+    strlcpy(w->protocol, protocol ? protocol : "", sizeof w->protocol);
+    if (!web_job_start(&w->job, &KIND)) {
+        ws_free(&w->job);
+        w = NULL;
+    }
+    return w;
+}
+
+void web_ws_join(os_ws_t *w, web_conn_t *c, const uint8_t *early, size_t n)
+{
+    w->conn = c;
+    w->heard = appload_net_now();
+    if (c && n) {
+        w->early = web_alloc(n);
+        if (w->early) {
+            memcpy(w->early, early, n);
+            w->early_n = n;
+        }
+    }
+    if (!c || (n && !w->early)) {
+        broken(w, c ? OS_WS_E_MEMORY : OS_WS_E_CUT);
+    }
+    web_lock();
+    w->awaiting = false; /* last: it may be freed from here on */
+    web_unlock();
+}
+
 os_ws_state_t os_ws_info(os_ws_t *w, os_ws_info_t *out)
 {
     os_ws_info_t now = {.state = OS_WS_E_MEMORY};
@@ -748,7 +838,13 @@ static bool send_message(os_ws_t *w, uint8_t op, const void *data, size_t len)
         return false;
     }
     /* Framed before the lock is taken: a megabyte takes its time. */
-    frame_t *f = frame_new(op, data, len);
+    bool guest = false;
+    if (!web_job_enter((web_job_t *)w, &KIND)) {
+        return false;
+    }
+    guest = w->guest;
+    web_job_leave();
+    frame_t *f = frame_new(guest, op, data, len);
     bool ok = false;
     if (f && web_job_enter((web_job_t *)w, &KIND)) {
         ok = w->state < OS_WS_CLOSED && w->unsent + f->len <= OS_WS_MAX + WS_HEAD_MAX;

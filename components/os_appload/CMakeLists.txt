@@ -5,14 +5,14 @@ set(APPLOAD_API_INC "${CMAKE_CURRENT_BINARY_DIR}/appload_api.inc")
 idf_component_register(
     SRCS "os_appload.c" "appload_manifest.c" "appload_caps.c" "appload_track.c" "appload_api.c" "appload_data.c"
          "appload_location.c" "appload_http.c" "appload_net.c" "appload_tls.c" "appload_ping.c" "appload_serving.c"
-         "appload_web.c" "appload_request.c" "appload_ws.c" "appload_wsframe.c"
+         "appload_web.c" "appload_request.c" "appload_ws.c" "appload_wsframe.c" "appload_server.c" "appload_conn.c" "appload_lan.c"
          "appload_map.c" "appload_mapfile.c"
          "appload_elf.c" "appload_exec.c"
     INCLUDE_DIRS "include" "${APPLOAD_SDK}/include"
     PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}"
     REQUIRES lvgl__lvgl
     PRIV_REQUIRES os_switch os_button os_words os_box os_confirm os_label os_loading os_tabs aeapp assets board esp_mm esp_psram image_decode esp_timer http_parser lwip mbedtls nvs_flash os_chips os_core os_empty os_fetch os_fm os_fmt os_i18n os_input os_modal
-                  os_notify os_palette os_power os_rf os_signal os_storage os_svc os_ui svc_gnss svc_net espressif__elf_loader
+                  os_notify os_palette os_power os_rf os_signal os_storage os_svc os_ui svc_gnss svc_net svc_netscan espressif__elf_loader
 )
 add_custom_command(OUTPUT "${APPLOAD_API_INC}"
     COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/apps/gen-api-table.py" "${APPLOAD_SDK}/api_symbols.csv"

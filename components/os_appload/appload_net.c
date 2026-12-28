@@ -1484,3 +1484,63 @@ void appload_net_hang_up(int fd)
     appload_net_drop(fd);
     errno = e;
 }
+
+/* Who waits to be let in. Fewer than lwIP's queue holds
+ * (CONFIG_LWIP_TCP_ACCEPTMBOX_SIZE, 6): one more is cut, while one over this
+ * number is not answered and asks again. */
+#define WAITING 5
+
+int appload_net_door(uint16_t *port)
+{
+    if (atomic_load(&s_stopped)) {
+        errno = EACCES;
+        return -1;
+    }
+    if (!allowed("server")) {
+        return -1;
+    }
+    const int fd = adopt(NET(socket)(AF_INET, SOCK_STREAM, 0));
+    sock_t *s = fd >= 0 ? hold(fd) : NULL;
+    if (!s) {
+        return -1;
+    }
+    const int on = 1;
+    NET(setsockopt)(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+    struct sockaddr_in at = {.sin_family = AF_INET, .sin_port = htons(*port)};
+    socklen_t n = sizeof at;
+    if (NET(bind)(fd, (const struct sockaddr *)&at, sizeof at) != 0 || NET(listen)(fd, WAITING) != 0 ||
+        NET(getsockname)(fd, (struct sockaddr *)&at, &n) != 0) {
+        appload_net_hang_up(fd);
+        return -1;
+    }
+    lock();
+    s->listens = true;
+    unlock();
+    *port = ntohs(at.sin_port);
+    return fd;
+}
+
+int appload_net_let_in(int door, struct sockaddr_in *from)
+{
+    const sock_t *s = held(door);
+    if (!s || s->dead) {
+        errno = EBADF;
+        return -1;
+    }
+    socklen_t n = sizeof *from;
+    const int fd = adopt(NET(accept)(door, (struct sockaddr *)from, &n));
+    sock_t *in = fd >= 0 ? hold(fd) : NULL;
+    if (!in) {
+        return -1;
+    }
+    lock();
+    in->accepted = true;
+    unlock();
+    return fd;
+}
+
+bool appload_net_knocks(int door)
+{
+    struct pollfd p = {.fd = door, .events = POLLIN};
+    return NET(poll)(&p, 1, 0) > 0;
+}

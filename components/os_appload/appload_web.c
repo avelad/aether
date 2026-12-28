@@ -1,5 +1,6 @@
 /*
- * The task that serves os_request and os_ws, and its connections.
+ * The task that serves os_request, os_ws, os_conn and os_server, and its
+ * connections.
  *
  * ONE TASK, SEVERAL CONNECTIONS. A TLS handshake needs a stack in fast internal
  * memory, which this chip has little of, so a task per connection does not
@@ -53,7 +54,7 @@ typedef struct {
     SemaphoreHandle_t wake;
     SemaphoreHandle_t gone; /* given once the task is out of its loop */
     web_job_t *jobs;        /* locked */
-    web_conn_t conns[CONNS]; /* the task's */
+    web_conn_t conns[CONNS + WEB_SERVED]; /* the task's; the last ones are a server's */
     uint8_t rx[WEB_RX];
 } web_t;
 
@@ -344,7 +345,7 @@ void web_headers_strip(char *lines)
 
 /* --- TLS settings ------------------------------------------------------------------------- */
 
-bool web_tls_copy(const os_tls_cfg_t *given, web_tls_t **out)
+bool web_tls_copy(const os_tls_cfg_t *given, bool alpn, web_tls_t **out)
 {
     *out = NULL;
     if (!given) {
@@ -356,6 +357,13 @@ bool web_tls_copy(const os_tls_cfg_t *given, web_tls_t **out)
     size_t total = sizeof(web_tls_t);
     for (size_t i = 0; i < 4; i++) {
         total += *texts[i] ? strlen(*texts[i]) + 1 : 0;
+    }
+    int protocols = 0;
+    for (; alpn && cfg.alpn && cfg.alpn[protocols]; protocols++) {
+        if (protocols == WEB_ALPN_MAX) {
+            return false;
+        }
+        total += strlen(cfg.alpn[protocols]) + 1;
     }
     web_tls_t *t = web_calloc(total);
     if (!t) {
@@ -383,7 +391,12 @@ bool web_tls_copy(const os_tls_cfg_t *given, web_tls_t **out)
     }
     mbedtls_sha256_finish(&sha, t->id);
     mbedtls_sha256_free(&sha);
-    cfg.alpn = NULL; /* HTTP/1.1 is all there is */
+    for (int i = 0; i < protocols; i++) {
+        const size_t n = strlen(cfg.alpn[i]) + 1;
+        t->alpn[i] = memcpy(p, cfg.alpn[i], n);
+        p += n;
+    }
+    cfg.alpn = protocols ? t->alpn : NULL;
     cfg.size = sizeof cfg;
     t->cfg = cfg;
     *out = t;
@@ -539,6 +552,30 @@ web_conn_t *web_conn_take(const web_url_t *u, const web_tls_t *tls, bool fresh)
     memcpy(empty->host, u->host, sizeof empty->host);
     memcpy(empty->id, id, sizeof empty->id);
     return empty;
+}
+
+static web_conn_t *served_place(void)
+{
+    for (int i = CONNS; i < CONNS + WEB_SERVED; i++) {
+        if (!s_web->conns[i].used) {
+            return &s_web->conns[i];
+        }
+    }
+    return NULL;
+}
+
+bool web_conn_room(void)
+{
+    return served_place() != NULL;
+}
+
+web_conn_t *web_conn_adopt(int fd)
+{
+    web_conn_t *c = served_place();
+    if (c) {
+        *c = (web_conn_t){.used = true, .up = true, .fd = fd};
+    }
+    return c;
 }
 
 static int conn_failed(web_conn_t *c, web_err_t err)
@@ -723,9 +760,9 @@ static void job_free(web_job_t *j)
 
 static void rest(web_t *w)
 {
-    struct pollfd fds[CONNS];
+    struct pollfd fds[CONNS + WEB_SERVED];
     nfds_t n = 0;
-    for (int i = 0; i < CONNS; i++) {
+    for (int i = 0; i < CONNS + WEB_SERVED; i++) {
         const web_conn_t *c = &w->conns[i];
         if (c->used && !c->idle && c->want && c->fd >= 0) {
             fds[n++] = (struct pollfd){.fd = c->fd, .events = c->want};
@@ -825,7 +862,7 @@ static bool web_ready(void)
     if (!w) {
         return false;
     }
-    for (int i = 0; i < CONNS; i++) {
+    for (int i = 0; i < CONNS + WEB_SERVED; i++) {
         w->conns[i].fd = -1;
     }
     w->wake = xSemaphoreCreateBinary();
@@ -851,7 +888,7 @@ bool web_job_start(web_job_t *j, const web_kind_t *kind)
     web_lock();
     int open = 0;
     for (const web_job_t *o = s_web ? s_web->jobs : NULL; o; o = o->next) {
-        open += !o->closed;
+        open += !o->closed && !o->kind->inner;
     }
     if (open >= OS_REQUEST_OPEN) {
         ESP_LOGW(TAG, "refused: %d are open", open);
@@ -870,6 +907,21 @@ bool web_job_start(web_job_t *j, const web_kind_t *kind)
     }
     appload_net_leave();
     return ok;
+}
+
+bool web_job_add(web_job_t *j, const web_kind_t *kind)
+{
+    j->kind = kind;
+    j->closed = false;
+    j->moved = xSemaphoreCreateBinary();
+    if (!j->moved) {
+        return false;
+    }
+    web_lock();
+    j->next = s_web->jobs;
+    s_web->jobs = j;
+    web_unlock();
+    return true;
 }
 
 bool web_job_enter(const web_job_t *j, const web_kind_t *kind)
@@ -947,7 +999,7 @@ unsigned appload_web_end(bool all_out)
     }
     unsigned left = 0;
     for (const web_job_t *j = w->jobs; j; j = j->next) {
-        left += !j->closed;
+        left += !j->closed && !j->kind->inner;
     }
     xSemaphoreGive(w->wake);
     /* At once, unless this task is the one that was not out: then it is
@@ -966,7 +1018,7 @@ unsigned appload_web_end(bool all_out)
         w->jobs = j->next;
         job_free(j);
     }
-    for (int i = 0; i < CONNS; i++) {
+    for (int i = 0; i < CONNS + WEB_SERVED; i++) {
         web_conn_drop(&w->conns[i]);
     }
     s_web = NULL;

@@ -37,6 +37,7 @@
 #include "lvgl.h"
 #include "nvs.h"
 
+#include "appload_lan.h"
 #include "appload_net.h"
 #include "appload_private.h"
 #include "appload_web.h"
@@ -603,6 +604,7 @@ void appload_track_end(appload_leftovers_t *out)
         }
     }
     left.requests = appload_web_end(all_out);
+    appload_lan_end();
     left.tls = appload_tls_end(all_out);
     left.sockets = appload_net_end();
     lock();

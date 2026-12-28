@@ -78,3 +78,23 @@ void svc_netscan_snapshot(netscan_job_t job, netscan_snapshot_t *out)
         }
     }
 }
+
+void svc_netscan_look(netscan_job_t job, void (*fn)(const netscan_snapshot_t *now, void *ctx), void *ctx)
+{
+    static netscan_snapshot_t now;
+    svc_netscan_snapshot(job, &now);
+    fn(&now, ctx);
+}
+
+bool svc_netscan_announce(const char *name, const char *type, uint16_t port, char *host, size_t cap)
+{
+    (void)name;
+    (void)type;
+    (void)port;
+    snprintf(host, cap, "aether-0000");
+    return true;
+}
+
+void svc_netscan_withdraw(void)
+{
+}

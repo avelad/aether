@@ -64,18 +64,25 @@ bool ws_accept(const char *key, char out[29])
            mbedtls_base64_encode((uint8_t *)out, 29, &n, sha, sizeof sha) == 0;
 }
 
-size_t ws_frame(uint8_t *out, uint8_t op, const void *data, size_t len, const uint8_t key[4])
+size_t ws_frame(uint8_t *out, uint8_t op, const void *data, size_t len, const uint8_t *key)
 {
+    const uint8_t masked = key ? 0x80 : 0;
     size_t n = 0;
     out[n++] = 0x80 | op;
     if (len < 126) {
-        out[n++] = 0x80 | (uint8_t)len;
+        out[n++] = masked | (uint8_t)len;
     } else {
         const int bytes = len > 0xffff ? 8 : 2;
-        out[n++] = 0x80 | (bytes == 8 ? 127 : 126);
+        out[n++] = masked | (bytes == 8 ? 127 : 126);
         for (int i = bytes - 1; i >= 0; i--) {
             out[n++] = (uint8_t)((uint64_t)len >> (8 * i));
         }
+    }
+    if (!key) {
+        if (len) {
+            memcpy(out + n, data, len);
+        }
+        return n + len;
     }
     memcpy(out + n, key, 4);
     n += 4;
@@ -88,7 +95,7 @@ size_t ws_frame(uint8_t *out, uint8_t op, const void *data, size_t len, const ui
 void ws_rx_free(ws_rx_t *rx)
 {
     web_free(rx->msg);
-    *rx = (ws_rx_t){.max = rx->max};
+    *rx = (ws_rx_t){.max = rx->max, .server = rx->server};
 }
 
 static ws_feed_t bad(ws_rx_t *rx, int code)
@@ -104,10 +111,11 @@ static uint8_t head_len(const ws_rx_t *rx)
         return 2;
     }
     const uint8_t len = rx->head[1] & 0x7f;
+    const uint8_t key = rx->head[1] & 0x80 ? 4 : 0;
     if (len == 127) {
-        return 10;
+        return 10 + key;
     }
-    return len == 126 ? 4 : 2;
+    return (len == 126 ? 4 : 2) + key;
 }
 
 /* The header is whole: what it says. 0, or the code to close with. */
@@ -115,9 +123,14 @@ static int head_read(ws_rx_t *rx)
 {
     const uint8_t op = rx->head[0] & 0x0f;
     const bool control = op & 8;
+    const bool masked = rx->head[1] & 0x80;
     uint64_t len = rx->head[1] & 0x7f;
+    if (masked) {
+        memcpy(rx->mask, rx->head + head_len(rx) - 4, 4);
+        rx->mask_at = 0;
+    }
     if (len >= 126) {
-        const uint8_t n = head_len(rx);
+        const uint8_t n = len == 127 ? 10 : 4;
         len = 0;
         for (uint8_t i = 2; i < n; i++) {
             len = len << 8 | rx->head[i];
@@ -127,8 +140,8 @@ static int head_read(ws_rx_t *rx)
         }
     }
     rx->fin = rx->head[0] & 0x80;
-    /* No extension was agreed, and a server does not mask. */
-    if ((rx->head[0] & 0x70) || (rx->head[1] & 0x80) || op > (control ? WS_OP_PONG : WS_OP_BINARY)) {
+    /* No extension was agreed; a client masks and a server does not. */
+    if ((rx->head[0] & 0x70) || masked != rx->server || op > (control ? WS_OP_PONG : WS_OP_BINARY)) {
         return CODE_PROTOCOL;
     }
     if (control) {
@@ -177,6 +190,17 @@ static bool make_room(ws_rx_t *rx)
     return true;
 }
 
+static void copy(ws_rx_t *rx, uint8_t *to, const uint8_t *in, size_t n)
+{
+    if (!rx->server) {
+        memcpy(to, in, n);
+        return;
+    }
+    for (size_t i = 0; i < n; i++) {
+        to[i] = in[i] ^ rx->mask[rx->mask_at++ & 3];
+    }
+}
+
 /* The frame's last byte is here. */
 static ws_feed_t frame_end(ws_rx_t *rx)
 {
@@ -217,10 +241,10 @@ ws_feed_t ws_feed(ws_rx_t *rx, const uint8_t *in, size_t n, size_t *used)
         }
         const size_t take = rx->left < n - at ? (size_t)rx->left : n - at;
         if (rx->op == WS_OP_MORE) {
-            memcpy(rx->msg + rx->len, in + at, take);
+            copy(rx, (uint8_t *)rx->msg + rx->len, in + at, take);
             rx->len += take;
         } else {
-            memcpy(rx->control + rx->control_len, in + at, take);
+            copy(rx, rx->control + rx->control_len, in + at, take);
             rx->control_len += (uint8_t)take;
         }
         at += take;

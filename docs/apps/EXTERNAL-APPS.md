@@ -227,7 +227,7 @@ table does not have is refused at load, and the screen names the symbol.
 ## 5. Building an app
 
 ```bash
-python3 aether-sdk-2.0/build-app.py aether-sdk-2.0 out/app.elf src/main.c [-D NAME=VALUE] [--api 2.0]
+python3 aether-sdk-2.0/build-app.py aether-sdk-2.0 out/app.elf src/main.c [-D NAME=VALUE] [--lib NAME] [--api 2.0]
 ```
 
 The author's guide is [APPS-SDK.md](../APPS-SDK.md); this section is what the
@@ -235,7 +235,8 @@ build does.
 
 The SDK, `aether-sdk-<api>.tar.gz`, is attached to every Aether release. It
 holds `sdk/headers.txt`'s headers and everything they include, the compiler
-flags and include order (`sdk.json`), the API table and the tools. It needs the
+flags and include order (`sdk.json`), the API table, the libraries (`lib/`) and
+the tools. It needs the
 ESP-IDF RISC-V toolchain on `PATH` (`riscv32-esp-elf-gcc`, as ESP-IDF 5.5.5
 installs it), not ESP-IDF itself. `tools/apps/make-sdk.py <build_dir> <out>`
 makes it from a P4 build. In the repository, `build-app.py` takes the build
@@ -255,6 +256,12 @@ the manifest's `api`, which the build passes to `AETHER_API` as
 `AETHER_APP_API_MAJOR`/`MINOR`; an `--api` of another major than the SDK's,
 or a newer minor, is refused. An SDK finds its own table beside `sdk.json`,
 wherever it is unpacked.
+
+**Libraries** are source, in `sdk/lib/<name>/`, and `--lib <name>` compiles one
+into the app; an app of the repository lists them in `libs.txt`. What can be
+written over the API goes there and not in the firmware: it takes no flash from
+who does not use it, it is fixed by releasing the app, and its interface does not
+bind the API's version. `mqtt` is the one there is.
 
 An app is a descriptor and the macro that exports it:
 
@@ -346,7 +353,9 @@ outlives its screen resolve to wrappers that record it (`appload_track.c`):
 - the FM radio (`os_fm.h`);
 - a download in progress (`os_http.h`, §13);
 - sockets, encrypted connections and a ping (§14);
-- HTTP requests and WebSockets (`os_request.h`, `os_ws.h`, §15).
+- HTTP requests and WebSockets (`os_request.h`, `os_ws.h`, §15);
+- connections, servers and the network tools (`os_conn.h`, `os_server.h`,
+  `os_lan.h`, §16).
 
 A field bound with `os_input.h` needs no wrapper: os_input drops a binding
 when its textarea is deleted, and closes the keyboard if that field was being
@@ -516,6 +525,14 @@ It then checks, on both panels and in both orientations:
 | A WebSocket over TLS, two public echo servers | open in 1.7–1.9 s; a text back in 0.05–0.17 s and 20,000 bytes in 0.24–0.38 s, both unchanged |
 | The task that serves them | 3.0 KB of its 5 KB stack used, with TLS and a file on the card |
 | Closing with two requests and a WebSocket left open, at seven moments | 0.12–0.76 s in 21 closes; the heap's integrity check passes and the free internal heap returns to where it was |
+| A request to an app's server, over Wi-Fi | 27 ms on a kept connection and 28 ms on a new one, medians; under 0.2 s at most |
+| 140 requests from seven clients at once | all answered, in 1.2 s; 48 KB of internal RAM free at the lowest |
+| 2 MB from an app's server | 0.3–1.2 MB/s from memory, 0.3–0.7 MB/s from the card; 0.2–1.1 MB/s received to the card |
+| The name `aether-XXXX.local`, from macOS | 7–13 ms for the IPv4 address; 5.0 s for a program that asks for IPv6 too |
+| MQTT, broker on the local network | connected and subscribed in 0.1 s; a message back in 18–24 ms with any QoS; 200 of 1000 bytes with QoS 1 in 0.5–0.6 s |
+| MQTT, a public broker | connected and subscribed in 0.2–4.3 s, 3.8–5.2 s over TLS; a message back in 0.05–1.2 s |
+| The network tools, one home network | 9 or 10 devices in 17 s, their services in 14 s, a route of 9 hops in 2.5 s; 1024 silent ports in 13–14 s |
+| The task that serves it all | 2.8 KB of its 5 KB stack used at most, by servers, MQTT over TLS and the tools |
 
 ## 11. An app's data
 
@@ -694,3 +711,43 @@ from ESP-IDF, reads the answers.
 WebSocket written from the RFC (`test/host/web_server.py`), in the clear and over
 TLS, under the address and thread sanitizers; the frames are checked against
 RFC 6455's examples and the relative URLs against RFC 3986's.
+
+## 16. Servers, connections, the local network and MQTT
+
+`os_server.h` and `os_conn.h` are more kinds of work for the task of §15, with
+its rules: no waiting, the manifest checked in the sockets of §14, and all of it
+over when the app closes. `appload_server.c` and `appload_conn.c` have them.
+
+- **A server answers when the app does.** The task reads a request whole, puts
+  it in a queue, and stops reading that connection until the app has answered.
+  `os_server_next()` takes it from there. An app that does not answer in
+  `answer_ms` has it answered with a 503.
+- **Six guests, and a queue.** A connection has a place until the task has seen
+  that it ended. While the six are taken nobody is let in: up to five wait in lwIP's
+  queue, which holds six (`CONFIG_LWIP_TCP_ACCEPTMBOX_SIZE`). lwIP resets a
+  connection that does not fit in the queue, but does not answer one above
+  `listen()`'s number, and that one asks again by itself. An idle guest is let go
+  when somebody waits.
+- **The app's own page only.** A browser sends a page's orders to any address,
+  so a request other than `GET`, `HEAD` or `OPTIONS`, and any WebSocket, whose
+  `Origin` is not the server itself is refused with a 403 (`any_origin` lifts it).
+- **A folder is a folder.** `os_server_reply_from()` decodes the path first and
+  then refuses `..`, a backslash and any name that begins with a dot.
+- **A server's WebSocket** is `os_ws.h`'s, from the other end: it asks for the
+  mask that clients must use, and sends none. One it refuses is drained before it
+  is closed, so that the reason arrives.
+- **The network tools** (`appload_lan.c`) are the Networks app's own scanner,
+  `svc_netscan`; an app and Networks share its results and there is one scan of each
+  kind at a time. Ports are apart, four connections at a time, and through the
+  sockets of §14.
+- **The announcement** is mDNS, by ESP-IDF's component. It has no way to say
+  that there is no IPv6 address (RFC 6762 §6.1), so whoever asks for one waits until
+  its own time runs out.
+- **MQTT** (`sdk/lib/mqtt`) is 3.1.1 over `os_conn.h`: a library (§5), one file, no
+  task. What the broker has not confirmed is kept, up to 64 messages or 256 KB,
+  and sent again on the next connection with its mark of repeated.
+
+`test/host/run_appload_net.sh server` runs the server against Python's HTTP client
+and a WebSocket client written from the RFC (`test/host/server_client.py`), and
+`lan` the connections, the tools and MQTT, this against a broker written from the
+standard (`test/host/mqtt_broker.py`), under the address and thread sanitizers.

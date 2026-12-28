@@ -33,10 +33,13 @@ os_i18n.h
 os_input.h
 os_modal.h
 os_net.h
+os_conn.h
+os_lan.h
 os_notify.h
 os_palette.h
 os_power.h
 os_request.h
+os_server.h
 os_svc.h
 os_metrics.h
 os_appdata.h
