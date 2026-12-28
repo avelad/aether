@@ -1,0 +1,11 @@
+{
+  "id": "web",
+  "version": "1.0.0",
+  "api": "2.0",
+  "name": {"en": "Web"},
+  "description": {"en": "Tests HTTP requests and WebSockets."},
+  "color": "#2dd4bf",
+  "category": "utilities",
+  "requires": [],
+  "uses": ["internet", "lan"]
+}

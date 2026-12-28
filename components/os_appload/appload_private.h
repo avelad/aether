@@ -69,7 +69,8 @@ bool appload_exec_address_ok(const void *p, size_t size);
 /* --- resource tracking (appload_track.c) ---------------------------------- */
 
 typedef struct {
-    unsigned tasks, timers, asyncs, objects, files, queues, wake_locks, radios, sockets, tls, blocks;
+    unsigned tasks, timers, asyncs, objects, files, queues, wake_locks, radios, sockets, tls, requests,
+        blocks;
     size_t block_bytes;
 } appload_leftovers_t;
 

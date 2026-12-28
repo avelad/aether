@@ -1241,6 +1241,36 @@ static void appload_net(void)
     settle(60);
 }
 
+static void appload_web(void)
+{
+    fetch_network(true);
+    os_app_open("web");
+    settle(60);
+    step("web: a request with a body and headers", points_press("Ask") && fetch_wait("Ask: state 2, HTTP 200, ") &&
+        fetch_wait("POST"));
+    step("web: a download to the card", points_press("Save") && fetch_wait("Save: state 2, HTTP 200, 300000 bytes"));
+    step("web: a WebSocket answers", points_press("Socket") && fetch_wait("Socket: hello, 1"));
+    step("web: and again on the same connection", points_press("Socket") && fetch_wait("Socket: hello, 2"));
+    appload_shot("web");
+    os_app_home();
+    settle(60);
+    os_app_open("web");
+    settle(60);
+    points_press("Leave open");
+    settle(10);
+    const uint32_t from = lv_tick_get();
+    os_app_home();
+    const uint32_t took = lv_tick_get() - from;
+    printf("     closed in %u ms with three requests open\n", (unsigned)took);
+    step("web: closing the app ends what it left", took < 1000 && appload_app_timers() == 0);
+    settle(60);
+    os_app_open("web");
+    settle(60);
+    step("web: and it starts again", points_press("Ask") && fetch_wait("Ask: state 2, HTTP 200, "));
+    os_app_home();
+    settle(60);
+}
+
 static void appload_fetch(void)
 {
     fetch_network(false);
@@ -1457,7 +1487,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("twenty-one apps registered from the card", os_appload_count() == 21);
+    step("twenty-two apps registered from the card", os_appload_count() == 22);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -1489,6 +1519,7 @@ static int run_appload_test(void)
     }
     if (getenv("AETHER_APPLOAD_NET")) {
         appload_net();
+        appload_web();
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_APPLOAD_POINTS")) {
@@ -1586,6 +1617,7 @@ static int run_appload_test(void)
     appload_sky();
     appload_fetch();
     appload_net();
+    appload_web();
 
     os_ui_set_rotation_mode(90);
     settle(160);

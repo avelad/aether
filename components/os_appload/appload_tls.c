@@ -32,7 +32,7 @@
 
 static const char *TAG = "os_tls";
 
-#define CONNS      8
+#define CONNS      14 /* the 8 of os_request and os_ws, idle ones included, and 6 of the app's */
 #define TIMEOUT_MS 15000
 
 struct os_tls {
@@ -61,11 +61,7 @@ static int rng(void *ctx, unsigned char *out, size_t n)
 
 static int bio_send(void *ctx, const unsigned char *buf, size_t n)
 {
-    const os_tls_t *c = ctx;
-    if (appload_net_closing()) {
-        errno = ECONNABORTED;
-        return MBEDTLS_ERR_SSL_CONN_EOF;
-    }
+    const os_tls_t *c = ctx; /* also while the app closes: a goodbye goes then */
     const ssize_t r = NET(send)(c->fd, buf, n, NET_QUIET);
     if (r < 0) {
         return errno == EAGAIN || errno == EWOULDBLOCK ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_SSL_CONN_EOF;
@@ -224,27 +220,67 @@ static os_tls_err_t set_up(os_tls_t *c, const char *host, const os_tls_cfg_t *cf
     return OS_TLS_OK;
 }
 
+/* One step of the handshake, without waiting: 0 when it is over, with *err; the
+ * poll() events that let it go on; or APPLOAD_TLS_AGAIN when it can go on now.
+ * A step at a time, because several are half a second of arithmetic each: an
+ * app that closes, or another connection, waits for one and not for all. */
+static short shake(os_tls_t *c, os_tls_err_t *err)
+{
+    const int r = mbedtls_ssl_handshake_step(&c->ssl);
+    if (r == 0 && !mbedtls_ssl_is_handshake_over(&c->ssl)) {
+        return APPLOAD_TLS_AGAIN;
+    }
+    if (r == MBEDTLS_ERR_SSL_WANT_READ) {
+        return POLLIN;
+    }
+    if (r == MBEDTLS_ERR_SSL_WANT_WRITE) {
+        return POLLOUT;
+    }
+    *err = OS_TLS_OK;
+    if (r == 0) {
+        return 0;
+    }
+    ESP_LOGW(TAG, "handshake: -0x%04x, certificate flags 0x%lx", (unsigned)-r,
+        (unsigned long)mbedtls_ssl_get_verify_result(&c->ssl));
+    if (r == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
+        *err = OS_TLS_E_CERT;
+    } else if (r == MBEDTLS_ERR_SSL_ALLOC_FAILED || r == MBEDTLS_ERR_X509_ALLOC_FAILED) {
+        *err = OS_TLS_E_MEMORY;
+    } else {
+        *err = OS_TLS_E_HANDSHAKE;
+    }
+    return 0;
+}
+
 static os_tls_err_t shake_hands(os_tls_t *c, uint32_t until)
 {
     for (;;) {
-        const int r = mbedtls_ssl_handshake(&c->ssl);
-        if (r == 0) {
-            return OS_TLS_OK;
+        os_tls_err_t err;
+        const short want = shake(c, &err);
+        if (!want) {
+            return err;
         }
-        if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
-            if (appload_net_wait(c->fd, r == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT, until) == 0) {
-                continue;
+        if (want == APPLOAD_TLS_AGAIN) {
+            if (appload_net_closing()) {
+                errno = ECONNABORTED;
+                return OS_TLS_E_HANDSHAKE;
             }
+            continue;
+        }
+        if (appload_net_wait(c->fd, want, until) != 0) {
             return OS_TLS_E_HANDSHAKE;
         }
-        ESP_LOGW(TAG, "handshake: -0x%04x, certificate flags 0x%lx", (unsigned)-r,
-            (unsigned long)mbedtls_ssl_get_verify_result(&c->ssl));
-        if (r == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
-            return OS_TLS_E_CERT;
-        }
-        return r == MBEDTLS_ERR_SSL_ALLOC_FAILED || r == MBEDTLS_ERR_X509_ALLOC_FAILED ? OS_TLS_E_MEMORY
-                                                                                       : OS_TLS_E_HANDSHAKE;
     }
+}
+
+static os_tls_err_t check_pin(const os_tls_t *c, const char *host, const uint8_t *pin)
+{
+    uint8_t seen[32];
+    if (peer_sha256(c, seen) && memcmp(seen, pin, sizeof seen) == 0) {
+        return OS_TLS_OK;
+    }
+    ESP_LOGW(TAG, "%s: not the pinned certificate", host);
+    return OS_TLS_E_CERT;
 }
 
 /* --- the list, so that closing the app frees them all ----------------------------- */
@@ -305,6 +341,46 @@ unsigned appload_tls_end(bool all_out)
 
 /* --- the API ------------------------------------------------------------------- */
 
+/* What ended a read or a write that mbedTLS says is over. */
+static int ended(int r)
+{
+    if (r == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY || r == 0) {
+        return 0;
+    }
+    if (appload_net_closing()) {
+        errno = ECONNABORTED;
+    } else if (r != MBEDTLS_ERR_SSL_CONN_EOF) {
+        errno = EPROTO;
+    } else if (!errno || errno == EAGAIN || errno == EWOULDBLOCK) {
+        errno = ECONNRESET;
+    }
+    return -1;
+}
+
+/* A connection over `fd`, set up and in the list: from there a task that is
+ * stopped leaves it to be freed. */
+static os_tls_err_t make(int fd, const char *host, const os_tls_cfg_t *cfg, bool unchecked, os_tls_t **out)
+{
+    os_tls_t *c = s_list ? conn_new(fd) : NULL;
+    if (!c) {
+        return OS_TLS_E_MEMORY;
+    }
+    if (!list_put(c)) {
+        ESP_LOGW(TAG, "more than %d connections: refused", CONNS);
+        conn_free(c);
+        return OS_TLS_E_MEMORY;
+    }
+    const os_tls_err_t err = set_up(c, host, cfg, unchecked);
+    if (err != OS_TLS_OK) {
+        if (list_take(c)) {
+            conn_free(c);
+        }
+        c = NULL;
+    }
+    *out = c;
+    return err;
+}
+
 /* Inside enter(). Takes `fd`, whatever happens. */
 static os_tls_err_t start(int fd, const char *host, const os_tls_cfg_t *given, uint32_t until, uint8_t *fingerprint,
     os_tls_t **out)
@@ -316,31 +392,15 @@ static os_tls_err_t start(int fd, const char *host, const os_tls_cfg_t *given, u
     if (!appload_net_hold(fd)) {
         return OS_TLS_E_ARG;
     }
-    os_tls_t *c = conn_new(fd);
-    os_tls_err_t err = c && s_list ? OS_TLS_OK : OS_TLS_E_MEMORY;
-    /* In the list from here: a task that is stopped leaves it to be freed. */
-    if (err == OS_TLS_OK && !list_put(c)) {
-        ESP_LOGW(TAG, "more than %d connections: refused", CONNS);
-        err = OS_TLS_E_MEMORY;
-        conn_free(c);
-        c = NULL;
-    }
-    if (err == OS_TLS_OK) {
-        err = set_up(c, host, &cfg, cfg.pin || fingerprint);
-    }
+    os_tls_t *c = NULL;
+    os_tls_err_t err = make(fd, host, &cfg, cfg.pin || fingerprint, &c);
     if (err == OS_TLS_OK) {
         err = shake_hands(c, until);
     }
-    uint8_t seen[32];
-    if (err == OS_TLS_OK && (cfg.pin || fingerprint)) {
-        if (!peer_sha256(c, seen)) {
-            err = OS_TLS_E_CERT;
-        } else if (fingerprint) {
-            memcpy(fingerprint, seen, sizeof seen);
-        } else if (memcmp(seen, cfg.pin, sizeof seen) != 0) {
-            ESP_LOGW(TAG, "%s: not the pinned certificate", host);
-            err = OS_TLS_E_CERT;
-        }
+    if (err == OS_TLS_OK && fingerprint) {
+        err = peer_sha256(c, fingerprint) ? OS_TLS_OK : OS_TLS_E_CERT;
+    } else if (err == OS_TLS_OK && cfg.pin) {
+        err = check_pin(c, host, cfg.pin);
     }
     appload_net_drop(fd);
     if (err != OS_TLS_OK || fingerprint) {
@@ -352,6 +412,46 @@ static os_tls_err_t start(int fd, const char *host, const os_tls_cfg_t *given, u
     }
     *out = c;
     return OS_TLS_OK;
+}
+
+/* --- without waiting, for the task of os_request and os_ws ----------------------- */
+
+os_tls_err_t appload_tls_new(int fd, const char *host, const os_tls_cfg_t *cfg, os_tls_t **out)
+{
+    static const os_tls_cfg_t PUBLIC = {.size = sizeof PUBLIC};
+    *out = NULL;
+    return make(fd, host, cfg ? cfg : &PUBLIC, cfg && cfg->pin, out);
+}
+
+short appload_tls_shake(os_tls_t *c, const char *host, const uint8_t *pin, os_tls_err_t *err)
+{
+    const short want = shake(c, err);
+    if (!want && *err == OS_TLS_OK && pin) {
+        *err = check_pin(c, host, pin);
+    }
+    return want;
+}
+
+int appload_tls_try(os_tls_t *c, void *in, const void *out, size_t n)
+{
+    errno = 0;
+    const int r = in ? mbedtls_ssl_read(&c->ssl, in, n) : mbedtls_ssl_write(&c->ssl, out, n);
+    if (r > 0) {
+        return r;
+    }
+    if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
+        errno = EWOULDBLOCK;
+        return -1;
+    }
+    return ended(r);
+}
+
+void appload_tls_free(os_tls_t *c)
+{
+    if (list_take(c)) {
+        mbedtls_ssl_close_notify(&c->ssl); /* one try: the goodbye is a courtesy */
+        conn_free(c);
+    }
 }
 
 static uint32_t until(int timeout_ms)
@@ -414,22 +514,6 @@ os_tls_err_t os_tls_start(int fd, const char *host, const os_tls_cfg_t *cfg, os_
     const os_tls_err_t err = start(fd, host, cfg, until(timeout_in(cfg)), NULL, out);
     appload_net_leave();
     return err;
-}
-
-/* What ended a read or a write that mbedTLS says is over. */
-static int ended(int r)
-{
-    if (r == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY || r == 0) {
-        return 0;
-    }
-    if (appload_net_closing()) {
-        errno = ECONNABORTED;
-    } else if (r != MBEDTLS_ERR_SSL_CONN_EOF) {
-        errno = EPROTO;
-    } else if (!errno || errno == EAGAIN || errno == EWOULDBLOCK) {
-        errno = ECONNRESET;
-    }
-    return -1;
 }
 
 /* One read or one write, waiting as the socket is told to. */

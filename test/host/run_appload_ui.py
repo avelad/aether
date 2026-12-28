@@ -20,6 +20,7 @@ script, never to the network. Both panels; --shots writes the screens,
 from pathlib import Path
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import atexit
 import http.server
 import json
 import os
@@ -40,7 +41,7 @@ parser.add_argument('--points', action='store_true', help='only the position, Ma
 parser.add_argument('--aprs', action='store_true', help='only the APRS app')
 parser.add_argument('--sky', action='store_true', help='only the Sky app, in the first run')
 parser.add_argument('--fm', action='store_true', help='only the FM radio, in the first run')
-parser.add_argument('--net', action='store_true', help='only the sockets, TLS and ping steps')
+parser.add_argument('--net', action='store_true', help='only the sockets, TLS, ping, request and WebSocket steps')
 parser.add_argument('--fetch', action='store_true', help='only the download steps')
 args = parser.parse_args()
 
@@ -90,6 +91,12 @@ class Internet(http.server.BaseHTTPRequestHandler):
 
 internet = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Internet)
 threading.Thread(target=internet.serve_forever, daemon=True).start()
+
+# The web app's server, by plain sockets: web_server.py, without TLS.
+web_folder = tempfile.TemporaryDirectory(prefix='aether-web-')
+web_ports = Path(web_folder.name) / 'ports'
+web_server = subprocess.Popen([sys.executable, str(root / 'test/host/web_server.py'), '-', '-', str(web_ports)])
+atexit.register(web_server.kill)
 
 subprocess.run(['cmake', '-S', 'sim', '-B', 'sim/build', '-DCMAKE_BUILD_TYPE=Debug'], cwd=root, check=True)
 subprocess.run(['cmake', '--build', 'sim/build', '-j', '4'], cwd=root, check=True)
@@ -147,6 +154,16 @@ def run(panel):
             m = dict(json.loads((net / 'manifest.json').read_text()), id=app, name={'en': name}, uses=uses)
             (d / 'manifest.json').write_text(json.dumps(m))
             shutil.copy(net / 'icon.png', d / 'icon.png')
+        # HTTP requests and WebSockets.
+        web = root / 'test/apps/web'
+        d = card / 'apps/web'
+        d.mkdir(parents=True)
+        at = f'127.0.0.1:{web_ports.read_text().split()[0]}'
+        subprocess.run([sys.executable, str(root / 'tools/apps/build-app.py'), 'sim/build', str(d / 'app.so'),
+                        str(web / 'web.c'), '-D', f'WEB_URL="http://{at}"', '-D', f'WS_URL="ws://{at}/ws/web"'],
+                       cwd=root, check=True)
+        for f in ('manifest.json', 'icon.png'):
+            shutil.copy(web / f, d / f)
         # The published apps: their own sources, strings, manifests and APIs.
         for app in ('2048', 'aprs', 'cheatsheets', 'fm', 'lorawan', 'sky', 'walkie', 'wmbus'):
             d = card / 'apps' / app

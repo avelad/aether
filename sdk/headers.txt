@@ -33,6 +33,7 @@ os_net.h
 os_notify.h
 os_palette.h
 os_power.h
+os_request.h
 os_svc.h
 os_metrics.h
 os_appdata.h
@@ -43,6 +44,7 @@ os_rf.h
 os_signal.h
 os_time.h
 os_tls.h
+os_ws.h
 arpa/inet.h
 fcntl.h
 netdb.h
