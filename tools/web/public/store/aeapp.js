@@ -103,6 +103,21 @@ export function fits(m, device) {
   return (m.requires ?? []).every((c) => caps.has(c)) ? "ok" : "caps";
 }
 
+/** What an app may do on the network, in the order it is told. */
+export const NET_CAPS = ["internet", "lan", "server"];
+
+/** The network capabilities manifest `m` names, in `requires` or in `uses`. */
+export function netCaps(m) {
+  const named = new Set([...(m?.requires ?? []), ...(m?.uses ?? [])]);
+  return NET_CAPS.filter((c) => named.has(c));
+}
+
+/** Those `m` names and the installed manifest `have` does not; none without one. */
+export function newNetCaps(m, have) {
+  const had = new Set(netCaps(have));
+  return have ? netCaps(m).filter((c) => !had.has(c)) : [];
+}
+
 /** -1, 0 or 1, for "1.2.10"-style versions. */
 export function compareVersions(a, b) {
   const pa = String(a).split(/[.+-]/).map(Number), pb = String(b).split(/[.+-]/).map(Number);

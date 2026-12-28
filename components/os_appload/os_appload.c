@@ -38,6 +38,7 @@
 #include "os_fm.h"
 #include "os_http.h"
 #include "os_location.h"
+#include "os_net.h"
 #include "os_palette.h"
 #include "os_storage.h"
 #include "os_svc.h"
@@ -45,6 +46,7 @@
 #include "aeapp.h"
 #include "appload_data.h"
 #include "appload_keys.inc"
+#include "appload_net.h"
 #include "appload_private.h"
 #include "os_appload_i18n_A.inc"
 
@@ -378,6 +380,7 @@ static void start(slot_t *s, lv_obj_t *root)
     s_run.settle = lv_timer_create(settle_cb, SETTLE_MS, NULL);
     lv_timer_set_repeat_count(s_run.settle, 1);
     app->on_create(root);
+    appload_serving_begin();
 }
 
 static slot_t *current_slot(void)
@@ -418,18 +421,20 @@ static void proxy_destroy(void)
         if (s_run.root) {
             lv_obj_clean(s_run.root);
         }
+        appload_serving_end();
         os_location_stop();
         os_http_stop();
+        os_net_ping_stop();
         os_fm_stop();
         appload_leftovers_t left;
         appload_track_end(&left);
         if (left.tasks || left.timers || left.asyncs || left.objects || left.files || left.queues ||
-            left.wake_locks || left.radios || left.blocks) {
+            left.wake_locks || left.radios || left.sockets || left.tls || left.blocks) {
             ESP_LOGW(TAG,
                 "%s left %u tasks, %u timers, %u async calls, %u objects, %u files, %u queues, "
-                "%u wake locks, %u radio sessions, %u blocks (%u bytes): released",
+                "%u wake locks, %u radio sessions, %u sockets, %u TLS connections, %u blocks (%u bytes): released",
                 s_run.slot->m.id, left.tasks, left.timers, left.asyncs, left.objects, left.files, left.queues,
-                left.wake_locks, left.radios, left.blocks, (unsigned)left.block_bytes);
+                left.wake_locks, left.radios, left.sockets, left.tls, left.blocks, (unsigned)left.block_bytes);
         }
         appload_backend_unload();
         /* Last, with every radio session closed: Wi-Fi wants the same chip. */
@@ -651,7 +656,8 @@ static void slot_caps(slot_t *s)
             s->unknown_cap = true;
         }
         s->app.needs_gps |= strcmp(cap, "gps") == 0;
-        s->app.needs_internet |= strcmp(cap, "internet") == 0;
+        /* The gate asks for an address, which is what the three stand on. */
+        s->app.needs_internet |= strcmp(cap, "internet") == 0 || strcmp(cap, "lan") == 0 || strcmp(cap, "server") == 0;
     }
     /* A name this firmware does not know is nothing the app cannot do without. */
     for (int k = 0; k < s->m.uses_count; k++) {
@@ -829,6 +835,25 @@ void os_appload_rescan(void)
     if (strcmp(os_app_current(), "launcher") == 0) {
         os_app_reload();
     }
+}
+
+bool os_appload_names(const char *id, const char *cap)
+{
+    const slot_t *s = slot_find(id);
+    if (!s || s->gone) {
+        return false;
+    }
+    for (int k = 0; k < s->m.requires_count; k++) {
+        if (strcmp(s->m.requires[k], cap) == 0) {
+            return true;
+        }
+    }
+    for (int k = 0; k < s->m.uses_count; k++) {
+        if (strcmp(s->m.uses[k], cap) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool os_appload_requires(const os_app_t *app, const char *cap)

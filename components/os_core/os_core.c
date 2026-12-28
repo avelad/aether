@@ -78,7 +78,8 @@ static lv_obj_t *s_chip_more;
 #define OS_CORE_ANT_SELECTOR 1
 static lv_obj_t *s_ant_ext;
 #endif
-static lv_obj_t *s_rid_icon, *s_wifi_icon, *s_bt_icon, *s_gnss_icon;
+static lv_obj_t *s_rid_icon, *s_wifi_icon, *s_bt_icon, *s_gnss_icon, *s_serving_icon;
+static bool s_serving;
 static lv_obj_t *s_unread_dot;
 
 typedef struct {
@@ -911,6 +912,12 @@ static void icon_show(lv_obj_t *l, bool on)
     }
 }
 
+void os_core_set_serving(bool on)
+{
+    s_serving = on;
+    icon_show(s_serving_icon, on);
+}
+
 /* The Air traffic app's id: its LR2021 claim is drawn as the one air-traffic
  * icon (traffic_icon_refresh), not as a chip icon of its own. */
 #define TRAFFIC_OWNER "traffic"
@@ -1168,6 +1175,7 @@ static void status_tick(lv_timer_t *t)
      * it stops -- which is the thing worth knowing, since that is when it is
      * drawing current. Enabled-but-idle shows nothing. */
     icon_show(s_gnss_icon, svc_gnss_running());
+    icon_show(s_serving_icon, s_serving);
 
     /* Meshtastic, on or off -- and when on, listening or lent. A mesh node
      * whose radio is off looks exactly like one nobody is talking to, and so
@@ -1386,13 +1394,14 @@ void os_core_start(void)
      * so "is the GPS on right now" is worth a glance and is not the same
      * question as "is GPS allowed".
      *
-     * Order across the cluster: Air traffic, Wi-Fi, Bluetooth, GNSS, mesh, the
-     * chips in use (oldest claim first), the antenna (EXT, V1), unread,
+     * Order across the cluster: Air traffic, Wi-Fi, Bluetooth, GNSS, an app
+     * that accepts connections, mesh, the chips in use (oldest claim first), the antenna (EXT, V1), unread,
      * battery icon, percentage. */
     s_rid_icon = status_icon(right, AETHER_SYM_ADSB, C_RADIO);   /* Air traffic */
     s_wifi_icon = status_icon(right, AETHER_SYM_WIFI_ON, OS_C_LINK);
     s_bt_icon = status_icon(right, AETHER_SYM_BT_ON, OS_C_LINK);
     s_gnss_icon = status_icon(right, AETHER_SYM_GPSINFO, OS_C_WARN);
+    s_serving_icon = status_icon(right, AETHER_SYM_NODES, OS_C_WARN); /* an app lets others in */
 
     s_mesh_icon = lv_obj_create(right);
     lv_obj_remove_style_all(s_mesh_icon);

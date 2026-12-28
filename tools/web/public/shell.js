@@ -91,12 +91,18 @@ function renderUpdate() {
   const box = $("updBanner");
   const sys = system.update();
   const apps = store.appUpdates();
-  box.hidden = !(sys || apps.length) || device.dev.state !== "aether";
+  const asking = store.appUpdates(true);
+  box.hidden = !(sys || apps.length || asking.length) || device.dev.state !== "aether";
   if (box.hidden) return;
   const parts = [];
   if (sys) parts.push(t("upd.system", sys.to, sys.from));
   if (apps.length) parts.push(t(apps.length === 1 ? "upd.app" : "upd.apps", apps.length));
+  if (asking.length) {
+    const names = asking.map((a) => store.nameOf(a)).join(", ");
+    parts.push(t(asking.length === 1 ? "upd.asking" : "upd.askings", names));
+  }
   $("updText").textContent = parts.join(" ");
+  $("updAll").hidden = !(sys || apps.length);
   $("updAll").textContent = t(sys && apps.length ? "upd.all" : "upd.one");
   $("updAll").disabled = updating || store.isBusy();
 }

@@ -189,11 +189,12 @@ import only the names in `sdk/api_symbols.csv`. That table is the contract:
 build time and refuses a table that is out of order, repeats a name, or names a
 `since` newer than `AETHER_API_MAJOR.MINOR`.
 
-The API is **1.7**, 321 names: LVGL, the C library subset an app needs,
+The API is **2.0**, 429 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, its data files (§11), NVS under its own id,
 `os_notify_post`, the wake lock, the board queries behind §6, receiving with
 the radios, text entry, the position, points on Maps, the clock, a text from
-the internet and the compiler's arithmetic helpers. 1.1 added
+the internet, sockets, TLS and ping (§14), and the compiler's arithmetic
+helpers. 1.1 added
 `os_appdata_write`, `_read`, `_remove` and `_path`,
 `lv_obj_set_gesture_bubble` (a board an app swipes on must keep the shade's
 gesture, APP-PATTERN §4) and `aether_display_48`. 1.2 added `os_rf.h`:
@@ -277,14 +278,15 @@ they mean for a built-in app (APP-PATTERN.md).
 `requires` names hardware; an app whose requirement is absent is not on Home,
 the way a keyboard app is not on Home without the keyboard. A name this
 firmware does not know hides the app too, rather than letting it open on
-hardware nobody checked. `gps` and `internet` also set the tile's `needs_gps`
-and `needs_internet`, so it dims instead of vanishing while they are off.
+hardware nobody checked. `gps` sets the tile's `needs_gps`, and
+`internet`, `lan` and `server` its `needs_internet`, so it dims instead of vanishing while they are off.
 
 `uses` names what an app does more with and opens without: nothing is hidden or
 dimmed, and a name this firmware does not know is ignored. `gps` there sets
 `wants_gps`. Either list lets the app call `os_location_start()`, which refuses
 an app that names `gps` in neither, and `os_http_get()` does the same with
-`internet`. The Store and the web page show both lists before an app is
+`internet`. `internet`, `lan` and `server` decide what sockets may do (§14).
+The Store and the web page show both lists before an app is
 installed, so what an app reaches is known beforehand; as with everything an
 app does (§7), what holds it to its manifest is the review, not a sandbox.
 
@@ -303,12 +305,14 @@ LR2021, because those use the antenna it switches.
 | `internet` | always (the tile dims without a connection) |
 | `iq` | `os_rf.h` has the co-processor's IQ bursts (V1's C6) |
 | `keyboard` | the keyboard accessory is attached |
+| `lan` | always (the tile dims without a connection) |
 | `lora` | any LoRa radio was identified |
 | `lr2021` | the LoRa radio is an LR2021 |
 | `mic` | the board has a microphone |
 | `nrf24` | the accessory's nRF24 is available |
 | `pulses` | a radio gives level runs (`os_rf.h` PULSES: the LR2021, V1's SX1262, the keyboard's CC1101) |
 | `radio` | `os_rf.h` has a packet radio to open (the LoRa chip, or the keyboard's CC1101) |
+| `server` | always (the tile dims without a connection) |
 | `subghz` | always: every board has a sub-GHz radio (the CC1101, the LR2021 or V1's SX1262) |
 | `walkie` | the walkie engine can run on this board |
 | `wmbus` | a radio gives wireless M-Bus frames (`os_rf.h` FRAME: the LR2021's modem, the firmware's decoder on the SX1262 and CC1101) |
@@ -340,7 +344,8 @@ outlives its screen resolve to wrappers that record it (`appload_track.c`):
 - an open `os_rf.h` session;
 - the hold on the position (`os_location.h`);
 - the FM radio (`os_fm.h`);
-- a download in progress (`os_http.h`, §13).
+- a download in progress (`os_http.h`, §13);
+- sockets, encrypted connections and a ping (§14).
 
 A field bound with `os_input.h` needs no wrapper: os_input drops a binding
 when its textarea is deleted, and closes the keyboard if that field was being
@@ -420,6 +425,9 @@ scratch card:
 - **fetch** (`test/apps/fetch`, never published), which downloads texts, and
   **nofetch**, the same code with a manifest that does not name `internet`;
   `--fetch` runs their steps alone;
+- **sockets** (`test/apps/sockets`, never published), a server, a question over
+  TLS and a ping, and **nosockets**, the same code with a manifest that names no
+  network; `--net` runs their steps alone;
 
 and three packages of the probe:
 
@@ -478,7 +486,12 @@ It then checks, on both panels and in both orientations:
 - that Fetch is told of no network, 403, 503 and a text one byte too long,
   gets the others whole, is refused `http://` and a second request at once,
   and that one it leaves downloading when it stops or closes neither reaches
-  it later nor stops the next; and that Nofetch is refused.
+  it later nor stops the next; and that Nofetch is refused;
+- that Sockets answers a connection from outside while the status bar and a
+  notification say so, that *Stop accepting* ends it, that it reads a page over
+  TLS, that closing it with tasks waiting in a read, a connect, an accept, a
+  name and a handshake takes well under a second and frees everything, and that
+  Nosockets is refused.
 
 ## 10. Measured (V1)
 
@@ -493,6 +506,9 @@ It then checks, on both panels and in both orientations:
 | `os_map_put()`, on the V1 with the LR2021 and the one with the SX1262 | 512 points in 88 and 96 ms, on the LVGL task |
 | An app's layer after a restart, app not opened | In Layers with its 5 points and their age; the point's card and its button back to the app |
 | Signed package (3.8 KB) | Loaded in 4 ms after its signature check; the tampered and the untrusted package each refused with its screen |
+| Closing with tasks waiting in a read, a connect, a name and a TLS handshake, half the times with a server open too | 0.19 s typically and 0.70 s at most in 89 closes; the heap's integrity check passes and the free internal heap returns to where it was |
+| Opening a TLS connection, seven public servers | 0.4–1.4 s, 2.2 s for one; a P-384 signature is 0.28 s of it to check, and the hardware does not help with that curve |
+| What a TLS connection holds | about 0.5 KB of internal RAM and 32 KB of PSRAM; 2.7 KB of its task's stack, with ECDSA and with RSA of 4096 bits |
 
 ## 11. An app's data
 
@@ -590,3 +606,43 @@ of up to 256 KB into PSRAM, and the app asks for the result from a timer.
 (statuses, exact fit, cut short, redirects, cancel), and
 `test/host/test_appload_http.c` the request's life on real threads, under the
 address and thread sanitizers. Not yet run on a board.
+
+## 14. Sockets, TLS and ping
+
+An app uses the C library's sockets. The names in the table resolve to wrappers
+(`appload_net.c`) over lwIP, so that three things hold that a bare lwIP does not
+give: the manifest is checked, the LVGL task never waits, and an app can close
+while its tasks are in the middle of a call.
+
+- **A call never waits inside lwIP.** ESP-IDF's lwIP is not protected against a
+  task deleted while it is in a call: the stack keeps pointers into the dead
+  task's stack. Every app socket is non-blocking underneath, and the wrapper
+  waits in slices of 100 ms, looking between them at whether the app is
+  closing. `SO_RCVTIMEO`, `SO_SNDTIMEO`, `O_NONBLOCK` and `FIONBIO` are the
+  wrapper's to honour.
+- **Closing.** `on_destroy` runs, then every call starts to fail with
+  `ECONNABORTED`; the loader waits until no task of the app is inside one, and
+  only then deletes the tasks and closes the sockets. A task that has not left in
+  3 s is suspended instead of deleted, and the log says so.
+- **Names** are looked up in a task of the firmware's, up to four at once,
+  because lwIP's lookup cannot be interrupted. An app that closes leaves the
+  answer to that task, which throws it away.
+- **The manifest** (§6). `internet` covers public addresses; `lan` private,
+  link-local, multicast and broadcast ones and binding a UDP port; `server`
+  `listen()`. The address decides, after the name is looked up, for `connect()`
+  and for each `sendto()`. This is a declaration the firmware holds the app to,
+  not isolation (§7): what the person reads in the Store is what the calls do.
+- **While an app listens** (`appload_serving.c`), the status bar has an amber
+  icon, and a notification gives the address, how many are connected and
+  *Stop accepting*, which closes the listening sockets and the connections
+  they accepted.
+- **TLS** (`appload_tls.c`) is mbedTLS 1.2 over the same wrapped sockets, so all
+  of the above holds in a handshake too. The certificate is checked against
+  ESP-IDF's bundle, the app's own authority or one certificate's SHA-256.
+- **Ping** (`appload_ping.c`) runs in the firmware's task, one at a time.
+- `CONFIG_LWIP_MAX_SOCKETS` is 24: 16 for the app and the rest for the system.
+
+`test/host/test_appload_net.c` runs the wrappers and TLS on real sockets and
+threads, under the address and thread sanitizers: what each word of the manifest
+allows, timeouts, the LVGL task, TLS against `openssl s_server` with a wrong
+authority, name and pin, and closing with a task inside every call that waits.

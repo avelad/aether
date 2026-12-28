@@ -157,6 +157,9 @@ void os_app_reload(void);
  * run in sequence are one tick, not two registrations and a hope. */
 void os_core_add_tick(void (*fn)(void), const char *who);
 
+/* The status bar's "an app accepts connections" icon. LVGL task. */
+void os_core_set_serving(bool on);
+
 void os_core_set_aircraft_notifier(void (*fn)(const char *key));
 
 /* Called when a findable tag has been in range across a real distance — see

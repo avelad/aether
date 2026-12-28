@@ -78,6 +78,11 @@ os_appload_pkg_t os_appload_check(const char *path, const char *id);
  * `version` (may be NULL). Call from the LVGL task, or holding os_ui_lock(). */
 bool os_appload_installed(const char *id, char *version, size_t cap);
 
+/* True when app `id` is on the card and its manifest names capability `cap`, in
+ * `requires` or in `uses`: what a store compares an update with, to say what is
+ * new. LVGL task, or holding os_ui_lock(). */
+bool os_appload_names(const char *id, const char *cap);
+
 /* One app on the card, as a store lists it. The strings and the icon belong
  * to the loader: read them on the LVGL task, before the next rescan. */
 typedef struct {

@@ -1,0 +1,11 @@
+{
+  "id": "sockets",
+  "version": "1.0.0",
+  "api": "2.0",
+  "name": {"en": "Sockets"},
+  "description": {"en": "Tests sockets, TLS and ping."},
+  "color": "#2dd4bf",
+  "category": "utilities",
+  "requires": [],
+  "uses": ["internet", "lan", "server"]
+}

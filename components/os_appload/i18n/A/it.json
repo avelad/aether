@@ -8,6 +8,11 @@
   "A_OPEN_ANYWAY": "Apri comunque",
   "A_PAUSED": "%s è in pausa",
   "A_PAUSED_HINT": "Ha riavviato il dispositivo l'ultima volta che è stata aperta. Una nuova versione potrebbe risolvere.",
+  "A_SERVING": "%s accetta connessioni",
+  "A_SERVING_HINT": "Termina alla chiusura dell'app",
+  "A_SERVING_N": "%u dispositivi connessi",
+  "A_SERVING_ONE": "1 dispositivo connesso",
+  "A_SERVING_STOP": "Non accettare più",
   "A_TAMPERED": "La copia sulla scheda è cambiata dopo la firma. Installala di nuovo.",
   "A_UNTRUSTED": "Non è firmata da un editore di cui questo Aether si fida."
 }

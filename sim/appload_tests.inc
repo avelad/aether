@@ -14,6 +14,10 @@
  * expectations are what the screen says and what is left over, not what the
  * loader reports about itself. */
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include <dlfcn.h>
 #include <sys/stat.h>
 
@@ -1159,6 +1163,84 @@ static bool fetch_wait(const char *text)
     return false;
 }
 
+/* The network app: this process is the other device, on the loopback. */
+static int net_guest(void)
+{
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    const char *port = getenv("AETHER_NET_PORT");
+    struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons((uint16_t)(port ? atoi(port) : 8080)), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    const struct timeval wait = {.tv_sec = 2};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+    if (fd >= 0 && connect(fd, (struct sockaddr *)&to, sizeof to) == 0) {
+        return fd;
+    }
+    if (fd >= 0) {
+        close(fd);
+    }
+    return -1;
+}
+
+static bool net_waits(const char *text)
+{
+    for (int i = 0; i < 600; i++) {
+        if (sg_contains(lv_layer_top(), text) || sg_contains(lv_screen_active(), text)) {
+            return true;
+        }
+        settle(2);
+    }
+    return false;
+}
+
+static void appload_net(void)
+{
+    fetch_network(true);
+    os_app_open("sockets");
+    settle(60);
+    step("net: it knows the connection", fetch_wait("Network: yes"));
+    step("net: ping", points_press("Ping") && fetch_wait("Ping: state 2, 3 of 3, 127.0.0.1"));
+    step("net: listens", points_press("Serve") && fetch_wait("Serve: listening"));
+    char buf[8] = "";
+    int guest = net_guest();
+    step("net: another device connects and is answered", guest >= 0 && send(guest, "hi", 2, 0) == 2 &&
+        recv(guest, buf, sizeof buf, 0) == 2 && !memcmp(buf, "hi", 2) && fetch_wait("Serve: echoed 1"));
+    settle(300);
+    os_notify_open_shade();
+    step("net: the shade says it accepts connections, and who is in", net_waits("Sockets accepts connections") &&
+        net_waits("1 device connected"));
+    settle(60);
+    appload_shot("net-serving");
+    step("net: and stops it", sg_click("Stop accepting") && recv(guest, buf, sizeof buf, 0) == 0);
+    close(guest);
+    settle(120);
+    step("net: nobody gets in any more", fetch_wait("Serve: stopped") && net_guest() < 0 && os_notify_count() == 0);
+    step("net: nor by asking again", points_press("Serve") && fetch_wait("Serve: refused"));
+    os_app_home();
+    settle(60);
+
+    os_app_open("sockets");
+    settle(60);
+    step("net: opened again it may", points_press("Serve") && fetch_wait("Serve: listening") && points_press("Hang"));
+    guest = net_guest();
+    settle(200);
+    const uint32_t from = lv_tick_get();
+    os_app_home();
+    const uint32_t took = lv_tick_get() - from;
+    printf("     closed in %u ms with five tasks waiting\n", (unsigned)took);
+    step("net: closing gets every task out", guest >= 0 && took < 1500 && recv(guest, buf, sizeof buf, 0) <= 0 &&
+        net_guest() < 0);
+    close(guest);
+    settle(60);
+    step("net: and takes its notice away", os_notify_count() == 0 && appload_app_timers() == 0);
+
+    os_app_open("nosockets");
+    settle(60);
+    step("net: without \"server\" it cannot listen", points_press("Serve") && fetch_wait("Serve: refused"));
+    step("net: nor see the address without \"lan\"", fetch_wait("Network: yes ") &&
+        !sg_contains(lv_screen_active(), "Network: yes 1"));
+    os_app_home();
+    settle(60);
+}
+
 static void appload_fetch(void)
 {
     fetch_network(false);
@@ -1358,7 +1440,7 @@ static int run_appload_test(void)
         step("crasher no longer paused", !os_appload_paused("crasher"));
         os_app_home();
         settle(60);
-        if (getenv("AETHER_APPLOAD_FETCH")) {
+        if (getenv("AETHER_APPLOAD_FETCH") || getenv("AETHER_APPLOAD_NET")) {
             return s_story_fail ? 1 : 0; /* the rest is what the other apps left */
         }
         appload_aprs_restarted();
@@ -1375,7 +1457,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("nineteen apps registered from the card", os_appload_count() == 19);
+    step("twenty-one apps registered from the card", os_appload_count() == 21);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -1403,6 +1485,10 @@ static int run_appload_test(void)
     }
     if (getenv("AETHER_APPLOAD_FETCH")) {
         appload_fetch();
+        return s_story_fail ? 1 : 0;
+    }
+    if (getenv("AETHER_APPLOAD_NET")) {
+        appload_net();
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_APPLOAD_POINTS")) {
@@ -1499,6 +1585,7 @@ static int run_appload_test(void)
     appload_aprs();
     appload_sky();
     appload_fetch();
+    appload_net();
 
     os_ui_set_rotation_mode(90);
     settle(160);

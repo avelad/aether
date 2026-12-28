@@ -183,6 +183,11 @@ CONFIG_LWIP_TCP_WND_DEFAULT=65535
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=65535
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
 
+# Sockets for the whole device. An app from the card may open 16
+# (components/os_appload/appload_net.c); the other 8 stay for the system's own
+# downloads, clock, discovery and scans while it does.
+CONFIG_LWIP_MAX_SOCKETS=24
+
 # Image decoders — needed to render embedded MP3 cover art (ID3 APIC), which is
 # almost always JPEG, occasionally PNG. Both accept encoded data from memory.
 CONFIG_LV_USE_TJPGD=y

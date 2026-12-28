@@ -77,6 +77,13 @@ void os_notify_post_ref(
 void os_notify_post_ref_quiet(
     const char *app_id, os_note_level_t level, const char *title, const char *body, const char *ref);
 
+/* A quiet one with a button, for something that goes on until it is stopped.
+ * `ref` names it: posting it again changes its text, os_notify_drop_ref()
+ * removes it, which the poster does when it is over. `on_action` runs on the
+ * LVGL task and must outlive the notification. */
+void os_notify_post_action(const char *app_id, const char *title, const char *body, const char *ref,
+    const char *action, void (*on_action)(void));
+
 /* The reference of the notification that just opened this app, or NULL.
  *
  * Call it once, early, in the app's create path. Reading it clears it: a

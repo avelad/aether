@@ -57,6 +57,9 @@ HOST_SPELLING = {
     'vSemaphoreDelete': 'vQueueDelete',
     'bzero': 'memset',
     'memset_pattern16': 'memset',
+    'inet_ntop': 'lwip_inet_ntop',
+    'inet_pton': 'lwip_inet_pton',
+    'inet_addr': 'ipaddr_addr',
 }
 GEN_I18N = ROOT / 'tools/gen-i18n.py' if ROOT != HERE else HERE / 'gen-i18n.py'
 
@@ -192,7 +195,7 @@ def host(build, out, srcs, defines, ref, argv, target):
         flags.append(a)
     out.parent.mkdir(parents=True, exist_ok=True)
     darwin = sys.platform == 'darwin'
-    own = list(dict.fromkeys(f'-I{s.parent}' for s in srcs))  # before the firmware's, as on the device
+    own = list(dict.fromkeys(f'-I{s.parent}' for s in srcs)) + [f'-I{redirect.parent / "appload_include"}']  # before the firmware's, as on the device
     cmd = [argv[0], *own, *flags, '-fPIC', '-shared', '-fvisibility=hidden', '-include', str(redirect),
            '-I', str(ROOT / 'sdk/include'), *defines, *map(str, srcs),
            *(['-undefined', 'dynamic_lookup'] if darwin else []), '-o', str(out)]
@@ -201,9 +204,10 @@ def host(build, out, srcs, defines, ref, argv, target):
                         capture_output=True, text=True, check=True)
     imports = sorted({l.split()[-1].split('@')[0].removeprefix('_' if darwin else '')
                       for l in nm.stdout.splitlines() if l.strip()})
+    headers = [redirect, *(build / 'appload_include').rglob('*.h')]
     # The redirect turns API names into their wrappers; count those as the API.
     table = api_names()
-    api = set(table) | {l.split()[2] for l in redirect.read_text().splitlines() if l.startswith('#define ')}
+    api = set(table) | {l.split()[2] for f in headers for l in f.read_text().splitlines() if l.startswith('#define ')}
     outside = [n for n in imports if n not in api and HOST_SPELLING.get(n) not in api and not n.startswith('__')
                and n != 'dyld_stub_binder']
     if outside:
