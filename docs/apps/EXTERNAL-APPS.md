@@ -345,7 +345,8 @@ outlives its screen resolve to wrappers that record it (`appload_track.c`):
 - the hold on the position (`os_location.h`);
 - the FM radio (`os_fm.h`);
 - a download in progress (`os_http.h`, §13);
-- sockets, encrypted connections and a ping (§14).
+- sockets, encrypted connections and a ping (§14);
+- HTTP requests and WebSockets (`os_request.h`, `os_ws.h`, §15).
 
 A field bound with `os_input.h` needs no wrapper: os_input drops a binding
 when its textarea is deleted, and closes the keyboard if that field was being
@@ -509,6 +510,12 @@ It then checks, on both panels and in both orientations:
 | Closing with tasks waiting in a read, a connect, a name and a TLS handshake, half the times with a server open too | 0.19 s typically and 0.70 s at most in 89 closes; the heap's integrity check passes and the free internal heap returns to where it was |
 | Opening a TLS connection, seven public servers | 0.4–1.4 s, 2.2 s for one; a P-384 signature is 0.28 s of it to check, and the hardware does not help with that curve |
 | What a TLS connection holds | about 0.5 KB of internal RAM and 32 KB of PSRAM; 2.7 KB of its task's stack, with ECDSA and with RSA of 4096 bits |
+| An HTTPS request (`os_request.h`) over Wi-Fi | 0.9–1.1 s the first time; 0.02 s on a kept connection; 0.08 s for `http://` |
+| 2 MB over HTTPS, over Wi-Fi | typically 1.1–1.6 s to memory, 1.8–2.2 s to the card; 3.2 s sent from the card |
+| Six HTTPS requests to six servers at once | 4.6 s, with 44 KB of internal RAM free at the lowest |
+| A WebSocket over TLS, two public echo servers | open in 1.7–1.9 s; a text back in 0.05–0.17 s and 20,000 bytes in 0.24–0.38 s, both unchanged |
+| The task that serves them | 3.0 KB of its 5 KB stack used, with TLS and a file on the card |
+| Closing with two requests and a WebSocket left open, at seven moments | 0.12–0.76 s in 21 closes; the heap's integrity check passes and the free internal heap returns to where it was |
 
 ## 11. An app's data
 
@@ -646,3 +653,44 @@ while its tasks are in the middle of a call.
 threads, under the address and thread sanitizers: what each word of the manifest
 allows, timeouts, the LVGL task, TLS against `openssl s_server` with a wrong
 authority, name and pin, and closing with a task inside every call that waits.
+
+## 15. HTTP requests and WebSockets
+
+`os_request.h` and `os_ws.h` stand on the sockets and the TLS of §14, so the
+manifest, the limits and what happens on closing are the same. What they add is
+in `appload_web.c` (the task, the connections, and what both need of HTTP),
+`appload_request.c`, `appload_ws.c` and `appload_wsframe.c`. `http_parser`,
+from ESP-IDF, reads the answers.
+
+- **One task for all of them.** A TLS handshake needs 3 KB of stack in fast
+  internal memory, and with a card app open there are under 14 KB in one piece, so
+  a task for each connection does not scale. Each request is a state machine
+  that goes as far as it can without waiting, and the task waits for all of
+  them in one `poll()`, 20 ms at most so that a new one is soon seen. Its 5 KB
+  stack is asked for as DMA memory, which is never the slow low-power RAM. The
+  arithmetic of a handshake is the one thing that holds the others up, one step
+  of it at a time.
+- **The app is never waited for, nor waits.** What a server sends stops being
+  read while the app has 32 KB of a body, or `max` bytes of messages, still to
+  take: TCP then holds the server back.
+- **Closing.** Each turn of the task is a call like the app's own (§14), so the
+  loader waits for it to end and no other begins. Then what was left is freed: an
+  open WebSocket sends its goodbye (1001), and half a download is deleted.
+- **Kept connections.** Two stay idle for up to 15 s, and serve only a request
+  with the same scheme, name, port and trust settings. When one breaks before
+  answering, the request is repeated on a new one, unless it is a `POST` or a
+  `PATCH`: nobody knows what the server had already done.
+- **Redirects** (RFC 9110 §15.4): 301 and 302 turn a `POST` into a `GET`, 303
+  everything but `HEAD`, and 307 and 308 repeat the request. A pin, an authority or
+  a certificate of the app's is for the server it was given for.
+- **What the app may not send** is what frames the message (`Content-Length`,
+  `Transfer-Encoding`, `Connection`, `Upgrade`, `Expect`), or a line end inside
+  a header.
+- **WebSocket** (RFC 6455): no extensions, so no compression. A frame that breaks
+  the rules, text that is not UTF-8 or a message above `max` closes the
+  connection with the RFC's code.
+
+`test/host/test_appload_web.c` runs it all against Python's HTTP server and a
+WebSocket written from the RFC (`test/host/web_server.py`), in the clear and over
+TLS, under the address and thread sanitizers; the frames are checked against
+RFC 6455's examples and the relative URLs against RFC 3986's.

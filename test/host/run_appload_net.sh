@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# The app's sockets, TLS and ping (test_appload_net.c), with the sanitizers and
-# against openssl's server. From the repository's root.
+# The app's sockets, TLS and ping (test_appload_net.c) against openssl's server,
+# and its HTTP and WebSockets (test_appload_web.c) against Python's, with the
+# sanitizers. From the repository's root.
 set -euo pipefail
-idf="${IDF_PATH:-$HOME/.espressif/v5.5.5/esp-idf}/components/mbedtls/mbedtls"
+components="${IDF_PATH:-$HOME/.espressif/v5.5.5/esp-idf}/components"
+idf="$components/mbedtls/mbedtls"
 work=$(mktemp -d)
 server=""
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
@@ -25,13 +27,47 @@ port=$((20000 + RANDOM % 20000))
 openssl s_server -accept "$port" -cert server.pem -key server.key -alpn mqtt -rev -quiet >/dev/null 2>&1 &
 server=$!
 cd - >/dev/null
+cc -w -O1 -g -I "$components/http_parser" -c "$components/http_parser/http_parser.c" -o "$work/http_parser.o"
 sleep 1
 
-for san in address,undefined thread; do
-  cc -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=$san -I components/os_appload -I components/os_appload/include \
-     -I components/os_i18n/include -I components/svc_net/include -I sdk/include -I test/host/appload_stubs \
-     -I sim/shims -isystem "$idf/include" test/host/test_appload_net.c \
-     components/os_appload/appload_net.c components/os_appload/appload_tls.c components/os_appload/appload_ping.c \
-     sim/shims/idf_shim.c "$work/libmbedtls.a" -o "$work/test" -lm -lpthread
-  TLS_DIR="$work" TLS_PORT="$port" "$work/test"
+A=components/os_appload
+common=(-std=gnu11 -Wall -Wextra -Werror -O1 -g -I $A -I $A/include -I components/os_i18n/include
+  -I components/svc_net/include -I components/os_storage/include -I sdk/include -I test/host/appload_stubs
+  -I sim/shims -isystem "$idf/include" -isystem "$components/http_parser")
+
+net() { # sanitizer
+  cc "${common[@]}" -fsanitize="$1" test/host/test_appload_net.c \
+     $A/appload_net.c $A/appload_tls.c $A/appload_ping.c \
+     sim/shims/idf_shim.c "$work/libmbedtls.a" -o "$work/net-$1" -lm -lpthread
+  TLS_DIR="$work" TLS_PORT="$port" "$work/net-$1"
+}
+
+web() { # sanitizer; its server keeps what each WebSocket said, so one each
+  local dir="$work/web-$1" code=0
+  mkdir "$dir"
+  cp "$work/ca.pem" "$work/fingerprint" "$dir"
+  python3 test/host/web_server.py "$work/server.pem" "$work/server.key" "$dir/ports" &
+  local peer=$!
+  cc "${common[@]}" -fsanitize="$1" test/host/test_appload_web.c \
+     $A/appload_web.c $A/appload_request.c $A/appload_ws.c $A/appload_wsframe.c $A/appload_net.c $A/appload_tls.c \
+     sim/shims/idf_shim.c "$work/http_parser.o" "$work/libmbedtls.a" -o "$dir/test" -lm -lpthread || code=$?
+  while [ ! -e "$dir/ports" ] && kill -0 "$peer"; do sleep 0.1; done
+  [ "$code" != 0 ] || WEB_DIR="$dir" "$dir/test" || code=$?
+  kill "$peer"
+  return "$code"
+}
+
+# At once: they spend their time waiting. Each one's output stays together.
+jobs=()
+for test in net web; do
+  for san in address,undefined thread; do
+    "$test" "$san" > "$work/$test-$san.log" 2>&1 &
+    jobs+=("$!:$work/$test-$san.log")
+  done
 done
+failed=0
+for job in "${jobs[@]}"; do
+  wait "${job%%:*}" || failed=1
+  cat "${job#*:}"
+done
+exit "$failed"

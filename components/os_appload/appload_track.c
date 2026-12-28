@@ -5,9 +5,10 @@
  * wrappers instead of the firmware functions, so every task, queue, LVGL
  * timer, pending lv_async_call, file, NVS handle, wake lock, radio session,
  * object on a top layer and heap block the app makes is recorded here, and its release
- * unrecords it. Sockets and TLS connections are in appload_net.c and
- * appload_tls.c. appload_track_end() releases whatever on_destroy did not --
- * tasks first, so no app code is running while the rest goes.
+ * unrecords it. Sockets, TLS connections and requests are in appload_net.c,
+ * appload_tls.c and appload_web.c. appload_track_end() releases whatever
+ * on_destroy did not -- tasks first, so no app code is running while the rest
+ * goes.
  *
  * One external app is loaded at a time (it is the foreground app), so the
  * records are global. App tasks call these concurrently, hence the mutex.
@@ -38,6 +39,7 @@
 
 #include "appload_net.h"
 #include "appload_private.h"
+#include "appload_web.h"
 #include "os_modal.h"
 #include "os_power.h"
 #include "os_rf.h"
@@ -128,6 +130,7 @@ bool appload_track_begin(void)
     s_active = s_lock != NULL;
     appload_net_begin();
     appload_tls_begin();
+    appload_web_begin();
     return s_active;
 }
 
@@ -599,6 +602,7 @@ void appload_track_end(appload_leftovers_t *out)
             left.radios++;
         }
     }
+    left.requests = appload_web_end(all_out);
     left.tls = appload_tls_end(all_out);
     left.sockets = appload_net_end();
     lock();

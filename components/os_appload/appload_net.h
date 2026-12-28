@@ -11,6 +11,8 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
+#include "os_tls.h"
+
 /* The stack's own functions, below the wrappers the app is given. */
 #ifdef ESP_PLATFORM
 #include "lwip/sockets.h"
@@ -59,10 +61,35 @@ int appload_net_wait(int fd, short events, uint32_t deadline);
 bool appload_net_waits(int fd);
 uint32_t appload_net_limit(int fd, bool reading);
 uint32_t appload_net_now(void);
-/* Whether the manifest lets the app reach `to`; if not, errno is EACCES. */
 /* Whether that address is the local network's, or the device's own. */
 bool appload_net_is_lan(const struct sockaddr_in *to);
+/* Whether the manifest lets the app reach `to`; if not, errno is EACCES. */
 bool appload_net_may_reach(const struct sockaddr *to, socklen_t len);
+
+/* --- the same without ever waiting, for the task that serves os_request and
+ * os_ws (appload_web.c). Inside enter(). */
+
+typedef struct appload_dns appload_dns_t;
+appload_dns_t *appload_net_ask(const char *host, uint16_t port); /* NULL: no memory */
+/* False until there is an answer; then the addresses, or NULL when there are
+ * none. They last until forget(). */
+bool appload_net_answer(appload_dns_t *d, const struct addrinfo **out);
+void appload_net_forget(appload_dns_t *d);
+/* A held socket that is connecting, or -1 with errno. hang_up() ends it. */
+int appload_net_dial(const struct addrinfo *to);
+int appload_net_dialled(int fd); /* 0, or -1 with errno: EINPROGRESS for not yet */
+void appload_net_hang_up(int fd);
+
+/* TLS over such a socket, which stays the caller's. `cfg` is a whole one or NULL. */
+os_tls_err_t appload_tls_new(int fd, const char *host, const os_tls_cfg_t *cfg, os_tls_t **out);
+/* A step of the handshake. 0 when it is over, with *err; the poll() events it
+ * waits for; or APPLOAD_TLS_AGAIN when it waits for nothing. */
+#define APPLOAD_TLS_AGAIN ((short)-1)
+short appload_tls_shake(os_tls_t *c, const char *host, const uint8_t *pin, os_tls_err_t *err);
+/* One read or one write, as os_tls_read(): EWOULDBLOCK when it would wait. A
+ * write that would is repeated with the same bytes. */
+int appload_tls_try(os_tls_t *c, void *in, const void *out, size_t n);
+void appload_tls_free(os_tls_t *c);
 
 /* --- appload_tls.c, appload_ping.c: the app opens; it has closed ------------- */
 

@@ -313,6 +313,9 @@ file(GLOB MBEDTLS_REST ${MBEDTLS_DIR}/library/*.c)
 list(REMOVE_ITEM MBEDTLS_REST ${MBEDTLS_SRC})
 add_library(aether_mbedtls_rest STATIC ${MBEDTLS_REST})
 target_compile_options(aether_mbedtls_rest PRIVATE -w)
+# And ESP-IDF's HTTP parser, for os_request and os_ws.
+target_sources(aether_mbedtls_rest PRIVATE ${IDF_ROOT}/components/http_parser/http_parser.c)
+target_include_directories(aether_sim PRIVATE ${IDF_ROOT}/components/http_parser)
 target_include_directories(aether_mbedtls_rest PRIVATE ${MBEDTLS_DIR}/include ${MBEDTLS_DIR}/library)
 target_link_libraries(aether_sim PRIVATE aether_mbedtls_rest)
 target_include_directories(aether_sim PRIVATE
