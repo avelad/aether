@@ -882,16 +882,20 @@ int main(void)
     snprintf(path, sizeof path, "%s/ca.pem", dir);
     f = fopen(path, "r");
     s_ca = calloc(1, 8192);
-    fread(s_ca, 1, 8191, f);
+    bool read = f && fread(s_ca, 1, 8191, f) > 0;
     fclose(f);
     snprintf(path, sizeof path, "%s/fingerprint", dir);
     f = fopen(path, "r");
     for (int i = 0; i < 32; i++) {
         unsigned b = 0;
-        fscanf(f, i ? ":%x" : "%x", &b);
+        read &= fscanf(f, i ? ":%x" : "%x", &b) == 1;
         s_pin[i] = (uint8_t)b;
     }
     fclose(f);
+    if (!read) {
+        printf("FAIL no certificate\n");
+        return 1;
+    }
 
     urls();
     frames();
