@@ -203,7 +203,7 @@ static lv_obj_t *telemetry_switch(
 {
     lv_obj_t *row = info_row(card, sym, label, note, OS_C_TEXT, NULL);
     lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_ver(row, 16, 0);
+    lv_obj_set_style_pad_ver(row, (OS_ROW_MIN - 48) / 2, 0);
     lv_obj_t *middle = lv_obj_get_child(row, 1);
     for (uint32_t i = 0; i < lv_obj_get_child_count(middle); i++) {
         lv_label_set_long_mode(lv_obj_get_child(middle, i), LV_LABEL_LONG_MODE_WRAP);

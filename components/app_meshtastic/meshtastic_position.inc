@@ -311,7 +311,7 @@ static void position_ui_changed(lv_event_t *e)
 static void position_row_wrap(lv_obj_t *row)
 {
     lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_ver(row, 16, 0);
+    lv_obj_set_style_pad_ver(row, (OS_ROW_MIN - 48) / 2, 0);
     lv_obj_set_scroll_dir(row, LV_DIR_NONE);
     lv_obj_t *middle = lv_obj_get_child(row, 1);
     lv_obj_set_scroll_dir(middle, LV_DIR_NONE);
