@@ -307,6 +307,14 @@ foreach(opt aesce.c aesni.c bignum_mod.c bignum_mod_raw.c ecp_curves_new.c
 endforeach()
 target_sources(aether_sim PRIVATE ${MBEDTLS_SRC})
 set_source_files_properties(${MBEDTLS_SRC} PROPERTIES COMPILE_OPTIONS "-w")
+# The rest of it, for an app's TLS (os_appload/appload_tls.c). A library of its
+# own, so what Meshtastic needs stays the list above.
+file(GLOB MBEDTLS_REST ${MBEDTLS_DIR}/library/*.c)
+list(REMOVE_ITEM MBEDTLS_REST ${MBEDTLS_SRC})
+add_library(aether_mbedtls_rest STATIC ${MBEDTLS_REST})
+target_compile_options(aether_mbedtls_rest PRIVATE -w)
+target_include_directories(aether_mbedtls_rest PRIVATE ${MBEDTLS_DIR}/include ${MBEDTLS_DIR}/library)
+target_link_libraries(aether_sim PRIVATE aether_mbedtls_rest)
 target_include_directories(aether_sim PRIVATE
     ${MBEDTLS_DIR}/include ${MBEDTLS_DIR}/library)
 

@@ -336,8 +336,12 @@ so the stream has no holes (§2).
   manifest, read from the package's head, and development directories by
   their `manifest.json`. The catalogue shows each app's name, version,
   description, category chip, required capabilities and those it also uses,
-  marks the required ones the device lacks, and installs or updates. A catalogue download is checked
-  against its SHA-256. A package from a file is verified in the browser
+  marks the required ones the device lacks, and installs or updates. What an
+  app may do on the network (`internet`, `lan`, `server`) is a line of its own
+  that unfolds to one row for each. An update that asks for more than the
+  installed version shows only what is new and asks before it installs;
+  *Update all* does the rest and names the ones it leaves. A catalogue
+  download is checked against its SHA-256. A package from a file is verified in the browser
   (Ed25519 by WebCrypto), with a warning when the key is not one the firmware
   trusts. The categories are `sdk/categories.txt`; an id the page does not
   know is shown as it is. Remove, after asking, deletes a package, or a

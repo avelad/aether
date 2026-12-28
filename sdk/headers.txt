@@ -29,6 +29,7 @@ os_haptic.h
 os_i18n.h
 os_input.h
 os_modal.h
+os_net.h
 os_notify.h
 os_palette.h
 os_power.h
@@ -41,3 +42,15 @@ os_map.h
 os_rf.h
 os_signal.h
 os_time.h
+os_tls.h
+arpa/inet.h
+fcntl.h
+netdb.h
+netinet/in.h
+netinet/tcp.h
+sys/poll.h
+sys/ioctl.h
+sys/select.h
+sys/socket.h
+sys/time.h
+unistd.h

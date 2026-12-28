@@ -40,6 +40,7 @@ parser.add_argument('--points', action='store_true', help='only the position, Ma
 parser.add_argument('--aprs', action='store_true', help='only the APRS app')
 parser.add_argument('--sky', action='store_true', help='only the Sky app, in the first run')
 parser.add_argument('--fm', action='store_true', help='only the FM radio, in the first run')
+parser.add_argument('--net', action='store_true', help='only the sockets, TLS and ping steps')
 parser.add_argument('--fetch', action='store_true', help='only the download steps')
 args = parser.parse_args()
 
@@ -100,6 +101,11 @@ apps = {'probe': ([], 'Probe', '2.0'), 'missing': (['-D', 'PROBE_MISSING'], 'Mis
 printing = threading.Lock()
 
 
+def net_port(panel):
+    """The network app's: the two panels run at once on this machine."""
+    return 18080 if panel == 'tft' else 18081
+
+
 def run(panel):
     with tempfile.TemporaryDirectory(prefix='aether-appload-') as temporary:
         folder = Path(temporary)
@@ -131,6 +137,16 @@ def run(panel):
             m = dict(json.loads((fetch / 'manifest.json').read_text()), id=app, name={'en': name}, uses=uses)
             (d / 'manifest.json').write_text(json.dumps(m))
             shutil.copy(fetch / 'icon.png', d / 'icon.png')
+        # Sockets; and the same app without naming the network's own nor a server.
+        net = root / 'test/apps/sockets'
+        for app, name, uses in (('sockets', 'Sockets', ['internet', 'lan', 'server']), ('nosockets', 'Nosockets', ['internet'])):
+            d = card / 'apps' / app
+            d.mkdir(parents=True)
+            subprocess.run([sys.executable, str(root / 'tools/apps/build-app.py'), 'sim/build', str(d / 'app.so'),
+                            str(net / 'sockets.c'), '-D', f'PORT={net_port(panel)}'], cwd=root, check=True)
+            m = dict(json.loads((net / 'manifest.json').read_text()), id=app, name={'en': name}, uses=uses)
+            (d / 'manifest.json').write_text(json.dumps(m))
+            shutil.copy(net / 'icon.png', d / 'icon.png')
         # The published apps: their own sources, strings, manifests and APIs.
         for app in ('2048', 'aprs', 'cheatsheets', 'fm', 'lorawan', 'sky', 'walkie', 'wmbus'):
             d = card / 'apps' / app
@@ -161,6 +177,7 @@ def run(panel):
             env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', AETHER_SIM_SD=str(card), AETHER_SIM_LORA='lr2021',
                        AETHER_SIM_STORE=str(folder / 'store'),
                        AETHER_SIM_HTTP_REWRITE=f'https://=>http://127.0.0.1:{internet.server_address[1]}/{panel}/',
+                       AETHER_NET_PORT=str(net_port(panel)),
                        AETHER_SIM_APP_KEYS=aeapp.secret_to_public(trusted).hex())
             env.pop('AETHER_SIM_RESET_REASON', None)
             if args.points:
@@ -175,6 +192,8 @@ def run(panel):
                 if safe:
                     continue
                 env['AETHER_APPLOAD_FM'] = '1'
+            if args.net:
+                env['AETHER_APPLOAD_NET'] = '1'
             if args.fetch:
                 env['AETHER_APPLOAD_FETCH'] = '1'
             if safe:
@@ -191,7 +210,7 @@ def run(panel):
             ran.check_returncode()
         # Refused once and then each group once: Sky never insists.
         asked = len(Internet.asked.get(panel, []))
-        if asked != (0 if args.points or args.aprs or args.fetch or args.fm else 4):
+        if asked != (0 if args.points or args.aprs or args.fetch or args.net or args.fm else 4):
             raise SystemExit(f'{panel}: CelesTrak was asked {asked} times')
 
 

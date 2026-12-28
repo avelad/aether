@@ -191,6 +191,89 @@ function verdict(app) {
   return { action: have ? t("card.update", app.version) : t("card.install") };
 }
 
+const NET_ICONS = {
+  internet: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M2 12h20M12 2c3 3 4 6.500 4 10s-1 7-4 10c-3-3-4-6.500-4-10s1-7 4-10",
+  lan: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
+  server: "M14 4h5v16h-5M3 12h11M10 8l4 4-4 4",
+};
+
+function netIcon(cap) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", NET_ICONS[cap]);
+  svg.append(path);
+  return svg;
+}
+
+/** One row a capability: its icon, what it is and what it means. */
+function netRows(caps, fresh = []) {
+  const box = el("div", "netrows");
+  for (const cap of caps) {
+    const row = el("div", `netrow${cap === "server" ? " guests" : ""}`);
+    const words = el("div", "what");
+    words.append(el("b", "", t(`net.${cap}`)), el("span", "", t(`net.${cap}Hint`)));
+    row.append(netIcon(cap), words);
+    if (fresh.includes(cap)) row.append(el("span", "new", t("net.new")));
+    box.append(row);
+  }
+  return box;
+}
+
+const netOpen = new Set(); // the apps whose network line is unfolded: a redraw keeps it
+
+/** The card's line about the network, which unfolds; null for an app without. */
+function netLine(app) {
+  const caps = aeapp.netCaps(app);
+  if (!caps.length) return null;
+  const box = el("details", "net");
+  box.open = netOpen.has(app.id);
+  box.addEventListener("toggle", () => (box.open ? netOpen.add(app.id) : netOpen.delete(app.id)));
+  const line = el("summary", "", `${t("net.line")} `);
+  caps.forEach((cap, i) => {
+    if (i) line.append(", ");
+    line.append(el("span", cap === "server" ? "guests" : "", t(`net.${cap}Short`)));
+  });
+  box.append(line, el("div", "nethead", t("net.can")), netRows(caps, aeapp.newNetCaps(app, dev?.installed?.get(app.id))));
+  return box;
+}
+
+/** Asks before an update that may do more than the installed version; true to go on. */
+function askNew(app) {
+  const have = dev?.installed?.get(app.id);
+  const fresh = aeapp.newNetCaps(app, have);
+  if (!fresh.length) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const d = el("dialog", "asknew");
+    const head = el("h3", "", t("net.askTitle", aeapp.localized(app.name, LANG) || app.id, app.version));
+    head.id = "askNewTitle";
+    d.setAttribute("aria-labelledby", head.id);
+    d.append(head, netRows(fresh));
+    const had = aeapp.netCaps(have);
+    if (had.length) d.append(el("p", "", t("net.askHad", had.map((c) => t(`net.${c}Short`)).join(", "))));
+    const foot = el("div", "afoot");
+    const no = el("button", "btn sm ghost", t("ar.cancel"));
+    const yes = el("button", "btn sm", t("upd.one"));
+    no.addEventListener("click", () => d.close());
+    yes.addEventListener("click", () => d.close("yes"));
+    foot.append(no, yes);
+    d.append(foot);
+    d.addEventListener("close", () => {
+      d.remove();
+      resolve(d.returnValue === "yes");
+    });
+    $("storeView").append(d);
+    d.showModal();
+  });
+}
+
+/** Installs what `run` installs, once the person agrees to what `app` newly asks. */
+async function agreed(app, run) {
+  if (await askNew(app)) await run();
+}
+
 function catalogCard(app, iconUrl, onInstall) {
   const c = el("div", "card");
   c.append(iconOf(app, iconUrl));
@@ -200,11 +283,15 @@ function catalogCard(app, iconUrl, onInstall) {
   body.append(top);
   const desc = aeapp.localized(app.description, LANG);
   if (desc) body.append(el("div", "desc", desc));
+  const net = netLine(app);
+  if (net) body.append(net);
   const foot = el("div", "foot2");
   if (app.category) foot.append(el("span", "chip cat", shelfName(app.category)));
   const caps = new Set(dev?.info?.caps ?? []);
-  for (const r of app.requires ?? []) foot.append(el("span", dev && !caps.has(r) ? "chip miss" : "chip", r));
-  if (app.uses?.length) foot.append(el("span", "chip", t("card.uses", app.uses.join(", "))));
+  const other = (list) => (list ?? []).filter((c) => !aeapp.NET_CAPS.includes(c));
+  for (const r of other(app.requires)) foot.append(el("span", dev && !caps.has(r) ? "chip miss" : "chip", r));
+  const uses = other(app.uses);
+  if (uses.length) foot.append(el("span", "chip", t("card.uses", uses.join(", "))));
   foot.append(el("span", "spacer"));
   const v = verdict(app);
   if (v.action) foot.append(button(v.action, "", onInstall));
@@ -337,7 +424,7 @@ function fileCard() {
   const m = pkg.manifest;
   const app = { ...m, size: pkg.size };
   const url = pkg.icon ? URL.createObjectURL(new Blob([pkg.icon], { type: "image/png" })) : null;
-  out.append(catalogCard(app, url, () => task(() => install(m.id, bytes))));
+  out.append(catalogCard(app, url, () => agreed(app, () => task(() => install(m.id, bytes)))));
   if (verified === false) out.append(el("div", "warnbox", t("file.badSig")));
   else if (verified === null) out.append(el("div", "warnbox", t("file.noVerify")));
   else if (!(catalog?.trusted ?? []).includes(pkg.signer)) out.append(el("div", "warnbox", t("file.unsigned", pkg.signer.slice(0, 16))));
@@ -367,7 +454,7 @@ function renderInstalled() {
     what.append(el("span", "g", e.dir ? `${e.id} · v${e.version} · ${t("installed.dev")}` : `${e.id} · v${e.version} · ${size(e.size)}`));
     row.append(what);
     if (fromCat && aeapp.compareVersions(e.version, fromCat.version) < 0 && aeapp.fits(fromCat, dev.info) === "ok") {
-      row.append(button(t("card.update", fromCat.version), "", () => installFromCatalog(fromCat)));
+      row.append(button(t("card.update", fromCat.version), "", () => agreed(fromCat, () => installFromCatalog(fromCat))));
     }
     row.append(button(t("installed.remove"), "danger", () => remove(e)));
     box.append(row);
@@ -405,7 +492,7 @@ function renderCatalog() {
   const note = $("catNote");
   note.hidden = !catalog || (catalog.apps.length > 0 && !catalogError);
   if (!catalog) return;
-  for (const app of catalog.apps.filter((a) => shelf === "all" || a.category === shelf)) grid.append(catalogCard(app, app.icon, () => installFromCatalog(app)));
+  for (const app of catalog.apps.filter((a) => shelf === "all" || a.category === shelf)) grid.append(catalogCard(app, app.icon, () => agreed(app, () => installFromCatalog(app))));
   note.textContent = catalogError ? t("catalog.failed", catalogError) : t("catalog.empty");
 }
 
@@ -454,14 +541,20 @@ export function onApps(fn) {
   appsListener = fn;
 }
 
-/** The catalogue's apps the connected device has an older version of. */
-export function appUpdates() {
+/** The catalogue's apps the connected device has an older version of. Those
+ * that ask for more than the installed version (`asking`) are the person's to
+ * update one by one; "Update everything" takes the others. */
+export function appUpdates(asking = false) {
   if (dev?.info?.access !== ACCESS.GRANTED || !catalog) return [];
   return catalog.apps.filter((a) => {
     const have = dev.installed.get(a.id);
-    return have && !have.dir && aeapp.compareVersions(have.version, a.version) < 0 && aeapp.fits(a, dev.info) === "ok";
+    return have && !have.dir && aeapp.compareVersions(have.version, a.version) < 0 && aeapp.fits(a, dev.info) === "ok" &&
+      (aeapp.newNetCaps(a, have).length > 0) === asking;
   });
 }
+
+/** An app's name in the page's language. */
+export const nameOf = (app) => aeapp.localized(app.name, LANG) || app.id;
 
 /** Updates every app appUpdates() names, one after another. */
 export async function updateApps() {

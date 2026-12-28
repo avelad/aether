@@ -12,6 +12,7 @@
 #include "nvs.h"
 #include "os_glyph.h"
 #include "os_label.h"
+#include "os_metrics.h"
 #include "os_palette.h"
 #include "os_ui.h"
 #include "esp_attr.h"
@@ -26,6 +27,8 @@ typedef struct {
     char ref[OS_NOTE_REF_LEN];   /* opaque to us; see the header */
     os_note_level_t level;
     bool unread;
+    char action[32];     /* the button's caption; "": no button */
+    void (*on_action)(void);
 #if OS_FRONT_LED_SUPPORTED
     bool front_led_pending;  /* acknowledged by a real unlock */
 #endif
@@ -664,6 +667,17 @@ static void card_gesture_cb(lv_event_t *e)
     lv_obj_delete(card);
 }
 
+static void action_cb(lv_event_t *e)
+{
+    const note_t *n = lv_event_get_user_data(e);
+    void (*fn)(void) = n->on_action;
+    /* Its card goes with the shade; what it did is the poster's to tell. */
+    lv_async_call(close_async, NULL);
+    if (!s_locked && fn) {
+        fn();
+    }
+}
+
 static void add_row(lv_obj_t *panel, note_t *n)
 {
     const char *icon = (s_provider && s_provider->icon) ? s_provider->icon(n->app_id) : NULL;
@@ -726,6 +740,21 @@ static void add_row(lv_obj_t *panel, note_t *n)
         lv_obj_set_style_text_color(body, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
         lv_label_set_long_mode(body, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(body, LV_PCT(100));
+    }
+    if (n->action[0] != '\0') {
+        lv_obj_t *b = lv_button_create(col);
+        lv_obj_set_size(b, LV_SIZE_CONTENT, OS_TOUCH_FLOOR);
+        lv_obj_set_style_margin_top(b, OS_TOUCH_GAP, LV_PART_MAIN);
+        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(b, 32, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
+        lv_obj_add_event_cb(b, action_cb, LV_EVENT_CLICKED, n);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, n->action);
+        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
+        lv_obj_center(l);
     }
 }
 
@@ -1002,6 +1031,8 @@ static void post_ref(const char *app_id, os_note_level_t level, const char *titl
     strlcpy(slot->title, title ? title : "", sizeof(slot->title));
     strlcpy(slot->body, body ? body : "", sizeof(slot->body));
     strlcpy(slot->ref, ref ? ref : "", sizeof(slot->ref));
+    slot->action[0] = '\0';
+    slot->on_action = NULL;
     s_head = (s_head + 1) % OS_NOTE_MAX;
     if (s_count < OS_NOTE_MAX) {
         s_count++;
@@ -1065,4 +1096,21 @@ void os_notify_post_ref_quiet(
     const char *app_id, os_note_level_t level, const char *title, const char *body, const char *ref)
 {
     post_ref(app_id, level, title, body, ref, false);
+}
+
+void os_notify_post_action(const char *app_id, const char *title, const char *body, const char *ref,
+    const char *action, void (*on_action)(void))
+{
+    os_ui_lock();
+    post_ref(app_id, OS_NOTE_INFO, title, body, ref, false);
+    for (int i = 0; i < s_count; i++) {
+        note_t *n = &s_notes[(s_head - 1 - i + OS_NOTE_MAX) % OS_NOTE_MAX];
+        if (strcmp(n->app_id, app_id) == 0 && strcmp(n->ref, ref) == 0) {
+            strlcpy(n->action, action, sizeof n->action);
+            n->on_action = on_action;
+            break;
+        }
+    }
+    os_ui_unlock();
+    os_notify_reflow_shade();
 }

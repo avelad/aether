@@ -229,3 +229,13 @@ test("aeapp: a package signed with node:crypto reads and verifies", async () => 
   assert.equal(aeapp.fits({ ...manifest, api: "2.0" }, { api: "1.9", caps: ["lora"] }), "api");
   assert.equal(aeapp.compareVersions("1.10.0", "1.9.9"), 1);
 });
+
+test("aeapp: what an update newly asks of the network", () => {
+  const app = (requires, uses) => ({ requires, uses });
+  assert.deepEqual(aeapp.netCaps(app(["server", "gps"], ["internet"])), ["internet", "server"]);
+  assert.deepEqual(aeapp.netCaps(app(["audio"])), []);
+  assert.deepEqual(aeapp.newNetCaps(app(["lan"], ["internet"]), app([], ["internet"])), ["lan"]);
+  // From "uses" to "requires" is not news; nor is anything on a first install.
+  assert.deepEqual(aeapp.newNetCaps(app(["internet"]), app([], ["internet"])), []);
+  assert.deepEqual(aeapp.newNetCaps(app(["internet"]), undefined), []);
+});

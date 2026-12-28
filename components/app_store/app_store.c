@@ -503,11 +503,70 @@ static state_t state_of(int i, char *installed, size_t cap, char *missing, size_
     return newer ? ST_UPDATE : ST_INSTALL;
 }
 
+/* What an app may do on the network, in the order it is told. */
+static const struct {
+    const char *cap;
+    const char *icon;
+    int title, hint;
+} NET_CAPS[] = {
+    {"internet", AETHER_SYM_CLOUD, A_NET_INTERNET, A_NET_INTERNET_HINT},
+    {"lan", AETHER_SYM_ETHERNET, A_NET_LAN, A_NET_LAN_HINT},
+    {"server", AETHER_SYM_NODES, A_NET_SERVER, A_NET_SERVER_HINT},
+};
+#define NET_CAP_N (sizeof NET_CAPS / sizeof NET_CAPS[0])
+
+static bool is_net_cap(const char *cap)
+{
+    for (size_t k = 0; k < NET_CAP_N; k++) {
+        if (strcmp(NET_CAPS[k].cap, cap) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool names(const store_cat_app_t *a, const char *cap)
+{
+    for (int k = 0; k < a->requires_count; k++) {
+        if (strcmp(a->requires[k], cap) == 0) {
+            return true;
+        }
+    }
+    for (int k = 0; k < a->uses_count; k++) {
+        if (strcmp(a->uses[k], cap) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The version on the card could not do `cap` and the catalogue's can. */
+static bool newly_asks(const store_cat_app_t *a, const char *cap)
+{
+    return names(a, cap) && os_appload_installed(a->id, NULL, 0) && !os_appload_names(a->id, cap);
+}
+
+static bool asks_more(const store_cat_app_t *a)
+{
+    for (size_t k = 0; k < NET_CAP_N; k++) {
+        if (newly_asks(a, NET_CAPS[k].cap)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* An update that needs nobody's say: those "Update all" takes. */
+static bool plain_update(int i)
+{
+    return state_of(i, NULL, 0, NULL, 0) == ST_UPDATE && !asks_more(&W.cat.apps[i]);
+}
+
 static int updates_count(void)
 {
     int n = 0;
     for (int i = 0; i < W.cat.count; i++) {
-        n += state_of(i, NULL, 0, NULL, 0) == ST_UPDATE;
+        n += plain_update(i);
     }
     return n;
 }
@@ -706,7 +765,7 @@ static void update_all_cb(lv_event_t *e)
 {
     (void)e;
     for (int i = 0; i < W.cat.count; i++) {
-        if (state_of(i, NULL, 0, NULL, 0) == ST_UPDATE) {
+        if (plain_update(i)) {
             enqueue(i);
         }
     }
@@ -790,7 +849,9 @@ static void build_action(lv_obj_t *parent, int i, state_t st)
     switch (st) {
     case ST_INSTALL:
     case ST_UPDATE:
-        pill(parent, T(st == ST_UPDATE ? A_UPDATE : A_INSTALL), C_ACCENT, action_cb, (void *)(intptr_t)i);
+        /* One that asks for more opens its page, which says for what. */
+        pill(parent, T(st == ST_UPDATE ? A_UPDATE : A_INSTALL), C_ACCENT,
+            st == ST_UPDATE && asks_more(&W.cat.apps[i]) ? row_cb : action_cb, (void *)(intptr_t)i);
         break;
     case ST_INSTALLED:
         text(parent, T(A_INSTALLED), &aether_font_20, OS_C_GOOD);
@@ -1158,7 +1219,11 @@ static lv_obj_t *wide_button(lv_obj_t *parent, const char *str, bool primary, lv
 /* A heading and one chip a capability, in `absent` where the board lacks it. */
 static void cap_chips(const char *title, const char (*caps)[STORE_CAT_WORD], int count, uint32_t absent)
 {
-    if (!count) {
+    int shown = 0;
+    for (int k = 0; k < count; k++) {
+        shown += !is_net_cap(caps[k]);
+    }
+    if (!shown) {
         return;
     }
     text(s_d_root, title, &aether_font_20, OS_C_DIM);
@@ -1166,6 +1231,9 @@ static void cap_chips(const char *title, const char (*caps)[STORE_CAT_WORD], int
     lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_row(chips, 8, LV_PART_MAIN);
     for (int k = 0; k < count; k++) {
+        if (is_net_cap(caps[k])) {
+            continue; /* net_card() says it in words */
+        }
         lv_obj_t *c = plain(chips);
         lv_obj_set_size(c, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
@@ -1174,6 +1242,37 @@ static void cap_chips(const char *title, const char (*caps)[STORE_CAT_WORD], int
         lv_obj_set_style_pad_hor(c, 16, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(c, 4, LV_PART_MAIN);
         text(c, caps[k], &aether_font_20, os_appload_cap_present(caps[k]) ? OS_C_TEXT : absent);
+    }
+}
+
+/* What it may do on the network, one row a thing, marked where the version on
+ * the card could not. */
+static void net_card(const store_cat_app_t *a)
+{
+    lv_obj_t *card = NULL;
+    for (size_t k = 0; k < NET_CAP_N; k++) {
+        if (!names(a, NET_CAPS[k].cap)) {
+            continue;
+        }
+        if (!card) {
+            text(s_d_root, T(A_NET_CAN), &aether_font_20, OS_C_DIM);
+            card = column(s_d_root, 24);
+            lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_radius(card, 12, LV_PART_MAIN);
+            lv_obj_set_style_pad_all(card, 24, LV_PART_MAIN);
+        }
+        const bool guests = strcmp(NET_CAPS[k].cap, "server") == 0;
+        lv_obj_t *r = row(card, 24);
+        text(r, NET_CAPS[k].icon, &aether_icons_28, guests ? OS_C_WARN : OS_C_DIM);
+        lv_obj_t *words = column(r, 2);
+        lv_obj_set_width(words, 0);
+        lv_obj_set_flex_grow(words, 1);
+        wrap(words, T(NET_CAPS[k].title), &aether_font_26, guests ? OS_C_WARN : OS_C_TEXT);
+        wrap(words, T(NET_CAPS[k].hint), &aether_font_20, OS_C_DIM);
+        if (newly_asks(a, NET_CAPS[k].cap)) {
+            text(r, T(A_NEW), &aether_font_20, OS_C_WARN);
+        }
     }
 }
 
@@ -1208,6 +1307,7 @@ static void build_detail(void)
     }
     cap_chips(T(A_NEEDS), a->requires, a->requires_count, OS_C_BAD);
     cap_chips(T(A_USES), a->uses, a->uses_count, OS_C_DIM);
+    net_card(a);
     if (installed[0]) {
         char buf[48];
         snprintf(buf, sizeof buf, T(A_INSTALLED_V), installed);
@@ -1224,6 +1324,9 @@ static void build_detail(void)
             wide_button(s_d_root, T(A_CANCEL), false, cancel_cb);
         }
     } else if (st == ST_INSTALL || st == ST_UPDATE) {
+        if (st == ST_UPDATE && asks_more(a)) {
+            wrap(s_d_root, T(A_ASKS_MORE), &aether_font_20, OS_C_WARN);
+        }
         wide_button(s_d_root, T(st == ST_UPDATE ? A_UPDATE : A_INSTALL), true, detail_action_cb);
     } else if (st == ST_INSTALLED) {
         wide_button(s_d_root, T(A_OPEN), true, open_cb);

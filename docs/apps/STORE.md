@@ -63,6 +63,18 @@ The detail lists the capabilities the app needs and, under *Also uses*, those
 it opens without (the manifest's `uses`; one the board lacks is grey), so that
 an app reaches the internet or the position is known before installing it.
 
+`internet`, `lan` and `server` are said in words instead of chips, in a card of
+their own, **On the network it can**: *Connect to the internet*, *Use your local
+network* and *Accept connections*, each with a line that says what that means,
+the last in amber. An app that names none has no such card. The words are the
+manifest's and there is nothing to switch: the firmware holds the app to them
+(EXTERNAL-APPS §14).
+
+**An update that asks for more** than the installed version marks those rows
+**New**. Its button in the list opens the app's page instead of updating, and
+**Update all** and its count leave it out, so it is only installed from the page
+that shows what it asks.
+
 Versions compare as the web store compares them (`compareVersions` in
 `aeapp.js`): the first three numbers, anything after `+` or `-` ignored. The
 installed version is the manifest's, from `os_appload_installed()`.

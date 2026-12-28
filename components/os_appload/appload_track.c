@@ -5,7 +5,8 @@
  * wrappers instead of the firmware functions, so every task, queue, LVGL
  * timer, pending lv_async_call, file, NVS handle, wake lock, radio session,
  * object on a top layer and heap block the app makes is recorded here, and its release
- * unrecords it. appload_track_end() releases whatever on_destroy did not --
+ * unrecords it. Sockets and TLS connections are in appload_net.c and
+ * appload_tls.c. appload_track_end() releases whatever on_destroy did not --
  * tasks first, so no app code is running while the rest goes.
  *
  * One external app is loaded at a time (it is the foreground app), so the
@@ -29,11 +30,13 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #ifdef ESP_PLATFORM
+#include "esp_memory_utils.h"
 #include "freertos/queue.h"
 #endif
 #include "lvgl.h"
 #include "nvs.h"
 
+#include "appload_net.h"
 #include "appload_private.h"
 #include "os_modal.h"
 #include "os_power.h"
@@ -123,6 +126,8 @@ bool appload_track_begin(void)
         s_lock = xSemaphoreCreateMutex();
     }
     s_active = s_lock != NULL;
+    appload_net_begin();
+    appload_tls_begin();
     return s_active;
 }
 
@@ -202,6 +207,13 @@ void appapi_free(void *p)
     }
 }
 
+char *appapi_strdup(const char *s)
+{
+    const size_t n = strlen(s) + 1;
+    char *p = appapi_malloc(n);
+    return p ? memcpy(p, s, n) : NULL;
+}
+
 void *appapi_realloc(void *p, size_t n)
 {
     if (!p) {
@@ -236,6 +248,14 @@ int appapi_task_create(TaskFunction_t fn, const char *name, uint32_t stack, void
     if (ok == pdPASS && !slot_put((void **)s_tasks, TASKS, h)) {
         ESP_LOGW(TAG, "more than %d app tasks: %s is not tracked", TASKS, name);
     }
+#ifdef ESP_PLATFORM
+    /* The low-power RAM is the heap's last resort and many times slower: the
+     * task works, and what it does takes seconds. Locked, so it still exists. */
+    if (ok == pdPASS && esp_ptr_in_rtc_dram_fast(pxTaskGetStackStart(h))) {
+        ESP_LOGW(TAG, "no room for the %lu byte stack of %s in fast memory: it will run slowly",
+            (unsigned long)stack, name);
+    }
+#endif
     unlock();
     if (out) {
         *out = h;
@@ -496,11 +516,22 @@ static bool timer_alive(lv_timer_t *t)
 void appload_track_end(appload_leftovers_t *out)
 {
     appload_leftovers_t left = {0};
+    /* Out of the network before they are stopped: a task deleted inside lwIP
+     * leaves it writing to a stack that is gone (appload_net.c). */
+    const bool all_out = appload_net_quiesce();
     /* Stop app code first: nothing below may race a running app task. */
     lock();
     for (int i = 0; i < TASKS; i++) {
         if (s_tasks[i]) {
+#ifdef ESP_PLATFORM
+            if (!all_out && appload_net_inside(s_tasks[i])) {
+                vTaskSuspend(s_tasks[i]); /* for good: its stack has to stay */
+            } else {
+                vTaskDelete(s_tasks[i]);
+            }
+#else
             vTaskDelete(s_tasks[i]);
+#endif
             s_tasks[i] = NULL;
             left.tasks++;
         }
@@ -568,6 +599,8 @@ void appload_track_end(appload_leftovers_t *out)
             left.radios++;
         }
     }
+    left.tls = appload_tls_end(all_out);
+    left.sockets = appload_net_end();
     lock();
     left.block_bytes = s_block_bytes;
     while (s_blocks) {

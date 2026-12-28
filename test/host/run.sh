@@ -75,6 +75,8 @@ for san in address,undefined thread; do
      -o /tmp/aether_appload_http_test -lm -lpthread
   /tmp/aether_appload_http_test
 done
+# The sockets, TLS and ping of an app from the card.
+./test/host/run_appload_net.sh
 # The file service's framing: COBS and CRC-32 reference vectors, the path rule.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_filesvc \
    test/host/test_filesvc_proto.c components/os_filesvc/filesvc_proto.c -o /tmp/aether_filesvc_proto_test

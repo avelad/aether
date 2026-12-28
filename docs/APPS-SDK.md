@@ -70,7 +70,8 @@ under its own id, notifications, the wake lock, the board queries behind
 the capabilities, text entry (`os_input.h`), and receiving with the sub-GHz
 radios and the co-processor's raw bursts (`os_rf.h`), the board's position
 (`os_location.h`), points on Maps (`os_map.h`), the clock (`os_time.h`), a
-small text from the internet (`os_http.h`) and broadcast FM (`os_fm.h`).
+small text from the internet (`os_http.h`), sockets, TLS and ping (`os_net.h`,
+`os_tls.h`) and broadcast FM (`os_fm.h`).
 The build fails on any
 other name, and says which.
 
@@ -216,6 +217,88 @@ come from:
 - never put the person's position, name or call sign in a URL unless they
   asked for exactly that, and say so on the app's page.
 
+**The network, for everything else**, is the C library's sockets: TCP and UDP,
+client and server, multicast, IPv4 and IPv6. Code written for them elsewhere
+builds as it is, with two things to know: the header is `<sys/poll.h>`, not
+`<poll.h>`, and the calls belong in a task of the app's.
+
+The manifest names what the app does, in `requires` or in `uses`, and the Store
+says it in words before the app is installed:
+
+| Name | Lets the app |
+|---|---|
+| `internet` | reach public addresses |
+| `lan` | reach the local network (private, link-local, multicast and broadcast addresses) and bind a UDP port |
+| `server` | `listen()`: other machines may connect to the app |
+
+A call the manifest does not cover fails with `EACCES`, and the console says
+which name is missing. An update that asks for more than the installed version
+is left out of *Update all*: the person accepts it from the app's own page.
+
+```c
+#include <errno.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static void ask(void *arg)                           /* a task of the app's */
+{
+    struct addrinfo want = {.ai_socktype = SOCK_STREAM}, *to = NULL;
+    if (getaddrinfo("192.168.1.20", "9100", &want, &to) == 0) {
+        int s = socket(to->ai_family, to->ai_socktype, 0);
+        if (s >= 0 && connect(s, to->ai_addr, to->ai_addrlen) == 0) {
+            send(s, "hello", 5, 0);
+        }
+        if (s >= 0) {
+            close(s);
+        }
+        freeaddrinfo(to);
+    }
+    vTaskDelete(NULL);
+}
+```
+
+- **On the LVGL task nothing waits.** What would block there fails with
+  `EWOULDBLOCK`, `connect()` with `EINPROGRESS`, and `getaddrinfo()` of a name
+  fails. An app with one small connection can live with that and an
+  `lv_timer`; any other wants a task.
+- **When the app closes, its connections close.** Whatever a task was waiting
+  for returns at once with `ECONNABORTED`, and every later call does the same.
+  Leave the loop on it. Nothing stays connected in the background.
+- **While an app listens**, the status bar shows it, and a notification gives
+  its address, how many are connected and *Stop accepting*. After that `listen()` fails with
+  `EACCES` until the app is opened again.
+- **Up to 16 sockets** at a time.
+
+**An encrypted connection** is `os_tls.h`, over one of those sockets: what is
+under https, wss, mqtts and imaps. The certificate is checked against the public
+authorities; a machine at home that has none of theirs is given its own
+authority (`ca_pem`) or its one certificate (`pin`). There is no way to skip the
+check, and `os_tls_fingerprint()` reads a server's pin so that the person can
+compare it once:
+
+```c
+#include "os_tls.h"
+
+os_tls_t *c;
+if (os_tls_open("example.org", 443, NULL, &c) == OS_TLS_OK) {
+    os_tls_write(c, request, len);
+    int got = os_tls_read(c, buf, sizeof buf);       /* 0: the server closed */
+    os_tls_close(c);
+}
+```
+
+Its task needs a stack of `OS_TLS_STACK` bytes (5 KB, about half of it for the
+app's own use). Opening one takes about a second, most of it arithmetic, and it
+holds some 32 KB of PSRAM while it is open.
+
+**Whether there is a network, and how far somebody is**, is `os_net.h`:
+`os_net_status()` gives the kind of connection and, to an app that names `lan`
+or `server`, the addresses; `os_net_ping_start()` sends echoes from the
+firmware's own task and the app reads the result from a timer.
+
+`test/apps/sockets` uses all of it: a server, a question over TLS and a ping.
+
 It is written the way a built-in app is, so the firmware's rules apply:
 
 - [APP-PATTERN.md](APP-PATTERN.md): the lifecycle, fonts that cover every
@@ -269,10 +352,14 @@ builds and packs every app under `apps/` as CI does.
 - **Not isolated.** An app runs with the firmware's privileges. What it forgets
   to release is released after `on_destroy`: heap blocks, tasks, queues,
   LVGL timers and async calls, objects on the top and system layers, files,
-  NVS handles and wake locks, up to the counts in EXTERNAL-APPS §7. A crash
+  sockets, NVS handles and wake locks, up to the counts in EXTERNAL-APPS §7. A crash
   while it opens pauses it (EXTERNAL-APPS §8).
 - **Task stacks are internal RAM.** Keep them as small as measurement allows:
-  the internal heap is what the radios and the display share.
+  the internal heap is what the radios and the display share. With a card app
+  open its largest free piece is under 14 KB (measured on V1). A stack that
+  does not fit goes to the low-power RAM, where the task works but slowly: a TLS
+  handshake takes 6 s instead of 0.85. The console names the task when that
+  happens.
 - **Hardware is a capability.** An app that `requires` something is not on Home
   where that is absent (EXTERNAL-APPS §6). Radios on shared buses follow the
   firmware's locking rules ([AGENTS.md](../AGENTS.md), the landmines); to

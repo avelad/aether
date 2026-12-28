@@ -215,6 +215,7 @@ oldest first, at most four and then `+N`.
 | An app's glyph, teal | that app holds a chip and receives |
 | An app's glyph, red | that app is transmitting (the Walkie on air) |
 | Air traffic, teal | Remote ID or the LR2021's choice (ADS-B, FLARM and ADS-L, FANET) is listening |
+| Connected machines, amber | an app from the card accepts connections |
 | Air traffic, dim amber | only the LR2021's choice is on, waiting for an app to give the radio back |
 
 The CC1101, the nRF24 and the NFC reader appear the same way, as Sub-GHz,

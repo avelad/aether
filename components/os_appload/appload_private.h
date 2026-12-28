@@ -69,12 +69,16 @@ bool appload_exec_address_ok(const void *p, size_t size);
 /* --- resource tracking (appload_track.c) ---------------------------------- */
 
 typedef struct {
-    unsigned tasks, timers, asyncs, objects, files, queues, wake_locks, radios, blocks;
+    unsigned tasks, timers, asyncs, objects, files, queues, wake_locks, radios, sockets, tls, blocks;
     size_t block_bytes;
 } appload_leftovers_t;
 
 bool appload_track_begin(void);
 void appload_track_end(appload_leftovers_t *out);
+
+/* The app's heap, for a result the firmware hands it (appload_track.c). */
+void *appapi_calloc(size_t count, size_t size);
+void appapi_free(void *p);
 
 /* --- the running app (os_appload.c) -------------------------------------- */
 

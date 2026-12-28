@@ -83,7 +83,8 @@ typedef struct {
 } cap_t;
 
 /* "gps" and "internet" are doors as well as hardware: os_appload also sets
- * the app's needs_gps / needs_internet from them (os_core.h). */
+ * the app's needs_gps / needs_internet from them (os_core.h). "internet",
+ * "lan" and "server" are what appload_net.c lets the app do. */
 static const cap_t CAPS[] = {
     {"audio", always},
     {"fft", board_lora_fft_available},
@@ -93,12 +94,14 @@ static const cap_t CAPS[] = {
     {"internet", always},
     {"iq", radio_iq},
     {"keyboard", board_keyboard_present},
+    {"lan", always},
     {"lora", lora_any},
     {"lr2021", lora_lr2021},
     {"mic", mic},
     {"nrf24", board_nrf_available},
     {"pulses", radio_pulses},
     {"radio", radio_any},
+    {"server", always},
     {"subghz", always}, /* the CC1101, the LR2021 or V1's SX1262 */
     {"walkie", board_walkie_available},
     {"wmbus", radio_wmbus},
