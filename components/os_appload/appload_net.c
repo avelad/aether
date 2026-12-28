@@ -1167,13 +1167,14 @@ int appapi_select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex, struct timeval *
 /* --- names --------------------------------------------------------------------- */
 
 /* One question. Two hold it, the caller and the task; the last frees it. */
-typedef struct {
+typedef struct appload_dns {
     atomic_int holders;
     SemaphoreHandle_t done;
     bool has_hints, has_port;
     struct addrinfo hints;
     struct addrinfo *found;
     int err;
+    bool asked, answered; /* the caller's, for appload_net_answer() */
     char name[NAME_MAX_];
     char port[16];
 } dns_t;
@@ -1243,15 +1244,35 @@ static struct addrinfo *copy_answer(const struct addrinfo *from)
     return &e[0].ai;
 }
 
-/* Waits for a place among DNS_TASKS, then for the answer; 0 or an EAI_. */
-static int dns_wait(dns_t *d, uint32_t deadline)
+static dns_t *dns_new(const char *name, const char *port, const struct addrinfo *hints)
 {
-    while (atomic_fetch_add(&s_dns_tasks, 1) >= DNS_TASKS) {
+    dns_t *d = calloc(1, sizeof *d);
+    if (!d) {
+        return NULL;
+    }
+    d->done = xSemaphoreCreateBinary();
+    if (!d->done) {
+        free(d);
+        return NULL;
+    }
+    atomic_init(&d->holders, 1);
+    snprintf(d->name, sizeof d->name, "%s", name ? name : "");
+    snprintf(d->port, sizeof d->port, "%s", port ? port : "");
+    d->has_port = port != NULL;
+    if (hints) {
+        d->has_hints = true;
+        d->hints = *hints;
+    }
+    return d;
+}
+
+/* Hands the question to a task: 0, EAI_AGAIN while DNS_TASKS are at work, or
+ * EAI_MEMORY. */
+static int dns_start(dns_t *d)
+{
+    if (atomic_fetch_add(&s_dns_tasks, 1) >= DNS_TASKS) {
         atomic_fetch_sub(&s_dns_tasks, 1);
-        if (appload_net_closing() || (deadline && (int32_t)(deadline - appload_net_now()) <= 0)) {
-            return EAI_FAIL;
-        }
-        vTaskDelay(pdMS_TO_TICKS(20) ? pdMS_TO_TICKS(20) : 1);
+        return EAI_AGAIN;
     }
     atomic_fetch_add(&d->holders, 1);
     if (xTaskCreate(dns_task, "app_dns", DNS_STACK, d, DNS_PRIO, NULL) != pdPASS) {
@@ -1259,8 +1280,30 @@ static int dns_wait(dns_t *d, uint32_t deadline)
         atomic_fetch_sub(&d->holders, 1);
         return EAI_MEMORY;
     }
+    return 0;
+}
+
+static bool dns_give_up(uint32_t deadline)
+{
+    return appload_net_closing() || (deadline && (int32_t)(deadline - appload_net_now()) <= 0);
+}
+
+/* Waits for a place among DNS_TASKS, then for the answer; 0 or an EAI_. */
+static int dns_wait(dns_t *d, uint32_t deadline)
+{
+    int err = dns_start(d);
+    while (err == EAI_AGAIN) {
+        if (dns_give_up(deadline)) {
+            return EAI_FAIL;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20) ? pdMS_TO_TICKS(20) : 1);
+        err = dns_start(d);
+    }
+    if (err) {
+        return err;
+    }
     while (xSemaphoreTake(d->done, pdMS_TO_TICKS(SLICE_MS)) != pdTRUE) {
-        if (appload_net_closing() || (deadline && (int32_t)(deadline - appload_net_now()) <= 0)) {
+        if (dns_give_up(deadline)) {
             return EAI_FAIL;
         }
     }
@@ -1278,22 +1321,9 @@ static int resolve(const char *name, const char *port, const struct addrinfo *hi
     if ((name && strlen(name) >= NAME_MAX_) || (port && strlen(port) >= sizeof((dns_t *)0)->port)) {
         return EAI_NONAME;
     }
-    dns_t *d = calloc(1, sizeof *d);
+    dns_t *d = dns_new(name, port, hints);
     if (!d) {
         return EAI_MEMORY;
-    }
-    d->done = xSemaphoreCreateBinary();
-    if (!d->done) {
-        free(d);
-        return EAI_MEMORY;
-    }
-    atomic_init(&d->holders, 1);
-    snprintf(d->name, sizeof d->name, "%s", name ? name : "");
-    snprintf(d->port, sizeof d->port, "%s", port ? port : "");
-    d->has_port = port != NULL;
-    if (hints) {
-        d->has_hints = true;
-        d->hints = *hints;
     }
     int err;
     if (!name || is_address(name)) {
@@ -1365,4 +1395,92 @@ int appload_net_connect_to(const char *host, uint16_t port, int timeout_ms)
     appapi_free(list);
     errno = why;
     return fd;
+}
+
+/* --- without waiting, for the task of os_request and os_ws ----------------------- */
+
+appload_dns_t *appload_net_ask(const char *host, uint16_t port)
+{
+    const struct addrinfo hints = {.ai_socktype = SOCK_STREAM};
+    char service[8];
+    snprintf(service, sizeof service, "%u", port);
+    if (strlen(host) >= NAME_MAX_) {
+        return NULL;
+    }
+    dns_t *d = dns_new(host, service, &hints);
+    if (d && is_address(host)) {
+        d->err = dns_ask(d);
+        d->asked = d->answered = true;
+    }
+    return d;
+}
+
+bool appload_net_answer(appload_dns_t *d, const struct addrinfo **out)
+{
+    *out = NULL;
+    if (!d->asked) {
+        const int err = dns_start(d);
+        if (err == EAI_AGAIN) {
+            return false;
+        }
+        d->asked = true;
+        if (err) {
+            d->answered = true;
+            d->err = err;
+        }
+    }
+    if (!d->answered && xSemaphoreTake(d->done, 0) != pdTRUE) {
+        return false;
+    }
+    d->answered = true;
+    *out = d->err ? NULL : d->found;
+    return true;
+}
+
+void appload_net_forget(appload_dns_t *d)
+{
+    if (d) {
+        dns_release(d);
+    }
+}
+
+int appload_net_dial(const struct addrinfo *to)
+{
+    if (!appload_net_may_reach(to->ai_addr, to->ai_addrlen)) {
+        return -1;
+    }
+    const int fd = adopt(NET(socket)(to->ai_family, to->ai_socktype, to->ai_protocol));
+    const sock_t *s = fd >= 0 ? hold(fd) : NULL;
+    if (!s) {
+        return -1;
+    }
+    if (connect_until(s, to->ai_addr, to->ai_addrlen, false, 0) == 0 || errno == EINPROGRESS) {
+        return fd;
+    }
+    appload_net_hang_up(fd);
+    return -1;
+}
+
+int appload_net_dialled(int fd)
+{
+    struct pollfd p = {.fd = fd, .events = POLLOUT};
+    if (NET(poll)(&p, 1, 0) == 0) {
+        errno = EINPROGRESS;
+        return -1;
+    }
+    int err = 0;
+    socklen_t n = sizeof err;
+    if (NET(getsockopt)(fd, SOL_SOCKET, SO_ERROR, &err, &n) != 0) {
+        return -1;
+    }
+    errno = err;
+    return err ? -1 : 0;
+}
+
+void appload_net_hang_up(int fd)
+{
+    const int e = errno;
+    close_socket(fd);
+    appload_net_drop(fd);
+    errno = e;
 }

@@ -70,8 +70,9 @@ under its own id, notifications, the wake lock, the board queries behind
 the capabilities, text entry (`os_input.h`), and receiving with the sub-GHz
 radios and the co-processor's raw bursts (`os_rf.h`), the board's position
 (`os_location.h`), points on Maps (`os_map.h`), the clock (`os_time.h`), a
-small text from the internet (`os_http.h`), sockets, TLS and ping (`os_net.h`,
-`os_tls.h`) and broadcast FM (`os_fm.h`).
+small text from the internet (`os_http.h`), any HTTP request (`os_request.h`),
+WebSockets (`os_ws.h`), sockets, TLS and ping (`os_net.h`, `os_tls.h`) and
+broadcast FM (`os_fm.h`).
 The build fails on any
 other name, and says which.
 
@@ -217,6 +218,77 @@ come from:
 - never put the person's position, name or call sign in a URL unless they
   asked for exactly that, and say so on the app's page.
 
+**Any other HTTP request** is `os_request.h`: every method, headers of the
+app's, a body from memory or from a file, `http://` as well as `https://`, and
+several at once. It needs no task either:
+
+```c
+#include "os_request.h"
+
+static const char *const HEADERS[] = {"Content-Type: application/json", NULL};
+os_request_cfg_t c = {.size = sizeof c, .url = "https://example.org/api/light",
+    .method = "PUT", .headers = HEADERS, .body = json, .body_len = strlen(json),
+    .max = 16 * 1024};                                /* the answer, in memory */
+os_request_t *r = os_request_open(&c);
+...
+os_request_info_t i = {.size = sizeof i};             /* in an lv_timer */
+if (os_request_info(r, &i) >= OS_REQUEST_DONE) {
+    if (i.state == OS_REQUEST_DONE && i.status == 200) {
+        show(os_request_body(r, NULL));
+    }
+    os_request_close(r);                              /* always */
+}
+```
+
+- **Any status is an answer.** `OS_REQUEST_DONE` means that the whole of it came;
+  a 404 or a 401 is in `status`, with its page. The `OS_REQUEST_E_` states are
+  for when there was no whole answer.
+- **The body goes where you say**: to memory up to `max` bytes (4 MB at most),
+  to `save_path`, which appears whole or not at all and only with a 2xx, or to
+  the app piece by piece with `os_request_read()`, for what never ends or does
+  not fit.
+- **Ask again on the same server and it is quicker**: the connection is kept
+  15 s, which saves the handshake.
+- **Redirects** are followed, five at most and never from `https://` to
+  `http://`. To another server go only the headers that say nothing of the
+  person (`Accept`, `Content-Type`, `Range` and the like): not `Authorization`,
+  `Cookie`, nor a key in a header of your own.
+- **A machine at home** with a certificate of its own takes `tls`, with the same
+  `pin` or `ca_pem` as `os_tls.h`. `user` and `password` are HTTP Basic.
+- **A value inside a URL** goes through `os_request_escape()`.
+- Up to 16 open, requests and WebSockets together, 6 of them connected at a
+  time; the rest wait their turn.
+
+The rules for a server that is not yours, above, are for these too.
+
+**A connection that stays open**, for a chat or a sensor that sends when it has
+something, is a WebSocket, `os_ws.h`:
+
+```c
+#include "os_ws.h"
+
+os_ws_cfg_t c = {.size = sizeof c, .url = "wss://example.org/live"};
+os_ws_t *w = os_ws_open(&c);
+os_ws_send_text(w, "{\"subscribe\": \"door\"}");      /* goes once connected */
+...
+os_ws_msg_t m = {.size = sizeof m};                   /* in an lv_timer */
+while (os_ws_next(w, &m)) {
+    show(m.data, m.len);
+}
+if (os_ws_info(w, NULL) >= OS_WS_CLOSED) {            /* over */
+    os_ws_close(w);
+    try_again_later();
+}
+```
+
+The firmware answers the server's pings and sends its own after 30 s of
+silence, so a connection that died is noticed. It does not connect again by
+itself: wait longer after each failure, from a second to a few minutes, because
+every board with the app comes back at once when a server restarts. Compression
+is not offered.
+
+`test/apps/web` uses both.
+
 **The network, for everything else**, is the C library's sockets: TCP and UDP,
 client and server, multicast, IPv4 and IPv6. Code written for them elsewhere
 builds as it is, with two things to know: the header is `<sys/poll.h>`, not
@@ -353,7 +425,7 @@ builds and packs every app under `apps/` as CI does.
 - **Not isolated.** An app runs with the firmware's privileges. What it forgets
   to release is released after `on_destroy`: heap blocks, tasks, queues,
   LVGL timers and async calls, objects on the top and system layers, files,
-  sockets, NVS handles and wake locks, up to the counts in EXTERNAL-APPS §7. A crash
+  sockets, requests, NVS handles and wake locks, up to the counts in EXTERNAL-APPS §7. A crash
   while it opens pauses it (EXTERNAL-APPS §8).
 - **Task stacks are internal RAM.** Keep them as small as measurement allows:
   the internal heap is what the radios and the display share. With a card app

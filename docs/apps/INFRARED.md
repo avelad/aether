@@ -12,7 +12,10 @@ compile its service, HAL, codecs or universal resources.
 TX GPIO 28, RX GPIO 29, active-high TX and active-low
 demodulated RX. The default carrier is 38 kHz at 33% duty. Decoded protocols
 use Flipper's own carrier and duty-cycle metadata; imported RAW files retain
-theirs. The physical emitter and receiver models remain unidentified.
+theirs. LILYGO's
+[README](https://github.com/Xinyuan-LilyGO/T-Display-P4-Air/blob/667bc49047c831d7566aa1793f37c0c7e7364b53/README.md)
+lists a VSMY14940 emitter and a TSOP75338 receiver, and says the production
+parts may change; neither has been checked on a board.
 
 One `svc_infrared` worker owns the channels, decoder/encoder instances and all
 SD I/O. The UI submits bounded requests and reads snapshots with a non-blocking
