@@ -24,7 +24,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Not in a fork: it has neither the signing key nor the apps' releases.
+  # build and publish need this job, so they are skipped with it.
   release-please:
+    if: github.repository == 'avelad/aether'
     runs-on: ubuntu-latest
     outputs:
       paths: ${{ steps.rp.outputs.paths_released }}

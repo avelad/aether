@@ -45,7 +45,9 @@ co-processor up to date without a USB-TTL adapter.
 V1 boards ship with LILYGO's ESP-AT SDIO slave on the C6
 ([coproc/README.md](../../coproc/README.md)). It enumerates on the bus like
 ours and never answers `rid_link`, and the P4 has no BOOT line to replace it:
-only the one-time USB-TTL flash can. Until then Wi-Fi, Bluetooth and Remote ID
+only the one-time USB-TTL flash can
+([how, and what does not replace it](../../coproc/README.md#the-first-flash-once-per-board-by-hand)).
+Until then Wi-Fi, Bluetooth and Remote ID
 cannot work, and the device says why rather than "not answering".
 
 When the link comes up and the version request goes unanswered,

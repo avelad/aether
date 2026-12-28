@@ -79,6 +79,23 @@ the firmware carries an OTA receiver in every mode: it is the only route in. The
 partition table is the one thing an over-the-link update cannot rewrite, so it
 is set here, once.
 
+**Does this board need it?** Install Aether on the P4 and open **Updates**: if
+the co-processor card says *factory firmware*, yes. Aether also posts an alert
+at every boot, and dims Wi-Fi, Bluetooth and Remote ID. Everything that does not
+use the C6 works meanwhile, the Internet over the V1's Ethernet port included.
+
+**What does not replace it:**
+
+| Tried instead | Why it does not work |
+|---|---|
+| Installing or updating Aether over USB, from the card or from the page | It writes the P4. The C6 image it carries is pushed by asking the C6's own firmware to take it, and the factory one does not speak that protocol. |
+| Driving the C6 with ESP-Hosted from the P4 | The factory firmware is ESP-AT, another protocol, so the handshake fails ([below](#the-factory-firmware-is-esp-at-not-esp-hosted)). |
+| Updating the C6 through ESP-Hosted's OTA | It needs ESP-Hosted already running on the C6. |
+
+What you need: a USB-TTL adapter with 3.3 V logic, three wires, this repository
+cloned with its submodules, and ESP-IDF 5.5.5 for the preparation firmware of
+step 1. The C6 image itself need not be built (step 6).
+
 ### 1. Prepare the main device
 
 This is a **P4** application and it replaces Aether on the P4 while it runs.
@@ -154,6 +171,10 @@ image.
               0x8000   build/partition_table/partition-table.bin \
               0xf000   build/ota_data_initial.bin \
               0x20000  build/aether_coproc.bin
+
+Without building: `aether-flash-X.Y.Z.zip` of the
+[newest Aether release](https://github.com/avelad/aether/releases) holds the
+same four files in `dist/coproc_c6/`, for the same offsets.
 
 `build/aether_coproc_merged.bin` is not this: it is regenerated only by
 `idf.py merge-bin`, so a stale one can sit in the build directory carrying an

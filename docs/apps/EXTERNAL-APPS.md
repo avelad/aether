@@ -113,7 +113,8 @@ checks the Python signer against the same vectors and against OpenSSL.
 The signature is checked each time the app is opened, before its code is
 loaded, so a card edited after boot is caught. The key in the trailer must be
 one of `components/os_appload/trusted_keys.txt`, built into the firmware
-(`tools/apps/gen-keys.py`). Each failure has its own screen:
+(`tools/apps/gen-keys.py`); a fork adds its own there
+([APPS-SDK §8](../APPS-SDK.md#8-in-a-fork)). Each failure has its own screen:
 
 | Package | Screen says |
 |---|---|

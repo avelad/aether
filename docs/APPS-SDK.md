@@ -10,7 +10,8 @@ devices through a pull request: CI builds it, a maintainer reviews it, and its
 release is signed with the project's key, the one every Aether firmware
 trusts (§7). A device opens no package signed by any other key, so there is no
 side door to install from; while an app is being written, it runs unsigned
-from a directory on the card (§4).
+from a directory on the card (§4). A fork that publishes its own apps builds a
+firmware that trusts its own key (§8).
 
 ## 1. What you need
 
@@ -325,3 +326,50 @@ with the project's key, attaches it to the release, and publishes the site
 again, so the Store on GitHub Pages offers it ([RELEASES §4](RELEASES.md)).
 Later changes are pull requests too, and every one that touches `apps/<id>/`
 with a `feat` or `fix` makes its next release.
+
+## 8. In a fork
+
+**To write or try an app, a fork needs no key and no firmware of its own.** The
+unsigned directory of §4 runs on any Aether, as long as the app's `api` is one
+that firmware has. An app that needs a function the API lacks does need a
+firmware with it: propose it here, so that the app opens on everyone's.
+
+A key of your own is for handing out `.aeapp` packages that do not go through
+this repository. Only a firmware that trusts the key opens them, so whoever
+installs your packages has to run your build of Aether.
+
+1. **Make the key**, once, outside the repository, and keep a copy offline. It
+   prints the public half:
+
+   ```bash
+   python3 tools/apps/aeapp.py keygen ~/my-apps.key
+   ```
+
+2. **Trust it**: add the public half on a line of its own in
+   `components/os_appload/trusted_keys.txt`. Leave the project's key there, or
+   the Store's apps stop opening.
+3. **Build and flash** that firmware (`npm run build:v1`, or your board's).
+4. **Sign and check** the directory of §4, which holds `manifest.json`,
+   `app.elf` and `icon.png`. The package is named after the app's id:
+
+   ```bash
+   python3 tools/apps/aeapp.py pack out/ <id>.aeapp --key ~/my-apps.key
+   ```
+
+   ```bash
+   python3 tools/apps/aeapp.py verify <id>.aeapp --trust <public key>
+   ```
+
+Never commit the secret. For a workflow of your own, store it as the secret
+`AETHER_APP_KEY`: `pack` reads it from that variable when there is no `--key`.
+
+**Updates bring back the project's keys.** A fork's firmware looks for updates
+in this repository's releases (`OS_UPDATE_RELEASES` in `os_update.h`), and an
+official image does not carry your key, so after installing one your packages
+say they are not signed by a trusted publisher. Point it at your own releases,
+or install only your builds. The Store's catalogue is a separate setting,
+`CONFIG_APP_STORE_CATALOG` ([STORE.md](apps/STORE.md)).
+
+The release and Pages workflows do nothing on a push to a fork
+([RELEASES §2.3](RELEASES.md#23-in-a-fork)). An app offered to this repository
+needs none of this: §7 is the whole path, and the project signs it.
