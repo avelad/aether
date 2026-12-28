@@ -100,7 +100,7 @@ static int run_clocks_test(void)
     settle(100);
     os_app_open("alarms");
     settle(50);
-    step("open the first alarm from the empty state", input_test_click(LV_SYMBOL_PLUS));
+    step("open the first alarm from the empty state", input_test_click(AETHER_SYM_ADD));
     settle(100);
     bool new_open = find_by_text(input_test_foreground(), "Save") != NULL;
     step("first alarm exposes Save", new_open);
@@ -298,7 +298,7 @@ static int run_clocks_test(void)
     settle(100);
     step("confirmed delete returns to empty list", svc_alarms_count() == 0 && os_view_depth() == 1);
     clocks_geometry(input_test_foreground(), "alarm-empty");
-    step("empty-state New opens the editor by pointer", input_test_click(LV_SYMBOL_PLUS));
+    step("empty-state New opens the editor by pointer", input_test_click(AETHER_SYM_ADD));
     settle(100);
     step("new alarm exposes Save", find_by_text(input_test_foreground(), "Save") != NULL);
     os_view_pop();

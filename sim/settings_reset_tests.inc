@@ -52,8 +52,8 @@ static void run_settings_reset_test(void)
             step("reset opens by pointer on the settings label",
                 row && reset_test_press(row, titles[lang]) && os_view_depth() == 2);
             lv_obj_t *label = find_by_text(lv_screen_active(), actions[lang]);
-            step("reset uses a 112 px action and 26 px type",
-                label && lv_obj_get_height(lv_obj_get_parent(label)) == 112 &&
+            step("reset uses a 96 px action and 26 px type",
+                label && lv_obj_get_height(lv_obj_get_parent(label)) == OS_ROW_MIN &&
                     lv_obj_get_style_text_font(label, LV_PART_MAIN) == &aether_font_26);
             reset_test_shot("detail", lang, wide);
             step("reset opens confirmation by pointer",
@@ -65,8 +65,8 @@ static void run_settings_reset_test(void)
                 lv_area_t a, b;
                 lv_obj_get_coords(lv_obj_get_parent(no), &a);
                 lv_obj_get_coords(lv_obj_get_parent(yes), &b);
-                layout = lv_area_get_height(&a) >= 96 && lv_area_get_height(&b) >= 96 &&
-                         (wide ? a.y1 == b.y1 && a.x2 + 16 <= b.x1 : a.y2 + 16 <= b.y1);
+                layout = lv_area_get_height(&a) >= 96 && lv_area_get_height(&b) >= 96 && a.y1 == b.y1 &&
+                         a.x2 + 16 <= b.x1;
             }
             step("confirmation uses separate 96 px actions with 16 px gap", layout);
             int glyphs = s_audit_bad + s_theme_bad;

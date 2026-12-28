@@ -594,7 +594,7 @@ static void compass_fields(void)
 {
     lv_obj_t *ring = lv_obj_create(s_fields);
     lv_obj_remove_style_all(ring);
-    lv_obj_set_size(ring, 280, 280);
+    lv_obj_set_size(ring, 256, 256);
     lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(ring, 14, 0);
     lv_obj_set_style_border_color(ring, lv_color_hex(OS_C_OFF), 0);

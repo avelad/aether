@@ -498,6 +498,7 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent, bool compact)
     os_label_scroll(b->artist);
 
     b->stop = os_button_icon_small(b->head, OS_FACE_LVGL, LV_SYMBOL_STOP, NP_ACTION, stop_cb, NULL);
+    lv_obj_set_style_margin_right(b->stop, (OS_ROW_MIN - OS_CHIP_H) / 2, 0);
 
     b->progress = os_box(b->card);
     lv_obj_set_width(b->progress, LV_PCT(100));
