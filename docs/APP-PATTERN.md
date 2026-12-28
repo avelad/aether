@@ -533,7 +533,7 @@ arithmetic, with a compact variant where the axis is tight:
 bool wide = lv_display_get_horizontal_resolution(NULL) >
             lv_display_get_vertical_resolution(NULL);
 lv_obj_set_style_pad_row(root, wide ? 8 : 16, LV_PART_MAIN);
-lv_obj_set_size(button, wide ? LV_PCT(52) : LV_PCT(76), wide ? 52 : 78);
+lv_obj_set_width(button, wide ? LV_PCT(52) : LV_PCT(76));
 ```
 
 **A layout that must genuinely differ has to be rebuilt.** Reflowing is not

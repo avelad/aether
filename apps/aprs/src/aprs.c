@@ -20,6 +20,7 @@
 #include "lvgl.h"
 #include "os_appdata.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_confirm.h"
 #include "os_empty.h"
@@ -607,18 +608,6 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bo
     return os_chip(parent, label, active, C_ACCENT, act_cb, ACT(a, v));
 }
 
-static lv_obj_t *wide_button(lv_obj_t *parent, const char *label, uint32_t bg, uint32_t fg, action_t a)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_size(b, lv_pct(100), OS_ROW_MIN);
-    lv_obj_add_event_cb(b, act_cb, LV_EVENT_CLICKED, ACT(a, 0));
-    lv_obj_center(os_label(b, label, &aether_font_26, fg));
-    return b;
-}
-
 /* A symbol on a square of its colour. Returns the symbol's label. */
 static lv_obj_t *tile(lv_obj_t *parent, const char *sym, int side, uint32_t bg)
 {
@@ -846,10 +835,7 @@ static void row_texts(int i, char *title, char *sub, char *right, size_t cap)
 
 static void row_create(row_t *r, int slot)
 {
-    lv_obj_t *row = lv_button_create(s_list);
-    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
+    lv_obj_t *row = os_button_bare(s_list, OS_C_CARD, 16, act_cb, ACT(A_ENTRY, slot));
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
@@ -860,7 +846,6 @@ static void row_create(row_t *r, int slot)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(row, act_cb, LV_EVENT_PRESSED, ACT(A_ENTRY, slot));
-    lv_obj_add_event_cb(row, act_cb, LV_EVENT_CLICKED, ACT(A_ENTRY, slot));
 
     r->icon = tile(row, "", 56, C_ACCENT);
     lv_obj_t *mid = os_column(row, 4);
@@ -1081,7 +1066,7 @@ static lv_obj_t *sheet_open(int heading)
 /* A sheet can fill the screen, with no edge left to tap outside it. */
 static void close_button(lv_obj_t *c)
 {
-    wide_button(c, os_word(OS_W_CLOSE), OS_C_BTN, OS_C_TEXT, A_CLOSE);
+    os_button(c, os_word(OS_W_CLOSE), act_cb, ACT(A_CLOSE, 0));
 }
 
 static void channel_paint(void)
@@ -1135,7 +1120,7 @@ static void settings_open(void)
         os_label_wrap(c, T(T_NO_CARD), &aether_font_20, OS_C_WARN);
     }
     if (total()) {
-        wide_button(c, T(T_FORGET), OS_C_BAD_DIM, OS_C_BAD, A_FORGET);
+        os_button_danger(c, T(T_FORGET), act_cb, ACT(A_FORGET, 0));
     }
     close_button(c);
 }
@@ -1374,7 +1359,7 @@ static void place_card(lv_obj_t *list, const aprs_saved_t *s)
         os_label_wrap(col, T(s_here.state == OS_LOCATION_OFF ? T_LOCATION_OFF : T_LOCATION_WAIT),
             &aether_font_20, OS_C_DIM);
     }
-    wide_button(list, T(T_SEE_ON_MAP), C_ACCENT, OS_C_DARK, A_MAP_ONE);
+    os_button_main(list, T(T_SEE_ON_MAP), C_ACCENT, act_cb, ACT(A_MAP_ONE, 0));
 }
 
 static void weather_card(lv_obj_t *list, const aprs_saved_t *s)

@@ -22,6 +22,7 @@
 #include "lvgl.h"
 #include "os_appdata.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_i18n.h"
@@ -653,10 +654,7 @@ static void set_text(lv_obj_t *l, const char *s)
 
 static void row_create(row_t *r, int slot)
 {
-    lv_obj_t *row = lv_button_create(s_list);
-    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
+    lv_obj_t *row = os_button_bare(s_list, OS_C_CARD, 16, act_cb, ACT(A_DEVICE, slot));
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
@@ -667,7 +665,6 @@ static void row_create(row_t *r, int slot)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(row, act_cb, LV_EVENT_PRESSED, ACT(A_DEVICE, slot));
-    lv_obj_add_event_cb(row, act_cb, LV_EVENT_CLICKED, ACT(A_DEVICE, slot));
 
     r->bar = os_box_fill(row, 0, 4);
     lv_obj_set_size(r->bar, 8, 64);
@@ -785,18 +782,6 @@ static void hear_paint(void)
     }
 }
 
-/* A sheet can fill the screen, with no edge left to tap outside it. */
-static void close_button(lv_obj_t *c)
-{
-    lv_obj_t *b = lv_button_create(c);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_size(b, lv_pct(100), OS_ROW_MIN);
-    lv_obj_add_event_cb(b, act_cb, LV_EVENT_CLICKED, ACT(A_CLOSE, 0));
-    lv_obj_center(os_label(b, os_word(OS_W_CLOSE), &aether_font_26, OS_C_TEXT));
-}
-
 static void hear_open(void)
 {
     static const int NAME_T[LW_HEAR_COUNT] = {T_W_DOWN, T_W_UP, T_W_BOTH};
@@ -834,7 +819,7 @@ static void hear_open(void)
     }
     hear_paint();
     os_label_wrap(c, T(T_PAUSES_MESH), &aether_font_20, OS_C_DIM);
-    close_button(c);
+    os_button(c, os_word(OS_W_CLOSE), act_cb, ACT(A_CLOSE, 0));
 }
 
 /* The networks heard so far; the one chosen stays among them. */

@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_calendar.c"
     INCLUDE_DIRS "include"
-    PRIV_REQUIRES os_box os_words
+    PRIV_REQUIRES os_chips os_switch os_button os_box os_words
     REQUIRES os_confirm os_label os_palette os_metrics assets cal_dates lvgl__lvgl os_core os_ui os_haptic os_i18n os_time svc_calendar ical os_input board
 )
 

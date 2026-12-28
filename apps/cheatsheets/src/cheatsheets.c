@@ -22,6 +22,7 @@
 #include "lvgl.h"
 #include "os_appdata.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_fmt.h"
 #include "os_i18n.h"
@@ -234,16 +235,6 @@ static void morse_text(const char *code, char *out, size_t len)
 }
 
 static void act_cb(lv_event_t *e);
-
-static lv_obj_t *button(lv_obj_t *parent, uintptr_t code_a, int code_v, uint32_t bg)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, act_cb, LV_EVENT_CLICKED, ACT(code_a, code_v));
-    return b;
-}
 
 /* A pill: the choice of a segmented control. Disabled ones are dimmed and
  * take no touch. */
@@ -953,7 +944,7 @@ static void res_palette(lv_obj_t *parent, int width)
     const int sw = (width - 8 * (cols - 1)) / cols;
     for (int c = 0; c < CS_COLOURS; c++) {
         const bool ok = cs_res_allowed(s_nb, s_sel, c);
-        lv_obj_t *b = button(grid, A_COL, c, RES_HEX[c]);
+        lv_obj_t *b = os_button_bare(grid, RES_HEX[c], 16, act_cb, ACT(A_COL, c));
         lv_obj_set_size(b, sw, OS_TOUCH_FLOOR);
         lv_obj_set_style_pad_all(b, 4, LV_PART_MAIN);
         lv_obj_t *l = os_label(b, T(COL_T[c]), &aether_font_20, ink(RES_HEX[c]));
@@ -1040,7 +1031,7 @@ static void res_keypad(lv_obj_t *p, int width)
     const int cols = 4;
     const int kw = (width - 8 * (cols - 1)) / cols;
     for (int i = 0; i < 12; i++) {
-        lv_obj_t *b = button(grid, A_KEY, KEYS[i], OS_C_BTN);
+        lv_obj_t *b = os_button_bare(grid, OS_C_BTN, 16, act_cb, ACT(A_KEY, KEYS[i]));
         lv_obj_set_size(b, kw, s_wide ? 72 : OS_TOUCH_FLOOR);
         char k[2] = {KEYS[i], 0};
         if (KEYS[i] == 8) {
@@ -1184,17 +1175,14 @@ static void request_render(void);
 static void build_sheet(lv_obj_t *page)
 {
     lv_obj_t *bar = os_row(page, 12);
-    lv_obj_set_height(bar, OS_TOUCH_FLOOR);
-    lv_obj_t *back = button(bar, A_BACK, 0, OS_C_BTN);
-    lv_obj_set_size(back, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
-    lv_obj_center(os_label(back, AETHER_SYM_BACK, &aether_icons_28, OS_C_TEXT));
+    lv_obj_set_height(bar, OS_ROW_MIN);
+    os_button_icon(bar, OS_FACE_AETHER, AETHER_SYM_BACK, OS_C_BTN, act_cb, ACT(A_BACK, 0));
     lv_obj_t *title = os_label(bar, T(SHEETS[s_sheet].name), &aether_font_26, OS_C_TEXT);
     lv_obj_set_flex_grow(title, 1);
     lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
     const bool fav = (s_fav >> s_sheet) & 1;
-    lv_obj_t *star = button(bar, A_FAV, 0, OS_C_BTN);
-    lv_obj_set_size(star, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
-    lv_obj_center(os_label(star, AETHER_SYM_STAR, &aether_icons_28, fav ? C_ACCENT : OS_C_DIM));
+    lv_obj_t *star = os_button_icon(bar, OS_FACE_AETHER, AETHER_SYM_STAR, OS_C_BTN, act_cb, ACT(A_FAV, 0));
+    lv_obj_set_style_text_color(star, lv_color_hex(fav ? C_ACCENT : OS_C_DIM), LV_PART_MAIN);
 
     if (s_sheet == SC_RES) {
         lv_obj_t *tabs = os_tabs(page, C_ACCENT);
@@ -1253,7 +1241,7 @@ static void build_list(lv_obj_t *page)
             continue;
         }
         shown++;
-        lv_obj_t *row = button(list, A_OPEN, s, OS_C_CARD);
+        lv_obj_t *row = os_button_bare(list, OS_C_CARD, 16, act_cb, ACT(A_OPEN, s));
         lv_obj_set_width(row, lv_pct(100));
         lv_obj_set_height(row, LV_SIZE_CONTENT);
         lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);

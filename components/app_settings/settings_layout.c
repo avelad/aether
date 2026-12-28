@@ -320,45 +320,8 @@ void settings_info_row(lv_obj_t *card, const char *k, const char *v)
 {
     (void)settings_value_row(card, k, v);
 }
-void settings_style_button(lv_obj_t *b)
-{
-    int32_t h = lv_obj_get_style_height(b, 0);
-    /* Compact selectors retain their drawing and the existing extended target. */
-    if (h == OS_CHIP_H) {
-        return;
-    }
-    if (h < OS_TOUCH_FLOOR || h == LV_SIZE_CONTENT) {
-        h = OS_ROW_MIN;
-    }
-    lv_obj_set_height(b, h);
-    lv_obj_set_style_min_width(b, OS_TOUCH_FLOOR, 0);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_style_pad_hor(b, 24, 0);
-    for (uint32_t i = 0; i < lv_obj_get_child_count(b); ++i) {
-        lv_obj_t *l = lv_obj_get_child(b, i);
-        if (!lv_obj_check_type(l, &lv_label_class)) {
-            continue;
-        }
-        const lv_font_t *font = lv_obj_get_style_text_font(l, 0);
-        if (font != &aether_icons_20 && font != &aether_icons_28) {
-            lv_obj_set_style_text_font(l, &aether_font_26, 0);
-        }
-        lv_obj_set_width(l, LV_PCT(100));
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_center(l);
-    }
-}
 static void style_tree(lv_obj_t *o)
 {
-    if (lv_obj_check_type(o, &lv_button_class)) {
-        settings_style_button(o);
-    }
-    if (lv_obj_check_type(o, &lv_switch_class)) {
-        lv_obj_set_size(o, 52, 30);
-        os_touch_reach(o, 52, 30);
-    }
     if (lv_obj_check_type(o, &lv_dropdown_class)) {
         lv_obj_set_height(o, OS_ROW_MIN);
         lv_obj_set_style_text_font(o, &aether_font_20, 0);

@@ -12,6 +12,7 @@
 #include "esp_attr.h"
 #include "lvgl.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -114,29 +115,6 @@ static lv_obj_t *label(lv_obj_t *parent, const char *str, uint32_t color, bool b
         lv_obj_set_width(l, LV_PCT(100));
     }
     return l;
-}
-
-/* A 64 px face inside an 88 px button: the drawing stays light without
- * reducing the only touch route to an action below the physical floor. */
-static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, void *arg)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_height(b, OS_TOUCH_FLOOR);
-    lv_obj_set_style_min_width(b, OS_TOUCH_FLOOR, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, arg);
-    lv_obj_t *face = os_box(b);
-    lv_obj_set_width(face, LV_PCT(100));
-    lv_obj_set_height(face, OS_CHIP_H);
-    lv_obj_set_style_radius(face, 10, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(face, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(face, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_center(face);
-    lv_obj_t *l = label(face, text, OS_C_WHITE, false);
-    lv_obj_center(l);
-    return b;
 }
 
 static void body_build(void);
@@ -319,14 +297,12 @@ static void host_actions(lv_obj_t *parent)
 {
     lv_obj_t *actions = os_box(parent);
     lv_obj_set_width(actions, LV_PCT(100));
-    lv_obj_set_height(actions, OS_TOUCH_FLOOR);
+    lv_obj_set_height(actions, OS_ROW_MIN);
     lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(actions, OS_TOUCH_GAP, LV_PART_MAIN);
     const int keys[] = {N_PING, N_ROUTE, N_PORTS};
     for (int i = 0; i < 3; ++i) {
-        lv_obj_t *b = button(actions, T(keys[i]), tool_selected, (void *)(intptr_t)(V_PING + i));
-        lv_obj_set_width(b, 0);
-        lv_obj_set_flex_grow(b, 1);
+        os_button(actions, T(keys[i]), tool_selected, (void *)(intptr_t)(V_PING + i));
     }
 }
 
@@ -466,7 +442,7 @@ static void lan_view(void)
     lv_obj_set_scroll_dir(s_body, LV_DIR_NONE);
     lv_obj_t *bar = os_box(s_body);
     lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, OS_TOUCH_FLOOR);
+    lv_obj_set_height(bar, OS_ROW_MIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(bar, 12, LV_PART_MAIN);
@@ -480,12 +456,12 @@ static void lan_view(void)
     snprintf(buf, sizeof buf, s_wide ? "%s · %s" : "%s\n%s",
         net.backend == NET_BACKEND_ETH ? "Ethernet" : "Wi-Fi", net.ip);
     detail_label(summary, buf, OS_C_DIM, false);
-    lv_obj_t *scan = s_snap.busy ? button(bar, os_word(OS_W_CANCEL), cancel_clicked, NULL)
-                                 : button(bar, T(N_SCAN), start_clicked, (void *)(intptr_t)NETSCAN_SCAN);
-    lv_obj_set_width(scan, s_wide ? 180 : 164);
-    lv_obj_t *help = button(bar, "i", help_clicked, NULL);
-    lv_obj_set_width(help, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(lv_obj_get_child(help, 0), lv_color_hex(OS_C_BTN), LV_PART_MAIN);
+    if (s_snap.busy) {
+        os_button(bar, os_word(OS_W_CANCEL), cancel_clicked, NULL);
+    } else {
+        os_button_main(bar, T(N_SCAN), OS_C_BLUE, start_clicked, (void *)(intptr_t)NETSCAN_SCAN);
+    }
+    os_button_icon(bar, OS_FACE_AETHER, AETHER_SYM_INFO, OS_C_BTN, help_clicked, NULL);
 
     lv_obj_t *split = os_box(s_body);
     lv_obj_set_width(split, LV_PCT(100));
@@ -540,13 +516,14 @@ static void services_view(void)
     lv_obj_set_scrollable(s_body, false);
     lv_obj_t *bar = os_box(s_body);
     lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, OS_TOUCH_FLOOR);
+    lv_obj_set_height(bar, OS_ROW_MIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(bar, 16, LV_PART_MAIN);
-    lv_obj_t *action = s_snap.busy ? button(bar, os_word(OS_W_CANCEL), cancel_clicked, NULL)
-                                   : button(bar, T(N_REFRESH), start_clicked, (void *)(intptr_t)NETSCAN_MDNS);
-    lv_obj_set_width(action, 0);
-    lv_obj_set_flex_grow(action, 1);
+    if (s_snap.busy) {
+        os_button(bar, os_word(OS_W_CANCEL), cancel_clicked, NULL);
+    } else {
+        os_button_main(bar, T(N_REFRESH), OS_C_BLUE, start_clicked, (void *)(intptr_t)NETSCAN_MDNS);
+    }
     lv_obj_t *results = result_area();
     if (s_snap.services_truncated) {
         detail_label(results, T(N_SERVICE_LIMIT), OS_C_WARN, false);
@@ -606,7 +583,7 @@ static void target_input(lv_obj_t *parent, bool inline_action)
     } else {
         lv_obj_set_width(s_target_field, LV_PCT(100));
     }
-    lv_obj_set_height(s_target_field, OS_TOUCH_FLOOR);
+    lv_obj_set_height(s_target_field, OS_ROW_MIN);
     lv_obj_set_style_text_font(s_target_field, &aether_font_26, LV_PART_MAIN);
     lv_obj_add_event_cb(s_target_field, target_edited, LV_EVENT_ALL, NULL);
     os_input_bind(s_target_field);
@@ -615,7 +592,7 @@ static void target_input(lv_obj_t *parent, bool inline_action)
 static void target_controls(netscan_job_t job, int start_label)
 {
     lv_obj_set_scrollable(s_body, false);
-    lv_obj_t *controls = column(s_body, s_wide ? OS_TOUCH_FLOOR : OS_TOUCH_FLOOR * 2 + 12, false);
+    lv_obj_t *controls = column(s_body, s_wide ? OS_ROW_MIN : OS_ROW_MIN * 2 + 12, false);
     lv_obj_t *parent = controls;
     if (s_wide) {
         lv_obj_set_flex_flow(controls, LV_FLEX_FLOW_ROW);
@@ -625,19 +602,16 @@ static void target_controls(netscan_job_t job, int start_label)
         target_input(controls, false);
         parent = os_box(controls);
         lv_obj_set_width(parent, LV_PCT(100));
-        lv_obj_set_height(parent, OS_TOUCH_FLOOR);
+        lv_obj_set_height(parent, OS_ROW_MIN);
         lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(parent, 16, LV_PART_MAIN);
     }
-    lv_obj_t *action = s_snap.busy ? button(parent, os_word(OS_W_CANCEL), cancel_clicked, NULL)
-                                   : button(parent, T(start_label), start_clicked, (void *)(intptr_t)job);
-    lv_obj_set_width(action, s_wide ? 250 : 0);
-    if (!s_wide) {
-        lv_obj_set_flex_grow(action, 1);
+    if (s_snap.busy) {
+        os_button(parent, os_word(OS_W_CANCEL), cancel_clicked, NULL);
+    } else {
+        os_button_main(parent, T(start_label), OS_C_BLUE, start_clicked, (void *)(intptr_t)job);
     }
-    lv_obj_t *info = button(parent, "i", help_clicked, NULL);
-    lv_obj_set_width(info, OS_TOUCH_FLOOR);
-    lv_obj_set_style_bg_color(lv_obj_get_child(info, 0), lv_color_hex(OS_C_BTN), LV_PART_MAIN);
+    os_button_icon(parent, OS_FACE_AETHER, AETHER_SYM_INFO, OS_C_BTN, help_clicked, NULL);
 }
 
 static void result_target(lv_obj_t *parent)

@@ -1,6 +1,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_metrics.h"
 #include "os_lock.h"
 
@@ -625,18 +626,9 @@ static void build_pin_page(void)
     lv_label_set_long_mode(s_pin_hint, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(s_pin_hint, LV_TEXT_ALIGN_CENTER, 0);
     build_keypad(s_pin_header, s_pin_column);
-    s_pin_back = lv_button_create(s_pin_page);
+    s_pin_back = os_button_icon(s_pin_page, OS_FACE_AETHER, AETHER_SYM_BACK, OS_C_BTN, back_cb, NULL);
     lv_obj_set_ignore_layout(s_pin_back, true);
     lv_obj_set_pos(s_pin_back, OS_CORNER_INSET, OS_CORNER_INSET);
-    lv_obj_set_size(s_pin_back, OS_ROW_MIN, OS_ROW_MIN);
-    lv_obj_set_style_radius(s_pin_back, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(s_pin_back, lv_color_hex(OS_C_BTN), 0);
-    lv_obj_set_style_shadow_width(s_pin_back, 0, 0);
-    lv_obj_add_event_cb(s_pin_back, back_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *label = lv_label_create(s_pin_back);
-    lv_obj_set_style_text_font(label, &aether_icons_28, 0);
-    lv_label_set_text(label, AETHER_SYM_BACK);
-    lv_obj_center(label);
     lv_obj_add_event_cb(s_pin_page, pin_reflow_cb, LV_EVENT_SIZE_CHANGED, NULL);
     pin_reflow_cb(NULL);
 }

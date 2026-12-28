@@ -17,6 +17,8 @@
 #include "esp_attr.h"   /* EXT_RAM_BSS_ATTR: see the note on the buffers below */
 #include "lvgl.h"
 #include "os_box.h"
+#include "os_button.h"
+#include "os_chips.h"
 #include "os_core.h"
 #include "os_empty.h"
 #include "os_haptic.h"
@@ -300,12 +302,7 @@ static lv_obj_t *muted(lv_obj_t *parent, const char *text)
 
 static lv_obj_t *action(lv_obj_t *parent, const char *text, lv_event_cb_t cb, uint32_t colour)
 {
-    lv_obj_t *b = sg_button(parent, text, OS_ROW_MIN, colour, cb, 0);
-    sg_grow(b);
-    lv_obj_t *l = lv_obj_get_child(b, 0);
-    lv_obj_set_width(l, LV_PCT(100));
-    os_label_cut(l);
-    return b;
+    return os_button_main(parent, text, colour, cb, NULL);
 }
 
 /* THE TRACE. A square wave drawn from the timing list, which is the one picture
@@ -1083,7 +1080,7 @@ static void freq_chip_paint(void)
     } else {
         snprintf(t, sizeof(t), "%s · %s", mhz, PRESETS[s_preset]);
     }
-    lv_label_set_text(lv_obj_get_child(s_freq_chip, 0), t);
+    os_chip_set_text(s_freq_chip, t);
 }
 
 static void restart_radio(void)
@@ -1143,24 +1140,14 @@ static void freq_sheet(lv_event_t *e)
     lv_obj_set_scrollable(grid, false);
 
     for (int i = 0; i < FREQ_COUNT; i++) {
-        lv_obj_t *b = lv_button_create(grid);
-        lv_obj_set_size(b, 128, OS_CHIP_H);
-        lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
-        lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(i == s_freq_idx ? OS_C_BLUE : OS_C_BTN), LV_PART_MAIN);
-        lv_obj_add_event_cb(b, freq_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_t *l = lv_label_create(b);
         char mhz[16];
         os_fmt_mhz(mhz, sizeof(mhz), FREQS[i].hz, 2, 3);
-        lv_label_set_text(l, mhz);
-        lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
+        lv_obj_t *b = os_chip(grid, mhz, i == s_freq_idx, SG_ACCENT, freq_pick, (void *)(intptr_t)i);
         /* Outside the datasheet's band: reachable, just deafer. Saying so is
          * the difference between "worth trying" and "this thing is broken". */
         if (FREQS[i].hz < FREQ_IN_BAND_MIN) {
-            lv_obj_set_style_text_color(l, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
+            lv_obj_set_style_text_color(lv_obj_get_child(b, -1), lv_color_hex(OS_C_WARN), LV_PART_MAIN);
         }
-        lv_obj_center(l);
     }
 
     lv_obj_t *psub = lv_label_create(m);
@@ -1177,18 +1164,8 @@ static void freq_sheet(lv_event_t *e)
     lv_obj_set_flex_flow(prow, LV_FLEX_FLOW_ROW);
     lv_obj_set_scrollable(prow, false);
     for (int i = 0; i < PRESET_COUNT; i++) {
-        lv_obj_t *b = lv_button_create(prow);
-        lv_obj_set_height(b, OS_CHIP_H);
+        lv_obj_t *b = os_chip(prow, PRESETS[i], i == s_preset, SG_ACCENT, preset_pick, (void *)(intptr_t)i);
         lv_obj_set_flex_grow(b, 1);
-        lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
-        lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(i == s_preset ? OS_C_BLUE : OS_C_BTN), LV_PART_MAIN);
-        lv_obj_add_event_cb(b, preset_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, PRESETS[i]);
-        lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
-        lv_obj_center(l);
     }
 }
 
@@ -1427,16 +1404,12 @@ static void build_capture(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_style_pad_all(c, 24, 0);
     sg_prose(c, T(T_ASSISTANT), &aether_font_20, SG_LILAC);
     sg_heading(c, T(T_DETECT_REMOTE), T(T_DETECT_HINT));
-    sg_full(c, T(T_START_DETECTION), SG_ACCENT, detect_clicked, 0);
+    os_button_main(c, T(T_START_DETECTION), SG_ACCENT, detect_clicked, NULL);
     sg_heading(right, T(T_MANUAL_CAPTURE), T(T_MANUAL_HINT));
     lv_obj_t *r = wide() ? sg_row(right, OS_ROW_MIN) : right;
-    lv_obj_t *listen = sg_full(r, T(T_LISTEN), OS_C_CARD, mode_clicked, MODE_LISTEN);
-    lv_obj_t *record = sg_full(r, T(T_RECORD_RAW), OS_C_CARD, mode_clicked, MODE_RECORD);
-    if (wide()) {
-        sg_grow(listen);
-        sg_grow(record);
-    }
-    sg_full(right, T(T_SEARCH_FREQUENCY), OS_C_CARD, mode_clicked, MODE_ANALYSE);
+    os_button(r, T(T_LISTEN), mode_clicked, (void *)(uintptr_t)MODE_LISTEN);
+    os_button(r, T(T_RECORD_RAW), mode_clicked, (void *)(uintptr_t)MODE_RECORD);
+    os_button(right, T(T_SEARCH_FREQUENCY), mode_clicked, (void *)(uintptr_t)MODE_ANALYSE);
 }
 
 static void build_body(void)
@@ -1687,10 +1660,10 @@ static lv_obj_t *chrome(lv_obj_t *root, int active, bool main)
         lv_obj_t *gap = sg_box(nav, LV_FLEX_FLOW_COLUMN, false);
         sg_grow(gap);
         if (s_mode == MODE_LISTEN || s_mode == MODE_RECORD) {
-            s_freq_chip = sg_button(nav, "", OS_CHIP_H, OS_C_CARD, freq_sheet, 0);
+            s_freq_chip = os_chip(nav, "", false, SG_ACCENT, freq_sheet, NULL);
             freq_chip_paint();
         } else {
-            sg_button(nav, T(T_ADD_REMOTE), OS_CHIP_H, SG_ACCENT, detect_clicked, 0);
+            os_chip(nav, T(T_ADD_REMOTE), true, SG_ACCENT, detect_clicked, NULL);
         }
     }
     return nav;
@@ -1711,7 +1684,7 @@ static void header_layout(void)
     chrome(s_bar, section(), true);
     if (!wide() && (s_mode == MODE_LISTEN || s_mode == MODE_RECORD)) {
         lv_obj_t *row = sg_row(s_bar, 96);
-        s_freq_chip = sg_button(row, "", OS_CHIP_H, OS_C_CARD, freq_sheet, 0);
+        s_freq_chip = os_chip(row, "", false, SG_ACCENT, freq_sheet, NULL);
         sg_grow(s_freq_chip);
         freq_chip_paint();
     }

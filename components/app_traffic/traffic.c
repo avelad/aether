@@ -33,6 +33,7 @@
 #include "board.h"
 #include "esp_attr.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_core.h"
 #include "os_empty.h"
@@ -48,6 +49,7 @@
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_signal.h"
+#include "os_switch.h"
 #include "os_tabs.h"
 #include "os_ui.h"
 #include "os_words.h"
@@ -278,11 +280,9 @@ static void sheet_open(lv_event_t *e)
 
     /* Remote ID first: it is the co-processor's and runs beside any of the rest. */
     lv_obj_t *r = sheet_row(card);
-    lv_obj_set_clickable(r, false);
     lv_obj_t *l = os_label(r, "", &aether_font_26, OS_C_TEXT);
     lv_label_set_text(l, "Remote ID");
-    s_sheet_rid = lv_switch_create(r);
-    lv_obj_add_event_cb(s_sheet_rid, sheet_rid_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    s_sheet_rid = os_switch_in(r, false, C_ACCENT, sheet_rid_cb, NULL);
     s_sheet_wifi = sheet_caption(card, T(T_WIFI_OFF));
     lv_obj_set_style_text_color(s_sheet_wifi, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
 
@@ -903,12 +903,7 @@ static void mon_build(void)
         s_mon_recent = os_label_wrap(c, "", &aether_font_20, OS_C_TEXT);
     }
     if (lr != SVC_AIR_LR_OFF) {
-        lv_obj_t *b = lv_button_create(s_monitor);
-        lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_add_event_cb(b, reset_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, T(T_RESET));
-        lv_obj_center(l);
+        os_button(s_monitor, T(T_RESET), reset_cb, NULL);
     }
 }
 
@@ -1104,12 +1099,8 @@ static void build_radar(lv_obj_t *parent)
     lv_label_set_long_mode(nt, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(nt, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_label_set_text(nt, T(T_NO_REF));
-    s_gnss_on = lv_button_create(s_radar_note);
-    lv_obj_set_size(s_gnss_on, LV_PCT(80), OS_ROW_MIN);
-    lv_obj_add_event_cb(s_gnss_on, gnss_on_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(s_gnss_on);
-    lv_label_set_text(l, T(T_GNSS_ON));
-    lv_obj_center(l);
+    s_gnss_on = os_button_main(s_radar_note, T(T_GNSS_ON), C_ACCENT, gnss_on_cb, NULL);
+    lv_obj_set_width(s_gnss_on, LV_PCT(80));
 
     lv_obj_t *range = os_box(s_radar_box);
     lv_obj_set_size(range, LV_PCT(100), OS_ROW_MIN);

@@ -36,6 +36,7 @@
 #include "nvs.h"
 #include "os_air_marker.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_label.h"
@@ -46,6 +47,7 @@
 #include "os_time.h"
 #include "os_ui.h"
 #include "os_fmt.h"
+#include "os_switch.h"
 #include "os_words.h"
 #include "svc_gnss.h"
 #include "aether_font.h"
@@ -1318,7 +1320,7 @@ static void card_update_node(void)
                          ? OS_C_WARN
                          : OS_C_DIM),
         0);
-    lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_NODE));
+    os_button_set_text(s_card_go, T(M_VIEW_NODE));
 
     /* Only a reading somebody actually took. A node read back from the card
      * file with no RSSI would otherwise claim a confident 0 dBm. */
@@ -1464,7 +1466,7 @@ static void card_update_wp(void)
     (void)fb;
     lv_label_set_text(s_card_rssi, buf);
     lv_obj_set_hidden(s_card_rssi, false);
-    lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_DETAIL));
+    os_button_set_text(s_card_go, T(M_DETAIL));
 }
 
 /* The card, about an ADS-B aircraft: the same card, a fourth kind of subject. */
@@ -1528,7 +1530,7 @@ static void card_update_adsb(const adsb_aircraft_t *a)
     }
     lv_label_set_text(s_card_rssi, buf);
     lv_obj_set_hidden(s_card_rssi, false);
-    lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_AIR));
+    os_button_set_text(s_card_go, T(M_VIEW_AIR));
 }
 
 /* The card, about an 868 MHz aircraft (svc_air): what its protocol carries. */
@@ -1570,7 +1572,7 @@ static void card_update_air(const svc_air_aircraft_t *a)
     }
     lv_label_set_text(s_card_rssi, buf);
     lv_obj_set_hidden(s_card_rssi, false);
-    lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_AIR));
+    os_button_set_text(s_card_go, T(M_VIEW_AIR));
 }
 
 #include "maps_apps.inc"
@@ -1636,7 +1638,7 @@ static void card_update(void)
     rid_key(a, key, sizeof key);
     lv_label_set_text(s_card_title, key);
     lv_obj_set_style_text_color(s_card_trk, lv_color_hex(OS_C_DIM), 0);
-    lv_label_set_text(lv_obj_get_child(s_card_go, 0), T(M_VIEW_AIR));
+    os_button_set_text(s_card_go, T(M_VIEW_AIR));
 
     char buf[96];
     if (rid_has_position(a)) {
@@ -3400,10 +3402,9 @@ static void choice_add(int index, uint32_t node, const char *key, uint32_t wp)
     s_choices[index].node = node;
     s_choices[index].wp = wp;
     snprintf(s_choices[index].id, sizeof s_choices[index].id, "%s", key ? key : "");
-    lv_obj_t *button = lv_button_create(s_choice);
+    lv_obj_t *button = os_button_bare(s_choice, OS_C_BTN, 16, choice_cb, (void *)(intptr_t)index);
     lv_obj_set_size(button, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(button, OS_ROW_MIN, 0);
-    lv_obj_add_event_cb(button, choice_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
     lv_obj_t *label = lv_label_create(button);
     char name[MESH_LONG_NAME_MAX + 8];
     char text[96];
@@ -3476,12 +3477,9 @@ static void choice_open(const lv_point_t *p, int32_t reach)
     lv_obj_set_style_bg_color(s_choice, lv_color_hex(OS_C_CARD), 0);
     lv_obj_set_style_bg_opa(s_choice, LV_OPA_COVER, 0);
     lv_obj_set_scroll_dir(s_choice, LV_DIR_VER);
-    lv_obj_t *close = lv_button_create(s_choice);
-    lv_obj_set_size(close, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_add_event_cb(close, choice_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
-    lv_obj_t *label = lv_label_create(close);
-    lv_label_set_text_fmt(label, "%s  %s", T(M_CHOOSE), LV_SYMBOL_CLOSE);
-    lv_obj_center(label);
+    char head[96];
+    snprintf(head, sizeof head, "%s  %s", T(M_CHOOSE), LV_SYMBOL_CLOSE);
+    os_button_quiet(s_choice, head, choice_cb, (void *)(intptr_t)-1);
     int index = 0;
     for (size_t i = 0; i < s_whit_n; i++) {
         if (touch_d2(p, s_whit[i].x, s_whit[i].y) <= reach * reach) {
@@ -4022,23 +4020,8 @@ static void build_gps_sheet(void)
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_set_style_text_color(b, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
-    lv_obj_t *go = lv_button_create(s_gpssheet);
-    lv_obj_set_width(go, LV_PCT(100));
-    lv_obj_set_height(go, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(go, lv_color_hex(OS_C_GOOD_FILL), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(go, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(go, gps_on_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_center(lv_label_create(go));
-    lv_label_set_text(lv_obj_get_child(go, 0), T(M_GPS_ON_BTN));
-
-    lv_obj_t *no = lv_button_create(s_gpssheet);
-    lv_obj_set_width(no, LV_PCT(100));
-    lv_obj_set_height(no, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(no, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(no, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(no, gps_dismiss_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_center(lv_label_create(no));
-    lv_label_set_text(lv_obj_get_child(no, 0), T(M_NOT_NOW));
+    os_button_main(s_gpssheet, T(M_GPS_ON_BTN), OS_C_BLUE, gps_on_cb, NULL);
+    os_button_quiet(s_gpssheet, T(M_NOT_NOW), gps_dismiss_cb, NULL);
 
     /* Visibility belongs to the input-blocking scrim. */
 }
@@ -4199,17 +4182,9 @@ static void tick(lv_timer_t *t)
 
 static lv_obj_t *round_btn(lv_obj_t *parent, const char *sym, lv_event_cb_t cb, void *ud)
 {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, MAP_BTN, MAP_BTN);
+    lv_obj_t *b = os_button_icon_small(parent, OS_FACE_LVGL, sym, OS_C_BTN, cb, ud);
     lv_obj_set_ext_click_area(b, MAP_BTN_EXT);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(b, LV_OPA_90, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, sym);
-    lv_obj_center(l);
     return b;
 }
 
@@ -4298,22 +4273,8 @@ static void build_pick_panel(void)
     lv_obj_set_size(buttons, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(buttons, OS_TOUCH_GAP, 0);
-    for (int i = 0; i < 2; i++) {
-        lv_obj_t *button = lv_button_create(buttons);
-        lv_obj_set_size(button, 0, OS_ROW_MIN);
-        lv_obj_set_flex_grow(button, 1);
-        lv_obj_set_style_bg_color(button, lv_color_hex(i ? WP_PURPLE : OS_C_LINE), 0);
-        lv_obj_set_style_shadow_width(button, 0, 0);
-        lv_obj_set_style_pad_all(button, 8, 0);
-        lv_obj_add_event_cb(button, pick_action_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_t *label = lv_label_create(button);
-        lv_obj_set_width(label, LV_PCT(100));
-        lv_obj_set_style_text_font(label, &aether_font_26, 0);
-        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-        lv_label_set_text(label, T(i ? M_WP_USE : OS_W_CANCEL));
-        lv_obj_center(label);
-    }
+    os_button(buttons, os_word(OS_W_CANCEL), pick_action_cb, (void *)0);
+    os_button_main(buttons, T(M_WP_USE), WP_PURPLE, pick_action_cb, (void *)1);
     lv_obj_set_hidden(s_pick_panel, true);
 }
 
@@ -4322,24 +4283,11 @@ static void pick_layout(void)
     map_layout(NULL);
 }
 
-/* --- the layers sheet --- */
-
-static void layer_switch_set(lv_event_t *e, bool on)
-{
-    lv_obj_t *sw = lv_obj_get_child(lv_event_get_target(e), -1);
-    if (on) {
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-    } else {
-        lv_obj_remove_state(sw, LV_STATE_CHECKED);
-    }
-}
-
 static void app_layer_toggle_cb(lv_event_t *e)
 {
     const os_map_layer_t *l = &s_app_layers[(intptr_t)lv_event_get_user_data(e)];
-    const bool on = !app_shown(l);
+    const bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     app_show(l, on);
-    layer_switch_set(e, on);
     const os_map_layer_t *of = NULL;
     if (!on && app_focus(s_focus_id, &of) && of == l) {
         card_forget();
@@ -4350,8 +4298,7 @@ static void app_layer_toggle_cb(lv_event_t *e)
 static void layer_toggle_cb(lv_event_t *e)
 {
     bool *flag = (bool *)lv_event_get_user_data(e);
-    *flag = !*flag;
-    layer_switch_set(e, *flag);
+    *flag = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
     if (!*flag && ((flag == &s_show_mesh && s_focus_node) || (flag == &s_show_wp && s_focus_wp) ||
                       (flag == &s_show_air && s_focus_id[0] && !app_key_is(s_focus_id)))) {
         card_forget();
@@ -4392,7 +4339,6 @@ static lv_obj_t *layer_row(
     lv_obj_t *row = lv_obj_create(parent);
     lv_obj_set_size(row, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_clickable(row, true);
-    lv_obj_add_event_cb(row, toggle, LV_EVENT_CLICKED, user);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
@@ -4424,12 +4370,7 @@ static lv_obj_t *layer_row(
     lv_obj_set_style_text_color(count, lv_color_hex(OS_C_DIM), 0);
     lv_label_set_text_fmt(count, T(M_WITH_POSITION), 0u);
 
-    lv_obj_t *sw = lv_switch_create(row);
-    if (on) {
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-    }
-    lv_obj_set_clickable(sw, false);
-    lv_obj_set_size(sw, 64, 36);
+    os_switch_in(row, on, OS_C_BLUE, toggle, user);
     if (!last) {
         lv_obj_set_style_border_width(row, 1, 0);
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
@@ -4475,17 +4416,7 @@ static void build_layers_sheet(void)
     lv_obj_set_flex_grow(title, 1);
     lv_obj_set_style_text_font(title, &aether_font_32, 0);
     lv_label_set_text(title, T(M_LAYERS));
-    lv_obj_t *close = lv_button_create(header);
-    lv_obj_set_size(close, OS_ROW_MIN, OS_ROW_MIN);
-    lv_obj_set_style_bg_opa(close, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(close, 0, 0);
-    lv_obj_set_style_shadow_width(close, 0, 0);
-    lv_obj_set_style_text_color(close, lv_color_hex(OS_C_DIM), 0);
-    lv_obj_add_event_cb(close, layers_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *icon = lv_label_create(close);
-    lv_obj_set_style_text_font(icon, &aether_icons_28, 0);
-    lv_label_set_text(icon, AETHER_SYM_CLOSE);
-    lv_obj_center(icon);
+    os_button_icon_small(header, OS_FACE_AETHER, AETHER_SYM_CLOSE, OS_C_BTN, layers_cb, NULL);
     s_layer_air_count =
         layer_row(s_layers, T(M_LYR_AIR), 0x0a84ff, s_show_air, layer_toggle_cb, &s_show_air, false);
     s_layer_mesh_count =
@@ -4708,14 +4639,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_grow(s_card_title, 1);
     lv_label_set_long_mode(s_card_title, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(s_card_title, &aether_font_32, 0);
-    s_card_close = lv_button_create(header);
-    lv_obj_set_size(s_card_close, OS_TOUCH_FLOOR, OS_TOUCH_FLOOR);
-    lv_obj_set_style_bg_opa(s_card_close, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_shadow_width(s_card_close, 0, 0);
-    lv_obj_add_event_cb(s_card_close, card_close_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *xl = lv_label_create(s_card_close);
-    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
-    lv_obj_center(xl);
+    s_card_close =
+        os_button_icon_small(header, OS_FACE_AETHER, AETHER_SYM_CLOSE, OS_C_BTN, card_close_cb, NULL);
     s_card_sub = lv_label_create(s_card);
     s_card_trk = lv_label_create(s_card);
     s_card_rssi = lv_label_create(s_card);
@@ -4726,14 +4651,7 @@ static void on_create(lv_obj_t *root)
         lv_obj_set_style_text_color(labels[i], lv_color_hex(OS_C_DIM), 0);
         lv_obj_set_style_text_font(labels[i], i ? &aether_font_20 : &aether_font_26, 0);
     }
-    s_card_go = lv_button_create(s_card);
-    lv_obj_set_size(s_card_go, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(s_card_go, lv_color_hex(OS_C_BLUE_DIM), 0);
-    lv_obj_set_style_shadow_width(s_card_go, 0, 0);
-    lv_obj_add_event_cb(s_card_go, detail_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *gl = lv_label_create(s_card_go);
-    lv_label_set_text(gl, T(M_DETAIL));
-    lv_obj_center(gl);
+    s_card_go = os_button_main(s_card, T(M_DETAIL), OS_C_BLUE, detail_cb, NULL);
 
     /* Restore once through the service, which migrates direct chats before
      * pruning and maintains the same 30-day policy for every screen. Never

@@ -1,4 +1,5 @@
 #include "os_box.h"
+#include "os_button.h"
 #include "os_label.h"
 #include "os_magcal.h"
 
@@ -60,7 +61,6 @@ static lv_obj_t *s_track;
 static lv_obj_t *s_ball;
 static lv_obj_t *s_bar;
 static lv_obj_t *s_go;
-static lv_obj_t *s_go_label;
 static lv_obj_t *s_quit;
 static lv_obj_t *s_layout, *s_text, *s_actions;
 static lv_timer_t *s_timer;
@@ -102,7 +102,7 @@ static void card_deleted(lv_event_t *e)
         lv_timer_delete(s_timer);
         s_timer = NULL;
     }
-    s_card = s_body = s_status = s_track = s_ball = s_bar = s_go = s_go_label = s_quit = NULL;
+    s_card = s_body = s_status = s_track = s_ball = s_bar = s_go = s_quit = NULL;
     s_layout = s_text = s_actions = NULL;
     void (*cb)(bool) = s_done;
     s_done = NULL;
@@ -195,7 +195,7 @@ static void to_retry(const char *why)
     release();
     s_phase = PH_STOPPED;
     show_state(why, OS_C_WARN);
-    lv_label_set_text(s_go_label, os_word(OS_W_TRY_AGAIN));
+    os_button_set_text(s_go, os_word(OS_W_TRY_AGAIN));
     lv_obj_set_hidden(s_go, false);
 }
 
@@ -295,7 +295,7 @@ static void start_cb(lv_event_t *e)
     lv_obj_set_hidden(s_go, true);
     lv_obj_set_hidden(s_body, true);
     lv_obj_set_hidden(s_status, false);
-    lv_label_set_text(lv_obj_get_child(s_quit, 0), os_word(OS_W_CANCEL));
+    os_button_set_text(s_quit, os_word(OS_W_CANCEL));
     show_state(T(M_WAIT), OS_C_DIM);
     if (!s_timer) {
         s_timer = lv_timer_create(tick, TICK_MS, NULL);
@@ -306,20 +306,6 @@ static void quit_cb(lv_event_t *e)
 {
     (void)e;
     os_modal_close();
-}
-
-static lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);   /* §2: a height, not a min */
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 14, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-    lv_obj_center(l);
-    return b;
 }
 
 /* Resize existing widgets only: layout callbacks must not create children. */
@@ -404,9 +390,8 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
     lv_obj_set_hidden(s_bar, true);
 
     s_actions = container(s_card, LV_FLEX_FLOW_COLUMN);
-    s_go = button(s_actions, os_word(OS_W_START), OS_C_BLUE, start_cb);
-    s_go_label = lv_obj_get_child(s_go, 0);
-    s_quit = button(s_actions, allow_skip ? T(M_SKIP) : os_word(OS_W_CANCEL), OS_C_BTN, quit_cb);
+    s_go = os_button_main(s_actions, os_word(OS_W_START), OS_C_BLUE, start_cb, NULL);
+    s_quit = os_button(s_actions, allow_skip ? T(M_SKIP) : os_word(OS_W_CANCEL), quit_cb, NULL);
     lv_obj_add_event_cb(s_card, reflow, LV_EVENT_SIZE_CHANGED, NULL);
     reflow(NULL);
 }

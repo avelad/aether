@@ -33,6 +33,7 @@
 #include "fw_image.h"
 #include "lvgl.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_core.h"
 #include "os_i18n.h"
@@ -44,6 +45,7 @@
 #include "os_fmt.h"
 #include "os_label.h"
 #include "os_loading.h"
+#include "os_switch.h"
 #include "os_words.h"
 
 #include "app_updates_i18n_A.inc"
@@ -394,16 +396,7 @@ static void confirm(const os_update_file_t *file)
 
     s_keep_sw = NULL;
     if (sys) {
-        lv_obj_t *row = os_flex(c, LV_FLEX_FLOW_ROW, 16);
-        lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_t *words = os_column(row, 4);
-        lv_obj_set_width(words, LV_SIZE_CONTENT);
-        lv_obj_set_flex_grow(words, 1);
-        os_label_wrap(words, T(A_KEEP), &aether_font_26, OS_C_TEXT);
-        os_label_wrap(words, T(A_KEEP_NOTE), &aether_font_20, OS_C_DIM);
-        s_keep_sw = lv_switch_create(row);
-        lv_obj_set_size(s_keep_sw, 88, 48);
+        s_keep_sw = os_switch_row(c, T(A_KEEP), T(A_KEEP_NOTE), false, C_ACCENT, keep_note_cb, NULL);
     }
 
     if (sys) {
@@ -417,28 +410,10 @@ static void confirm(const os_update_file_t *file)
     }
     os_label_wrap(c, T(A_CHECK_NOTE), &aether_font_20, OS_C_DIM);
 
-    lv_obj_t *go = lv_button_create(c);
-    lv_obj_set_size(go, LV_PCT(100), OS_TOUCH_COMFY);
-    lv_obj_set_style_radius(go, 16, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(go, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(go, lv_color_hex(pw.ok ? C_ACCENT : OS_C_BTN), LV_PART_MAIN);
-    lv_obj_center(
-        os_label(go, T(sys ? A_GO_SYS : OS_W_INSTALL), &aether_font_26, pw.ok ? OS_C_WHITE : OS_C_FAINT));
-    /* Stays and says no rather than vanishing (the battery line above says
-     * why); tapping it with too little battery does nothing. */
-    if (pw.ok) {
-        lv_obj_add_event_cb(go, install_cb, LV_EVENT_CLICKED, NULL);
-    }
-
-    lv_obj_t *no = lv_button_create(c);
-    lv_obj_set_size(no, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_opa(no, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(no, 0, LV_PART_MAIN);
-    lv_obj_center(os_label(no, os_word(OS_W_CANCEL), &aether_font_26, OS_C_LINK));
-    lv_obj_add_event_cb(no, cancel_cb, LV_EVENT_CLICKED, NULL);
-    if (s_keep_sw) {
-        lv_obj_add_event_cb(s_keep_sw, keep_note_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    }
+    lv_obj_t *go = os_button_main(c, T(sys ? A_GO_SYS : OS_W_INSTALL), C_ACCENT, install_cb, NULL);
+    /* Stays and says no rather than vanishing: the battery line above says why. */
+    lv_obj_set_state(go, LV_STATE_DISABLED, !pw.ok);
+    os_button_quiet(c, os_word(OS_W_CANCEL), cancel_cb, NULL);
 }
 
 static void row_cb(lv_event_t *e)
@@ -563,22 +538,6 @@ static void build_card_list(lv_obj_t *col)
 
 /* --- the newest release ---------------------------------------------------- */
 
-static lv_obj_t *button(lv_obj_t *parent, const char *label, bool primary, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), primary ? OS_TOUCH_COMFY : OS_ROW_MIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    if (primary) {
-        lv_obj_set_style_bg_color(b, lv_color_hex(C_ACCENT), LV_PART_MAIN);
-    } else {
-        lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    }
-    lv_obj_center(os_label(b, label, &aether_font_26, primary ? OS_C_WHITE : OS_C_LINK));
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    return b;
-}
-
 static void check_cb(lv_event_t *e)
 {
     (void)e;
@@ -696,19 +655,19 @@ static void build_net(lv_obj_t *col)
         if (st.state == OS_UPD_NET_DOWNLOADING) {
             s_net_wait = os_loading_row(box, "", "", C_ACCENT);
             net_bytes_render(&st);
-            button(box, os_word(OS_W_CANCEL), false, stop_cb);
+            os_button(box, os_word(OS_W_CANCEL), stop_cb, NULL);
         } else if (st.state == OS_UPD_NET_READY) {
-            button(box, T(A_GO_SYS), true, install_net_cb);
+            os_button_main(box, T(A_GO_SYS), C_ACCENT, install_net_cb, NULL);
         } else {
             if (st.state == OS_UPD_NET_FAILED) {
                 os_label_wrap(box, T(net_error(st.err)), &aether_font_20, OS_C_BAD);
             }
-            button(box, T(A_DOWNLOAD), true, download_cb);
+            os_button_main(box, T(A_DOWNLOAD), C_ACCENT, download_cb, NULL);
         }
     }
 
     if (st.state != OS_UPD_NET_CHECKING && st.state != OS_UPD_NET_DOWNLOADING) {
-        button(col, T(A_CHECK_AGAIN), false, check_cb);
+        os_button(col, T(A_CHECK_AGAIN), check_cb, NULL);
     }
     os_label_wrap(col, T(A_NET_NOTE), &aether_font_20, OS_C_DIM);
 }

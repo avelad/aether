@@ -60,6 +60,7 @@
 #include "nvs.h"
 #include "os_appload.h"
 #include "os_busy.h"
+#include "os_button.h"
 #include "os_i18n.h"
 #include "os_label.h"
 #include "os_lock.h"
@@ -305,23 +306,6 @@ static void answer_cb(lv_event_t *e)
     os_modal_close();
 }
 
-static lv_obj_t *button(lv_obj_t *parent, const char *str, bool primary, int answer)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), primary ? OS_TOUCH_COMFY : OS_ROW_MIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    if (primary) {
-        lv_obj_set_style_bg_color(b, lv_color_hex(C_ACCENT), LV_PART_MAIN);
-    } else {
-        lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    }
-    lv_obj_t *l = os_label(b, str, &aether_font_26, primary ? OS_C_WHITE : OS_C_LINK);
-    lv_obj_center(l);
-    lv_obj_add_event_cb(b, answer_cb, LV_EVENT_CLICKED, (void *)(intptr_t)answer);
-    return b;
-}
-
 /* Set when the person presses the scrim around the card: os_modal closes on
  * that tap, and a tap outside is a no. PRESSED, because CLICKED reaches
  * os_modal's handler first and it deletes the scrim. */
@@ -364,8 +348,8 @@ static void question_install(lv_obj_t *c)
     label(c, AETHER_SYM_UPDATE, &aether_icons_40, OS_C_LINK);
     label(c, title, &aether_font_32, OS_C_TEXT);
     label(c, body, &aether_font_20, OS_C_DIM);
-    button(c, os_word(OS_W_INSTALL), true, 1);
-    button(c, os_word(OS_W_CANCEL), false, 0);
+    os_button_main(c, os_word(OS_W_INSTALL), C_ACCENT, answer_cb, (void *)(intptr_t)1);
+    os_button_quiet(c, os_word(OS_W_CANCEL), answer_cb, (void *)(intptr_t)0);
 }
 
 static void show_question(void)
@@ -381,8 +365,8 @@ static void show_question(void)
     label(c, AETHER_SYM_SDCARD, &aether_icons_40, OS_C_LINK);
     label(c, T(F_ASK_TITLE), &aether_font_32, OS_C_TEXT);
     label(c, T(F_ASK_BODY), &aether_font_20, OS_C_DIM);
-    button(c, T(F_ALLOW), true, 1);
-    button(c, T(F_DENY), false, 0);
+    os_button_main(c, T(F_ALLOW), C_ACCENT, answer_cb, (void *)(intptr_t)1);
+    os_button_quiet(c, T(F_DENY), answer_cb, (void *)(intptr_t)0);
 }
 
 static void ask_cb(void *arg)

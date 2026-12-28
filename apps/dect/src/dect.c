@@ -17,6 +17,7 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_i18n.h"
@@ -317,20 +318,14 @@ typedef enum {
 static void act_cb(lv_event_t *e);
 static lv_obj_t *press(lv_obj_t *parent, uint32_t bg, int action)
 {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
+    lv_obj_t *b = os_button_bare(parent, bg, 16, act_cb, (void *)(intptr_t)action);
     lv_obj_set_width(b, lv_pct(100));
     lv_obj_set_style_min_height(b, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, act_cb, LV_EVENT_CLICKED, (void *)(intptr_t)action);
     return b;
 }
 static void button(lv_obj_t *row, int label, bool main, int action)
 {
-    lv_obj_t *b = grow(press(row, main ? C_ACCENT : OS_C_BTN, action));
-    lv_obj_set_style_pad_hor(b, 8, LV_PART_MAIN);
-    lv_obj_center(os_label(b, T(label), &aether_font_26, main ? OS_C_DARK : OS_C_TEXT));
+    os_button_main(row, T(label), main ? C_ACCENT : OS_C_BTN, act_cb, (void *)(intptr_t)action);
 }
 /* What keeps it from listening is the Wi-Fi, which its button turns off. */
 static bool wifi_on(void)
@@ -682,8 +677,7 @@ static void build_name(lv_obj_t *page)
     lv_obj_set_style_pad_ver(s_field, (OS_ROW_MIN - 32) / 2 - 6, LV_PART_MAIN);
     os_input_bind(s_field);
     os_input_set_autocap(s_field, true); /* after the bind: a name is prose */
-    lv_obj_t *b = press(page, C_ACCENT, A_SAVE);
-    lv_obj_center(os_label(b, os_word(OS_W_SAVE), &aether_font_26, OS_C_DARK));
+    os_button_main(page, os_word(OS_W_SAVE), C_ACCENT, act_cb, (void *)(intptr_t)A_SAVE);
     lv_obj_add_event_cb(s_field, act_cb, LV_EVENT_READY, (void *)(intptr_t)A_SAVE);
 }
 
@@ -714,9 +708,7 @@ static bool on_channel(const dc_base_t *b, int c)
 }
 static void step(lv_obj_t *row, const char *sign, int to)
 {
-    lv_obj_t *b = press(row, OS_C_BTN, A_CHANNEL + to);
-    lv_obj_set_size(b, OS_ROW_MIN, OS_ROW_MIN);
-    lv_obj_center(os_label(b, sign, &aether_font_26, OS_C_TEXT));
+    os_button_icon(row, OS_FACE_LVGL, sign, OS_C_BTN, act_cb, (void *)(intptr_t)(A_CHANNEL + to));
 }
 static void build_channels(lv_obj_t *page)
 {

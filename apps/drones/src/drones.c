@@ -18,6 +18,7 @@
 #include "lvgl.h"
 #include "os_appdata.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_i18n.h"
 #include "os_label.h"
 #include "os_metrics.h"
@@ -28,6 +29,7 @@
 #include "os_fmt.h"
 #include "os_loading.h"
 #include "os_signal.h"
+#include "os_switch.h"
 #include "os_words.h"
 
 #include "drones_i18n_T.inc"
@@ -391,13 +393,9 @@ static void act_cb(lv_event_t *e);
 #define ACT_CHANNEL(i) (0xfffe0200u + (uint32_t)(i))
 static lv_obj_t *press(lv_obj_t *parent, uint32_t bg, uint32_t v)
 {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
+    lv_obj_t *b = os_button_bare(parent, bg, 16, act_cb, (void *)(uintptr_t)v);
     lv_obj_set_width(b, lv_pct(100));
     lv_obj_set_style_min_height(b, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, act_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)v);
     return b;
 }
 
@@ -735,16 +733,13 @@ static void choices(lv_obj_t *c, const uint16_t *seconds, int n, uint16_t now, u
     for (int i = 0; i < n; i++) {
         char t[16];
         const bool on = seconds[i] == now;
-        lv_obj_t *b = press(r, on ? C_ACCENT : OS_C_BTN, act + (uint32_t)i);
-        lv_obj_set_width(b, 0);
-        lv_obj_set_flex_grow(b, 1);
-        lv_obj_set_style_pad_hor(b, 0, LV_PART_MAIN);
         if (seconds[i] < 60) {
             snprintf(t, sizeof t, "%d s", seconds[i]);
         } else {
             snprintf(t, sizeof t, "%d min", seconds[i] / 60);
         }
-        lv_obj_center(os_label(b, seconds[i] ? t : T(T_NEVER), &aether_font_20, on ? OS_C_DARK : OS_C_TEXT));
+        os_button_main(r, seconds[i] ? t : T(T_NEVER), on ? C_ACCENT : OS_C_BTN, act_cb,
+            (void *)(uintptr_t)(act + (uint32_t)i));
     }
 }
 /* A row that is pressed: two lines, and at its end a chevron or a mark. */
@@ -774,17 +769,8 @@ static void build_settings(lv_obj_t *list)
     lv_obj_set_style_pad_column(c, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
     middle(c);
-    lv_obj_t *mid = grow_column(c);
-    os_label_wrap(mid, T(T_WARN_LINKS), &aether_font_26, OS_C_TEXT);
-    os_label_wrap(mid, T(T_WARN_LINKS_SUB), &aether_font_20, OS_C_DIM);
-    lv_obj_t *sw = lv_switch_create(c);
-    lv_obj_set_size(sw, 96, 52);
-    lv_obj_set_ext_click_area(sw, 24);
-    lv_obj_set_style_bg_color(sw, lv_color_hex(C_ACCENT), (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_CHECKED);
-    if (s_cfg.links) {
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-    }
-    lv_obj_add_event_cb(sw, act_cb, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)ACT_LINKS);
+    os_switch_row(
+        c, T(T_WARN_LINKS), T(T_WARN_LINKS_SUB), s_cfg.links, C_ACCENT, act_cb, (void *)(uintptr_t)ACT_LINKS);
     if (s_cfg.links) {
         choices(setting(o, T(T_FIRST)), FIRST_S, COUNT_OF(FIRST_S), s_cfg.first_s, ACT_FIRST(0));
         c = setting(o, T(T_AGAIN));
@@ -796,8 +782,7 @@ static void build_settings(lv_obj_t *list)
         lv_obj_set_width(row, lv_pct(49));
     }
     os_label(row, LV_SYMBOL_RIGHT, &aether_font_26, OS_C_DIM);
-    lv_obj_t *b = press(list, OS_C_BTN, ACT_RESET);
-    lv_obj_center(os_label(b, T(T_RESET), &aether_font_26, OS_C_TEXT));
+    os_button(list, T(T_RESET), act_cb, (void *)(uintptr_t)ACT_RESET);
 }
 static void build_channels(lv_obj_t *list)
 {
@@ -856,9 +841,8 @@ static void footer(lv_obj_t *page)
 {
     const bool wifi = !s.listening && s.err == DR_WIFI_ON;
     const int listen = wifi ? T_WIFI_TURN_OFF : T_LISTEN;
-    lv_obj_t *b = press(page, s.listening ? OS_C_BTN : C_ACCENT, wifi ? ACT_WIFI : ACT_LISTEN);
-    lv_obj_center(os_label(
-        b, T(s.listening ? OS_W_STOP : listen), &aether_font_26, s.listening ? OS_C_TEXT : OS_C_DARK));
+    os_button_main(page, T(s.listening ? OS_W_STOP : listen), s.listening ? OS_C_BTN : C_ACCENT, act_cb,
+        (void *)(uintptr_t)(wifi ? ACT_WIFI : ACT_LISTEN));
 }
 
 /* What a scroller holds, built anew inside it: it stays where it was. */

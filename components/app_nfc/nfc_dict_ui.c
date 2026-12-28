@@ -1,6 +1,7 @@
 #include "nfc_dict_ui.h"
 #include "flipper_nfc_dictionary.h"
 #include "nfc_ui.h"
+#include "os_button.h"
 #include "os_confirm.h"
 #include "os_i18n.h"
 #include "os_input.h"
@@ -93,17 +94,8 @@ static lv_obj_t *open_dialog(int title)
 static void dialog_actions(lv_event_cb_t commit, int action, bool destructive)
 {
     lv_obj_t *actions = nf_box(s_dialog, true, false);
-    lv_obj_t *cancel = nf_button(actions, os_word(OS_W_CANCEL), close_dialog, OS_C_WELL, NULL);
-    lv_obj_t *primary = nf_button(actions, t(action), commit, destructive ? OS_C_WELL : NF_ACCENT, NULL);
-    if (destructive) {
-        lv_obj_set_style_text_color(lv_obj_get_child(primary, 0), lv_color_hex(OS_C_WARN), 0);
-    }
-    nf_grow(cancel);
-    nf_grow(primary);
-    if (s_wide) {
-        lv_obj_set_height(cancel, OS_TOUCH_FLOOR);
-        lv_obj_set_height(primary, OS_TOUCH_FLOOR);
-    }
+    os_button(actions, os_word(OS_W_CANCEL), close_dialog, NULL);
+    os_button_main(actions, t(action), destructive ? OS_C_BAD_FILL : NF_ACCENT, commit, NULL);
 }
 
 static void show_error(int message)
@@ -241,11 +233,11 @@ static void view_key(lv_event_t *event)
     char preview[40];
     masked(preview, s_selected);
     s_secret = nf_text(modal, preview, &aether_font_26, OS_C_TEXT);
-    nf_button(modal, t(T_DICT_SHOW), reveal_key, OS_C_WELL, NULL);
+    os_button(modal, t(T_DICT_SHOW), reveal_key, NULL);
     lv_obj_t *actions = nf_box(modal, true, false);
-    nf_grow(nf_button(actions, os_word(OS_W_DONE), close_dialog, OS_C_WELL, NULL));
+    os_button(actions, os_word(OS_W_DONE), close_dialog, NULL);
     if (!s_system) {
-        nf_grow(nf_button(actions, os_word(OS_W_DELETE), confirm_delete, OS_C_WELL, NULL));
+        os_button_danger(actions, os_word(OS_W_DELETE), confirm_delete, NULL);
     }
 }
 
@@ -256,7 +248,7 @@ static void key_row(lv_obj_t *parent, int index, void *context)
     char preview[40];
     masked(preview, s_keys + (size_t)index * kind());
     snprintf(label, sizeof label, "%s %d\n%s", t(T_DICT_KEY), index + 1, preview);
-    lv_obj_t *item = nf_button(parent, label, view_key, OS_C_CARD, (void *)(uintptr_t)index);
+    lv_obj_t *item = os_button(parent, label, view_key, (void *)(uintptr_t)index);
     lv_obj_set_style_text_align(lv_obj_get_child(item, 0), LV_TEXT_ALIGN_LEFT, 0);
 }
 
@@ -302,19 +294,18 @@ static void draw(void)
         } else {
             snprintf(label, sizeof label, "%s", family_name(i));
         }
-        lv_obj_t *item = nf_button(
-            family_panel, label, select_family, i == s_family ? NF_TINT : OS_C_WELL, (void *)(uintptr_t)i);
+        lv_obj_t *item = os_button_main(
+            family_panel, label, i == s_family ? NF_ACCENT : OS_C_BTN, select_family, (void *)(uintptr_t)i);
         if (!s_wide) {
-            nf_grow(item);
             lv_obj_set_style_pad_hor(item, 8, 0);
             lv_obj_set_style_text_font(lv_obj_get_child(item, 0), &aether_font_20, 0);
         }
     }
     lv_obj_t *sources = nf_box(s_right, true, false);
-    nf_grow(nf_button(sources, t(T_DICT_PERSONAL), select_source, s_system ? OS_C_WELL : NF_TINT, NULL));
-    nf_grow(nf_button(sources, t(T_DICT_SYSTEM), select_source, s_system ? NF_TINT : OS_C_WELL, (void *)1));
+    os_button_main(sources, t(T_DICT_PERSONAL), s_system ? OS_C_BTN : NF_ACCENT, select_source, NULL);
+    os_button_main(sources, t(T_DICT_SYSTEM), s_system ? NF_ACCENT : OS_C_BTN, select_source, (void *)1);
     if (s_wide && s_loaded && !s_system) {
-        nf_grow(nf_button(sources, t(T_DICT_ADD), add_key, NF_ACCENT, NULL));
+        os_button_main(sources, t(T_DICT_ADD), NF_ACCENT, add_key, NULL);
     }
     for (unsigned i = 0; i < lv_obj_get_child_count(sources); i++) {
         lv_obj_t *item = lv_obj_get_child(sources, i);
@@ -332,7 +323,7 @@ static void draw(void)
         snprintf(note, sizeof note, "%s · %u", t(T_DICT_READ_ONLY), (unsigned)s_count);
         nf_text(s_right, note, &aether_font_20, OS_C_DIM);
     } else if (!s_wide) {
-        nf_button(s_right, t(T_DICT_ADD), add_key, NF_ACCENT, NULL);
+        os_button_main(s_right, t(T_DICT_ADD), NF_ACCENT, add_key, NULL);
     }
     if (!s_count) {
         nf_text(s_right, t(T_DICT_EMPTY), &aether_font_20, OS_C_DIM);

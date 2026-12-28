@@ -30,6 +30,7 @@
 #include "os_core.h"
 #include "os_palette.h"
 #include "os_svc.h"
+#include "os_switch.h"
 #include "svc_net.h"
 #ifndef AETHER_SIM
 #include "sdkconfig.h"
@@ -353,8 +354,7 @@ void settings_eth_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root, settings_d(D_ETH));
 
     lv_obj_t *row = settings_row(c, settings_d(D_ETH));
-    lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_add_event_cb(sw, eth_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *sw = os_switch_in(row, false, OS_C_BLUE, eth_cb, NULL);
     settings_mirror_add(sw, MIRROR_SWITCH, rd_eth);
 #if SETTINGS_USB
     settings_hint(root, settings_usb_supported() ? settings_usb_eth_off_note() : settings_d(D_ETH_OFF_NOTE));

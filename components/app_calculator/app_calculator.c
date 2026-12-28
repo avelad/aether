@@ -26,6 +26,7 @@
 #include "conv_engine.h"
 #include "nvs.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_core.h"
@@ -792,13 +793,12 @@ static void add_key(lv_obj_t *row, const calc_key_t *k, bool big)
     const char mark[2] = {os_fmt_mark(), '\0'};
     const char *lbl = (!strcmp(k->lbl, ",")) ? mark : k->lbl;
 
-    lv_obj_t *b = lv_button_create(row);
+    /* The label pointer is a string literal from the tables, so it outlives
+     * the button; the handler compares against the same literals. */
+    lv_obj_t *b = os_button_bare(row, OS_C_BTN, 0, on_key, (void *)k->lbl);
     lv_obj_set_flex_grow(b, 1);
     lv_obj_set_height(b, LV_PCT(100));
     style_key(b, k->st, big);
-    /* The label pointer is a string literal from the tables, so it outlives
-     * the button; the handler compares against the same literals. */
-    lv_obj_add_event_cb(b, on_key, LV_EVENT_CLICKED, (void *)k->lbl);
 
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, lbl);
@@ -927,13 +927,7 @@ static void open_history(lv_event_t *ev)
     lv_label_set_text(title, T(T_HISTORY));
     lv_obj_set_style_text_color(title, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
-    lv_obj_t *close = lv_button_create(bar);
-    lv_obj_set_style_bg_color(close, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(close, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(close, close_history, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *cl = lv_label_create(close);
-    lv_label_set_text(cl, LV_SYMBOL_CLOSE);
-    lv_obj_center(cl);
+    os_button_icon_small(bar, OS_FACE_LVGL, LV_SYMBOL_CLOSE, OS_C_BTN, close_history, NULL);
 
     /* No hint: the history is empty until something is calculated, and the
      * keypad behind this panel is the whole explanation. */
@@ -955,14 +949,11 @@ static void open_history(lv_event_t *ev)
 
     /* Newest first — the last thing computed is the thing most likely wanted. */
     for (int i = s_nhist - 1; i >= 0; i--) {
-        lv_obj_t *row = lv_button_create(list);
+        lv_obj_t *row = os_button_bare(list, OS_C_CARD, 12, hist_pick, (void *)(intptr_t)i);
         lv_obj_set_width(row, LV_PCT(100));
         lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(row, 8, LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-        lv_obj_add_event_cb(row, hist_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
         lv_obj_t *e = lv_label_create(row);
         lv_label_set_text(e, s_hist[i].expr);
@@ -987,22 +978,6 @@ static void on_resize(lv_event_t *ev)
     }
     s_was_landscape = landscape;
     build();   /* the whole screen differs by orientation, converter included */
-}
-
-static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 40, 40);
-    os_touch_reach(b, 40, 40);   /* §2: drawing stays, target reaches */
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_SHEET), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *l = os_label(b, sym, &aether_icons_20, OS_C_TEXT);
-    lv_obj_center(l);
-    return b;
 }
 
 /* --- converter -------------------------------------------------------- */
@@ -1167,13 +1142,7 @@ static void cv_build_picker(int which)
     lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(hdr, 10, LV_PART_MAIN);
     lv_obj_set_scrollable(hdr, false);
-    lv_obj_t *back = lv_button_create(hdr);
-    lv_obj_set_style_bg_color(back, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(back, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(back, cv_picker_back_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *bl = lv_label_create(back);
-    lv_label_set_text(bl, LV_SYMBOL_LEFT);
-    lv_obj_center(bl);
+    os_button_icon_small(hdr, OS_FACE_LVGL, LV_SYMBOL_LEFT, OS_C_BTN, cv_picker_back_cb, NULL);
 
     /* On the top layer the theme font does not apply, so ² ³ ′ ″ fell back to
      * LVGL's built-in font and rendered as tofu. Pin the UI font on the picker
@@ -1219,19 +1188,17 @@ static void cv_fill_list(void)
     lv_obj_clean(s_cv_list);
     int cur = s_cv_which == 0 ? s_cvfrom : s_cvto;
     for (int u = 0; u < conv_unit_count(s_cvcat); u++) {
-        lv_obj_t *row = lv_button_create(s_cv_list);
+        lv_obj_t *row = os_button_bare(
+            s_cv_list, OS_C_BG, 0, cv_pick_unit_cb, (void *)(intptr_t)((s_cv_which << 16) | u));
         lv_obj_set_width(row, LV_PCT(100));
         lv_obj_set_height(row, LV_SIZE_CONTENT);
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
         lv_obj_set_style_border_color(row, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
         lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(row, 1, LV_PART_MAIN);
-        lv_obj_add_event_cb(
-            row, cv_pick_unit_cb, LV_EVENT_CLICKED, (void *)(intptr_t)((s_cv_which << 16) | u));
         bool sel = (u == cur);
 
         lv_obj_t *nm = lv_label_create(row);
@@ -1298,12 +1265,10 @@ static lv_obj_t *cv_row(lv_obj_t *parent, lv_obj_t **out_val, lv_obj_t **out_uni
     lv_label_set_text(val, "0");
 
     /* The unit chip: symbol + a chevron, tap to open the picker. */
-    lv_obj_t *chip = lv_button_create(row);
+    lv_obj_t *chip = os_button_bare(row, OS_C_BG, 0, unit_cb, NULL);
     lv_obj_set_height(chip, 34);
     lv_obj_set_style_bg_opa(chip, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(chip, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(chip, 4, LV_PART_MAIN);
-    lv_obj_add_event_cb(chip, unit_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(chip, 3, LV_PART_MAIN);
@@ -1334,11 +1299,9 @@ static void build_converter(void)
     lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(mid, 10, LV_PART_MAIN);
     lv_obj_set_scrollable(mid, false);
-    lv_obj_t *swap = lv_button_create(mid);
+    lv_obj_t *swap = os_button_bare(mid, OS_C_BG, 0, cv_swap_cb, NULL);
     lv_obj_set_size(swap, 40, 34);
     lv_obj_set_style_bg_opa(swap, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(swap, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(swap, cv_swap_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *si = lv_label_create(swap);
     lv_label_set_text(si, LV_SYMBOL_UP LV_SYMBOL_DOWN);
     lv_obj_set_style_text_color(si, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
@@ -1407,15 +1370,13 @@ static void open_mode_menu(lv_event_t *e)
 
     const char *labels[3] = {T(T_MODE_BASIC), T(T_MODE_SCI), T(T_MODE_CONV)};
     for (int i = 0; i < 3; i++) {
-        lv_obj_t *it = lv_button_create(menu);
+        lv_obj_t *it = os_button_bare(menu, OS_C_BG, 0, menu_pick_cb, (void *)(intptr_t)i);
         lv_obj_set_width(it, LV_PCT(100));
         lv_obj_set_height(it, OS_ROW_MIN);
         lv_obj_set_style_bg_opa(it, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_bg_color(it, lv_color_hex(OS_C_OFF), LV_PART_MAIN | LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(it, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
-        lv_obj_set_style_shadow_width(it, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(it, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(it, menu_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_set_flex_flow(it, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(it, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(it, 10, LV_PART_MAIN);
@@ -1454,10 +1415,10 @@ static void build(void)
 
     /* History only makes sense in the calculator modes. */
     if (s_mode != MODE_CONV) {
-        round_button(bar, AETHER_SYM_HISTORY, open_history);
+        os_button_icon_small(bar, OS_FACE_AETHER, AETHER_SYM_HISTORY, OS_C_BTN, open_history, NULL);
     } else {
         lv_obj_t *spacer = os_box(bar);
-        lv_obj_set_size(spacer, 40, 40);
+        lv_obj_set_size(spacer, OS_CHIP_H, OS_CHIP_H);
     }
 
     const char *labels[] = {T(T_MODE_BASIC), T(T_MODE_SCI), T(T_MODE_CONV)};

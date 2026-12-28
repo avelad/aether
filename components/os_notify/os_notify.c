@@ -6,6 +6,7 @@
 
 #include "aether_icons.h"
 #include "os_audio.h"
+#include "os_button.h"
 #include "os_haptic.h"
 
 #include <string.h>
@@ -733,16 +734,9 @@ static void add_row(lv_obj_t *panel, note_t *n)
         lv_obj_set_width(body, LV_PCT(100));
     }
     if (n->action[0] != '\0') {
-        lv_obj_t *b = lv_button_create(col);
-        lv_obj_set_size(b, LV_SIZE_CONTENT, OS_TOUCH_FLOOR);
+        lv_obj_t *b = os_button(col, n->action, action_cb, n);
+        os_button_fit(b);
         lv_obj_set_style_margin_top(b, OS_TOUCH_GAP, LV_PART_MAIN);
-        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(b, 32, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-        lv_obj_add_event_cb(b, action_cb, LV_EVENT_CLICKED, n);
-        lv_obj_t *l = os_label(b, n->action, &aether_font_26, OS_C_WHITE);
-        lv_obj_center(l);
     }
 }
 

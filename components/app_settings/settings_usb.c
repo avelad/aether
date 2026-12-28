@@ -4,6 +4,8 @@
 #include <string.h>
 #include "board.h"
 #include "svc_net_usb.h"
+#include "os_palette.h"
+#include "os_switch.h"
 #include "app_settings_i18n_U.inc"
 
 static lv_obj_t *s_power;
@@ -54,17 +56,6 @@ static void power_cb(lv_event_t *e)
 {
     svc_net_usb_power_enable(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
-static void power_row_cb(lv_event_t *event)
-{
-    lv_obj_t *sw = lv_event_get_user_data(event);
-    const bool on = !svc_net_usb_power_enabled();
-    if (on) {
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-    } else {
-        lv_obj_remove_state(sw, LV_STATE_CHECKED);
-    }
-    svc_net_usb_power_enable(on);
-}
 static void power_tick(lv_timer_t *timer)
 {
     (void)timer;
@@ -99,11 +90,7 @@ void settings_usb_create(lv_obj_t *root)
     settings_group_head(root, usb_text(U_TYPE_A));
     lv_obj_t *card = settings_card(root);
     lv_obj_t *row = settings_row(card, usb_text(U_POWER));
-    lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_add_event_cb(sw, power_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    /* The whole 96 px row is the touch target, including its label. Events
-     * from the switch do not bubble, so a switch press toggles only once. */
-    lv_obj_add_event_cb(row, power_row_cb, LV_EVENT_CLICKED, sw);
+    lv_obj_t *sw = os_switch_in(row, false, OS_C_BLUE, power_cb, NULL);
     settings_mirror_add(sw, MIRROR_SWITCH, read_power);
     s_power = settings_value_row(card, settings_d(D_VDB_STATE), "…");
     settings_hint(root, usb_text(U_POWER_NOTE));

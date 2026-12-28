@@ -308,19 +308,6 @@ static void position_ui_changed(lv_event_t *e)
     }
     position_ui_refresh(ui);
 }
-static void position_switch_row_clicked(lv_event_t *e)
-{
-    lv_obj_t *sw = lv_event_get_user_data(e);
-    if (lv_obj_has_state(sw, LV_STATE_DISABLED)) {
-        return;
-    }
-    if (lv_obj_has_state(sw, LV_STATE_CHECKED)) {
-        lv_obj_remove_state(sw, LV_STATE_CHECKED);
-    } else {
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-    }
-    lv_obj_send_event(sw, LV_EVENT_VALUE_CHANGED, NULL);
-}
 static void position_row_wrap(lv_obj_t *row)
 {
     lv_obj_set_height(row, LV_SIZE_CONTENT);
@@ -335,14 +322,7 @@ static void position_row_wrap(lv_obj_t *row)
 static lv_obj_t *position_ui_switch(position_ui_t *ui, lv_obj_t *row)
 {
     position_row_wrap(row);
-    lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_set_size(sw, 88, 48);
-    lv_obj_set_ext_click_area(sw, 20);
-    lv_obj_set_style_bg_color(sw, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw, position_ui_changed, LV_EVENT_VALUE_CHANGED, ui);
-    lv_obj_set_clickable(row, true);
-    lv_obj_add_event_cb(row, position_switch_row_clicked, LV_EVENT_CLICKED, sw);
-    return sw;
+    return os_switch_in(row, false, C_ACC, position_ui_changed, ui);
 }
 static lv_obj_t *position_ui_dropdown(
     position_ui_t *ui, lv_obj_t *card, const char *symbol, const char *label, const char *options)

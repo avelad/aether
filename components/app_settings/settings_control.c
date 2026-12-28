@@ -2,6 +2,7 @@
  * including controls temporarily unavailable on the attached hardware. */
 #include "settings_internal.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_ctrl.h"
 #include "os_label.h"
 #include "os_notify.h"
@@ -207,25 +208,6 @@ static lv_obj_t *plain(lv_obj_t *parent, int height)
     lv_obj_set_size(obj, LV_PCT(100), height);
     return obj;
 }
-static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t callback, control_editor_t *editor)
-{
-    lv_obj_t *obj = lv_button_create(parent);
-    lv_obj_set_size(obj, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(obj, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(obj, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(obj, 16, LV_PART_MAIN);
-    if (callback) {
-        lv_obj_add_event_cb(obj, callback, LV_EVENT_CLICKED, editor);
-    }
-    lv_obj_t *label = lv_label_create(obj);
-    lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_center(label);
-    return obj;
-}
 static lv_obj_t *checkbox(lv_obj_t *row, const char *name, int id, bool checked, control_editor_t *editor)
 {
     lv_obj_t *cb = lv_checkbox_create(row);
@@ -260,7 +242,7 @@ static void item_row(lv_obj_t *list, os_ctrl_item_t id, bool checked, control_ed
     lv_obj_t *icon = os_label(cb, os_ctrl_item_icon(id), &aether_icons_28, OS_C_DIM);
     lv_obj_align(icon, LV_ALIGN_LEFT_MID, 52, 0);
     if (checked) {
-        lv_obj_t *handle = button(row, "", NULL, editor);
+        lv_obj_t *handle = os_button(row, "", NULL, editor);
         lv_obj_clean(handle);
         lv_obj_set_style_bg_opa(handle, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(handle, LV_OPA_10, LV_STATE_PRESSED);
@@ -287,7 +269,7 @@ static void move_actions(lv_obj_t *parent, control_editor_t *editor)
     lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(actions, OS_TOUCH_GAP, LV_PART_MAIN);
     for (int direction = -1; direction <= 1; direction += 2) {
-        lv_obj_t *obj = button(actions, C(direction < 0 ? C_UP : C_DOWN), move, editor);
+        lv_obj_t *obj = os_button(actions, C(direction < 0 ? C_UP : C_DOWN), move, editor);
         lv_obj_set_width(obj, 0);
         lv_obj_set_flex_grow(obj, 1);
         lv_obj_set_user_data(obj, (void *)(intptr_t)direction);
@@ -311,7 +293,7 @@ static void render(void *data)
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(header, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *view = button(header, C(C_PREVIEW), preview, editor);
+    lv_obj_t *view = os_button(header, C(C_PREVIEW), preview, editor);
     lv_obj_set_width(view, LV_PCT(100));
     lv_obj_set_style_bg_opa(view, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_text_color(view, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
@@ -337,7 +319,7 @@ static void render(void *data)
     if (!visible) {
         settings_hint(editor->list, C(C_EMPTY));
     }
-    lv_obj_t *add_button = button(editor->body, C(C_ADD), add, editor);
+    lv_obj_t *add_button = os_button(editor->body, C(C_ADD), add, editor);
     lv_obj_set_style_bg_opa(add_button, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_text_color(add_button, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_t *add_label = lv_obj_get_child(add_button, 0);
@@ -375,7 +357,7 @@ static void render(void *data)
         lv_obj_align(icon, LV_ALIGN_LEFT_MID, 52, 0);
     }
     settings_hint(editor->extra, C(C_MEDIA_HINT));
-    button(editor->extra, C(C_RESET), reset, editor);
+    os_button(editor->extra, C(C_RESET), reset, editor);
     settings_hint(editor->extra, C(C_HIDE_HINT));
     settings_refresh(editor->body);
     lv_obj_update_layout(editor->root);

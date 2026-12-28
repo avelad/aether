@@ -21,6 +21,7 @@
 #include "lvgl.h"
 #include "os_appdata.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_i18n.h"
@@ -33,6 +34,7 @@
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_signal.h"
+#include "os_switch.h"
 #include "os_time.h"
 #include "os_words.h"
 
@@ -151,15 +153,6 @@ typedef enum {
 #define ACT(a, v) ((void *)(uintptr_t)(((uintptr_t)(a) << 24) | (uintptr_t)(v)))
 static void act_cb(lv_event_t *e);
 
-static lv_obj_t *press(lv_obj_t *parent, uint32_t bg, int radius, action_t a, int v)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, radius, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, act_cb, LV_EVENT_CLICKED, ACT(a, v));
-    return b;
-}
 static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bool active)
 {
     return os_chip(parent, label, active, C_ACCENT, act_cb, ACT(a, v));
@@ -167,14 +160,7 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bo
 /* One of a row's buttons, as wide as the others. */
 static void button(lv_obj_t *row, const char *label, action_t a, int v, bool main)
 {
-    lv_obj_t *b = press(row, main ? C_ACCENT : OS_C_BTN, 16, a, v);
-    lv_obj_set_height(b, OS_ROW_MIN);
-    lv_obj_set_style_pad_hor(b, 8, LV_PART_MAIN);
-    lv_obj_set_width(b, 0);
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_t *l = os_label_wrap(b, label, &aether_font_26, main ? OS_C_DARK : OS_C_TEXT);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_center(l);
+    os_button_main(row, label, main ? C_ACCENT : OS_C_BTN, act_cb, ACT(a, v));
 }
 static lv_obj_t *buttons(lv_obj_t *parent)
 {
@@ -380,7 +366,7 @@ static void cell_row(lv_obj_t *list, int i)
     const int tech = cl_tech(c);
     char line[160] = "";
     char t[64];
-    lv_obj_t *row = press(list, OS_C_CARD, 16, A_CELL, i);
+    lv_obj_t *row = os_button_bare(list, OS_C_CARD, 16, act_cb, ACT(A_CELL, i));
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
@@ -517,8 +503,7 @@ static void build_want(lv_obj_t *list)
         }
         char t[48];
         const bool shared = s_wide && KIND[i].want != CL_WANT_WIDE;
-        lv_obj_t *row =
-            press(shared ? line : list, OS_C_CARD, 16, A_TOGGLE, (int)KIND[i].want);
+        lv_obj_t *row = os_button_bare(shared ? line : list, OS_C_CARD, 16, NULL, NULL);
         lv_obj_set_width(row, shared ? 0 : lv_pct(100));
         lv_obj_set_flex_grow(row, shared ? 1 : 0);
         lv_obj_set_height(row, LV_SIZE_CONTENT);
@@ -536,14 +521,7 @@ static void build_want(lv_obj_t *list)
         os_label_wrap(mid, KIND[i].where, &aether_font_26, OS_C_TEXT);
         snprintf(t, sizeof t, T(T_ABOUT_MIN), KIND[i].minutes);
         os_label_wrap(mid, t, &aether_font_20, OS_C_DIM);
-        lv_obj_t *sw = lv_switch_create(row);
-        lv_obj_set_size(sw, 64, 36);
-        lv_obj_set_clickable(sw, false);
-        lv_obj_set_style_bg_color(
-            sw, lv_color_hex(C_ACCENT), (lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);
-        if (s_want & KIND[i].want) {
-            lv_obj_add_state(sw, LV_STATE_CHECKED);
-        }
+        os_switch_in(row, s_want & KIND[i].want, C_ACCENT, act_cb, ACT(A_TOGGLE, (int)KIND[i].want));
     }
 }
 /* How long it takes and what stops meanwhile, by the button. */
@@ -1170,7 +1148,7 @@ static void build_map(lv_obj_t *page, int w)
         const cl_nb_t *x = &c->info.nb[order[i]];
         const bool here = x->same || received(x) >= 0;
         const uint32_t colour = tech_colour(x->tech);
-        lv_obj_t *b = press(area, here ? colour : OS_C_CARD, size / 2, A_PICK, i);
+        lv_obj_t *b = os_button_bare(area, here ? colour : OS_C_CARD, size / 2, act_cb, ACT(A_PICK, i));
         lv_obj_set_size(b, size, size);
         lv_obj_set_pos(b, px[i] - size / 2, py[i] - size / 2);
         lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
@@ -1280,7 +1258,7 @@ static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
         int to = ((int)(centre + width / 2) - (int)band->lo_khz) * w / span;
         from = from < 0 ? 0 : from;
         to = to > w ? w : to;
-        lv_obj_t *k = press(frame, tech_colour(cl_tech(c)), 6, A_PICK, i);
+        lv_obj_t *k = os_button_bare(frame, tech_colour(cl_tech(c)), 6, act_cb, ACT(A_PICK, i));
         lv_obj_set_style_bg_opa(k, s_pick == i ? LV_OPA_60 : LV_OPA_30, LV_PART_MAIN);
         const int broad = to - from < 8 ? 8 : to - from;
         lv_obj_set_pos(k, (from + to - broad) / 2, 16);

@@ -24,6 +24,7 @@
 #include "lvgl.h"
 #include "os_appdata.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_i18n.h"
@@ -36,6 +37,7 @@
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_signal.h"
+#include "os_switch.h"
 #include "os_tabs.h"
 #include "wm_frame.h"
 
@@ -835,10 +837,7 @@ static void set_text(lv_obj_t *l, const char *s)
 
 static void row_create(row_t *r, int slot)
 {
-    lv_obj_t *row = lv_button_create(s_list);
-    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
+    lv_obj_t *row = os_button_bare(s_list, OS_C_CARD, 16, act_cb, ACT(A_METER, slot));
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
@@ -849,7 +848,6 @@ static void row_create(row_t *r, int slot)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(row, act_cb, LV_EVENT_PRESSED, ACT(A_METER, slot));
-    lv_obj_add_event_cb(row, act_cb, LV_EVENT_CLICKED, ACT(A_METER, slot));
 
     r->bar = os_box_fill(row, 0, 4);
     lv_obj_set_size(r->bar, 8, 64);
@@ -1092,23 +1090,9 @@ static void build_keys(lv_obj_t *page)
         os_label(c, T(T_CC_LISTENS), &aether_font_26, OS_C_TEXT);
         os_label_wrap(c, T(T_CC_LISTENS_SUB), &aether_font_20, OS_C_DIM);
         if (has_lora) {
-            lv_obj_t *r = os_flex(c, LV_FLEX_FLOW_ROW, 16);
-            lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            lv_obj_set_style_pad_top(r, 16, LV_PART_MAIN);
-            lv_obj_t *col = os_column(r, 4);
-            lv_obj_set_width(col, LV_SIZE_CONTENT);
-            lv_obj_set_flex_grow(col, 1);
             char s[96];
             snprintf(s, sizeof s, T(T_ALSO_LORA), lora.name);
-            os_label_wrap(col, s, &aether_font_26, OS_C_TEXT);
-            os_label_wrap(col, T(T_ALSO_LORA_SUB), &aether_font_20, OS_C_DIM);
-            lv_obj_t *sw = lv_switch_create(r);
-            lv_obj_set_size(sw, 96, 52);
-            lv_obj_set_ext_click_area(sw, 24);
-            if (s_also_lora) {
-                lv_obj_add_state(sw, LV_STATE_CHECKED);
-            }
-            lv_obj_add_event_cb(sw, act_cb, LV_EVENT_VALUE_CHANGED, ACT(A_ALSO, 0));
+            os_switch_row(c, s, T(T_ALSO_LORA_SUB), s_also_lora, C_ACCENT, act_cb, ACT(A_ALSO, 0));
             if (s_also_lora && lr) {
                 lr_options(c, &lora, false);
             }

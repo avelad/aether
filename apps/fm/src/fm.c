@@ -16,6 +16,7 @@
 #include "fm_store.h"
 #include "lvgl.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_fm.h"
 #include "os_haptic.h"
@@ -193,12 +194,8 @@ static void act_cb(lv_event_t *ev);
 
 static lv_obj_t *button(lv_obj_t *parent, uint32_t color, int radius, act_t act, uint32_t arg)
 {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(color), LV_PART_MAIN);
+    lv_obj_t *b = os_button_bare(parent, color, radius, NULL, NULL);
     lv_obj_set_style_bg_opa(b, color == OS_C_BG ? LV_OPA_TRANSP : LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, radius, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_set_user_data(b, (void *)(uintptr_t)arg);
     lv_obj_add_event_cb(
@@ -215,15 +212,6 @@ static lv_obj_t *icon_button(lv_obj_t *parent, const char *glyph, const lv_font_
     lv_obj_t *b = button(parent, color, h > w ? w / 2 : h / 2, act, arg);
     lv_obj_set_size(b, w, h);
     lv_obj_center(os_label(b, glyph, font, OS_C_TEXT));
-    return b;
-}
-
-static lv_obj_t *wide_button(
-    lv_obj_t *parent, const char *txt, int h, uint32_t color, act_t act, uint32_t arg)
-{
-    lv_obj_t *b = button(parent, color, h / 2, act, arg);
-    lv_obj_set_size(b, LV_PCT(100), h);
-    lv_obj_center(os_label(b, txt, &aether_font_26, OS_C_TEXT));
     return b;
 }
 
@@ -415,9 +403,7 @@ static void words_keep(void)
 
 static void arrow(lv_obj_t *parent, const char *glyph, int dir)
 {
-    lv_obj_t *b =
-        icon_button(parent, glyph, &aether_icons_40, OS_ROW_MIN, OS_ROW_MIN, OS_C_BTN, A_STEP, (uint32_t)dir);
-    lv_obj_set_style_radius(b, 28, LV_PART_MAIN);
+    icon_button(parent, glyph, &aether_icons_40, OS_ROW_MIN, OS_ROW_MIN, OS_C_BTN, A_STEP, (uint32_t)dir);
 }
 
 static void build_tuner(lv_obj_t *parent, int width)
@@ -479,7 +465,8 @@ static void fill_signal(void)
         lv_obj_t *t = line(r, T(T_FAIL_TITLE), &aether_font_32, OS_C_TEXT);
         lv_obj_set_flex_grow(t, 1);
         para(c, T(T_FAIL_BODY), &aether_font_26, OS_C_DIM);
-        wide_button(c, os_word(OS_W_TRY_AGAIN), s_wide ? OS_ROW_MIN : OS_TOUCH_COMFY, C_BLUE, A_POWER, 1);
+        lv_obj_t *b = os_button_main(c, os_word(OS_W_TRY_AGAIN), C_BLUE, act_cb, (void *)(uintptr_t)A_POWER);
+        lv_obj_set_user_data(b, (void *)(uintptr_t)1);
         return;
     }
     lv_obj_t *r = os_row(c, 12);
@@ -849,16 +836,12 @@ static void build_stations(void)
     lv_obj_t *h = os_row(a, 12);
     lv_obj_t *t = line(h, T(s_scanning ? T_SCANNING : T_STATIONS), &aether_font_32, OS_C_TEXT);
     lv_obj_set_flex_grow(t, 1);
-    lv_obj_t *go = button(h, s_scanning ? OS_C_BTN : C_BLUE, OS_ROW_MIN / 2, A_SEARCH, 0);
-    lv_obj_set_size(go, LV_SIZE_CONTENT, OS_ROW_MIN);
-    lv_obj_set_style_pad_hor(go, 36, LV_PART_MAIN);
-    lv_obj_set_flex_flow(go, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(go, 12, LV_PART_MAIN);
-    lv_obj_set_flex_align(go, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *go = os_button_main(h, T(s_scanning ? OS_W_CANCEL : OS_W_SEARCH),
+        s_scanning ? OS_C_BTN : C_BLUE, act_cb, (void *)(uintptr_t)A_SEARCH);
     if (!s_scanning) {
-        os_label(go, AETHER_SYM_SEARCH, &aether_icons_40, OS_C_TEXT);
+        os_button_set_icon(go, AETHER_SYM_SEARCH);
     }
-    os_label(go, T(s_scanning ? OS_W_CANCEL : OS_W_SEARCH), &aether_font_26, OS_C_TEXT);
+    os_button_fit(go);
 
     if (s_scanning || g_fm.when != -1) {
         build_graph(a, width);
@@ -981,11 +964,10 @@ static void field_cb(lv_event_t *ev);
 
 static void two_buttons(lv_obj_t *c, const char *no, const char *yes, act_t act, uint32_t arg)
 {
-    lv_obj_t *r = os_row(c, OS_TOUCH_GAP);
-    lv_obj_t *b = wide_button(r, no, OS_ROW_MIN, OS_C_BTN, A_CLOSE, 0);
-    lv_obj_set_flex_grow(b, 1);
-    b = wide_button(r, yes, OS_ROW_MIN, C_BLUE, act, arg);
-    lv_obj_set_flex_grow(b, 1);
+    lv_obj_t *r = os_buttons(c);
+    os_button(r, no, act_cb, (void *)(uintptr_t)A_CLOSE);
+    lv_obj_t *b = os_button_main(r, yes, C_BLUE, act_cb, (void *)(uintptr_t)act);
+    lv_obj_set_user_data(b, (void *)(uintptr_t)arg);
 }
 
 static void open_save(uint32_t hz)
@@ -996,7 +978,7 @@ static void open_save(uint32_t hz)
     if (g_fm.favs_n == FM_FAVS_MAX) {
         snprintf(s, sizeof s, T(T_SAVE_FULL), FM_FAVS_MAX);
         para(c, s, &aether_font_26, OS_C_TEXT);
-        wide_button(c, T(T_NOTICE_OK), OS_ROW_MIN, C_BLUE, A_CLOSE, 0);
+        os_button_main(c, T(T_NOTICE_OK), C_BLUE, act_cb, (void *)(uintptr_t)A_CLOSE);
         return;
     }
     char f[12];
@@ -1076,7 +1058,7 @@ static void open_notice(void)
     const lv_font_t *font = s_wide ? &aether_font_20 : &aether_font_26;
     para(c, T(T_NOTICE_BODY), font, OS_C_TEXT);
     para(c, T(s_st.antenna == OS_FM_ANT_FIXED ? T_NOTICE_ANT_FIXED : T_NOTICE_ANT), font, OS_C_TEXT);
-    wide_button(c, T(T_NOTICE_OK), s_wide ? OS_ROW_MIN : OS_TOUCH_COMFY, C_BLUE, A_NOTICE, 0);
+    os_button_main(c, T(T_NOTICE_OK), C_BLUE, act_cb, (void *)(uintptr_t)A_NOTICE);
 }
 
 /* ----------------------------------------------------------------- actions */

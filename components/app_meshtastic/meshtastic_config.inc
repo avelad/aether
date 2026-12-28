@@ -208,14 +208,7 @@ static lv_obj_t *telemetry_switch(
     for (uint32_t i = 0; i < lv_obj_get_child_count(middle); i++) {
         lv_label_set_long_mode(lv_obj_get_child(middle, i), LV_LABEL_LONG_MODE_WRAP);
     }
-    lv_obj_t *sw = lv_switch_create(row);
-    lv_obj_set_size(sw, 88, 48);
-    lv_obj_set_ext_click_area(sw, 20);
-    lv_obj_set_style_bg_color(sw, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
-    lv_obj_add_event_cb(sw, telemetry_changed, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)bit);
-    lv_obj_set_clickable(row, true);
-    lv_obj_add_event_cb(row, telemetry_row_clicked, LV_EVENT_CLICKED, sw);
-    return sw;
+    return os_switch_in(row, false, C_ACC, telemetry_changed, (void *)(uintptr_t)bit);
 }
 
 static void telemetry_detail_destroy(void)
@@ -272,19 +265,6 @@ static lv_obj_t *config_caption(lv_obj_t *parent, const char *value)
     return l;
 }
 
-/* Labels may need two lines in the 400 px landscape column. */
-static lv_obj_t *config_button(
-    lv_obj_t *parent, const char *sym, const char *label, bool primary, lv_event_cb_t cb, void *data)
-{
-    lv_obj_t *b = wide_button(parent, sym, label, primary, cb, data);
-    lv_obj_t *l = lv_obj_get_child(b, -1);
-    lv_obj_set_width(l, 0);
-    lv_obj_set_flex_grow(l, 1);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    return b;
-}
-
 static lv_obj_t *config_body_section(lv_obj_t *root, const char *title, mesh_sec_t section)
 {
     lv_obj_t *body = frame(root, section, false);
@@ -335,12 +315,8 @@ static void config_actions(lv_obj_t *parent, const char *save, lv_event_cb_t cb)
     lv_obj_set_size(row, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, 16, 0);
-    lv_obj_t *cancel = config_button(row, NULL, os_word(OS_W_CANCEL), false, config_cancel, NULL);
-    lv_obj_t *apply = config_button(row, NULL, save, true, cb, NULL);
-    lv_obj_set_width(cancel, 0);
-    lv_obj_set_flex_grow(cancel, 1);
-    lv_obj_set_width(apply, 0);
-    lv_obj_set_flex_grow(apply, 1);
+    os_button(row, os_word(OS_W_CANCEL), config_cancel, NULL);
+    os_button_main(row, save, C_ACC, cb, NULL);
 }
 
 static void config_root_return(void)
@@ -580,8 +556,8 @@ static void own_build(lv_obj_t *parent)
         own_status_when(NULL);
         s_own_timer = lv_timer_create(own_status_when, 2000, NULL);
     }
-    config_button(left, NULL, N(N_EDIT_NODE), false, own_edit_open, NULL);
-    config_button(left, AETHER_SYM_SETTINGS, M(M_CH_SETTINGS), false, chan_settings_cb, NULL);
+    os_button(left, N(N_EDIT_NODE), own_edit_open, NULL);
+    wide_button(left, AETHER_SYM_SETTINGS, M(M_CH_SETTINGS), false, chan_settings_cb, NULL);
     card = group_card(right);
     char radio[64];
     char count[48];
@@ -688,7 +664,7 @@ static void config_key_options(lv_event_t *e)
     lv_obj_t *sheet = os_modal_open(OS_MODAL_SHEET);
     config_caption(sheet, N(N_CHAN_KEY));
     for (int i = 0; i < 4; i++) {
-        config_button(sheet, i == s_config_key_kind ? AETHER_SYM_CHECK : NULL, N(CONFIG_KEY_LABEL[i]),
+        wide_button(sheet, i == s_config_key_kind ? AETHER_SYM_CHECK : NULL, N(CONFIG_KEY_LABEL[i]),
             i == s_config_key_kind, config_key_pick, (void *)(intptr_t)i);
     }
 }
@@ -785,10 +761,11 @@ static void config_channel_create(lv_obj_t *root)
     s_config_name = config_field(left, N(N_CHAN_NAME), "", MESH_CHANNEL_NAME_MAX - 1, true);
     config_caption(left, N(N_CHAN_NEW_NOTE));
     config_caption(right, N(N_CHAN_KEY));
-    lv_obj_t *choice = config_button(right, NULL, "", false, config_key_options, NULL);
+    lv_obj_t *choice = os_button(right, "", config_key_options, NULL);
     s_config_key_choice = lv_obj_get_child(choice, -1);
     lv_obj_set_style_text_align(s_config_key_choice, LV_TEXT_ALIGN_LEFT, 0);
-    glyph(choice, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM);
+    lv_obj_set_style_pad_right(s_config_key_choice, 44, 0); /* the chevron's place */
+    lv_obj_align(glyph(choice, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM), LV_ALIGN_RIGHT_MID, 0, 0);
     s_config_key_note = config_caption(left, "");
     s_config_key_area = os_column(right, 16);
     s_config_key = config_field(s_config_key_area, N(N_CHAN_KEY_VALUE), "", 96, false);
@@ -797,17 +774,10 @@ static void config_channel_create(lv_obj_t *root)
     lv_obj_set_size(tools, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_flow(tools, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(tools, 16, 0);
-    lv_obj_t *paste = config_button(tools, NULL, N(N_CHAN_PASTE_KEY), false, config_key_paste, NULL);
-    lv_obj_set_width(paste, 0);
-    lv_obj_set_flex_grow(paste, 1);
-    s_config_key_new = config_button(tools, NULL, N(N_CHAN_REGENERATE), false, config_key_generate, NULL);
-    lv_obj_set_width(s_config_key_new, 0);
-    lv_obj_set_flex_grow(s_config_key_new, 1);
+    os_button(tools, N(N_CHAN_PASTE_KEY), config_key_paste, NULL);
+    s_config_key_new = os_button(tools, N(N_CHAN_REGENERATE), config_key_generate, NULL);
     lv_obj_t *authenticated = info_row(right, AETHER_SYM_SETTINGS, N(N_AEAD), NULL, OS_C_TEXT, NULL);
-    s_config_aead = lv_switch_create(authenticated);
-    lv_obj_set_size(s_config_aead, 88, 48);
-    lv_obj_set_ext_click_area(s_config_aead, 20);
-    lv_obj_set_style_bg_color(s_config_aead, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    s_config_aead = os_switch_in(authenticated, false, C_ACC, NULL, NULL);
     config_caption(right, N(N_AEAD_NOTE));
     s_config_error = config_caption(body, "");
     lv_obj_set_hidden(s_config_error, true);
@@ -877,15 +847,15 @@ static void config_link_create(lv_obj_t *root)
     lv_obj_t *right;
     split_create(body, &left, &right);
     config_caption(left, N(N_CHAN_LINK_NOTE));
-    config_button(left, NULL, N(N_CHAN_LINK), false, config_link_focus, NULL);
+    os_button(left, N(N_CHAN_LINK), config_link_focus, NULL);
     s_config_link_error = config_caption(left, "");
     lv_obj_set_hidden(s_config_link_error, true);
     lv_obj_set_style_text_color(s_config_link_error, lv_color_hex(OS_C_BAD), 0);
     s_config_link = config_field(right, N(N_CHAN_LINK), "", MESH_URL_MAX - 1, false);
     lv_textarea_set_placeholder_text(s_config_link, "https://meshtastic.org/e/#...");
-    config_button(right, NULL, N(N_CHAN_PASTE), false, config_link_paste, NULL);
-    config_button(right, NULL, N(N_CHAN_PREVIEW), true, config_link_preview, NULL);
-    config_button(left, NULL, os_word(OS_W_CANCEL), false, config_cancel, NULL);
+    os_button(right, N(N_CHAN_PASTE), config_link_paste, NULL);
+    os_button_main(right, N(N_CHAN_PREVIEW), C_ACC, config_link_preview, NULL);
+    os_button(left, os_word(OS_W_CANCEL), config_cancel, NULL);
 }
 
 static void config_link_open(lv_event_t *e)
@@ -919,8 +889,8 @@ static void config_share(lv_event_t *e)
 {
     (void)e;
     lv_obj_t *sheet = os_modal_open(OS_MODAL_SHEET);
-    config_button(sheet, NULL, N(N_SHARE_ADD), false, config_share_do, (void *)(intptr_t)1);
-    config_button(sheet, NULL, N(N_SHARE_RADIO), false, config_share_do, NULL);
+    os_button(sheet, N(N_SHARE_ADD), config_share_do, (void *)(intptr_t)1);
+    os_button(sheet, N(N_SHARE_RADIO), config_share_do, NULL);
 }
 
 static void config_add_create(lv_obj_t *root)
@@ -931,9 +901,9 @@ static void config_add_create(lv_obj_t *root)
     lv_obj_t *left;
     lv_obj_t *right;
     split_create(body, &left, &right);
-    config_button(left, AETHER_SYM_QR, N(N_CHAN_SCAN), false, config_scan, NULL);
-    config_button(left, NULL, N(N_CHAN_LINK), false, config_link_open, NULL);
-    lv_obj_t *create = config_button(right, NULL, N(N_CHAN_CREATE), true, config_create_open, NULL);
+    wide_button(left, AETHER_SYM_QR, N(N_CHAN_SCAN), false, config_scan, NULL);
+    os_button(left, N(N_CHAN_LINK), config_link_open, NULL);
+    lv_obj_t *create = os_button_main(right, N(N_CHAN_CREATE), C_ACC, config_create_open, NULL);
     unsigned count = 0;
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         count += cfg.channels[i].enabled;
@@ -945,7 +915,7 @@ static void config_add_create(lv_obj_t *root)
         lv_obj_add_state(create, LV_STATE_DISABLED);
         config_caption(right, N(N_CHAN_FULL));
     }
-    config_button(right, NULL, N(N_SHARE_CONFIG), false, config_share, NULL);
+    os_button(right, N(N_SHARE_CONFIG), config_share, NULL);
 }
 
 #include "meshtastic_beacon.inc"

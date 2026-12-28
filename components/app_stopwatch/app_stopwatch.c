@@ -21,6 +21,7 @@
 #include "chrono.h"
 #include "esp_timer.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_label.h"
 #include "os_palette.h"
@@ -56,7 +57,6 @@ static lv_obj_t *s_root, *s_primary, *s_lap_pane, *s_readout;
 static lv_obj_t *s_display, *s_fraction, *s_state;
 static lv_obj_t *s_list;
 static lv_obj_t *s_left, *s_right;
-static lv_obj_t *s_left_lbl, *s_right_lbl;
 static lv_timer_t *s_tick;
 
 static int64_t elapsed_ms(void)
@@ -98,7 +98,7 @@ static bool laps_push(int64_t ms)
 
 static void refresh_buttons(void)
 {
-    if (!s_left_lbl || !s_right_lbl) {
+    if (!s_left || !s_right) {
         return;
     }
 
@@ -110,14 +110,12 @@ static void refresh_buttons(void)
     } else {
         action = os_word(OS_W_START);
     }
-    lv_label_set_text(s_right_lbl, action);
-    lv_obj_set_style_bg_color(s_right, lv_color_hex(s_running ? OS_C_BAD_DIM : OS_C_GOOD_DIM), LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_right_lbl, lv_color_hex(s_running ? OS_C_BAD : OS_C_GOOD), LV_PART_MAIN);
+    os_button_set_text(s_right, action);
+    os_button_set_fill(s_right, s_running ? OS_C_BAD_FILL : OS_C_GOOD_FILL);
 
-    lv_label_set_text(s_left_lbl, s_running ? T(T_LAP) : T(T_RESET));
+    os_button_set_text(s_left, s_running ? T(T_LAP) : T(T_RESET));
     /* Nothing to reset and nothing to lap while idle at zero. */
     bool usable = s_running || elapsed_ms() > 0;
-    lv_obj_set_style_opa(s_left, usable ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
     if (usable) {
         lv_obj_remove_state(s_left, LV_STATE_DISABLED);
     } else {
@@ -286,40 +284,6 @@ static void left_cb(lv_event_t *ev)
 
 /* --- layout ----------------------------------------------------------- */
 
-static lv_obj_t *action(lv_obj_t *parent, uint32_t bg, uint32_t fg, lv_event_cb_t cb, lv_obj_t **out_label)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    /* A PILL, NOT A CIRCLE, and the reason is the text.
-     *
-     * It was a 104 px circle with 16 px text in it, which the audit flagged as
-     * reading like a caption in an empty disc. Growing the text to §7's `body`
-     * then overflowed it: "Reiniciar" is 99 px at 26 px, in a content box of
-     * 64 — and German's "Zurücksetzen" is longer still. A circle can only hold
-     * a word that happens to be short in the language you are testing in.
-     *
-     * Share the available width and use §2's COMFORTABLE 112 for the height,
-     * which these earn: starting and resetting a timer is the primary action on
-     * the screen. The radius keeps the round end caps. */
-    lv_obj_set_height(b, OS_TOUCH_COMFY);
-    lv_obj_set_width(b, 0);
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_style_min_width(b, OS_TOUCH_COMFY, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *l = lv_label_create(b);
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
-    lv_obj_center(l);
-    if (out_label) {
-        *out_label = l;
-    }
-    return b;
-}
-
 static lv_obj_t *pane(lv_obj_t *parent)
 {
     lv_obj_t *p = os_box(parent);
@@ -389,8 +353,10 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(row, false);
 
-    s_left = action(row, OS_C_BTN, OS_C_TEXT, left_cb, &s_left_lbl);
-    s_right = action(row, OS_C_GOOD_DIM, OS_C_GOOD, toggle_cb, &s_right_lbl);
+    s_left = os_button(row, "", left_cb, NULL);
+    s_right = os_button_main(row, "", OS_C_GOOD_FILL, toggle_cb, NULL);
+    lv_obj_set_style_min_height(s_left, OS_TOUCH_COMFY, LV_PART_MAIN);
+    lv_obj_set_style_min_height(s_right, OS_TOUCH_COMFY, LV_PART_MAIN);
 
     lv_obj_t *note = os_label_wrap(s_primary, T(T_LEAVES), &aether_font_20, OS_C_DIM);
     lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -442,7 +408,7 @@ static void on_destroy(void)
         s_tick = NULL;
     }
     s_root = s_primary = s_lap_pane = s_readout = s_fraction = s_state = NULL;
-    s_display = s_list = s_left = s_right = s_left_lbl = s_right_lbl = NULL;
+    s_display = s_list = s_left = s_right = NULL;
 }
 
 static const char *name(void)

@@ -1,4 +1,5 @@
 #include "os_box.h"
+#include "os_button.h"
 #include "os_codeinfo.h"
 
 #include <math.h>
@@ -380,24 +381,11 @@ static void showpass_cb(lv_event_t *e)
     }
 }
 
-static lv_obj_t *action(lv_obj_t *root, const char *text, bool on, lv_event_cb_t cb, void *user)
+/* One that cannot be used says why in its own words, and stays grey. */
+static void action(lv_obj_t *root, const char *text, bool on, lv_event_cb_t cb, void *user)
 {
-    lv_obj_t *b = lv_button_create(root);
-    lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_set_style_bg_color(b, lv_color_hex(on ? OS_C_BTN : OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_opa(b, on ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
-    if (on && cb) {
-        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
-    } else {
-        lv_obj_set_clickable(b, false);
-    }
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(on ? OS_C_TEXT : OS_C_DIM), LV_PART_MAIN);
-    lv_obj_center(l);
-    return b;
+    lv_obj_t *b = os_button(root, text, on ? cb : NULL, user);
+    lv_obj_set_state(b, LV_STATE_DISABLED, !on);
 }
 
 static lv_obj_t *mesh_label(lv_obj_t *parent, const char *text, bool body)
@@ -521,25 +509,11 @@ static void mesh_preview_create(lv_obj_t *root)
     if (decoded) {
         mesh_preview_info(info);
     }
-    lv_obj_t *join =
-        action(actions, pick(decoded && !s_mesh_url_work.add_only ? T_MESH_REPLACE_ACTION : T_MESH_JOIN),
-            ready, mesh_join_cb, NULL);
-    lv_obj_set_height(join, OS_ROW_MIN);
-    lv_obj_t *join_label = lv_obj_get_child(join, 0);
-    lv_obj_set_style_text_font(join_label, &aether_font_26, 0);
-    lv_obj_set_width(join_label, LV_PCT(100));
-    lv_label_set_long_mode(join_label, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_align(join_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_width(lv_obj_get_child(join, 0), LV_PCT(100));
-    lv_obj_set_style_text_align(lv_obj_get_child(join, 0), LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(lv_obj_get_child(join, 0));
-    if (ready) {
-        lv_obj_set_style_bg_color(
-            join, lv_color_hex(decoded && !s_mesh_url_work.add_only ? 0x5a1e1e : OS_C_BLUE), 0);
-    }
-    lv_obj_t *copy = action(actions, os_word(OS_W_COPY), true, copy_cb, s_payload);
-    lv_obj_set_height(copy, OS_ROW_MIN);
-    lv_obj_set_style_text_font(lv_obj_get_child(copy, 0), &aether_font_26, 0);
+    const bool replaces = decoded && !s_mesh_url_work.add_only;
+    lv_obj_t *join = os_button_main(actions, pick(replaces ? T_MESH_REPLACE_ACTION : T_MESH_JOIN),
+        replaces ? OS_C_BAD_FILL : OS_C_BLUE, mesh_join_cb, NULL);
+    lv_obj_set_state(join, LV_STATE_DISABLED, !ready);
+    action(actions, os_word(OS_W_COPY), true, copy_cb, s_payload);
     const char *error = mesh_preview_error(decoded, ready);
     s_mesh_error = mesh_label(actions, error, false);
     lv_obj_set_style_text_color(s_mesh_error, lv_color_hex(OS_C_BAD), 0);

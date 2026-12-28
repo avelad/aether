@@ -31,6 +31,7 @@
 #include "esp_heap_caps.h"
 #include "lvgl.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_empty.h"
 #include "os_codeview.h"
 #include "os_core.h"
@@ -272,49 +273,7 @@ static lv_obj_t *s_root;
 static lv_obj_t *s_list, *s_search, *s_header, *s_toolbar, *s_results, *s_search_wrap, *s_clear;
 static char s_query[VCARD_NAME_MAX * 2];
 EXT_RAM_BSS_ATTR static int s_shown[MAX_CONTACTS], s_nshown;
-static int s_open = -1;      /* which contact the detail view is showing */
-
-/* `material` picks the face. An AETHER_SYM_* glyph lives in aether_icons_20 and
- * NOT in the text face, so a label carrying one has to name its own font or it
- * draws as an empty box -- which is invisible to whoever wrote it, because the
- * LV_SYMBOL_* glyphs beside it are baked into aether_font_16 and come out fine.
- * --audit-fonts caught this one; it has caught it before. */
-static lv_obj_t *icon_btn(lv_obj_t *parent, const char *sym, uint32_t colour, lv_event_cb_t cb, bool material)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 96, 96);
-    os_touch_reach(b, 96, 96);   /* §2: drawing stays, target reaches */
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(colour), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, sym);
-    if (material) {
-        lv_obj_set_style_text_font(l, &aether_icons_20, LV_PART_MAIN);
-    }
-    lv_obj_center(l);
-    return b;
-}
-
-static lv_obj_t *wide_btn(lv_obj_t *parent, const char *text, uint32_t colour, lv_event_cb_t cb, void *user)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_set_style_min_height(b, 96, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(colour), LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_center(l);
-    return b;
-}
-
+static int s_open = -1;
 static lv_obj_t *text_label(lv_obj_t *parent, const char *text, uint32_t colour, const lv_font_t *font)
 {
     lv_obj_t *l = os_label_wrap(parent, text, font, colour);
@@ -592,21 +551,6 @@ static lv_obj_t *field(lv_obj_t *parent, const char *label, const char *value, b
     return ta;
 }
 
-/* A round − at the head of a row, the way a phone does it. */
-static void minus_btn(lv_obj_t *parent, lv_event_cb_t cb, int index)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 96, 96);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BAD_FILL), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, LV_SYMBOL_MINUS);
-    lv_obj_center(l);
-}
-
 /* And the green + row that adds one, which is the whole point of not showing
  * four empty slots. */
 static void add_row(lv_obj_t *parent, const char *text, lv_event_cb_t cb)
@@ -617,16 +561,9 @@ static void add_row(lv_obj_t *parent, const char *text, lv_event_cb_t cb)
     lv_obj_set_clickable(r, true);
     lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *b = lv_button_create(r);
+    lv_obj_t *b = os_box_fill(r, OS_C_GOOD_FILL, LV_RADIUS_CIRCLE);
     lv_obj_set_size(b, 30, 30);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_GOOD_FILL), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_set_clickable(b, false);
-    lv_obj_t *pl = lv_label_create(b);
-    lv_label_set_text(pl, LV_SYMBOL_PLUS);
-    lv_obj_center(pl);
+    lv_obj_center(os_label(b, LV_SYMBOL_PLUS, &aether_font_20, OS_C_WHITE));
 
     lv_obj_t *l = lv_label_create(r);
     lv_label_set_text(l, text);
@@ -643,7 +580,8 @@ static void contact_row(lv_obj_t *root, const char *const *types, vcard_field_t 
 {
     lv_obj_t *head = os_row(root, OS_TOUCH_GAP);
     lv_obj_set_style_pad_top(head, 6, LV_PART_MAIN);
-    minus_btn(head, email ? del_email_cb : del_tel_cb, index);
+    os_button_icon(head, OS_FACE_LVGL, LV_SYMBOL_MINUS, OS_C_BAD_FILL, email ? del_email_cb : del_tel_cb,
+        (void *)(intptr_t)index);
 
     char opts[192];
     int sel = type_options(types, f->label, opts, sizeof opts);
@@ -702,7 +640,7 @@ static void editor_build(lv_obj_t *root)
             const bool by_name = s_edit.ntel == 0 && s_edit.nemail == 0;
             snprintf(msg, sizeof msg, T(by_name ? K_DUP_NAME : K_DUP_HERE), disp);
             lv_obj_t *box = notice(root, msg, 0x3d2a05, 0xf0b64d);
-            wide_btn(box, T(K_SEE_EXISTING), OS_C_BTN, see_existing_cb, NULL);
+            os_button(box, T(K_SEE_EXISTING), see_existing_cb, NULL);
         }
     }
     s_f_given = field(root, T(K_GIVEN), s_edit.given, false);
@@ -740,7 +678,7 @@ static void editor_build(lv_obj_t *root)
     if (s_bday_shown) {
         lv_obj_t *head = os_row(root, OS_TOUCH_GAP);
         lv_obj_set_style_pad_top(head, 6, LV_PART_MAIN);
-        minus_btn(head, del_bday_cb, 0);
+        os_button_icon(head, OS_FACE_LVGL, LV_SYMBOL_MINUS, OS_C_BAD_FILL, del_bday_cb, (void *)(intptr_t)0);
         lv_obj_t *l = lv_label_create(head);
         lv_label_set_text(l, T(K_BDAY));
         lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
@@ -798,13 +736,9 @@ static void editor_build(lv_obj_t *root)
 
     lv_obj_t *row = os_flex(root, LV_FLEX_FLOW_ROW, OS_TOUCH_GAP);
     lv_obj_set_style_pad_top(row, 6, LV_PART_MAIN);
-    lv_obj_t *cancel = wide_btn(row, os_word(OS_W_CANCEL), OS_C_BTN, editor_cancel_cb, NULL);
-    lv_obj_set_flex_grow(cancel, 1);
-    lv_obj_set_width(cancel, LV_SIZE_CONTENT);
+    os_button(row, os_word(OS_W_CANCEL), editor_cancel_cb, NULL);
     bool dup = s_from_code && s_dup >= 0 && s_dup < s_count;
-    lv_obj_t *save = wide_btn(row, T(dup ? K_SAVE_ANYWAY : OS_W_SAVE), OS_C_GOOD, editor_save_cb, NULL);
-    lv_obj_set_flex_grow(save, 1);
-    lv_obj_set_width(save, LV_SIZE_CONTENT);
+    os_button_main(row, T(dup ? K_SAVE_ANYWAY : OS_W_SAVE), OS_C_BLUE, editor_save_cb, NULL);
 }
 
 static void editor_save_cb(lv_event_t *ev)
@@ -1084,12 +1018,8 @@ static void detail_create(lv_obj_t *root)
 
     lv_obj_t *row = os_flex(root, LV_FLEX_FLOW_ROW, OS_TOUCH_GAP);
     lv_obj_set_style_pad_top(row, 10, LV_PART_MAIN);
-    lv_obj_t *e = wide_btn(row, os_word(OS_W_EDIT), OS_C_BLUE, edit_cb, NULL);
-    lv_obj_set_flex_grow(e, 1);
-    lv_obj_set_width(e, LV_SIZE_CONTENT);
-    lv_obj_t *s = wide_btn(row, T(K_SHARE), OS_C_BTN, share_cb, NULL);
-    lv_obj_set_flex_grow(s, 1);
-    lv_obj_set_width(s, LV_SIZE_CONTENT);
+    os_button_main(row, os_word(OS_W_EDIT), OS_C_BLUE, edit_cb, NULL);
+    os_button(row, T(K_SHARE), share_cb, NULL);
 
     if (s_just_saved) {
         s_just_saved = false;
@@ -1233,13 +1163,9 @@ static void summary_create(lv_obj_t *root)
 
     lv_obj_t *row = os_flex(root, LV_FLEX_FLOW_ROW, OS_TOUCH_GAP);
     lv_obj_set_style_pad_top(row, 10, LV_PART_MAIN);
-    lv_obj_t *c = wide_btn(row, os_word(OS_W_CANCEL), OS_C_BTN, import_cancel_cb, NULL);
-    lv_obj_set_flex_grow(c, 1);
-    lv_obj_set_width(c, LV_SIZE_CONTENT);
+    os_button(row, os_word(OS_W_CANCEL), import_cancel_cb, NULL);
     if (s_new > 0) {
-        lv_obj_t *g = wide_btn(row, T(K_IMPORT), OS_C_GOOD_FILL, import_commit_cb, NULL);
-        lv_obj_set_flex_grow(g, 1);
-        lv_obj_set_width(g, LV_SIZE_CONTENT);
+        os_button_main(row, T(K_IMPORT), OS_C_BLUE, import_commit_cb, NULL);
     }
 }
 
@@ -1368,10 +1294,9 @@ static void card_create(lv_obj_t *root)
     }
     /* An empty book or one that could not be read has nothing honest to
      * export: the button stays, off, rather than writing an empty file. */
-    lv_obj_t *e = wide_btn(root, label, OS_C_BLUE, export_cb, NULL);
+    lv_obj_t *e = os_button_main(root, label, OS_C_BLUE, export_cb, NULL);
     if (s_count == 0 || s_unreadable) {
         lv_obj_set_state(e, LV_STATE_DISABLED, true);
-        lv_obj_set_style_bg_opa(e, LV_OPA_40, LV_PART_MAIN);
     }
     if (s_export_msg[0]) {
         lv_obj_t *box = notice(root, s_export_msg, OS_C_CARD, s_export_colour);
@@ -1389,7 +1314,7 @@ static void card_create(lv_obj_t *root)
         return;
     }
     for (int i = 0; i < s_nvcf; i++) {
-        wide_btn(root, s_vcf[i].name, OS_C_CARD, pick_cb, (void *)(intptr_t)i);
+        os_button(root, s_vcf[i].name, pick_cb, (void *)(intptr_t)i);
     }
 }
 
@@ -1440,8 +1365,7 @@ static void banner(lv_obj_t *root)
     switch (s_err) {
     case BOOK_NO_SPACE: {
         body_text(root, T(K_NOSPACE), OS_C_BAD);
-        lv_obj_t *b = wide_btn(root, T(K_FREEUP), OS_C_BTN, freeup_cb, NULL);
-        lv_obj_set_height(b, 38);
+        os_button(root, T(K_FREEUP), freeup_cb, NULL);
         break;
     }
     case BOOK_FAILED:
@@ -1660,10 +1584,8 @@ static void show_list(void)
     lv_obj_set_flex_grow(title, 1);
     lv_obj_set_width(title, 0);
     lv_obj_set_style_min_width(title, 170, LV_PART_MAIN);
-    lv_obj_t *import = wide_btn(s_toolbar, T(K_CARD), OS_C_BTN, import_cb, NULL);
-    lv_obj_set_size(import, 160, 96);
-    lv_obj_set_style_pad_all(import, 12, LV_PART_MAIN);
-    icon_btn(s_toolbar, LV_SYMBOL_PLUS, OS_C_BLUE, new_cb, false);
+    os_button_fit(os_button(s_toolbar, T(K_CARD), import_cb, NULL));
+    os_button_icon(s_toolbar, OS_FACE_LVGL, LV_SYMBOL_PLUS, OS_C_BLUE, new_cb, NULL);
 
     if (!os_store_ready()) {
         body_text(s_root, T(K_NOSTORE), OS_C_BAD);
@@ -1685,9 +1607,8 @@ static void show_list(void)
     lv_obj_set_style_text_font(s_search, &aether_font_26, LV_PART_MAIN);
     lv_obj_add_event_cb(s_search, search_cb, LV_EVENT_VALUE_CHANGED, NULL);
     os_input_bind(s_search);
-    s_clear = wide_btn(s_search_wrap, T(K_CLEAR_SEARCH), OS_C_BTN, clear_search_cb, NULL);
-    lv_obj_set_size(s_clear, 144, 96);
-    lv_obj_set_style_pad_all(s_clear, 12, LV_PART_MAIN);
+    s_clear = os_button(s_search_wrap, T(K_CLEAR_SEARCH), clear_search_cb, NULL);
+    os_button_fit(s_clear);
     list_layout(NULL);
     banner(s_root);
     lv_obj_t *status = os_row(s_root, 10);

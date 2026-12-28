@@ -348,21 +348,6 @@ static void set_enabled(lv_obj_t *b, bool on)
     lv_obj_set_clickable(b, on);
     lv_obj_set_style_opa(b, on ? LV_OPA_COVER : LV_OPA_40, 0);
 }
-static lv_obj_t *round_btn(
-    lv_obj_t *parent, const char *symbol, int size, uint32_t color, lv_event_cb_t callback)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, size, size);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
-    lv_obj_set_style_text_color(b, lv_color_hex(0xf6eee9), 0);
-    lv_obj_t *l = os_label(b, symbol, &aether_font_26, 0xf6eee9);
-    lv_obj_center(l);
-    lv_obj_add_event_cb(b, callback, LV_EVENT_CLICKED, NULL);
-    return b;
-}
 /* A short list may have nowhere to scroll. Suppress a row activation after
  * finger movement even when LVGL could not emit a SCROLL event. */
 static lv_point_t s_row_press;
@@ -415,12 +400,10 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
     }
     const track_t *tr = &s_pl[ti];
 
-    lv_obj_t *row = lv_button_create(parent);
+    lv_obj_t *row =
+        os_button_bare(parent, playing ? MUSIC_SURFACE : MUSIC_BG, 10, qrow_cb, (void *)(intptr_t)pos);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, 112);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-    lv_obj_set_style_bg_color(row, lv_color_hex(playing ? MUSIC_SURFACE : MUSIC_BG), LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
@@ -432,7 +415,6 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
         lv_obj_set_style_border_width(row, 3, LV_PART_MAIN);
         lv_obj_set_style_border_color(row, lv_color_hex(MUSIC_ACCENT), LV_PART_MAIN);
     } else {
-        lv_obj_add_event_cb(row, qrow_cb, LV_EVENT_CLICKED, (void *)(intptr_t)pos);
     }
 
     track_thumb(row, s_pl_dir, tr, false);
@@ -750,8 +732,8 @@ static void now_playing(lv_obj_t *root)
     lv_obj_add_event_cb(root, player_resized, LV_EVENT_SIZE_CHANGED, NULL);
     s_head = os_box(root);
     s_now_label = os_label(s_head, T(M_NOWPLAYING), &aether_font_26, 0xb6a8b0);
-    s_queuebtn = round_btn(s_head, LV_SYMBOL_LIST, 96, MUSIC_SURFACE, queue_cb);
-    s_stopbtn = round_btn(s_head, LV_SYMBOL_STOP, 96, MUSIC_SURFACE, stop_cb);
+    s_queuebtn = os_button_icon(s_head, OS_FACE_LVGL, LV_SYMBOL_LIST, MUSIC_SURFACE, queue_cb, NULL);
+    s_stopbtn = os_button_icon(s_head, OS_FACE_LVGL, LV_SYMBOL_STOP, MUSIC_SURFACE, stop_cb, NULL);
     s_art_box = os_box(root);
     lv_obj_set_style_bg_opa(s_art_box, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_art_box, lv_color_hex(MUSIC_SURFACE), 0);
@@ -781,15 +763,15 @@ static void now_playing(lv_obj_t *root)
     s_total = os_label(s_progress, "0:00", &aether_font_20, 0xb6a8b0);
     lv_obj_set_style_text_align(s_total, LV_TEXT_ALIGN_RIGHT, 0);
     s_transport = os_box(root);
-    s_prevbtn = round_btn(s_transport, LV_SYMBOL_PREV, 96, MUSIC_SURFACE, prev_cb);
-    s_playbtn = round_btn(s_transport, LV_SYMBOL_PAUSE, 128, MUSIC_ACCENT, playpause_cb);
-    lv_obj_set_style_text_color(lv_obj_get_child(s_playbtn, 0), lv_color_hex(0x281b16), 0);
-    s_nextbtn = round_btn(s_transport, LV_SYMBOL_NEXT, 96, MUSIC_SURFACE, next_cb);
+    s_prevbtn = os_button_icon(s_transport, OS_FACE_LVGL, LV_SYMBOL_PREV, MUSIC_SURFACE, prev_cb, NULL);
+    s_playbtn = os_button_icon(s_transport, OS_FACE_LVGL, LV_SYMBOL_PAUSE, MUSIC_ACCENT, playpause_cb, NULL);
+    lv_obj_set_size(s_playbtn, 128, 128);
+    s_nextbtn = os_button_icon(s_transport, OS_FACE_LVGL, LV_SYMBOL_NEXT, MUSIC_SURFACE, next_cb, NULL);
     s_modes = os_box(root);
-    s_shufbtn = round_btn(s_modes, LV_SYMBOL_SHUFFLE, 96, MUSIC_SURFACE, shuffle_cb);
-    round_btn(s_modes, "-10", 96, MUSIC_SURFACE, back10_cb);
-    round_btn(s_modes, "+30", 96, MUSIC_SURFACE, fwd30_cb);
-    s_repbtn = round_btn(s_modes, LV_SYMBOL_LOOP, 96, MUSIC_SURFACE, repeat_cb);
+    s_shufbtn = os_button_icon(s_modes, OS_FACE_LVGL, LV_SYMBOL_SHUFFLE, MUSIC_SURFACE, shuffle_cb, NULL);
+    os_button_icon(s_modes, OS_FACE_LVGL, "-10", MUSIC_SURFACE, back10_cb, NULL);
+    os_button_icon(s_modes, OS_FACE_LVGL, "+30", MUSIC_SURFACE, fwd30_cb, NULL);
+    s_repbtn = os_button_icon(s_modes, OS_FACE_LVGL, LV_SYMBOL_LOOP, MUSIC_SURFACE, repeat_cb, NULL);
     s_art_shown = -1;
     s_art_side = 0;
     lv_obj_update_layout(root);
@@ -882,17 +864,13 @@ static void catalog_entry(lv_obj_t *parent, int index, int width)
 {
     const entry_t *entry = &s_entries[index];
     const track_t *t = entry->isdir ? NULL : &s_tracks[entry->track];
-    lv_obj_t *row = lv_button_create(parent);
+    lv_obj_t *row = os_button_bare(parent, MUSIC_SURFACE, 16, row_cb, (void *)(intptr_t)index);
     lv_obj_set_size(row, width, 112);
-    lv_obj_set_style_bg_color(row, lv_color_hex(MUSIC_SURFACE), 0);
-    lv_obj_set_style_radius(row, 16, 0);
-    lv_obj_set_style_shadow_width(row, 0, 0);
     lv_obj_set_style_pad_all(row, 16, 0);
     lv_obj_set_style_pad_column(row, 16, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     guard_music_row(row);
-    lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
     track_thumb(row, s_dir, t, entry->isdir);
     lv_obj_t *col = os_box(row);
     lv_obj_set_height(col, 72);
@@ -1047,7 +1025,7 @@ static void browser_update(void)
         os_label_scroll(s_mini_title);
         os_label_scroll(s_mini_artist);
         lv_obj_set_y(s_mini_artist, 40);
-        s_mini_play = round_btn(s_mini, LV_SYMBOL_PAUSE, 96, 0x513b36, playpause_cb);
+        s_mini_play = os_button_icon(s_mini, OS_FACE_LVGL, LV_SYMBOL_PAUSE, 0x513b36, playpause_cb, NULL);
         s_mini_track = ti;
         s_mini_generation = s_pl_generation;
         browser_layout();

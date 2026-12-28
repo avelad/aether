@@ -18,6 +18,8 @@ All of it is in the app API (2.0) except where a row says *system only*.
 | Hold other objects | `os_box()`, `os_flex()`, `os_column()`, `os_row()` | `lv_obj_create()` and seven styles |
 | Put a card, a line of name and value, a body that scrolls | `os_card()`, `os_pair()`, `os_scroller()` | a helper of its own |
 | Write a text | `os_label()`, `os_label_wrap()` | `lv_label_create()` and three styles |
+| Do something when tapped | `os_button()`, `os_button_main()`, `os_button_icon()` | `lv_button_create()` and six styles |
+| Turn something on or off | `os_switch_row()` | `lv_switch_create()`, a pair of chips |
 | Say Cancel, Save, Paused, No microSD card… | `os_word()` | its own translation |
 | Switch between the sections of an app | `os_tabs()` | chips, `lv_tabview` |
 | Choose one of a few values in view | a row of `os_chip()` | a dropdown, tabs |
@@ -283,6 +285,49 @@ os_label_wrap(body, T(T_WHAT_IT_MEANS), &aether_font_20, OS_C_DIM);
 - `os_label()` is as wide as its text; `os_label_wrap()` as wide as its parent,
   on the lines it needs.
 
+### The buttons: `os_button`
+
+| For | Use |
+| --- | --- |
+| The thing the screen is for: one per screen, in the app's accent | `os_button_main(parent, text, accent, clicked, user)` |
+| Anything else that is done from here | `os_button(parent, text, clicked, user)` |
+| The way out nobody needs to look for: *Not now* | `os_button_quiet(parent, text, clicked, user)` |
+| What cannot be brought back | `os_button_danger(parent, text, clicked, user)` |
+| A symbol everybody knows, in a bar | `os_button_icon(parent, face, symbol, fill, clicked, user)` |
+| The same inside a row, or over a map | `os_button_icon_small(…)` |
+| A tile, or a row with its own things inside | `os_button_bare(parent, fill, radius, clicked, user)` |
+
+```c
+#include "os_button.h"
+
+lv_obj_t *row = os_buttons(sheet);
+os_button(row, os_word(OS_W_CANCEL), close_cb, NULL);
+os_button_main(row, os_word(OS_W_SAVE), C_ACCENT, save_cb, NULL);
+```
+
+- A worded button is 96 px high and as wide as its parent; in a row, they share
+  the width. A long text takes a second line and the button grows with it.
+  `os_button_fit()` makes one as wide as its text.
+- The words sit in the middle of the height, with a symbol
+  (`os_button_set_icon()`) or without. `--audit-touch` measures it in every app,
+  and that no bar cuts its buttons: a bar of buttons is `OS_ROW_MIN` high.
+- An icon button is always round: 96 px, or 64 px that answer to 88.
+- Off is `LV_STATE_DISABLED`; the colours follow. Change the text with
+  `os_button_set_text()` and the colour with `os_button_set_fill()`.
+
+### On and off: `os_switch`
+
+```c
+#include "os_switch.h"
+
+os_switch_row(card, T(T_ALERTS), T(T_ALERTS_NOTE), s_alerts, C_ACCENT, alerts_cb, NULL);
+```
+
+The whole row is tapped. `alerts_cb` gets `LV_EVENT_VALUE_CHANGED` from the
+switch: read it with `lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)`.
+A row that already holds an icon or a status takes `os_switch_in(row, …)`; one
+that opens something of its own when tapped takes `os_switch()` alone.
+
 ## 9. Signal and figures
 
 ```c
@@ -376,6 +421,7 @@ CI runs it on every pull request. It fails on:
 | `figures` | decimals, percentages and sizes put together with `printf` |
 | `tabs`, `chips`, `signal` | a home-made version of the shared component |
 | `pieces` | a function that only repeats `os_label()` or `os_box()` |
+| `buttons` | a button or a switch made by hand in an app |
 | `touch` | a piece that scrolls and that no finger can hit |
 | `shared` | a text of an app that `os_words` already has |
 | `volume` | an app that changes the volume |

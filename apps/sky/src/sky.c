@@ -18,6 +18,7 @@
 #include "esp_timer.h"
 #include "os_appdata.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_i18n.h"
 #include "os_input.h"
@@ -29,6 +30,7 @@
 #include "os_time.h"
 #include "os_fmt.h"
 #include "os_label.h"
+#include "os_switch.h"
 #include "os_words.h"
 #include "sky_local.h"
 #include "sky_sats.h"
@@ -420,24 +422,6 @@ void rule_above(lv_obj_t *parent)
     lv_obj_set_size(l, lv_pct(100), 1);
 }
 
-lv_obj_t *button(lv_obj_t *parent, int h, uint32_t bg, action_t a, int v)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, h / 2, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(b, 0, LV_PART_MAIN);
-    lv_obj_set_height(b, h);
-    lv_obj_add_event_cb(b, act_cb, LV_EVENT_CLICKED, ACT(a, v));
-    if (h < OS_TOUCH_FLOOR) {
-        lv_obj_set_ext_click_area(b, (OS_TOUCH_FLOOR - h) / 2);
-    }
-    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(b, 8, LV_PART_MAIN);
-    return b;
-}
-
 lv_obj_t *chip(lv_obj_t *parent, const char *sym, const char *s, const lv_font_t *font, bool on, action_t a, int v)
 {
     lv_obj_t *c = os_chip(parent, s, on, C_SUN, act_cb, ACT(a, v));
@@ -452,19 +436,12 @@ lv_obj_t *chip(lv_obj_t *parent, const char *sym, const char *s, const lv_font_t
 
 static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, action_t a, int v)
 {
-    lv_obj_t *b = button(parent, OS_CHIP_H, OS_C_BTN, a, v);
-    lv_obj_set_width(b, OS_CHIP_H);
-    lv_obj_set_style_pad_hor(b, 0, LV_PART_MAIN);
-    os_label(b, sym, &aether_icons_28, OS_C_TEXT);
-    return b;
+    return os_button_icon_small(parent, OS_FACE_AETHER, sym, OS_C_BTN, act_cb, ACT(a, v));
 }
 
 lv_obj_t *wide_button(lv_obj_t *parent, const char *s, bool on, action_t a, int v)
 {
-    lv_obj_t *b = button(parent, s_wide ? OS_TOUCH_FLOOR : OS_ROW_MIN, on ? C_SUN : OS_C_BTN, a, v);
-    lv_obj_set_width(b, lv_pct(100));
-    os_label(b, s, F26, on ? OS_C_DARK : OS_C_TEXT);
-    return b;
+    return os_button_main(parent, s, on ? C_SUN : OS_C_BTN, act_cb, ACT(a, v));
 }
 
 /* One of three side by side: what, when, where. */
@@ -2412,8 +2389,7 @@ void big_button(lv_obj_t *parent, const char *s, bool on, action_t a, int v)
 {
     lv_obj_t *b = wide_button(parent, s, on, a, v);
     if (s_wide) {
-        lv_obj_set_width(b, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(b, 40, LV_PART_MAIN);
+        os_button_fit(b);
     }
 }
 
@@ -2471,19 +2447,6 @@ static bool build_gate(lv_obj_t *page)
     return true;
 }
 
-lv_obj_t *toggle(lv_obj_t *parent, bool on, action_t a, int v)
-{
-    lv_obj_t *sw = lv_switch_create(parent);
-    lv_obj_set_size(sw, 88, 48);
-    lv_obj_set_ext_click_area(sw, 20);
-    lv_obj_set_style_bg_color(sw, lv_color_hex(C_SUN), (lv_style_selector_t)LV_PART_INDICATOR | (lv_style_selector_t)LV_STATE_CHECKED);
-    if (on) {
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-    }
-    lv_obj_add_event_cb(sw, act_cb, LV_EVENT_VALUE_CHANGED, ACT(a, v));
-    return sw;
-}
-
 static void build_settings(lv_obj_t *page)
 {
     char s[128];
@@ -2519,17 +2482,10 @@ static void build_settings(lv_obj_t *page)
     }
     os_label_wrap(k, s, F20, OS_C_DIM);
     if (!s_manual) {
-        k = button(c, 72, OS_C_BTN, A_GPS, 0);
-        lv_obj_set_width(k, lv_pct(100));
-        os_label(k, T(T_UPDATE), F20, OS_C_TEXT);
+        wide_button(c, T(T_UPDATE), false, A_GPS, 0);
     }
     c = card(b, OS_C_CARD, 20, 4, 0);
-    r = os_row(c, 16);
-    lv_obj_set_height(r, OS_ROW_MIN);
-    k = grow_col(r, 2);
-    os_label_wrap(k, T(T_STARS), F26, OS_C_TEXT);
-    os_label_wrap(k, T(T_STARS_SUB), F20, OS_C_DIM);
-    toggle(r, s_stars, A_STARS, 0);
+    os_switch_row(c, T(T_STARS), T(T_STARS_SUB), s_stars, C_SUN, act_cb, ACT(A_STARS, 0));
     sats_settings(b);
     c = card(b, OS_C_CARD, 20, 16, 8);
     os_label(c, T(T_HOW), F26, OS_C_TEXT);
@@ -2601,7 +2557,8 @@ static void type_point(int which)
 static void half_show(int which)
 {
     char s[8];
-    set_text(s_half[which], nth(T(T_DIRS), (which ? 2 : 0) + (s_minus[which] ? 4 : 0), s, sizeof s));
+    os_button_set_text(
+        s_half[which], nth(T(T_DIRS), (which ? 2 : 0) + (s_minus[which] ? 4 : 0), s, sizeof s));
 }
 
 static lv_obj_t *field(lv_obj_t *parent, int which, bool filled, float v)
@@ -2627,12 +2584,8 @@ static lv_obj_t *field(lv_obj_t *parent, int which, bool filled, float v)
     os_input_bind_number(t);
     lv_obj_add_event_cb(t, typed_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(t, typed_cb, LV_EVENT_READY, NULL);
-    lv_obj_t *b = button(r, OS_CHIP_H, OS_C_BTN, A_POINT, which);
-    lv_obj_set_width(b, OS_CHIP_H);
-    os_label(b, mark, F32, OS_C_TEXT);
-    b = button(r, OS_CHIP_H, OS_C_BTN, A_HALF, which);
-    lv_obj_set_width(b, OS_CHIP_H);
-    s_half[which] = os_label(b, "", F32, C_SUN);
+    os_button_icon_small(r, OS_FACE_LVGL, mark, OS_C_BTN, act_cb, ACT(A_POINT, which));
+    s_half[which] = os_button_icon_small(r, OS_FACE_LVGL, "", OS_C_BTN, act_cb, ACT(A_HALF, which));
     half_show(which);
     return t;
 }

@@ -26,6 +26,7 @@
 #include "os_time.h"
 #include "os_fmt.h"
 #include "os_loading.h"
+#include "os_switch.h"
 #include "os_words.h"
 #include "sky_orbit.h"
 #include "sky_radio.h"
@@ -1653,14 +1654,10 @@ void sats_settings(lv_obj_t *parent)
     char s[64];
     lv_obj_t *c = card(parent, OS_C_CARD, 20, 16, 10);
     os_label(c, S(S_ORBITS_TITLE), F26, OS_C_TEXT);
-    lv_obj_t *r = os_row(c, 16);
-    lv_obj_t *k = grow_col(r, 2);
-    os_label_wrap(k, S(S_AUTO), F26, OS_C_TEXT);
-    os_label_wrap(k, S(S_AUTO_SUB), F20, OS_C_DIM);
-    toggle(r, !s_opt.no_auto, A_SAT, DO(DO_AUTO, 0));
+    os_switch_row(c, S(S_AUTO), S(S_AUTO_SUB), !s_opt.no_auto, C_SUN, act_cb, ACT(A_SAT, DO(DO_AUTO, 0)));
     rule_above(c);
     for (int g = 0; g <= GROUPS; g++) {
-        r = os_row(c, 12);
+        lv_obj_t *r = os_row(c, 12);
         lv_obj_set_height(r, 36);
         fit_text(r, S(g < GROUPS ? GROUP_LONG[g] : S_FREQS), F20, OS_C_DIM);
         if (g < GROUPS && s_orb[g].n) {

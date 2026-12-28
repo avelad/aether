@@ -155,6 +155,14 @@ export const RULES = [
     },
   },
   {
+    id: "buttons",
+    applies: inApp,
+    find: (line) => {
+      if (/\blv_button_create\(/.test(line)) return "a button is os_button() and its family, one with its own inside os_button_bare()";
+      if (/\blv_switch_create\(/.test(line)) return "a switch is os_switch_row(), or os_switch_in() a row";
+    },
+  },
+  {
     id: "touch",
     applies: () => true,
     // LVGL scrolls only what a press lands on, and it does not land on these.

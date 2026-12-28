@@ -21,6 +21,7 @@
 #include "lvgl.h"
 #include "os_appdata.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_label.h"
@@ -110,18 +111,6 @@ static void load(void)
 }
 
 /* ------------------------------------------------------------------ helpers */
-
-static lv_obj_t *button(lv_obj_t *parent, const char *s, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_min_height(b, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_center(os_label(b, s, &aether_font_26, OS_C_TEXT));
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    return b;
-}
 
 /* A score card: a caption over a number. Returns the number's label. */
 static lv_obj_t *score_card(lv_obj_t *parent, const char *caption)
@@ -225,9 +214,9 @@ static void overlay_open(bool won)
     lv_obj_t *title = os_label_wrap(s_overlay, T(won ? T_WIN : T_OVER), &aether_font_32, OS_C_TEXT);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     if (won) {
-        lv_obj_set_width(button(s_overlay, T(T_KEEP), keep_cb), lv_pct(80));
+        lv_obj_set_width(os_button(s_overlay, T(T_KEEP), keep_cb, NULL), lv_pct(80));
     }
-    lv_obj_set_width(button(s_overlay, T(T_NEW), new_cb), lv_pct(80));
+    lv_obj_set_width(os_button(s_overlay, T(T_NEW), new_cb, NULL), lv_pct(80));
 }
 
 /* ------------------------------------------------------------------- input */
@@ -351,9 +340,8 @@ static void build(void)
         lv_obj_set_height(lv_obj_get_parent(s_best), lv_pct(100));
         lv_obj_t *hint = os_label_wrap(side, T(T_HINT), &aether_font_20, OS_C_DIM);
         lv_obj_set_flex_grow(hint, 1);
-        s_undo = button(side, T(T_UNDO), undo_cb);
-        lv_obj_set_width(s_undo, lv_pct(100));
-        lv_obj_set_width(button(side, T(T_NEW), new_cb), lv_pct(100));
+        s_undo = os_button(side, T(T_UNDO), undo_cb, NULL);
+        os_button(side, T(T_NEW), new_cb, NULL);
     } else {
         /* Scores over the board, the hint under it, Undo and New at the
          * bottom where the thumb is. */
@@ -384,9 +372,8 @@ static void build(void)
         lv_obj_set_size(bar, lv_pct(100), buttons);
         lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(bar, OS_TOUCH_GAP, LV_PART_MAIN);
-        s_undo = button(bar, T(T_UNDO), undo_cb);
-        lv_obj_set_flex_grow(s_undo, 1);
-        lv_obj_set_flex_grow(button(bar, T(T_NEW), new_cb), 1);
+        s_undo = os_button(bar, T(T_UNDO), undo_cb, NULL);
+        os_button(bar, T(T_NEW), new_cb, NULL);
     }
     show();
     if (s_game.won && !s_game.keep_going) {

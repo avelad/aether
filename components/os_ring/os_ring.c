@@ -11,6 +11,7 @@
 #include "freertos/semphr.h"
 #include "lvgl.h"
 #include "os_audio.h"
+#include "os_button.h"
 #include "os_haptic.h"
 #include "os_label.h"
 #include "os_metrics.h"
@@ -93,22 +94,12 @@ static void button_cb(lv_event_t *e)
     tick(NULL);
 }
 
-static lv_obj_t *ring_button(
-    lv_obj_t *parent, const char *txt, uint32_t bg, uint32_t fg, bool wide, void (*action)(void))
+static lv_obj_t *ring_button(lv_obj_t *parent, const char *txt, uint32_t fill, void (*action)(void))
 {
-    lv_obj_t *b = lv_button_create(parent);
-    /* §2: COMFORTABLE standing up, STANDARD on its side where height is the
-     * scarce axis. They were 78 and 52 px under the alarm clock, both below
-     * the 88 px floor -- on the one screen people reach for half asleep. */
-    lv_obj_set_size(b, LV_PCT(100), wide ? OS_ROW_MIN : OS_TOUCH_COMFY);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, button_cb, LV_EVENT_CLICKED, (void *)action);
-    lv_obj_t *l = os_label_wrap(b, txt ? txt : "", &aether_font_26, fg);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);   /* §7 body */
-    lv_obj_center(l);
-    return l;
+    lv_obj_t *b = os_button_main(parent, txt, fill, button_cb, (void *)action);
+    /* COMFORTABLE (UI-DESIGN §2): this is tapped by somebody half asleep. */
+    lv_obj_set_style_min_height(b, OS_TOUCH_COMFY, LV_PART_MAIN);
+    return lv_obj_get_child(b, -1);
 }
 
 static void set_if_changed(lv_obj_t *label, char *cache, size_t n, const char *txt)
@@ -243,10 +234,9 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
         lv_obj_set_flex_grow(actions, 1);
     }
 
-    s_button_label[0] =
-        ring_button(actions, d->label[0] ? d->label[0]() : "", OS_C_BTN, OS_C_TEXT, wide, d->action[0]);
+    s_button_label[0] = ring_button(actions, d->label[0] ? d->label[0]() : "", OS_C_BTN, d->action[0]);
     s_button_label[1] = ring_button(actions, d->label[1] ? d->label[1]() : "",
-        d->action_color ? d->action_color : OS_C_BAD, OS_C_WHITE, wide, d->action[1]);
+        d->action_color ? d->action_color : OS_C_BAD_FILL, d->action[1]);
 
     /* What is waiting behind this one, so the screen that appears after it is
      * not a surprise. Not a control: it is not tappable, and the source behind

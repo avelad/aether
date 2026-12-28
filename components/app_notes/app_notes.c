@@ -24,6 +24,7 @@
  *   - a search field finds a note.
  */
 #include "os_box.h"
+#include "os_button.h"
 #include "os_palette.h"
 #include "os_storage.h"
 #include "app_notes.h"
@@ -565,29 +566,6 @@ static void editor_long_cb(lv_event_t *ev)
 
 /* --- small builders --------------------------------------------------- */
 
-/* §2 and §17: a chip is DRAWN at OS_CHIP_H and reaches the floor with an
- * invisible margin. Taking the drawing itself to 96 px is what came back as
- * "horrible y enormes" the first time it was tried across the OS. */
-static lv_obj_t *chip(lv_obj_t *bar, const char *sym, uint32_t colour, lv_event_cb_t cb, bool material)
-{
-    lv_obj_t *b = lv_button_create(bar);
-    lv_obj_set_size(b, OS_CHIP_H, OS_CHIP_H);
-    os_touch_reach(b, OS_CHIP_H, OS_CHIP_H);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    if (cb) {
-        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    }
-    /* The row mixes FontAwesome, which the text face carries, with Material
-     * Symbols, which only the icon face has. A Material glyph that does not
-     * name its own face draws as an empty box — APP-PATTERN §3. */
-    lv_obj_t *l = os_label(b, sym, material ? &aether_icons_20 : &aether_font_20, colour);
-    lv_obj_center(l);
-    return b;
-}
-
 /* MEASURED OFF THE ROOT, not off the panel: sideways the shell keeps a 96 px
  * rail, so the available width is 1125 and not 1232. The fallback is for the
  * first build, before the root has been laid out. */
@@ -739,16 +717,17 @@ static void build_editor(lv_obj_t *parent, const char *name)
     lv_obj_set_size(lead, 1, 1);
     lv_obj_set_flex_grow(lead, 1);
 
-    s_undo_btn = chip(bar, LV_SYMBOL_REFRESH, OS_C_TEXT, undo_cb, false);
-    chip(bar, AETHER_SYM_QR, OS_C_TEXT, share_cb, true);
-    chip(bar, AETHER_SYM_KEYBOARD, OS_C_TEXT, hide_kb_cb, true);
+    s_undo_btn = os_button_icon_small(bar, OS_FACE_LVGL, LV_SYMBOL_REFRESH, OS_C_BTN, undo_cb, NULL);
+    os_button_icon_small(bar, OS_FACE_AETHER, AETHER_SYM_QR, OS_C_BTN, share_cb, NULL);
+    os_button_icon_small(bar, OS_FACE_AETHER, AETHER_SYM_KEYBOARD, OS_C_BTN, hide_kb_cb, NULL);
 
     /* The trash sat 6 px from undo in a row of four identical icons. §2 puts
      * the point at which two targets stop merging under a thumb at 16 px, and
      * this pair is "put it back" next to "it is gone". */
     lv_obj_t *sp = os_box(bar);
     lv_obj_set_size(sp, 40, 1);
-    chip(bar, LV_SYMBOL_TRASH, OS_C_BAD, delete_cb, false);
+    lv_obj_t *del = os_button_icon_small(bar, OS_FACE_LVGL, LV_SYMBOL_TRASH, OS_C_BTN, delete_cb, NULL);
+    lv_obj_set_style_text_color(del, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
 
     /* --- the note ---------------------------------------------------- */
     lv_obj_t *wrap = os_box(col);
@@ -822,10 +801,9 @@ static void build_editor(lv_obj_t *parent, const char *name)
         {OS_W_DONE, end_selection},
     };
     for (int i = 0; i < 5; i++) {
-        lv_obj_t *b = lv_button_create(s_toolbar);
+        lv_obj_t *b = os_button_bare(s_toolbar, OS_C_BG, 0, NULL, NULL);
         lv_obj_set_height(b, OS_CHIP_H);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(b, 10, LV_PART_MAIN);
         os_touch_reach(b, 90, OS_CHIP_H);
         lv_obj_add_event_cb(b, tools[i].cb, LV_EVENT_CLICKED, NULL);
@@ -1102,7 +1080,7 @@ static void show_list(void)
     lv_obj_set_style_text_color(c, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 
     if (compact) {
-        chip(tail, LV_SYMBOL_PLUS, 0x7c5cff, new_cb, false);
+        os_button_icon_small(tail, OS_FACE_LVGL, LV_SYMBOL_PLUS, C_ACCENT, new_cb, NULL);
     }
 
     if (s_acount) {
@@ -1127,20 +1105,13 @@ static void show_list(void)
         return;
     }
 
-    lv_obj_t *fab = lv_button_create(s_root);
+    lv_obj_t *fab = os_button_icon(s_root, OS_FACE_LVGL, LV_SYMBOL_PLUS, C_ACCENT, new_cb, NULL);
     lv_obj_set_ignore_layout(fab, true);
     lv_obj_set_size(fab, OS_TOUCH_COMFY, OS_TOUCH_COMFY);
     lv_obj_align(fab, LV_ALIGN_BOTTOM_RIGHT, -s_edge, -32);
-    lv_obj_set_style_radius(fab, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(fab, lv_color_hex(C_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(fab, 24, LV_PART_MAIN);
     lv_obj_set_style_shadow_color(fab, lv_color_hex(OS_C_BG), LV_PART_MAIN);
     lv_obj_set_style_shadow_opa(fab, LV_OPA_50, LV_PART_MAIN);
-    lv_obj_add_event_cb(fab, new_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *fl = lv_label_create(fab);
-    lv_label_set_text(fl, LV_SYMBOL_PLUS);
-    lv_obj_set_style_text_font(fl, &aether_font_26, LV_PART_MAIN);
-    lv_obj_center(fl);
 }
 
 /* §8 and APP-PATTERN §5: a layout that genuinely differs is REBUILT on the size

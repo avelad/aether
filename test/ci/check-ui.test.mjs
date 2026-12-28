@@ -102,3 +102,10 @@ test("a piece that scrolls has to be hit by a finger", () => {
   assert.deepEqual(rules(src("")), ["1:touch"]);
   assert.deepEqual(rules(src("    lv_obj_set_clickable(s->list, true);\n")), []);
 });
+
+test("buttons and switches come from the shared pieces", () => {
+  assert.deepEqual(rules("    lv_obj_t *b = lv_button_create(p);", "components/app_x/app_x.c"), ["1:buttons"]);
+  assert.deepEqual(rules("    lv_obj_t *s = lv_switch_create(p);", "apps/x/src/x.c"), ["1:buttons"]);
+  assert.deepEqual(rules("    lv_obj_t *b = lv_button_create(p);", "components/os_button/os_button.c"), []);
+  assert.deepEqual(rules('    os_button(p, "x", cb, NULL);', "components/app_x/app_x.c"), []);
+});

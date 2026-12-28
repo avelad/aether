@@ -8,6 +8,7 @@
 #include "aether_icons.h"
 #include "chrono.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -63,21 +64,6 @@ static void set_text(lv_obj_t *label, const char *value)
     if (label && strcmp(lv_label_get_text(label), value) != 0) {
         lv_label_set_text(label, value);
     }
-}
-static lv_obj_t *pill(
-    lv_obj_t *parent, const char *value, uint32_t bg, uint32_t fg, lv_event_cb_t cb, void *user)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), OS_TOUCH_COMFY);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
-    lv_obj_t *label = os_label(b, value, &aether_font_26, fg);
-    lv_obj_center(label);
-    return b;
 }
 static void fill_options(void)
 {
@@ -255,13 +241,13 @@ static void build_idle(void)
     for (int i = 0; i < PRESET_COUNT; i++) {
         char value[16];
         snprintf(value, sizeof(value), "%d min", PRESETS[i]);
-        lv_obj_t *b = pill(presets, value, OS_C_CARD, OS_C_WHITE, preset_cb, (void *)(intptr_t)PRESETS[i]);
-        lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
+        lv_obj_t *b = os_button(presets, value, preset_cb, (void *)(intptr_t)PRESETS[i]);
         lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BLUE), LV_STATE_CHECKED);
         lv_obj_set_grid_cell(b, LV_GRID_ALIGN_STRETCH, i % 3, 1, LV_GRID_ALIGN_STRETCH, i / 3, 1);
         s_presets[i] = b;
     }
-    s_start = pill(controls, os_word(OS_W_START), OS_C_GOOD_DIM, OS_C_GOOD, start_cb, NULL);
+    s_start = os_button_main(controls, os_word(OS_W_START), OS_C_GOOD_FILL, start_cb, NULL);
+    lv_obj_set_style_min_height(s_start, OS_TOUCH_COMFY, LV_PART_MAIN);
     s_hint = note(controls, "");
     refresh_draft();
 }
@@ -308,14 +294,11 @@ static void build_running(bool paused)
     }
     lv_obj_t *buttons = os_flex(controls, s_wide ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW, 16);
     lv_obj_set_size(buttons, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_t *pause = pill(buttons, T(paused ? T_RESUME : T_PAUSE), paused ? OS_C_GOOD_DIM : OS_C_BTN,
-        paused ? OS_C_GOOD : OS_C_WHITE, pause_cb, NULL);
-    lv_obj_t *cancel = pill(buttons, os_word(OS_W_CANCEL), OS_C_BAD_DIM, OS_C_BAD, cancel_cb, NULL);
-    if (!s_wide) {
-        lv_obj_set_width(pause, 0);
-        lv_obj_set_flex_grow(pause, 1);
-        lv_obj_set_width(cancel, 0);
-        lv_obj_set_flex_grow(cancel, 1);
+    os_button_main(
+        buttons, T(paused ? T_RESUME : T_PAUSE), paused ? OS_C_GOOD_FILL : OS_C_BTN, pause_cb, NULL);
+    os_button(buttons, os_word(OS_W_CANCEL), cancel_cb, NULL);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(buttons); i++) {
+        lv_obj_set_style_min_height(lv_obj_get_child(buttons, i), OS_TOUCH_COMFY, LV_PART_MAIN);
     }
     note(controls, T(paused ? T_PAUSED_BACKGROUND : T_BACKGROUND));
     refresh_running();

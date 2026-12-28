@@ -24,6 +24,7 @@
 #include "os_appdata.h"
 #include "os_audio.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_core.h"
 #include "os_fmt.h"
@@ -253,12 +254,7 @@ static lv_obj_t *card_make(lv_obj_t *parent)
 
 static lv_obj_t *button(lv_obj_t *parent, uint32_t bg, int radius)
 {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, radius, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
+    lv_obj_t *b = os_button_bare(parent, bg, radius, NULL, NULL);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     return b;
 }
@@ -449,11 +445,7 @@ static void code_open(lv_event_t *ev)
     os_label(col, T(T_HEARD), &aether_font_20, OS_C_DIM);
     s_heard_lbl = os_label(col, "–", &aether_font_26, OS_C_GOOD);
     lv_obj_add_event_cb(hr, heard_gone, LV_EVENT_DELETE, NULL);
-    lv_obj_t *use = button(hr, OS_C_BTN, 38);
-    lv_obj_set_size(use, 170, 72);
-    lv_obj_t *ul = os_label(use, T(T_USE_IT), &aether_font_26, OS_C_TEXT);
-    lv_obj_center(ul);
-    lv_obj_add_event_cb(use, code_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+    os_button_fit(os_button(hr, T(T_USE_IT), code_pick_cb, (void *)(intptr_t)-1));
 
     lv_obj_t *list = os_scroller(card, 6);
     lv_obj_set_flex_grow(list, 0);
@@ -1002,18 +994,8 @@ static void notice_open(void)
     lv_obj_set_width(r, LV_PCT(100));
     lv_obj_set_height(r, 96);
     row(r, 16, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *no = button(r, OS_C_CARD, 48);
-    lv_obj_set_flex_grow(no, 1);
-    lv_obj_set_height(no, 88);
-    lv_obj_set_style_border_width(no, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(no, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-    lv_obj_center(os_label(no, os_word(OS_W_CANCEL), &aether_font_26, OS_C_DIM));
-    lv_obj_add_event_cb(no, notice_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *ok = button(r, C_BLUE, 48);
-    lv_obj_set_flex_grow(ok, 1);
-    lv_obj_set_height(ok, 88);
-    lv_obj_center(os_label(ok, T(T_NOTICE_OK), &aether_font_26, OS_C_WHITE));
-    lv_obj_add_event_cb(ok, notice_go, LV_EVENT_CLICKED, NULL);
+    os_button(r, os_word(OS_W_CANCEL), notice_cancel, NULL);
+    os_button_main(r, T(T_NOTICE_OK), C_BLUE, notice_go, NULL);
 }
 
 /* --------------------------------------------------------------- lifecycle */

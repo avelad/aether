@@ -23,6 +23,7 @@
 #include "app_maps.h"
 #include "esp_attr.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -402,12 +403,7 @@ static void detail_create(lv_obj_t *root)
 
     s_detail_from_map = s_map_origin && app_maps_has_return();
     if (s_detail_from_map) {
-        lv_obj_t *back = lv_button_create(root);
-        lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *l = lv_label_create(back);
-        lv_label_set_text(l, T(T_RETURN_MAP));
-        lv_obj_center(l);
+        os_button(root, T(T_RETURN_MAP), return_map_cb, NULL);
     }
 
     s_detail_title = os_label_wrap(root, "", &aether_font_32, OS_C_WHITE);
@@ -429,12 +425,7 @@ static void detail_create(lv_obj_t *root)
         os_label_wrap(lv_obj_get_parent(s_detail_vals[F_AIRLINE]), "", &aether_font_20, OS_C_DIM);
     lv_label_set_text(s_detail_airline_sub, "");
 
-    s_detail_map = lv_button_create(root);
-    lv_obj_set_size(s_detail_map, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_add_event_cb(s_detail_map, map_open, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(s_detail_map);
-    lv_label_set_text(l, T(T_VIEW_MAP));
-    lv_obj_center(l);
+    s_detail_map = os_button(root, T(T_VIEW_MAP), map_open, NULL);
 
     detail_refresh();
     if (s_detail_tick) {

@@ -1,6 +1,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_label.h"
 #include "os_palette.h"
 #include "os_setup.h"
@@ -173,20 +174,6 @@ static bool save_prefs(void)
     }
     nvs_close(h);
     return e == ESP_OK;
-}
-
-static lv_obj_t *button(lv_obj_t *p, const char *text, lv_event_cb_t cb, bool primary)
-{
-    lv_obj_t *b = lv_button_create(p);
-    lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_radius(b, 20, 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(primary ? OS_C_BLUE : OS_C_CARD), 0);
-    lv_obj_set_style_pad_all(b, 12, 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = os_label_wrap(b, text, &aether_font_26, OS_C_TEXT);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(l);
-    return b;
 }
 
 static void header_reach(lv_event_t *e)
@@ -555,10 +542,7 @@ static void step_header(lv_obj_t *scr, step_t step)
     lv_obj_set_flex_grow(brand, 1);
     s_counter = os_label_wrap(s_header, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_width(s_counter, LV_SIZE_CONTENT);
-    lv_obj_t *rotation = button(s_header, AETHER_SYM_ROTATE, rotate, false);
-    lv_obj_set_size(rotation, 48, 48);
-    lv_obj_set_ext_click_area(rotation, 24);
-    lv_obj_set_style_text_font(lv_obj_get_child(rotation, 0), &aether_icons_28, 0);
+    os_button_icon_small(s_header, OS_FACE_AETHER, AETHER_SYM_ROTATE, OS_C_BTN, rotate, NULL);
     int index = step + 1 - (step > CARD && board_sd_mounted() ? 1 : 0);
     if (step == READY) {
         lv_label_set_text(s_counter, W(W_READY));
@@ -569,10 +553,9 @@ static void step_header(lv_obj_t *scr, step_t step)
 static void language_fields(void)
 {
     for (int i = 0; i < OS_LANG_COUNT; ++i) {
-        lv_obj_t *b = button(s_fields, OS_LANG_LABELS[i], language_chosen, i == (int)os_i18n_lang());
+        lv_obj_t *b = os_button_main(s_fields, OS_LANG_LABELS[i],
+            i == (int)os_i18n_lang() ? OS_C_BLUE : OS_C_BTN, language_chosen, (void *)(uintptr_t)i);
         lv_obj_set_width(b, LV_PCT(48));
-        lv_obj_remove_event_cb(b, language_chosen);
-        lv_obj_add_event_cb(b, language_chosen, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
     }
 }
 static void clock_fields(void)
@@ -603,10 +586,8 @@ static void lock_fields(void)
         s_pin_ta = field(s_fields, "", PIN_LEN, true, true);
         lv_textarea_set_placeholder_text(s_pin_ta, W(W_PIN_LENGTH));
     } else {
-        lv_obj_t *b = button(s_fields, W(W_PIN), choose_pin, true);
-        lv_obj_remove_event_cb(b, choose_pin);
-        lv_obj_add_event_cb(b, choose_pin, LV_EVENT_CLICKED, (void *)1);
-        button(s_fields, W(W_PIN_SKIP), choose_pin, false);
+        os_button_main(s_fields, W(W_PIN), OS_C_BLUE, choose_pin, (void *)1);
+        os_button(s_fields, W(W_PIN_SKIP), choose_pin, NULL);
     }
 }
 static void compass_fields(void)
@@ -641,7 +622,7 @@ static void step_fields(step_t step)
         break;
     case CARD:
         os_label_wrap(s_fields, W(W_SD_MISSING), &aether_font_32, OS_C_TEXT);
-        button(s_fields, W(W_SD_CHECK), check_card, false);
+        os_button(s_fields, W(W_SD_CHECK), check_card, NULL);
         s_card_timer = lv_timer_create(card_tick, 1000, NULL);
         break;
     case COMPASS:
@@ -678,15 +659,10 @@ static void step_nav(step_t step)
     lv_obj_set_style_bg_opa(s_nav, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(s_nav, lv_color_hex(OS_C_BTN), 0);
     lv_obj_set_style_border_width(s_nav, 1, 0);
-    s_back = button(s_nav, AETHER_SYM_BACK, go_back, false);
+    s_back = os_button_bare(s_nav, OS_C_BTN, 0, go_back, NULL);
+    lv_obj_set_size(s_back, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_bg_opa(s_back, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_radius(s_back, 0, 0);
-    lv_obj_set_style_shadow_width(s_back, 0, 0);
-    lv_obj_set_style_min_height(s_back, OS_ROW_MIN, 0);
-    lv_obj_set_style_pad_all(s_back, 0, 0);
-    lv_obj_t *arrow = lv_obj_get_child(s_back, 0);
-    lv_obj_set_style_text_font(arrow, &aether_icons_28, 0);
-    lv_obj_set_style_text_color(arrow, lv_color_hex(OS_C_TEXT), 0);
+    lv_obj_center(os_label(s_back, AETHER_SYM_BACK, &aether_icons_28, OS_C_TEXT));
     if (step == LANGUAGE) {
         lv_obj_add_state(s_back, LV_STATE_DISABLED);
     }
@@ -746,12 +722,9 @@ static void show_step(step_t step)
     lv_obj_set_hidden(s_error, true);
     s_actions = os_flex(s_surface, LV_FLEX_FLOW_ROW, 16);
     if (step == COMPASS) {
-        lv_obj_t *skip = button(s_actions, W(W_SKIP), skip_calibration, false);
-        lv_obj_set_width(skip, LV_PCT(36));
+        os_button(s_actions, W(W_SKIP), skip_calibration, NULL);
     }
-    s_next = button(s_actions, W(next_label(step)), go_next, true);
-    lv_obj_set_width(s_next, 0);
-    lv_obj_set_flex_grow(s_next, 1);
+    s_next = os_button_main(s_actions, W(next_label(step)), OS_C_BLUE, go_next, NULL);
     if (step == LOCK && s_pin_phase) {
         lv_obj_add_state(s_next, LV_STATE_DISABLED);
     }

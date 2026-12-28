@@ -4,12 +4,14 @@
 #include "aether_icons.h"
 #include "app_launcher.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_input.h"
 #include "os_label.h"
 #include "os_lock.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_palette.h"
+#include "os_switch.h"
 #include "os_ui.h"
 #include "os_words.h"
 #include "svc_gnss.h"
@@ -58,24 +60,6 @@ static bool wide(void)
 static lv_obj_t *body(lv_obj_t *parent, const char *value)
 {
     return os_label_wrap(parent, value, &aether_font_26, OS_C_DIM);
-}
-
-static lv_obj_t *action(
-    lv_obj_t *parent, const char *value, bool primary, lv_event_cb_t callback, personal_t *s)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), primary ? OS_TOUCH_COMFY : OS_ROW_MIN);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_style_pad_hor(b, 24, 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(primary ? OS_C_LINK : OS_C_BTN), 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_STATE_DISABLED);
-    lv_obj_set_style_color_filter_opa(b, LV_OPA_TRANSP, LV_STATE_DISABLED);
-    lv_obj_t *l = os_label_wrap(b, value, &aether_font_26, primary ? 0x06111e : OS_C_TEXT);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(l);
-    lv_obj_add_event_cb(b, callback, LV_EVENT_CLICKED, s);
-    return b;
 }
 
 static lv_obj_t *card(lv_obj_t *parent)
@@ -316,7 +300,7 @@ void settings_home_create(lv_obj_t *root, const char *title)
     os_label_wrap(s->group[1], P(P_ORDER), &aether_font_20, OS_C_DIM);
     s->card[1] = card(s->group[1]);
     body(s->card[1], P(P_ORDER_NOTE));
-    action(s->card[1], P(P_RESET_ORDER), false, reset_clicked, s);
+    os_button(s->card[1], P(P_RESET_ORDER), reset_clicked, s);
     s->error = os_label_wrap(s->group[1], "", &aether_font_26, OS_C_BAD);
     error_set(s->error, NULL);
     home_paint(s);
@@ -343,7 +327,6 @@ static void save_ready(personal_t *s, bool ready)
     } else {
         lv_obj_add_state(s->save, LV_STATE_DISABLED);
     }
-    lv_obj_set_style_text_color(lv_obj_get_child(s->save, 0), lv_color_hex(ready ? 0x06111e : OS_C_DIM), 0);
 }
 static void pin_edited(lv_event_t *e)
 {
@@ -436,9 +419,8 @@ static void remove_clicked(lv_event_t *e)
     s->modal_error = os_label_wrap(s->modal, "", &aether_font_26, OS_C_BAD);
     error_set(s->modal_error, NULL);
     s->modal_actions = os_column(s->modal, 16);
-    action(s->modal_actions, os_word(OS_W_CANCEL), false, cancelled, s);
-    lv_obj_t *del = action(s->modal_actions, P(P_PIN_REMOVE), false, remove_confirmed, s);
-    lv_obj_set_style_text_color(lv_obj_get_child(del, 0), lv_color_hex(OS_C_BAD), 0);
+    os_button(s->modal_actions, os_word(OS_W_CANCEL), cancelled, s);
+    os_button_danger(s->modal_actions, P(P_PIN_REMOVE), remove_confirmed, s);
     modal_layout(s);
 }
 void settings_lock_create(lv_obj_t *root, const char *title)
@@ -454,8 +436,7 @@ void settings_lock_create(lv_obj_t *root, const char *title)
     s->status = os_label_wrap(row, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_width(s->status, LV_SIZE_CONTENT);
     s->note = body(s->group[0], "");
-    s->remove = action(s->group[0], P(P_PIN_REMOVE), false, remove_clicked, s);
-    lv_obj_set_style_text_color(lv_obj_get_child(s->remove, 0), lv_color_hex(OS_C_BAD), 0);
+    s->remove = os_button_danger(s->group[0], P(P_PIN_REMOVE), remove_clicked, s);
     s->form_head = os_label_wrap(s->group[1], "", &aether_font_20, OS_C_DIM);
     s->card[1] = card(s->group[1]);
     for (int i = 0; i < 2; ++i) {
@@ -467,7 +448,7 @@ void settings_lock_create(lv_obj_t *root, const char *title)
     }
     s->error = os_label_wrap(s->card[1], "", &aether_font_26, OS_C_BAD);
     error_set(s->error, NULL);
-    s->save = action(s->card[1], P(P_PIN_SAVE), true, pin_saved, s);
+    s->save = os_button_main(s->card[1], P(P_PIN_SAVE), OS_C_BLUE, pin_saved, s);
     save_ready(s, false);
     lock_refresh(s);
     s->ready = true;
@@ -508,12 +489,6 @@ static void gps_changed(lv_event_t *e)
     svc_gnss_set_enabled(lv_obj_has_state(s->sw, LV_STATE_CHECKED));
     gnss_refresh(s->tick);
 }
-static void gps_row_clicked(lv_event_t *e)
-{
-    personal_t *s = lv_event_get_user_data(e);
-    svc_gnss_set_enabled(!svc_gnss_enabled());
-    gnss_refresh(s->tick);
-}
 static void mode_chosen(lv_event_t *e)
 {
     personal_t *s = lv_event_get_user_data(e);
@@ -548,9 +523,8 @@ static void restart_confirmed(lv_event_t *e)
         modal_begin(s, MODAL_FACTORY, P(P_FACTORY_TITLE));
         body(s->modal, P(P_FACTORY_WARN));
         s->modal_actions = os_column(s->modal, 16);
-        action(s->modal_actions, os_word(OS_W_CANCEL), false, cancelled, s);
-        lv_obj_t *b = action(s->modal_actions, P(P_RESET), false, factory_confirmed, s);
-        lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lv_color_hex(OS_C_BAD), 0);
+        os_button(s->modal_actions, os_word(OS_W_CANCEL), cancelled, s);
+        os_button_danger(s->modal_actions, P(P_RESET), factory_confirmed, s);
         modal_layout(s);
     } else {
         svc_gnss_restart(mode);
@@ -599,8 +573,8 @@ static void restart_clicked(lv_event_t *e)
         body(copy, P(hints[i]));
     }
     s->modal_actions = os_column(s->modal, 16);
-    action(s->modal_actions, os_word(OS_W_CANCEL), false, cancelled, s);
-    action(s->modal_actions, P(P_RESTART), true, restart_confirmed, s);
+    os_button(s->modal_actions, os_word(OS_W_CANCEL), cancelled, s);
+    os_button_main(s->modal_actions, P(P_RESTART), OS_C_BLUE, restart_confirmed, s);
     modal_layout(s);
 }
 void settings_gnss_create(lv_obj_t *root, const char *title)
@@ -613,11 +587,7 @@ void settings_gnss_create(lv_obj_t *root, const char *title)
     s->card[0] = card(s->group[0]);
     lv_obj_set_style_pad_row(s->card[0], 0, 0);
     lv_obj_t *row = settings_row(s->card[0], P(P_GPS));
-    s->sw = lv_switch_create(row);
-    lv_obj_set_size(s->sw, 52, 30);
-    os_touch_reach(s->sw, 52, 30);
-    lv_obj_add_event_cb(s->sw, gps_changed, LV_EVENT_VALUE_CHANGED, s);
-    lv_obj_add_event_cb(row, gps_row_clicked, LV_EVENT_CLICKED, s);
+    s->sw = os_switch_in(row, svc_gnss_enabled(), OS_C_BLUE, gps_changed, s);
     row = settings_row(s->card[0], P(P_RECEIVER));
     lv_obj_set_clickable(row, false);
     s->status = os_label_wrap(row, "", &aether_font_20, OS_C_DIM);

@@ -15,6 +15,7 @@
  */
 #include "app_meshtastic.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_sort.h"
 #include "os_palette.h"
@@ -71,6 +72,7 @@
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_signal.h"
+#include "os_switch.h"
 #include "os_words.h"
 
 #include "app_meshtastic_i18n_M.inc"
@@ -768,28 +770,14 @@ static lv_obj_t *state_label(lv_obj_t *parent, const mesh_hist_t *m, bool on_bub
     return glyph(parent, sym, &aether_icons_20, colour);
 }
 
-/* A full-width action: the accent for the one that matters, the second surface
- * for the rest. 96 px, the standard target. */
+/* An action with a symbol before its words, or none. */
 static lv_obj_t *wide_button(
     lv_obj_t *parent, const char *sym, const char *label, bool primary, lv_event_cb_t cb, void *ud)
 {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(primary ? C_ACC : c_s2()), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_CARD), LV_PART_MAIN | LV_STATE_DISABLED);
-    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(b, 12, LV_PART_MAIN);
-    if (cb) {
-        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
-    }
+    lv_obj_t *b = os_button_main(parent, label, primary ? C_ACC : OS_C_BTN, cb, ud);
     if (sym) {
-        glyph(b, sym, &aether_icons_28, primary ? OS_C_WHITE : OS_C_TEXT);
+        os_button_set_icon(b, sym);
     }
-    lv_obj_t *l = os_label(b, label, &aether_font_26, primary ? OS_C_WHITE : OS_C_TEXT);
-    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_FAINT), LV_PART_MAIN | LV_STATE_DISABLED);
     return b;
 }
 
@@ -1575,11 +1563,6 @@ static void bubble_page_state(lv_obj_t *b, const mesh_hist_t *m, bool mine, int3
                 wide_button(b, AETHER_SYM_CHECK, M(m->page_confirmed ? M_PAGE_RETRY : M_PAGE_CONFIRM), true,
                     page_bubble_confirm_cb, (void *)(uintptr_t)m->id);
             lv_obj_set_width(go, inner);
-            lv_obj_set_height(go, OS_TOUCH_COMFY);
-            lv_obj_t *label = lv_obj_get_child(go, 1);
-            lv_obj_set_width(label, inner - 72);
-            lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-            lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         }
     }
 }
@@ -2556,21 +2539,18 @@ static const lv_point_precise_t s_chevron[] = {{0, 0}, {11, 11}, {22, 0}};
 
 static void jump_make(void)
 {
-    s_jump = lv_button_create(s_thread_root);
+    s_jump = os_button_bare(s_thread_root, c_s2(), LV_RADIUS_CIRCLE, jump_cb, NULL);
     lv_obj_set_floating(s_jump, true);                     /* does not scroll */
     lv_obj_set_overflow_visible(s_jump, true);             /* the badge sits on its edge */
     lv_obj_set_size(s_jump, 72, 72);
     lv_obj_set_style_pad_all(s_jump, 0, LV_PART_MAIN);  /* the badge aligns to the edge */
     lv_obj_set_ext_click_area(s_jump, 8);
-    lv_obj_set_style_radius(s_jump, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_jump, lv_color_hex(c_s2()), LV_PART_MAIN);
     lv_obj_set_style_border_color(s_jump, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_jump, 2, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_jump, 18, LV_PART_MAIN);
     lv_obj_set_style_shadow_color(s_jump, lv_color_hex(OS_C_BG), LV_PART_MAIN);
     lv_obj_set_style_shadow_opa(s_jump, LV_OPA_60, LV_PART_MAIN);
     lv_obj_align(s_jump, LV_ALIGN_BOTTOM_RIGHT, -8, -16);
-    lv_obj_add_event_cb(s_jump, jump_cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *chev = lv_line_create(s_jump);
     lv_line_set_points(chev, s_chevron, 3);
@@ -2982,8 +2962,6 @@ static void thread_live_tick(lv_timer_t *t)
  * It always asks first, showing the text, where it goes and who can read it,
  * and the same conversation can raise one at most every 30 seconds -- holding
  * the button is not a way to flood the mesh. */
-static lv_obj_t *big_button(
-    lv_obj_t *parent, const char *label, uint32_t bg, uint32_t fg, lv_event_cb_t cb, void *ud);
 static void sheet_action(
     lv_obj_t *list, const char *sym, const char *label, lv_event_cb_t cb, uint32_t colour);
 static void modal_cancel_cb(lv_event_t *e);
@@ -3102,10 +3080,9 @@ static void priority_confirm(bool page)
     if (page) {
         os_label_wrap(card, M(M_PAGE_REQUIRE), &aether_font_20, OS_C_DIM);
     }
-    lv_obj_t *go =
-        big_button(card, M(page ? M_PAGE_SEND : M_ALERT_DO), 0x8b2c31, OS_C_WHITE, alert_send_do_cb, NULL);
+    lv_obj_t *go = os_button_danger(card, M(page ? M_PAGE_SEND : M_ALERT_DO), alert_send_do_cb, NULL);
     lv_obj_set_style_bg_color(go, lv_color_hex(page ? C_ACC : OS_C_BAD), LV_PART_MAIN);
-    big_button(card, os_word(OS_W_CANCEL), OS_C_LINE, OS_C_TEXT, modal_cancel_cb, NULL);
+    os_button(card, os_word(OS_W_CANCEL), modal_cancel_cb, NULL);
     s_alert_err = os_label_wrap(card, "", &aether_font_20, OS_C_BAD);
     lv_obj_set_hidden(s_alert_err, true);
 }
@@ -3399,13 +3376,7 @@ static void thread_create(lv_obj_t *root)
      * are exactly the conversations that already exist -- a share is a message,
      * and never the way a conversation begins. */
     if (s_open.dm) {
-        s_share_btn = lv_button_create(bar);
-        lv_obj_set_size(s_share_btn, 88, 88);
-        lv_obj_set_style_radius(s_share_btn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(s_share_btn, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(s_share_btn, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(s_share_btn, share_open_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_center(glyph(s_share_btn, AETHER_SYM_PIN, &aether_icons_28, OS_C_DIM));
+        s_share_btn = os_button_icon(bar, OS_FACE_AETHER, AETHER_SYM_PIN, OS_C_BTN, share_open_cb, NULL);
     }
 
     s_compose = lv_textarea_create(bar);
@@ -3443,18 +3414,10 @@ static void thread_create(lv_obj_t *root)
      * a dead key. The send button is still there for the drawn keyboard. */
     lv_obj_add_event_cb(s_compose, send_cb, LV_EVENT_READY, NULL);
 
-    lv_obj_t *sb = lv_button_create(bar);
-    s_send_btn = sb;
+    s_send_btn = os_button_icon(bar, OS_FACE_AETHER, AETHER_SYM_SEND, C_ACC, send_cb, NULL);
+    lv_obj_add_event_cb(s_send_btn, send_long_cb, LV_EVENT_LONG_PRESSED, NULL);
     s_compose_block = 0;
     lv_obj_add_event_cb(s_compose, compose_changed, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_set_size(sb, 88, 88);
-    lv_obj_set_style_radius(sb, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(sb, lv_color_hex(C_ACC), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(sb, lv_color_hex(OS_C_CARD), LV_PART_MAIN | LV_STATE_DISABLED);
-    lv_obj_set_style_shadow_width(sb, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(sb, send_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_add_event_cb(sb, send_long_cb, LV_EVENT_LONG_PRESSED, NULL);
-    lv_obj_center(glyph(sb, AETHER_SYM_SEND, &aether_icons_28, OS_C_WHITE));
 
     /* A DIRECT MESSAGE WITHOUT THEIR KEY CANNOT BE SENT, so it is not offered.
      *
@@ -3484,7 +3447,7 @@ static void thread_create(lv_obj_t *root)
         if (mesh_profiles_find(s_open.profile)) {
             s_kept_open = s_open.profile;
             switch_label(sw, sizeof sw, s_open.profile);
-            lv_obj_t *b = big_button(body, sw, OS_C_BLUE, OS_C_WHITE, kept_switch_cb, NULL);
+            lv_obj_t *b = os_button_main(body, sw, C_ACC, kept_switch_cb, NULL);
             lv_obj_set_style_margin_bottom(b, 16, LV_PART_MAIN);
         }
     }
@@ -4074,9 +4037,9 @@ static void kept_create(lv_obj_t *root)
 
     char sw[64];
     switch_label(sw, sizeof sw, id);
-    lv_obj_t *b = big_button(body, sw, OS_C_BLUE, OS_C_WHITE, kept_switch_cb, NULL);
+    lv_obj_t *b = os_button_main(body, sw, C_ACC, kept_switch_cb, NULL);
     lv_obj_set_style_margin_top(b, 16, LV_PART_MAIN);
-    big_button(body, M(M_KEPT_FORGET), OS_C_WELL, OS_C_BAD, kept_forget_cb, NULL);
+    os_button_danger(body, M(M_KEPT_FORGET), kept_forget_cb, NULL);
 }
 
 /* ------------------------------------------------------------- the nodes -- */
@@ -4252,13 +4215,9 @@ static void react_build(lv_obj_t *view)
     lv_obj_set_style_pad_column(grid, 16, 0);
     for (unsigned i = 0; i < s_react_capacity && s_react_first + i < aether_emoji_catalog_len; i++) {
         const char *text = aether_emoji_catalog[s_react_first + i];
-        lv_obj_t *b = lv_button_create(grid);
+        lv_obj_t *b = os_button_bare(grid, OS_C_CARD, 24, press_reaction_send_cb, (void *)text);
         lv_obj_set_size(b, OS_ROW_MIN, OS_ROW_MIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_CARD), 0);
         lv_obj_set_style_bg_color(b, lv_color_hex(c_s2()), LV_STATE_PRESSED);
-        lv_obj_set_style_radius(b, 24, 0);
-        lv_obj_set_style_shadow_width(b, 0, 0);
-        lv_obj_add_event_cb(b, press_reaction_send_cb, LV_EVENT_CLICKED, (void *)text);
         lv_obj_t *l = lv_label_create(b);
         lv_obj_set_style_text_font(l, emoji_font_key(), 0);
         lv_label_set_text(l, text);
@@ -4281,22 +4240,11 @@ static void react_build(lv_obj_t *view)
             continue;
         }
         const bool next = i == 2;
-        lv_obj_t *b = lv_button_create(footer);
-        lv_obj_set_size(b, OS_ROW_MIN, OS_ROW_MIN);
-        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_shadow_width(b, 0, 0);
-        lv_obj_set_style_bg_color(b, lv_color_hex(C_ACC), 0);
-        /* Disabled reads as disabled: the surface, not a paler accent. */
-        lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_CARD), LV_STATE_DISABLED);
-        lv_obj_set_style_text_color(b, lv_color_hex(OS_C_FAINT), LV_STATE_DISABLED);
-        lv_obj_add_event_cb(b, react_page_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)next);
+        lv_obj_t *b = os_button_icon(footer, OS_FACE_LVGL, next ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT, C_ACC,
+            react_page_cb, (void *)(uintptr_t)next);
         if (next ? s_react_first + s_react_capacity >= aether_emoji_catalog_len : !s_react_first) {
             lv_obj_add_state(b, LV_STATE_DISABLED);
         }
-        lv_obj_t *l = lv_label_create(b);
-        lv_obj_set_style_text_font(l, &aether_font_26, 0);
-        lv_label_set_text(l, next ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT);
-        lv_obj_center(l);
     }
 }
 
@@ -4522,20 +4470,15 @@ static void bubble_long_cb(lv_event_t *e)
     lv_obj_set_flex_align(qr, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     for (unsigned i = 0; i <= sizeof QUICK_REACT / sizeof QUICK_REACT[0]; i++) {
         const bool more = i == sizeof QUICK_REACT / sizeof QUICK_REACT[0];
-        lv_obj_t *b = lv_button_create(qr);
-        lv_obj_set_size(b, 64, 64);
-        lv_obj_set_ext_click_area(b, 12);
-        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_shadow_width(b, 0, 0);
-        lv_obj_set_style_bg_color(b, lv_color_hex(c_s2()), 0);
-        lv_obj_set_style_bg_color(b, lv_color_hex(C_ACC_DIM), LV_STATE_PRESSED);
-        lv_obj_set_style_pad_all(b, 0, 0);
         if (more) {
-            lv_obj_add_event_cb(b, press_react_cb, LV_EVENT_CLICKED, NULL);
-            lv_obj_center(glyph(b, AETHER_SYM_ADD, &aether_icons_28, OS_C_TEXT));
+            os_button_icon_small(qr, OS_FACE_AETHER, AETHER_SYM_ADD, c_s2(), press_react_cb, NULL);
             continue;
         }
-        lv_obj_add_event_cb(b, sheet_react_cb, LV_EVENT_CLICKED, (void *)QUICK_REACT[i]);
+        lv_obj_t *b = os_button_bare(qr, c_s2(), LV_RADIUS_CIRCLE, sheet_react_cb, (void *)QUICK_REACT[i]);
+        lv_obj_set_size(b, OS_CHIP_H, OS_CHIP_H);
+        lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
+        lv_obj_set_style_bg_color(b, lv_color_hex(C_ACC_DIM), LV_STATE_PRESSED);
+        lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_t *l = lv_label_create(b);
         lv_obj_set_style_text_font(l, emoji_font_key(), 0);
         lv_label_set_text(l, QUICK_REACT[i]);
@@ -4859,22 +4802,9 @@ static void chan_info_create(lv_obj_t *root)
 
     lv_obj_t *card = group_card(colB);
     lv_obj_t *ar = info_row(card, AETHER_SYM_BELL, M(M_CH_ALERTS), NULL, OS_C_TEXT, NULL);
-    lv_obj_t *sw = lv_switch_create(ar);
-    lv_obj_set_size(sw, 88, 48);
-    lv_obj_set_ext_click_area(sw, 20);
-    lv_obj_set_style_bg_color(sw, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
-    if (!svc_mesh_alert_muted(&c)) {
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-    }
-    lv_obj_add_event_cb(sw, chan_alert_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    os_switch_in(ar, !svc_mesh_alert_muted(&c), C_ACC, chan_alert_cb, NULL);
     lv_obj_t *aead_row = info_row(card, AETHER_SYM_SETTINGS, N(N_AEAD), NULL, OS_C_TEXT, NULL);
-    lv_obj_t *aead = lv_switch_create(aead_row);
-    lv_obj_set_size(aead, 88, 48);
-    lv_obj_set_ext_click_area(aead, 20);
-    lv_obj_set_style_bg_color(aead, lv_color_hex(C_ACC), LV_PART_INDICATOR | LV_STATE_CHECKED);
-    if (s_cfg.channels[s_info_ch].use_aead) {
-        lv_obj_add_state(aead, LV_STATE_CHECKED);
-    }
+    lv_obj_t *aead = os_switch_in(aead_row, s_cfg.channels[s_info_ch].use_aead, C_ACC, NULL, NULL);
     if (!s_cfg.channels[s_info_ch].key_len) {
         lv_obj_add_state(aead, LV_STATE_DISABLED);
     }
@@ -4987,10 +4917,6 @@ static void node_detail_deleted(lv_event_t *e)
 static lv_obj_t *action_tile(
     lv_obj_t *grid, const char *sym, const char *label, bool primary, bool on, lv_event_cb_t cb, void *ud)
 {
-    lv_obj_t *b = lv_button_create(grid);
-    lv_obj_set_height(b, ROW_H);
-    lv_obj_set_style_radius(b, 24, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     uint32_t bg;
     if (primary) {
         bg = C_ACC;
@@ -4999,15 +4925,13 @@ static lv_obj_t *action_tile(
     } else {
         bg = OS_C_CARD;
     }
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
+    lv_obj_t *b = os_button_bare(grid, bg, 24, cb, ud);
+    lv_obj_set_height(b, ROW_H);
     lv_obj_set_style_bg_color(b, lv_color_hex(primary ? 0x6a50f0 : c_s2()), LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(b, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(b, 8, LV_PART_MAIN);
-    if (cb) {
-        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
-    }
     uint32_t fg;
     if (primary) {
         fg = OS_C_WHITE;
@@ -5653,19 +5577,9 @@ static void trace_redraw(trace_card_t *ctx)
     } else {
         action = M_TRACE_RETRY;
     }
-    lv_obj_t *query = lv_button_create(head);
-    lv_obj_set_size(query, 154, OS_ROW_MIN);
-    lv_obj_set_style_bg_opa(query, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_shadow_width(query, 0, 0);
-    lv_obj_set_style_pad_all(query, 0, 0);
-    lv_obj_set_flex_flow(query, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(query, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(query, 8, 0);
-    glyph(query, AETHER_SYM_REFRESH, &aether_icons_20, C_ACC_TXT);
-    lv_obj_t *action_text = os_label(query, M(action), &aether_font_20, C_ACC_TXT);
-    lv_obj_set_width(action_text, 120);
-    os_label_scroll(action_text);
-    lv_obj_add_event_cb(query, trace_retry_cb, LV_EVENT_CLICKED, ctx);
+    lv_obj_t *query = os_button_quiet(head, M(action), trace_retry_cb, ctx);
+    os_button_set_icon(query, AETHER_SYM_REFRESH);
+    os_button_fit(query);
     if (waiting) {
         lv_obj_add_state(query, LV_STATE_DISABLED);
     }
@@ -6151,42 +6065,6 @@ static void wp_map_cb(lv_event_t *e)
     wp_show_map(s_wp);
 }
 
-/* The forms' and the pin screens' full-width buttons. The colours callers pass
- * are the roles they always meant -- accent, plain, quiet, danger -- mapped
- * onto this palette in one place. */
-static lv_obj_t *big_button(
-    lv_obj_t *parent, const char *label, uint32_t bg, uint32_t fg, lv_event_cb_t cb, void *ud)
-{
-    uint32_t b_col = c_s2();
-    uint32_t f_col = fg;
-    if (bg == OS_C_BLUE) {
-        b_col = C_ACC;
-        f_col = OS_C_WHITE;
-    } else if (bg == OS_C_WELL) {
-        b_col = OS_C_CARD;
-    } else if (bg == 0x8b2c31) {
-        b_col = 0xb3272b;
-    }
-    if (fg == OS_C_TEXT) {
-        f_col = OS_C_TEXT;
-    } else if (fg == OS_C_BAD) {
-        f_col = OS_C_BAD;
-    } else if (fg == OS_C_FAINT) {
-        f_col = OS_C_FAINT;
-    }
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(b_col), LV_PART_MAIN);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    if (cb) {
-        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
-    }
-    lv_obj_t *l = os_label(b, label, &aether_font_26, f_col);
-    lv_obj_center(l);
-    return b;
-}
-
 static void modal_caption(lv_obj_t *card, const char *text)
 {
     os_label_wrap(card, text, &aether_font_20, OS_C_DIM);
@@ -6246,12 +6124,11 @@ static void wp_delete_cb(lv_event_t *e)
     lv_obj_set_width(h, LV_PCT(100));
     lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
 
-    big_button(card, M(M_WP_DEL_ME), OS_C_LINE, OS_C_TEXT, wp_del_me_cb, NULL);
+    os_button(card, M(M_WP_DEL_ME), wp_del_me_cb, NULL);
     modal_caption(card, M(M_WP_DEL_ME_SUB));
 
     const bool can = !w->local_only && !w->dm_node && mesh_wp_can_modify(w, s_cfg.node_num);
-    lv_obj_t *all = big_button(card, M(M_WP_DEL_ALL), can ? 0x8b2c31 : OS_C_LINE,
-        can ? OS_C_WHITE : OS_C_FAINT, can ? wp_del_all_cb : NULL, NULL);
+    lv_obj_t *all = os_button_danger(card, M(M_WP_DEL_ALL), wp_del_all_cb, NULL);
     if (!can) {
         lv_obj_add_state(all, LV_STATE_DISABLED);
     }
@@ -6262,7 +6139,7 @@ static void wp_delete_cb(lv_event_t *e)
         snprintf(sub, sizeof sub, M(M_WP_DEL_LOCKED), node_label(w->locked_to, who, sizeof who));
     }
     modal_caption(card, sub);
-    big_button(card, os_word(OS_W_CANCEL), OS_C_WELL, OS_C_TEXT, wp_del_cancel_cb, NULL);
+    os_button_quiet(card, os_word(OS_W_CANCEL), wp_del_cancel_cb, NULL);
 }
 
 /* ---- the editor ---------------------------------------------------------- */
@@ -6292,7 +6169,7 @@ static uint32_t s_e_dm;               /* 0 = a channel, else the node it goes to
 static lv_obj_t *s_e_lock_row;
 static lv_obj_t *s_e_root, *s_e_name, *s_e_desc, *s_e_name_cnt, *s_e_desc_cnt;
 static lv_obj_t *s_e_icon_img, *s_e_icon_btn, *s_e_chan_lbl, *s_e_priv, *s_e_err;
-static lv_obj_t *s_e_send_lbl, *s_e_lock_sw, *s_e_chip[5], *s_e_exp_note;
+static lv_obj_t *s_e_send, *s_e_lock_sw, *s_e_chip[5], *s_e_exp_note;
 static lv_obj_t *s_e_shape, *s_e_radius, *s_e_radius_row, *s_e_corners;
 static int s_e_corner; /* 0 = centre, 1 = first corner, 2 = opposite */
 static lv_timer_t *s_e_save_timer;
@@ -6370,7 +6247,7 @@ static void e_sync(void)
     if (s_e_chan_lbl) {
         lv_label_set_text(s_e_chan_lbl, ch);
     }
-    if (s_e_send_lbl) {
+    if (s_e_send) {
         /* Editing SAVES: the destination was chosen when it was created. */
         if (s_e.local_only) {
             snprintf(text, sizeof text, "%s", G(G_LOCAL));
@@ -6379,7 +6256,7 @@ static void e_sync(void)
         } else {
             snprintf(text, sizeof text, s_e_dm ? M(M_WP_SEND_TO) : M(M_WP_SEND), s_e_dm ? who : ch);
         }
-        lv_label_set_text(s_e_send_lbl, text);
+        os_button_set_text(s_e_send, text);
     }
     /* A lock is about who may change a pin later, which only means something for
      * one out on a channel. */
@@ -6417,7 +6294,7 @@ static void e_chips_sync(void)
         }
         const bool on = (i == s_e_exp);
         const bool usable = clock || i == 4;
-        lv_obj_set_style_bg_color(s_e_chip[i], lv_color_hex(on ? OS_C_BLUE : OS_C_BTN), LV_PART_MAIN);
+        os_button_set_fill(s_e_chip[i], on ? C_ACC : OS_C_BTN);
         lv_obj_set_style_opa(s_e_chip[i], usable ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
     }
     if (s_e_exp_note) {
@@ -6480,12 +6357,9 @@ static void e_icon_cb(lv_event_t *e)
             if (!emoji_image(cp, true)) {
                 continue;
             }
-            lv_obj_t *b = lv_button_create(grid);
+            lv_obj_t *b = os_button_bare(
+                grid, cp == cur ? OS_C_BLUE : OS_C_BTN, 12, e_icon_pick_cb, (void *)(uintptr_t)cp);
             lv_obj_set_size(b, 88, 88);
-            lv_obj_set_style_bg_color(b, lv_color_hex(cp == cur ? OS_C_BLUE : OS_C_BTN), LV_PART_MAIN);
-            lv_obj_set_style_radius(b, 12, LV_PART_MAIN);
-            lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-            lv_obj_add_event_cb(b, e_icon_pick_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)cp);
             lv_obj_t *img = wp_icon_image(b, cp, 40);
             lv_obj_center(img);
         }
@@ -6554,7 +6428,7 @@ static void e_chan_cb(lv_event_t *e)
     lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
 
-    big_button(list, G(G_LOCAL_DEST), s_e.local_only ? OS_C_BLUE : OS_C_BTN, OS_C_TEXT, e_local_cb, NULL);
+    os_button_main(list, G(G_LOCAL_DEST), s_e.local_only ? C_ACC : OS_C_BTN, e_local_cb, NULL);
     if (enabled > 0) {
         modal_caption(list, M(M_CHANNELS));
     }
@@ -6564,8 +6438,8 @@ static void e_chan_cb(lv_event_t *e)
         }
         char ch[48];
         chan_name((uint8_t)i, ch, sizeof ch);
-        big_button(list, ch, (!s_e.local_only && !s_e_dm && i == s_e.channel) ? OS_C_BLUE : OS_C_BTN,
-            OS_C_TEXT, e_chan_pick_cb, (void *)(uintptr_t)i);
+        os_button_main(list, ch, (!s_e.local_only && !s_e_dm && i == s_e.channel) ? C_ACC : OS_C_BTN,
+            e_chan_pick_cb, (void *)(uintptr_t)i);
     }
     if (chats > 0) {
         modal_caption(list, M(M_DIRECTS));
@@ -6581,14 +6455,11 @@ static void e_chan_cb(lv_event_t *e)
             os_fmt_ago(age, sizeof age, now - last[i]);
         }
         snprintf(sub, sizeof sub, M(M_WP_LAST_MSG), age);
-        lv_obj_t *b = lv_button_create(list);
+        lv_obj_t *b = os_button_bare(
+            list, s_e_dm == nodes[i] ? OS_C_BLUE : OS_C_BTN, 10, e_dm_pick_cb, (void *)(uintptr_t)nodes[i]);
         lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(s_e_dm == nodes[i] ? OS_C_BLUE : OS_C_BTN), LV_PART_MAIN);
-        lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        lv_obj_add_event_cb(b, e_dm_pick_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)nodes[i]);
         lv_obj_t *a = lv_label_create(b);
         lv_label_set_text(a, who);
         lv_obj_set_style_text_font(a, &aether_font_26, LV_PART_MAIN);
@@ -6622,8 +6493,8 @@ static void e_save_tick(lv_timer_t *timer)
     lv_timer_delete(timer);
     s_e_save_timer = NULL;
     s_e_save_token = 0;
-    if (s_e_send_lbl) {
-        lv_obj_remove_state(lv_obj_get_parent(s_e_send_lbl), LV_STATE_DISABLED);
+    if (s_e_send) {
+        lv_obj_remove_state(s_e_send, LV_STATE_DISABLED);
     }
     if (result != SVC_MESH_TX_OK) {
         lv_label_set_text(s_e_err, G(G_SAVE_ERROR));
@@ -6680,7 +6551,7 @@ static void e_send_cb(lv_event_t *e)
         lv_label_set_text(s_e_err, G(s_e_save_token ? G_SAVING : G_SAVE_ERROR));
         lv_obj_set_hidden(s_e_err, false);
         if (s_e_save_token) {
-            lv_obj_add_state(lv_obj_get_parent(s_e_send_lbl), LV_STATE_DISABLED);
+            lv_obj_add_state(s_e_send, LV_STATE_DISABLED);
             s_e_save_timer = lv_timer_create(e_save_tick, 100, NULL);
         }
         return;
@@ -6728,7 +6599,7 @@ static void e_gone(lv_event_t *e)
     s_e_save_timer = NULL;
     s_e_save_token = 0;
     s_e_root = s_e_name = s_e_desc = s_e_name_cnt = s_e_desc_cnt = NULL;
-    s_e_icon_img = s_e_icon_btn = s_e_chan_lbl = s_e_priv = s_e_err = s_e_send_lbl = NULL;
+    s_e_icon_img = s_e_icon_btn = s_e_chan_lbl = s_e_priv = s_e_err = s_e_send = NULL;
     s_e_lock_sw = s_e_exp_note = s_e_lock_row = NULL;
     s_e_shape = s_e_radius = s_e_radius_row = s_e_corners = NULL;
     for (int i = 0; i < 5; i++) {
@@ -6930,14 +6801,10 @@ static void wp_editor_create(lv_obj_t *view)
     lv_obj_set_flex_align(nrow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(nrow, 12, LV_PART_MAIN);
     lv_obj_set_scrollable(nrow, false);
-    s_e_icon_btn = lv_button_create(nrow);
+    s_e_icon_btn = os_button_bare(nrow, OS_C_WELL, 12, e_icon_cb, NULL);
     lv_obj_set_size(s_e_icon_btn, OS_ROW_MIN, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(s_e_icon_btn, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_border_color(s_e_icon_btn, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_e_icon_btn, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_e_icon_btn, 12, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_e_icon_btn, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_e_icon_btn, e_icon_cb, LV_EVENT_CLICKED, NULL);
     s_e_icon_img = wp_icon_image(s_e_icon_btn, s_e.icon, 42);
     lv_obj_center(s_e_icon_img);
     s_e_name = e_textarea(nrow, s_e.name, M(M_WP_NAME));
@@ -6986,8 +6853,8 @@ static void wp_editor_create(lv_obj_t *view)
     lv_obj_set_style_pad_row(s_e_corners, OS_TOUCH_GAP, 0);
     lv_obj_set_width(s_e_corners, LV_PCT(100));
     lv_obj_set_flex_grow(s_e_corners, 0);
-    big_button(s_e_corners, G(G_SW), OS_C_LINE, OS_C_TEXT, e_adjust_cb, (void *)1);
-    big_button(s_e_corners, G(G_NE), OS_C_LINE, OS_C_TEXT, e_adjust_cb, (void *)2);
+    os_button(s_e_corners, G(G_SW), e_adjust_cb, (void *)1);
+    os_button(s_e_corners, G(G_NE), e_adjust_cb, (void *)2);
     lv_obj_set_hidden(s_e_corners, !s_e.has_box);
 
     /* Geometry edits keep the shared id and the original destination. */
@@ -6996,7 +6863,7 @@ static void wp_editor_create(lv_obj_t *view)
     char pv[64];
     os_fmt_coords(pv, sizeof pv, s_e.lat / 1e7, s_e.lon / 1e7, 5);
     line(pos, pv, OS_C_TEXT);
-    big_button(colA, M(M_WP_ADJUST), OS_C_LINE, OS_C_TEXT, e_adjust_cb, NULL);
+    os_button(colA, M(M_WP_ADJUST), e_adjust_cb, NULL);
 
     e_caption(colB, M(M_WP_EXPIRES), NULL);
     lv_obj_t *chips = lv_obj_create(colB);
@@ -7006,17 +6873,9 @@ static void wp_editor_create(lv_obj_t *view)
     lv_obj_set_style_pad_column(chips, 8, LV_PART_MAIN);
     lv_obj_set_scrollable(chips, false);
     for (int i = 0; i < 5; i++) {
-        s_e_chip[i] = lv_button_create(chips);
-        lv_obj_set_height(s_e_chip[i], OS_ROW_MIN);
-        lv_obj_set_width(s_e_chip[i], 0);
-        lv_obj_set_flex_grow(s_e_chip[i], 1);
-        lv_obj_set_style_radius(s_e_chip[i], 14, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(s_e_chip[i], 0, LV_PART_MAIN);
+        s_e_chip[i] =
+            os_button(chips, i < 4 ? EXP_LBL[i] : os_word(OS_W_NEVER), e_chip_cb, (void *)(intptr_t)i);
         lv_obj_set_style_pad_hor(s_e_chip[i], 4, LV_PART_MAIN);
-        lv_obj_add_event_cb(s_e_chip[i], e_chip_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_t *l = lv_label_create(s_e_chip[i]);
-        lv_label_set_text(l, i < 4 ? EXP_LBL[i] : os_word(OS_W_NEVER));
-        lv_obj_center(l);
     }
     s_e_exp_note = lv_label_create(colB);
     lv_obj_set_width(s_e_exp_note, LV_PCT(100));
@@ -7025,20 +6884,15 @@ static void wp_editor_create(lv_obj_t *view)
     lv_obj_set_style_text_color(s_e_exp_note, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     e_caption(colB, G(G_DESTINATION), NULL);
-    lv_obj_t *cb = lv_button_create(colB);
+    lv_obj_t *cb = os_button_bare(colB, OS_C_WELL, 12, e_chan_cb, NULL);
     lv_obj_set_size(cb, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(cb, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_border_color(cb, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_border_width(cb, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(cb, 12, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(cb, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(cb, e_chan_cb, LV_EVENT_CLICKED, NULL);
     s_e_chan_lbl = lv_label_create(cb);
     lv_obj_align(s_e_chan_lbl, LV_ALIGN_LEFT_MID, 8, 0);
 
     lv_obj_t *lock = row_card(colB);
     s_e_lock_row = lock;
-    lv_obj_set_clickable(lock, false);
     lv_obj_set_flex_flow(lock, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(lock, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *lt = lv_obj_create(lock);
@@ -7052,11 +6906,7 @@ static void wp_editor_create(lv_obj_t *view)
     lv_obj_t *ls = line(lt, M(M_WP_LOCK_SUB), OS_C_DIM);
     lv_label_set_long_mode(ls, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(ls, &aether_font_20, LV_PART_MAIN);
-    s_e_lock_sw = lv_switch_create(lock);
-    lv_obj_set_size(s_e_lock_sw, 64, 36);
-    if (s_e.locked_to) {
-        lv_obj_add_state(s_e_lock_sw, LV_STATE_CHECKED);
-    }
+    s_e_lock_sw = os_switch_in(lock, s_e.locked_to != 0, C_ACC, NULL, NULL);
 
     s_e_priv = lv_label_create(colB);
     lv_obj_set_width(s_e_priv, LV_PCT(100));
@@ -7082,8 +6932,7 @@ static void wp_editor_create(lv_obj_t *view)
     lv_obj_set_style_text_color(s_e_err, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
     lv_obj_set_hidden(s_e_err, true);
     if (s_e_new) {
-        lv_obj_t *send = big_button(bar, "", OS_C_BLUE, OS_C_WHITE, e_send_cb, NULL);
-        s_e_send_lbl = lv_obj_get_child(send, 0);
+        s_e_send = os_button_main(bar, "", C_ACC, e_send_cb, NULL);
     } else {
         /* EDITING: Cancel and Save, side by side. Cancel leaves without touching
          * the pin or the air; Save stores it and resends it where it went. */
@@ -7093,13 +6942,8 @@ static void wp_editor_create(lv_obj_t *view)
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
         lv_obj_set_scrollable(row, false);
-        lv_obj_t *cancel = big_button(row, os_word(OS_W_CANCEL), OS_C_LINE, OS_C_TEXT, e_cancel_cb, NULL);
-        lv_obj_set_width(cancel, 0);
-        lv_obj_set_flex_grow(cancel, 1);
-        lv_obj_t *save = big_button(row, "", OS_C_BLUE, OS_C_WHITE, e_send_cb, NULL);
-        lv_obj_set_width(save, 0);
-        lv_obj_set_flex_grow(save, 1);
-        s_e_send_lbl = lv_obj_get_child(save, 0);
+        os_button(row, os_word(OS_W_CANCEL), e_cancel_cb, NULL);
+        s_e_send = os_button_main(row, "", C_ACC, e_send_cb, NULL);
     }
 
     e_counters();
@@ -7282,16 +7126,12 @@ static void share_location_cb(lv_event_t *e)
 /* One row of the sheet: a pin, or our location at the top. */
 static lv_obj_t *share_row(lv_obj_t *list, bool primary, lv_event_cb_t cb, void *ud)
 {
-    lv_obj_t *b = lv_button_create(list);
+    lv_obj_t *b = os_button_bare(list, primary ? C_ACC : c_s2(), 24, cb, ud);
     lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(primary ? C_ACC : c_s2()), LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 24, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(b, 20, LV_PART_MAIN);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(b, 16, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     return b;
 }
 
@@ -7430,10 +7270,7 @@ static void wp_detail_create(lv_obj_t *root)
     if (mesh_wp_can_modify(w, s_cfg.node_num)) {
         wide_button(colA, NULL, os_word(OS_W_EDIT), true, wp_edit_cb, NULL);
     }
-    lv_obj_t *del = wide_button(colA, AETHER_SYM_DELETE, M(M_WP_DELETE), false, wp_delete_cb, NULL);
-    for (uint32_t i = 0; i < lv_obj_get_child_count(del); i++) {
-        lv_obj_set_style_text_color(lv_obj_get_child(del, i), lv_color_hex(OS_C_BAD), LV_PART_MAIN);
-    }
+    os_button_set_icon(os_button_danger(colA, M(M_WP_DELETE), wp_delete_cb, NULL), AETHER_SYM_DELETE);
     s_wp_err = os_label_wrap(colA, "", &aether_font_20, OS_C_BAD);
     lv_obj_set_hidden(s_wp_err, true);
 
@@ -7653,7 +7490,7 @@ static void pins_sync_btn(void)
     int32_t lat;
     int32_t lon;
     const bool fix = svc_mesh_own_position(&lat, &lon);
-    lv_label_set_text(lv_obj_get_child(s_pin_btn, -1), fix ? M(M_PIN_HERE) : M(M_PIN_NOFIX));
+    os_button_set_text(s_pin_btn, fix ? M(M_PIN_HERE) : M(M_PIN_NOFIX));
     if (fix) {
         lv_obj_remove_state(s_pin_btn, LV_STATE_DISABLED);
     } else {
@@ -7863,19 +7700,15 @@ static void filter_clear_cb(lv_event_t *e)
 static lv_obj_t *tool_button(
     lv_obj_t *bar, const char *sym, const char *label, bool on, uint32_t on_colour, lv_event_cb_t cb)
 {
-    lv_obj_t *b = lv_button_create(bar);
+    lv_obj_t *b = os_button_bare(bar, on ? C_ACC_DIM : OS_C_CARD, LV_RADIUS_CIRCLE, cb, NULL);
     lv_obj_set_height(b, 88);
     lv_obj_set_style_min_width(b, 88, LV_PART_MAIN);
     lv_obj_set_width(b, LV_SIZE_CONTENT);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(on ? C_ACC_DIM : OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_color(b, lv_color_hex(c_s2()), LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_set_style_pad_hor(b, label ? 24 : 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(b, 10, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     glyph(b, sym, &aether_icons_28, on ? on_colour : OS_C_DIM);
     if (label) {
         os_label(b, label, &aether_font_20, on ? OS_C_TEXT : OS_C_DIM);
@@ -8186,8 +8019,8 @@ static void beacon_switch_cb(lv_event_t *e)
     char note[320];
     snprintf(note, sizeof note, M(M_BEACON_SWITCH_NOTE), plan.our_modem ? plan.our_modem : "—");
     beacon_wrap(card, note, &aether_font_26, OS_C_TEXT);
-    big_button(card, M(M_BEACON_SWITCH_DO), OS_C_BLUE, OS_C_WHITE, beacon_switch_do_cb, NULL);
-    big_button(card, os_word(OS_W_CANCEL), OS_C_LINE, OS_C_TEXT, beacon_back_cb, NULL);
+    os_button_main(card, M(M_BEACON_SWITCH_DO), C_ACC, beacon_switch_do_cb, NULL);
+    os_button(card, os_word(OS_W_CANCEL), beacon_back_cb, NULL);
     beacon_error_line(card);
 }
 
@@ -8210,7 +8043,7 @@ static void beacon_sheet_open(uint32_t id)
     lv_obj_set_style_pad_row(card, 14, 0);
     if (!svc_mesh_beacon_get(id, &e)) {
         beacon_wrap(card, M(M_BEACON_GONE), &aether_font_26, OS_C_DIM);
-        big_button(card, M(M_BEACON_IGNORE), OS_C_LINE, OS_C_TEXT, beacon_ignore_cb, NULL);
+        os_button(card, M(M_BEACON_IGNORE), beacon_ignore_cb, NULL);
         return;
     }
     mesh_config_load(&s_beacon_next);
@@ -8290,11 +8123,11 @@ static void beacon_sheet_open(uint32_t id)
     beacon_wrap(card, note, &aether_font_20, OS_C_DIM);
 
     if (plan.option == MESH_BEACON_ADD) {
-        big_button(card, M(M_BEACON_ADD), OS_C_BLUE, OS_C_WHITE, beacon_add_cb, NULL);
+        os_button_main(card, M(M_BEACON_ADD), C_ACC, beacon_add_cb, NULL);
     } else if (plan.option == MESH_BEACON_SWITCH) {
-        big_button(card, M(M_BEACON_SWITCH), OS_C_BLUE, OS_C_WHITE, beacon_switch_cb, NULL);
+        os_button_main(card, M(M_BEACON_SWITCH), C_ACC, beacon_switch_cb, NULL);
     }
-    big_button(card, M(M_BEACON_IGNORE), OS_C_LINE, OS_C_TEXT, beacon_ignore_cb, NULL);
+    os_button(card, M(M_BEACON_IGNORE), beacon_ignore_cb, NULL);
     beacon_error_line(card);
 }
 

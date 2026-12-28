@@ -556,7 +556,6 @@ void settings_gnss_create(lv_obj_t *root, const char *title);
 const char *settings_page_name(void (*build)(lv_obj_t *));
 lv_obj_t *settings_page_parent(lv_obj_t *root);
 lv_obj_t *settings_note_create(lv_obj_t *parent);
-void settings_style_button(lv_obj_t *button);
 void settings_feedback(lv_obj_t *origin, const char *text, bool error);
 void settings_refresh(lv_obj_t *origin);
 

@@ -925,8 +925,8 @@ are edited in a pushed view with Cancel in the header and keyboard OK accepting
 the draft. Delete is a 96 px header target followed by shared confirmation.
 
 Alarm list rows are 192 px upright (time, label, repeat) and 108 px sideways
-(time beside label/repeat). Switches draw at 64×36 with 26 px extra reach;
-content reserves their space. The summary updates when toggles or the next
+(time beside label/repeat). The switch is the shared 88×48 one;
+content reserves its space. The summary updates when toggles or the next
 minute change. Rotation rebuilds on an LVGL timer, outside SIZE_CHANGED,
 preserving the draft and active label input. Rebuilds and row refreshes wait
 until a pointer press ends, so the first tap and a live summary update cannot

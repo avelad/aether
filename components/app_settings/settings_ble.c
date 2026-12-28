@@ -17,6 +17,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_button.h"
 #include "os_confirm.h"
 #include "os_core.h"
 #include "os_label.h"
@@ -210,12 +211,7 @@ static void connect_create(lv_obj_t *root)
     lv_obj_set_size(s_bar, LV_PCT(100), 12);
     lv_bar_set_range(s_bar, 0, 100);
     s_foot = centred(c, &aether_font_20, OS_C_DIM);
-    s_again = lv_button_create(c);
-    lv_obj_add_event_cb(s_again, again_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *al = lv_label_create(s_again);
-    lv_label_set_text(al, settings_d(D_BLE_AGAIN));
-    lv_obj_set_width(s_again, LV_PCT(100));
-    settings_style_button(s_again);
+    s_again = os_button_main(c, settings_d(D_BLE_AGAIN), OS_C_BLUE, again_cb, NULL);
 
     /* THE SCREEN STAYS ON while this is open, visible or connected: a screen
      * that times out locks, and a lock ends the session's access (and hides
@@ -304,20 +300,9 @@ static void list_draw(void)
          * a device that gave none is "Unnamed device" over its address. */
         lv_obj_t *r = settings_stacked(s_list, s_shown[i].name[0] ? s_shown[i].name : settings_d(D_BLE_UNNAMED));
         os_label(r, addr, &aether_font_20, OS_C_DIM);
-        lv_obj_t *b = lv_button_create(r);
+        lv_obj_t *b = os_button(r, settings_d(D_BLE_FORGET), forget_cb, (void *)(intptr_t)i);
+        os_button_fit(b);
         lv_obj_set_ignore_layout(b, true);
-        lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(b, 2, LV_PART_MAIN);
-        lv_obj_set_style_border_color(b, lv_color_hex(OS_C_OFF), LV_PART_MAIN);
-        lv_obj_add_event_cb(b, forget_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_t *bl = lv_label_create(b);
-        lv_label_set_text(bl, settings_d(D_BLE_FORGET));
-        settings_style_button(b);
-        /* A pill as wide as its word: the shared style wraps the label to the
-         * button's width, which a content-sized button does not have. */
-        lv_obj_set_width(bl, LV_SIZE_CONTENT);
-        lv_label_set_long_mode(bl, LV_LABEL_LONG_MODE_CLIP);
-        lv_obj_set_width(b, LV_SIZE_CONTENT);
         lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
     }
     lv_obj_set_hidden(s_all, n <= 0);
@@ -359,15 +344,7 @@ void settings_ble_section(lv_obj_t *root)
 
     settings_group_head(root, settings_d(D_BLE_REMEMBERED));
     s_list = settings_card(root);
-    s_all = lv_button_create(settings_page_parent(root));
-    lv_obj_set_width(s_all, LV_PCT(100));
-    lv_obj_set_style_bg_opa(s_all, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_all, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_all, forget_all_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *al = lv_label_create(s_all);
-    lv_label_set_text(al, settings_d(D_BLE_FORGET_ALL));
-    lv_obj_set_style_text_color(al, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
-    lv_obj_center(al);
+    s_all = os_button_danger(settings_page_parent(root), settings_d(D_BLE_FORGET_ALL), forget_all_cb, NULL);
     settings_hint(root, settings_d(D_BLE_FORGET_NOTE));
 
     svc_periph_bonds_refresh();

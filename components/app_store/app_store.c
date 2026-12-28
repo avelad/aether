@@ -35,6 +35,7 @@
 #include "lvgl.h"
 #include "os_appload.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_core.h"
 #include "os_empty.h"
@@ -679,18 +680,10 @@ static void one_line(lv_obj_t *l)
     lv_obj_set_height(l, lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN)));
 }
 
-/* A pill button: `bg` filled, or outlined text when `bg` is 0. */
-static lv_obj_t *pill(lv_obj_t *parent, const char *str, uint32_t bg, lv_event_cb_t cb, void *user)
+/* The main action of a row, as wide as its words. */
+static void pill(lv_obj_t *parent, const char *str, lv_event_cb_t cb, void *user)
 {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_SIZE_CONTENT, OS_TOUCH_FLOOR);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(b, 32, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg ? bg : OS_C_BTN), LV_PART_MAIN);
-    lv_obj_center(os_label(b, str, &aether_font_26, OS_C_WHITE));
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
-    return b;
+    os_button_fit(os_button_main(parent, str, C_ACCENT, cb, user));
 }
 
 /* The app's tile: its colour, its icon once decoded. */
@@ -810,7 +803,7 @@ static void build_action(lv_obj_t *parent, int i, state_t st)
     case ST_INSTALL:
     case ST_UPDATE:
         /* One that asks for more opens its page, which says for what. */
-        pill(parent, T(st == ST_UPDATE ? A_UPDATE : OS_W_INSTALL), C_ACCENT,
+        pill(parent, T(st == ST_UPDATE ? A_UPDATE : OS_W_INSTALL),
             st == ST_UPDATE && asks_more(&W.cat.apps[i]) ? row_cb : action_cb, (void *)(intptr_t)i);
         break;
     case ST_INSTALLED:
@@ -897,7 +890,7 @@ static void build_catalogue(void)
     if (updates && wide) {
         char buf[64];
         snprintf(buf, sizeof buf, "%s (%d)", T(A_UPDATE_ALL), updates);
-        pill(head, buf, C_ACCENT, update_all_cb, NULL);
+        pill(head, buf, update_all_cb, NULL);
     } else if (updates) {
         lv_obj_t *card = os_row(s_root, 16);
         lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
@@ -912,7 +905,7 @@ static void build_catalogue(void)
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(l, 0);
         lv_obj_set_flex_grow(l, 1);
-        pill(card, T(A_UPDATE_ALL), C_ACCENT, update_all_cb, NULL);
+        pill(card, T(A_UPDATE_ALL), update_all_cb, NULL);
     }
 
     lv_obj_t *list = os_column(s_root, 0);
@@ -986,19 +979,6 @@ static void remove_cb(lv_event_t *e)
     build();
 }
 
-static lv_obj_t *modal_button(lv_obj_t *parent, const char *str, uint32_t bg, uint32_t fg, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, 0, OS_ROW_MIN);
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_center(os_label(b, str, &aether_font_26, fg));
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    return b;
-}
-
 static void ask_remove_cb(lv_event_t *e)
 {
     const char *id = lv_event_get_user_data(e);
@@ -1029,8 +1009,8 @@ static void ask_remove_cb(lv_event_t *e)
         lv_obj_set_style_text_color(s_remove_data, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     }
     lv_obj_t *r = os_row(card, OS_TOUCH_GAP);
-    modal_button(r, os_word(OS_W_CANCEL), OS_C_BTN, OS_C_LINK, modal_close_cb);
-    modal_button(r, T(A_UNINSTALL), OS_C_BAD, OS_C_WHITE, remove_cb);
+    os_button(r, os_word(OS_W_CANCEL), modal_close_cb, NULL);
+    os_button_danger(r, T(A_UNINSTALL), remove_cb, NULL);
 }
 
 static void build_installed_row(lv_obj_t *list, const os_appload_info_t *info)
@@ -1072,8 +1052,7 @@ static void build_installed_row(lv_obj_t *list, const os_appload_info_t *info)
     if (installing(info->id)) {
         os_label(r, T(A_INSTALLING), &aether_font_20, OS_C_DIM);
     } else {
-        lv_obj_t *b = pill(r, T(A_UNINSTALL), OS_C_CARD, ask_remove_cb, (void *)info->id);
-        lv_obj_set_style_text_color(lv_obj_get_child(b, 0), lv_color_hex(OS_C_BAD), LV_PART_MAIN);
+        os_button_fit(os_button(r, T(A_UNINSTALL), ask_remove_cb, (void *)info->id));
     }
 }
 
@@ -1163,18 +1142,6 @@ static void bytes_render(void)
     /* Queued or checking: there is no figure to give. */
     const bool moving = size && atomic_load(&W.job[s_detail]) == JOB_FETCH;
     os_loading_update(s_d_wait, moving ? (int)((uint64_t)done * 100u / size) : OS_LOADING_UNKNOWN, NULL, line);
-}
-
-static lv_obj_t *wide_button(lv_obj_t *parent, const char *str, bool primary, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), primary ? OS_TOUCH_COMFY : OS_ROW_MIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(primary ? C_ACCENT : OS_C_CARD), LV_PART_MAIN);
-    lv_obj_center(os_label(b, str, &aether_font_26, primary ? OS_C_WHITE : OS_C_LINK));
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    return b;
 }
 
 /* A heading and one chip a capability, in `absent` where the board lacks it. */
@@ -1281,15 +1248,16 @@ static void build_detail(void)
         s_d_wait = os_loading_row(s_d_root, T(job_word(job)), "", C_ACCENT);
         bytes_render();
         if (job != JOB_CHECK) {
-            wide_button(s_d_root, os_word(OS_W_CANCEL), false, cancel_cb);
+            os_button(s_d_root, os_word(OS_W_CANCEL), cancel_cb, NULL);
         }
     } else if (st == ST_INSTALL || st == ST_UPDATE) {
         if (st == ST_UPDATE && asks_more(a)) {
             os_label_wrap(s_d_root, T(A_ASKS_MORE), &aether_font_20, OS_C_WARN);
         }
-        wide_button(s_d_root, T(st == ST_UPDATE ? A_UPDATE : OS_W_INSTALL), true, detail_action_cb);
+        os_button_main(
+            s_d_root, T(st == ST_UPDATE ? A_UPDATE : OS_W_INSTALL), C_ACCENT, detail_action_cb, NULL);
     } else if (st == ST_INSTALLED) {
-        wide_button(s_d_root, T(A_OPEN), true, open_cb);
+        os_button_main(s_d_root, T(A_OPEN), C_ACCENT, open_cb, NULL);
     } else {
         char buf[STORE_CAT_DESC];
         if (st == ST_MISSING) {

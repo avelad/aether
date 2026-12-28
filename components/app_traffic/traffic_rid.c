@@ -20,6 +20,7 @@
 #include "aether_font.h"
 #include "app_maps.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -451,16 +452,7 @@ static void map_button(lv_obj_t *root, const rid_aircraft_t *a, const ODID_UAS_D
         /* Opened from the map's card, "Back to map" at the top is already
          * the way there: a second map button would be the same place twice. */
         if (!s_detail_updating && !(s_map_origin && app_maps_has_return())) {
-            lv_obj_t *b = lv_button_create(root);
-            lv_obj_set_width(b, LV_PCT(100));
-            lv_obj_set_height(b, 50);
-            lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BLUE_DIM), LV_PART_MAIN);
-            lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-            lv_obj_add_event_cb(b, map_open, LV_EVENT_CLICKED, NULL);
-            lv_obj_t *bl = lv_label_create(b);
-            lv_label_set_text(bl, T(T_VIEW_MAP));
-            lv_obj_set_style_text_color(bl, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
-            lv_obj_center(bl);
+            os_button(root, T(T_VIEW_MAP), map_open, NULL);
         }
     }
 }
@@ -477,12 +469,7 @@ static void detail_build(lv_obj_t *root)
         lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
     }
     if (!s_detail_updating && s_map_origin && app_maps_has_return()) {
-        lv_obj_t *back = lv_button_create(root);
-        lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *label = lv_label_create(back);
-        lv_label_set_text(label, T(T_RETURN_MAP));
-        lv_obj_center(label);
+        os_button(root, T(T_RETURN_MAP), return_map_cb, NULL);
     }
 
     const rid_aircraft_t *a = detail_find();

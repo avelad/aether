@@ -17,6 +17,7 @@
 #include "image_decode.h"
 #include "lvgl.h"
 #include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_confirm.h"
 #include "os_sort.h"
@@ -138,34 +139,6 @@ static void bitmap_descriptor(lv_image_dsc_t *d, const image_bitmap_t *b)
     d->header.stride = b->stride;
     d->data = b->pixels;
     d->data_size = b->bytes;
-}
-static lv_obj_t *icon_button(
-    lv_obj_t *parent, const char *symbol, bool material, lv_event_cb_t cb, void *user)
-{
-    lv_obj_t *button = lv_button_create(parent);
-    lv_obj_set_size(button, OS_ROW_MIN, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(button, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_radius(button, 16, 0);
-    lv_obj_set_style_shadow_width(button, 0, 0);
-    lv_obj_set_style_pad_all(button, 0, 0);
-    lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, user);
-    lv_obj_center(os_label(button, symbol, material ? &aether_icons_40 : &aether_font_32, OS_C_TEXT));
-    return button;
-}
-static lv_obj_t *menu_button(
-    lv_obj_t *parent, const char *text, lv_event_cb_t cb, void *user, bool destructive)
-{
-    lv_obj_t *button = lv_button_create(parent);
-    lv_obj_set_size(button, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(button, lv_color_hex(destructive ? OS_C_BAD_DIM : OS_C_CARD), 0);
-    lv_obj_set_style_radius(button, 12, 0);
-    lv_obj_set_style_shadow_width(button, 0, 0);
-    lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, user);
-    lv_obj_t *caption = os_label_wrap(button, text, &aether_font_26, destructive ? OS_C_BAD : OS_C_TEXT);
-    lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
-    os_label_cut(caption);
-    lv_obj_center(caption);
-    return button;
 }
 static void close_modal(lv_event_t *event)
 {
@@ -476,17 +449,15 @@ static void build_row(lv_obj_t *parent, int row_index, void *user)
     lv_obj_set_style_radius(row, 16, 0);
     lv_obj_set_style_pad_column(row, 0, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_t *main = lv_button_create(row);
+    lv_obj_t *main = os_button_bare(row, OS_C_BG, 0, row_cb, (void *)(intptr_t)index);
     plain(main);
     lv_obj_set_clickable(main, true);
-    lv_obj_set_style_shadow_width(main, 0, 0);
     lv_obj_set_height(main, row_height());
     lv_obj_set_flex_grow(main, 1);
     lv_obj_set_style_pad_hor(main, 16, 0);
     lv_obj_set_style_pad_column(main, 16, 0);
     lv_obj_set_flex_flow(main, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(main, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(main, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
     if (s_selecting) {
         lv_obj_t *check = lv_obj_create(main);
         plain(check);
@@ -516,8 +487,8 @@ static void build_row(lv_obj_t *parent, int row_index, void *user)
     lv_obj_t *sub = os_label_wrap(copy, meta, &aether_font_20, OS_C_DIM);
     os_label_cut(sub);
     if (!s_selecting) {
-        lv_obj_t *more = icon_button(row, "…", false, row_more_cb, (void *)(intptr_t)index);
-        lv_obj_set_height(more, row_height());
+        lv_obj_t *more =
+            os_button_icon(row, OS_FACE_LVGL, "…", OS_C_BTN, row_more_cb, (void *)(intptr_t)index);
         lv_obj_set_style_bg_opa(more, LV_OPA_TRANSP, 0);
     }
 }
@@ -711,7 +682,7 @@ static void request_preview(void)
         lv_obj_set_style_text_align(s_preview_label, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_add_event_cb(s_stage, preview_resized, LV_EVENT_SIZE_CHANGED, NULL);
         preview_resized(NULL);
-        menu_button(s_inspector, T(T_OPEN_GALLERY), open_gallery_cb, NULL, false);
+        os_button(s_inspector, T(T_OPEN_GALLERY), open_gallery_cb, NULL);
     } else {
         lv_obj_set_scrollable(s_stage, true);
         lv_obj_set_scroll_dir(s_stage, LV_DIR_VER);
@@ -832,7 +803,7 @@ static void show_error(int error, int completed)
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
     lv_obj_t *text = os_label_wrap(card, "", &aether_font_26, OS_C_BAD);
     lv_label_set_text_fmt(text, T(T_FAILED), completed, error_text(error));
-    menu_button(card, os_word(OS_W_CLOSE), close_modal, NULL, false);
+    os_button(card, os_word(OS_W_CLOSE), close_modal, NULL);
 }
 static bool start_operation(files_job_t *job)
 {
@@ -1014,8 +985,8 @@ static void name_cb(lv_event_t *event)
         lv_textarea_set_text(s_name_input, leaf ? leaf + 1 : s_menu_path);
     }
     os_input_bind(s_name_input);
-    menu_button(card, T(s_new_folder ? T_CREATE : T_SAVE), save_name_cb, NULL, false);
-    menu_button(card, os_word(OS_W_CANCEL), close_modal, NULL, false);
+    os_button(card, T(s_new_folder ? T_CREATE : T_SAVE), save_name_cb, NULL);
+    os_button(card, os_word(OS_W_CANCEL), close_modal, NULL);
 }
 static void show_item_menu(int index)
 {
@@ -1031,11 +1002,11 @@ static void show_item_menu(int index)
     char name[OS_DIR_NAME_MAX];
     os_text_label(s_entries[index].name, name, sizeof name);
     os_label_wrap(card, name, &aether_font_26, OS_C_TEXT);
-    menu_button(card, T(T_RENAME), name_cb, NULL, false);
-    menu_button(card, os_word(OS_W_COPY), clipboard_cb, NULL, false);
-    menu_button(card, T(T_MOVE), clipboard_cb, (void *)1, false);
-    menu_button(card, os_word(OS_W_DELETE), delete_cb, NULL, true);
-    menu_button(card, os_word(OS_W_CANCEL), close_modal, NULL, false);
+    os_button(card, T(T_RENAME), name_cb, NULL);
+    os_button(card, os_word(OS_W_COPY), clipboard_cb, NULL);
+    os_button(card, T(T_MOVE), clipboard_cb, (void *)1);
+    os_button_danger(card, os_word(OS_W_DELETE), delete_cb, NULL);
+    os_button(card, os_word(OS_W_CANCEL), close_modal, NULL);
 }
 
 static void select_cb(lv_event_t *event)
@@ -1059,12 +1030,12 @@ static void global_menu_cb(lv_event_t *event)
         return;
     }
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
-    menu_button(card, T(T_SELECT), select_cb, NULL, false);
-    menu_button(card, T(T_NEW_FOLDER), name_cb, (void *)1, false);
+    os_button(card, T(T_SELECT), select_cb, NULL);
+    os_button(card, T(T_NEW_FOLDER), name_cb, (void *)1);
     if (s_clip_count) {
-        menu_button(card, T(T_PASTE), paste_cb, NULL, false);
+        os_button(card, T(T_PASTE), paste_cb, NULL);
     }
-    menu_button(card, os_word(OS_W_CANCEL), close_modal, NULL, false);
+    os_button(card, os_word(OS_W_CANCEL), close_modal, NULL);
 }
 static const int SORT_T[] = {
     [SORT_NAME] = T_SORT_NAME, [SORT_RECENT] = T_SORT_RECENT, [SORT_SIZE] = T_SORT_SIZE};
@@ -1168,13 +1139,13 @@ static void build_browser(void)
     s_subtitle = os_label_wrap(titles, path, &aether_font_20, OS_C_DIM);
     os_label_scroll(s_subtitle);
     if (s_selecting) {
-        icon_button(head, AETHER_SYM_CLOSE, true, select_cb, NULL);
+        os_button_icon(head, OS_FACE_AETHER, AETHER_SYM_CLOSE, OS_C_BTN, select_cb, NULL);
     } else if (!s_busy) {
         if (s_wide) {
             sort_chip(head);
         }
-        icon_button(head, AETHER_SYM_SEARCH, true, search_cb, NULL);
-        icon_button(head, "…", false, global_menu_cb, NULL);
+        os_button_icon(head, OS_FACE_AETHER, AETHER_SYM_SEARCH, OS_C_BTN, search_cb, NULL);
+        os_button_icon(head, OS_FACE_LVGL, "…", OS_C_BTN, global_menu_cb, NULL);
     }
     if (s_searching && !s_selecting && !s_busy) {
         s_search = lv_textarea_create(s_root);
@@ -1197,7 +1168,7 @@ static void build_browser(void)
         lv_obj_set_flex_align(busy, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         os_label(busy, T(T_OPERATION), &aether_font_32, OS_C_TEXT);
         s_progress = os_label(busy, "", &aether_font_26, OS_C_DIM);
-        menu_button(busy, os_word(OS_W_CANCEL), cancel_operation_cb, NULL, false);
+        os_button(busy, os_word(OS_W_CANCEL), cancel_operation_cb, NULL);
         update_count();
         return;
     }
@@ -1250,15 +1221,9 @@ static void build_browser(void)
         lv_obj_set_size(actions, LV_PCT(100), OS_ROW_MIN);
         lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(actions, 16, 0);
-        lv_obj_t *copy = menu_button(actions, os_word(OS_W_COPY), clipboard_cb, NULL, false);
-        lv_obj_set_width(copy, 0);
-        lv_obj_set_flex_grow(copy, 1);
-        lv_obj_t *move = menu_button(actions, T(T_MOVE), clipboard_cb, (void *)1, false);
-        lv_obj_set_width(move, 0);
-        lv_obj_set_flex_grow(move, 1);
-        lv_obj_t *del = menu_button(actions, os_word(OS_W_DELETE), delete_cb, NULL, true);
-        lv_obj_set_width(del, 0);
-        lv_obj_set_flex_grow(del, 1);
+        os_button(actions, os_word(OS_W_COPY), clipboard_cb, NULL);
+        os_button(actions, T(T_MOVE), clipboard_cb, (void *)1);
+        os_button_danger(actions, os_word(OS_W_DELETE), delete_cb, NULL);
     }
     update_count();
     if (editing && s_search) {

@@ -26,6 +26,8 @@
 #include "cal_dates.h"
 #include "ical.h"
 #include "os_box.h"
+#include "os_button.h"
+#include "os_chips.h"
 #include "os_confirm.h"
 #include "os_input.h"
 #include "svc_calendar.h"
@@ -35,6 +37,7 @@
 #include "os_i18n.h"
 #include "os_label.h"
 #include "os_palette.h"
+#include "os_switch.h"
 #include "os_ui.h"
 #include "os_time.h"
 #include "os_words.h"
@@ -234,15 +237,12 @@ static void build_years(void)
 
     lv_obj_t *current = NULL;
     for (int y = CAL_YEAR_MIN; y <= CAL_YEAR_MAX; y++) {
-        lv_obj_t *b = lv_button_create(grid);
+        const bool now = y == s_today_y;
+        lv_obj_t *b =
+            os_button_bare(grid, now ? OS_C_BAD_FILL : OS_C_CARD, 9, pick_year, (void *)(intptr_t)y);
         lv_obj_set_width(b, LV_PCT(cols == 4 ? 23 : 11));
         lv_obj_set_height(b, 46);
-        lv_obj_set_style_radius(b, 9, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-        bool now = (y == s_today_y);
-        lv_obj_set_style_bg_color(b, lv_color_hex(now ? OS_C_BAD_FILL : OS_C_CARD), LV_PART_MAIN);
-        lv_obj_add_event_cb(b, pick_year, LV_EVENT_CLICKED, (void *)(intptr_t)y);
 
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text_fmt(l, "%d", y);
@@ -274,14 +274,12 @@ static void pick_month(lv_event_t *ev)
 
 static void mini_month(lv_obj_t *parent, int y, int m, int week_start)
 {
-    lv_obj_t *box = lv_button_create(parent);
+    lv_obj_t *box = os_button_bare(parent, OS_C_BG, 0, pick_month, (void *)(intptr_t)(y * 100 + m));
     lv_obj_set_flex_grow(box, 1);
     lv_obj_set_height(box, LV_PCT(100));
     lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(box, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(box, 1, LV_PART_MAIN);
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_add_event_cb(box, pick_month, LV_EVENT_CLICKED, (void *)(intptr_t)(y * 100 + m));
 
     os_label(box, os_time_month_name(m), &aether_font_20, OS_C_LINK);
 
@@ -881,21 +879,6 @@ static lv_obj_t *num_field(lv_obj_t *p, int value, int w)
     return ta;
 }
 
-static lv_obj_t *btn(lv_obj_t *p, const char *text, uint32_t colour, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(p);
-    lv_obj_set_style_bg_color(b, lv_color_hex(colour), LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_width(b, LV_SIZE_CONTENT);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_center(l);
-    return b;
-}
-
 static lv_obj_t *row(lv_obj_t *p)
 {
     lv_obj_t *r = os_flex(p, LV_FLEX_FLOW_ROW, 8);
@@ -1009,18 +992,7 @@ static void build_editor(lv_obj_t *r)
 
     ev_title = ev_field(r, T(T_TITLE), s_ev.summary, 0);
 
-    lv_obj_t *ar = row(r);
-    /* §2's floor here and not in row(): row() is a generic layout helper used
-     * all over the editor, and a 96 px minimum on every one of them would turn
-     * a form into a ladder. This one carries a switch, so it is a target. */
-    lv_obj_set_height(ar, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-    lv_obj_set_flex_align(ar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    cap(ar, T(T_ALLDAY), OS_C_TEXT);
-    ev_allday = lv_switch_create(ar);
-    lv_obj_set_width(lv_obj_get_child(ar, 0), LV_SIZE_CONTENT);
-    if (s_ev.all_day) {
-        lv_obj_add_state(ev_allday, LV_STATE_CHECKED);
-    }
+    ev_allday = os_switch_row(r, T(T_ALLDAY), NULL, s_ev.all_day, OS_C_BLUE, NULL, NULL);
 
     /* Five bare boxes make you guess the order, so the order is written down.
      * Separate fields rather than one "05/08/2026" string because the numeric
@@ -1096,8 +1068,8 @@ static void build_editor(lv_obj_t *r)
 
     lv_obj_t *br = row(r);
     lv_obj_set_style_pad_top(br, 6, LV_PART_MAIN);
-    btn(br, os_word(OS_W_CANCEL), OS_C_BTN, editor_cancel);
-    btn(br, os_word(OS_W_SAVE), OS_C_GOOD_FILL, editor_save);
+    os_button(br, os_word(OS_W_CANCEL), editor_cancel, NULL);
+    os_button_main(br, os_word(OS_W_SAVE), OS_C_BLUE, editor_save, NULL);
 }
 
 static void open_editor_new(int y, int m, int d)
@@ -1187,8 +1159,8 @@ static void build_event(lv_obj_t *r)
 
     lv_obj_t *br = row(r);
     lv_obj_set_style_pad_top(br, 10, LV_PART_MAIN);
-    btn(br, os_word(OS_W_EDIT), OS_C_BLUE, edit_cb);
-    btn(br, os_word(OS_W_DELETE), OS_C_BAD_FILL, delete_cb);
+    os_button_main(br, os_word(OS_W_EDIT), OS_C_BLUE, edit_cb, NULL);
+    os_button_danger(br, os_word(OS_W_DELETE), delete_cb, NULL);
 }
 
 static void open_event(const ical_event_t *e, int y, int m, int d)
@@ -1404,11 +1376,9 @@ static void build_import_summary(lv_obj_t *r)
     lv_obj_t *rw = row(r);
     lv_obj_set_style_pad_column(rw, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_top(rw, 12, LV_PART_MAIN);
-    lv_obj_t *c = btn(rw, os_word(OS_W_CANCEL), OS_C_BTN, import_cancel_cb);
-    lv_obj_set_height(c, OS_ROW_MIN);
+    os_button(rw, os_word(OS_W_CANCEL), import_cancel_cb, NULL);
     if (s_scan.fresh > 0 && !svc_calendar_unreadable()) {
-        lv_obj_t *g = btn(rw, T(T_IMPORT), OS_C_GOOD_FILL, import_commit_cb);
-        lv_obj_set_height(g, OS_ROW_MIN);
+        os_button_main(rw, T(T_IMPORT), OS_C_BLUE, import_commit_cb, NULL);
     }
 }
 
@@ -1475,8 +1445,7 @@ static void build_import_list(lv_obj_t *r)
         snprintf(label, sizeof label, T(T_EXPORT_N), n);
     }
     lv_obj_t *er = row(r);
-    lv_obj_t *eb = btn(er, label, OS_C_BLUE, export_cb);
-    lv_obj_set_height(eb, OS_ROW_MIN);
+    lv_obj_t *eb = os_button_main(er, label, OS_C_BLUE, export_cb, NULL);
     /* Nothing honest to write: the button stays, off, rather than creating an
      * empty file or exporting a calendar that could not be read. */
     if (n == 0 || svc_calendar_unreadable()) {
@@ -1505,14 +1474,10 @@ static void build_import_list(lv_obj_t *r)
         return;
     }
     for (int i = 0; i < s_nics; i++) {
-        lv_obj_t *b = lv_button_create(r);
+        lv_obj_t *b = os_button_bare(r, OS_C_CARD, 10, ics_pick_cb, (void *)(intptr_t)i);
         lv_obj_set_width(b, LV_PCT(100));
         lv_obj_set_height(b, OS_ROW_MIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(b, 18, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, ics_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text(l, s_ics[i].name);
         os_label_scroll(l);
@@ -1639,23 +1604,6 @@ static void on_resize(lv_event_t *ev)
 
 /* --- shell ------------------------------------------------------------ */
 
-static lv_obj_t *icon_button(lv_obj_t *parent, const char *sym, lv_event_cb_t cb)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    /* 38 x 34 was 3.0 x 2.7 mm; 96 x 96 was bigger than the dates they scroll.
-     * A chip, drawn 64 and reaching 88 — os_metrics.h. */
-    lv_obj_set_size(b, OS_CHIP_H, OS_CHIP_H);
-    lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = os_label(b, sym, &aether_font_20, OS_C_TEXT);
-    lv_obj_center(l);
-    return b;
-}
-
 static void build(void)
 {
     /* Whatever prompted it, this frame is the calendar as it is now. */
@@ -1716,34 +1664,18 @@ static void build(void)
     /* Import lives at the top of the hierarchy, where the whole calendar is
      * in view and the header has room; the month header is already full. */
     if (s_level == LV_YEARS) {
-        lv_obj_t *imp = lv_button_create(right);
-        lv_obj_set_height(imp, OS_CHIP_H);
-        lv_obj_set_ext_click_area(imp, OS_CHIP_EXT);
-        lv_obj_set_style_pad_hor(imp, 18, LV_PART_MAIN);
-        lv_obj_set_style_radius(imp, 16, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(imp, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(imp, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(imp, import_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *il = os_label(imp, T(T_CARD), &aether_font_20, OS_C_TEXT);   /* §7 */
-        lv_obj_center(il);
+        os_chip(right, T(T_CARD), false, OS_C_BAD, import_cb, NULL);
     }
 
-    lv_obj_t *today = lv_button_create(right);
-    lv_obj_set_height(today, OS_CHIP_H);
-    lv_obj_set_ext_click_area(today, OS_CHIP_EXT);
-    lv_obj_set_style_pad_hor(today, 18, LV_PART_MAIN);
-    lv_obj_set_style_radius(today, 16, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(today, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(today, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(today, today_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *tl = os_label(today, T(T_TODAY), &aether_font_20, OS_C_TEXT);   /* §7 */
-    lv_obj_center(tl);
+    os_chip(right, T(T_TODAY), false, OS_C_BAD, today_cb, NULL);
 
     if (s_level != LV_YEARS) {
         /* Up/down in the month view, because that is the axis its scroll uses. */
         bool vert = (s_level == LV_MONTH);
-        icon_button(right, vert ? LV_SYMBOL_UP : LV_SYMBOL_LEFT, prev_cb);
-        icon_button(right, vert ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, next_cb);
+        os_button_icon_small(
+            right, OS_FACE_LVGL, vert ? LV_SYMBOL_UP : LV_SYMBOL_LEFT, OS_C_BTN, prev_cb, NULL);
+        os_button_icon_small(
+            right, OS_FACE_LVGL, vert ? LV_SYMBOL_DOWN : LV_SYMBOL_RIGHT, OS_C_BTN, next_cb, NULL);
     }
 
     if (s_flash[0]) {

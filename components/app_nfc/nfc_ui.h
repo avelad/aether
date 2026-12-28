@@ -28,26 +28,6 @@ static inline lv_obj_t *nf_text(lv_obj_t *p, const char *s, const lv_font_t *fon
     lv_obj_t *l = os_label_wrap(p, s, font, color);
     return l;
 }
-static inline lv_obj_t *nf_button(lv_obj_t *p, const char *s, lv_event_cb_t cb, uint32_t color, void *data)
-{
-    lv_obj_t *b = lv_button_create(p);
-    lv_obj_remove_style_all(b);
-    lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_radius(b, 16, 0);
-    lv_obj_set_style_pad_hor(b, 16, 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_80, LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(b, color == OS_C_WELL ? 1 : 0, 0);
-    lv_obj_set_style_border_color(b, lv_color_hex(OS_C_LINE), 0);
-    lv_obj_t *l = nf_text(b, s, &aether_font_26, OS_C_TEXT);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(l);
-    if (cb) {
-        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, data);
-    }
-    return b;
-}
 static inline void nf_grow(lv_obj_t *o)
 {
     lv_obj_set_width(o, 0);
