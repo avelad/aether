@@ -16,16 +16,24 @@
 #include "esp_heap_caps.h"
 #include "image_decode.h"
 #include "lvgl.h"
+#include "os_chips.h"
+#include "os_confirm.h"
+#include "os_sort.h"
 #include "os_core.h"
 #include "os_dirwalk.h"
 #include "os_empty.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_list.h"
+#include "os_metrics.h"
 #include "os_modal.h"
+#include "os_palette.h"
 #include "os_storage.h"
 #include "os_text.h"
 #include "os_ui.h"
+#include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
 
 #define ROW_HEIGHT  112
 #define THUMB_SIDE  80
@@ -127,10 +135,6 @@ static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font
     lv_obj_set_clickable(obj, false);
     return obj;
 }
-static uint32_t surface(void)
-{
-    return os_ui_panel_amoled() ? 0x141c22 : 0x161b22;
-}
 static void bitmap_descriptor(lv_image_dsc_t *d, const image_bitmap_t *b)
 {
     memset(d, 0, sizeof *d);
@@ -147,12 +151,12 @@ static lv_obj_t *icon_button(
 {
     lv_obj_t *button = lv_button_create(parent);
     lv_obj_set_size(button, OS_ROW_MIN, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(button, lv_color_hex(surface()), 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(OS_C_CARD), 0);
     lv_obj_set_style_radius(button, 16, 0);
     lv_obj_set_style_shadow_width(button, 0, 0);
     lv_obj_set_style_pad_all(button, 0, 0);
     lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, user);
-    lv_obj_center(label(button, symbol, material ? &aether_icons_40 : &aether_font_32, 0xe6edf3));
+    lv_obj_center(label(button, symbol, material ? &aether_icons_40 : &aether_font_32, OS_C_TEXT));
     return button;
 }
 static lv_obj_t *menu_button(
@@ -160,14 +164,14 @@ static lv_obj_t *menu_button(
 {
     lv_obj_t *button = lv_button_create(parent);
     lv_obj_set_size(button, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(button, lv_color_hex(destructive ? 0x402020 : surface()), 0);
+    lv_obj_set_style_bg_color(button, lv_color_hex(destructive ? OS_C_BAD_DIM : OS_C_CARD), 0);
     lv_obj_set_style_radius(button, 12, 0);
     lv_obj_set_style_shadow_width(button, 0, 0);
     lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, user);
-    lv_obj_t *caption = label(button, text, &aether_font_26, destructive ? 0xffb4b4 : 0xe6edf3);
+    lv_obj_t *caption = label(button, text, &aether_font_26, destructive ? OS_C_BAD : OS_C_TEXT);
     lv_obj_set_width(caption, LV_PCT(100));
     lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(caption);
     lv_obj_center(caption);
     return button;
 }
@@ -184,7 +188,7 @@ static void metadata(const files_entry_t *entry, char *out, size_t cap)
     }
     char size[32];
     char date[40] = "";
-    os_dirwalk_size_text(entry->size, size, sizeof size);
+    os_fmt_bytes(size, sizeof size, entry->size > 0 ? (uint64_t)entry->size : 0);
     struct tm tm;
     if (entry->mtime > 0 && localtime_r(&entry->mtime, &tm)) {
         strftime(date, sizeof date, "%d/%m/%Y", &tm);
@@ -298,7 +302,7 @@ static void thumb_retry(void)
         }
         image_file_options_t options = {.encoded_limit = IMAGE_LIMIT,
             .png_format = IMAGE_DECODE_RGB565,
-            .background_rgb = 0x141c22,
+            .background_rgb = OS_C_CARD,
             .fit_width = THUMB_SIDE,
             .fit_height = THUMB_SIDE};
         slot->request = image_decode_submit(slot->path, &options, thumb_ready, slot);
@@ -314,7 +318,7 @@ static void row_icon(lv_obj_t *row, int index)
     plain(box);
     lv_obj_set_size(box, THUMB_SIDE, THUMB_SIDE);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(box, lv_color_hex(entry->directory ? 0x1c302b : 0x202a32), 0);
+    lv_obj_set_style_bg_color(box, lv_color_hex(OS_C_BTN), 0);
     lv_obj_set_style_radius(box, 12, 0);
     lv_obj_set_style_clip_corner(box, true, 0);
     const char *symbol;
@@ -327,7 +331,7 @@ static void row_icon(lv_obj_t *row, int index)
     } else {
         symbol = AETHER_SYM_NOTES;
     }
-    lv_obj_t *placeholder = label(box, symbol, &aether_icons_40, entry->directory ? 0x70d3a4 : 0x9caab5);
+    lv_obj_t *placeholder = label(box, symbol, &aether_icons_40, entry->directory ? OS_C_GOOD : OS_C_DIM);
     lv_obj_center(placeholder);
     if (entry->directory || !image_name(entry->name)) {
         return;
@@ -476,7 +480,7 @@ static void build_row(lv_obj_t *parent, int row_index, void *user)
     lv_obj_set_size(row, LV_PCT(100), row_height());
     bool selected = entry->selected || (!s_selecting && s_wide && !strcmp(entry->name, s_focus));
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(selected ? 0x17332a : surface()), 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(selected ? 0x17332a : OS_C_CARD), 0);
     lv_obj_set_style_radius(row, 16, 0);
     lv_obj_set_style_pad_column(row, 0, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -497,9 +501,9 @@ static void build_row(lv_obj_t *parent, int row_index, void *user)
         lv_obj_set_size(check, 40, 40);
         lv_obj_set_style_radius(check, 8, 0);
         lv_obj_set_style_border_width(check, 1, 0);
-        lv_obj_set_style_border_color(check, lv_color_hex(0x70d3a4), 0);
+        lv_obj_set_style_border_color(check, lv_color_hex(OS_C_GOOD), 0);
         if (entry->selected) {
-            lv_obj_center(label(check, AETHER_SYM_CHECK, &aether_icons_40, 0x70d3a4));
+            lv_obj_center(label(check, AETHER_SYM_CHECK, &aether_icons_40, OS_C_GOOD));
         }
     } else {
         row_icon(main, index);
@@ -515,12 +519,12 @@ static void build_row(lv_obj_t *parent, int row_index, void *user)
     char meta[128];
     os_text_label(entry->name, name, sizeof name);
     metadata(entry, meta, sizeof meta);
-    lv_obj_t *title = label(copy, name, &aether_font_26, 0xe6edf3);
+    lv_obj_t *title = label(copy, name, &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(title, LV_PCT(100));
-    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_t *sub = label(copy, meta, &aether_font_20, 0x9caab5);
+    os_label_scroll(title);
+    lv_obj_t *sub = label(copy, meta, &aether_font_20, OS_C_DIM);
     lv_obj_set_width(sub, LV_PCT(100));
-    lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(sub);
     if (!s_selecting) {
         lv_obj_t *more = icon_button(row, "…", false, row_more_cb, (void *)(intptr_t)index);
         lv_obj_set_height(more, row_height());
@@ -544,6 +548,7 @@ static void filter_entries(bool preserve_scroll)
         os_list_set(s_list, s_visible_count, build_row, NULL);
     }
     if (!s_visible_count) {
+        /* ui-ok(empty): an empty folder has no more to say; the search box is above it */
         os_empty(s_list, T(s_query[0] ? T_NORESULTS : T_EMPTY), NULL);
     }
     update_count();
@@ -568,6 +573,24 @@ static void preview_clear(void)
     s_preview_path[0] = 0;
     s_preview_width = s_preview_height = 0;
 }
+/* A ring in the middle of what `body` will fill, until body_text() has the
+ * text. It is the label's next sibling, and the only one of its class. */
+static void body_wait(lv_obj_t *body)
+{
+    lv_obj_t *stage = lv_obj_get_parent(body);
+    if (!lv_obj_get_child_by_type(stage, 0, &lv_arc_class)) {
+        lv_obj_center(os_loading(stage, OS_LOADING_LARGE, OS_C_BLUE));
+    }
+    lv_label_set_text(body, "");
+}
+static void body_text(lv_obj_t *body, const char *str)
+{
+    lv_obj_t *ring = lv_obj_get_child_by_type(lv_obj_get_parent(body), 0, &lv_arc_class);
+    if (ring) {
+        lv_obj_delete(ring);
+    }
+    lv_label_set_text(body, str);
+}
 static void preview_ready(uint32_t request, image_bitmap_t *bitmap, void *user)
 {
     (void)user;
@@ -576,8 +599,7 @@ static void preview_ready(uint32_t request, image_bitmap_t *bitmap, void *user)
     }
     s_preview_request = 0;
     if (!bitmap->pixels) {
-        lv_label_set_text(s_preview_label, T(T_READERROR));
-        lv_obj_set_hidden(s_preview_label, false);
+        body_text(s_preview_label, T(T_READERROR));
         return;
     }
     s_preview_bitmap = *bitmap;
@@ -586,7 +608,7 @@ static void preview_ready(uint32_t request, image_bitmap_t *bitmap, void *user)
     lv_image_set_src(s_preview_image, &s_preview_descriptor);
     lv_obj_center(s_preview_image);
     lv_obj_set_hidden(s_preview_image, false);
-    lv_obj_set_hidden(s_preview_label, true);
+    body_text(s_preview_label, "");
 }
 static void preview_fit(lv_timer_t *timer)
 {
@@ -612,16 +634,15 @@ static void preview_fit(lv_timer_t *timer)
     lv_image_cache_drop(&s_preview_descriptor);
     image_bitmap_free(&s_preview_bitmap);
     lv_obj_set_hidden(s_preview_image, true);
-    lv_obj_set_hidden(s_preview_label, false);
-    lv_label_set_text(s_preview_label, T(T_LOADING));
+    body_wait(s_preview_label);
     image_file_options_t options = {.encoded_limit = IMAGE_LIMIT,
         .png_format = IMAGE_DECODE_RGB565,
-        .background_rgb = 0x141c22,
+        .background_rgb = OS_C_CARD,
         .fit_width = w,
         .fit_height = h};
     s_preview_request = image_decode_submit(s_preview_path, &options, preview_ready, NULL);
     if (!s_preview_request) {
-        lv_label_set_text(s_preview_label, T(T_READERROR));
+        body_text(s_preview_label, T(T_READERROR));
     }
 }
 static void preview_resized(lv_event_t *event)
@@ -668,24 +689,25 @@ static void request_preview(void)
     lv_obj_clean(s_inspector);
     int index = focus_index();
     if (index < 0) {
+        /* ui-ok(empty): the title is the hint */
         os_empty(s_inspector, T(T_PREVIEW_HINT), NULL);
         return;
     }
     files_entry_t *entry = &s_entries[index];
     char name[OS_DIR_NAME_MAX];
     os_text_label(entry->name, name, sizeof name);
-    lv_obj_t *title = label(s_inspector, name, &aether_font_26, 0xe6edf3);
+    lv_obj_t *title = label(s_inspector, name, &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(title, LV_PCT(100));
-    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(title);
     if (full_path(index, s_preview_path)) {
         show_error(ENAMETOOLONG, 0);
         return;
     }
     if (audio_name(entry->name)) {
-        label(s_inspector, AETHER_SYM_MUSIC, &aether_icons_40, 0x9caab5);
+        label(s_inspector, AETHER_SYM_MUSIC, &aether_icons_40, OS_C_DIM);
         char meta[128];
         metadata(entry, meta, sizeof meta);
-        label(s_inspector, meta, &aether_font_20, 0x9caab5);
+        label(s_inspector, meta, &aether_font_20, OS_C_DIM);
         return; /* Tapping the song opens Music; no second playback affordance. */
     }
     s_stage = lv_obj_create(s_inspector);
@@ -695,7 +717,7 @@ static void request_preview(void)
     if (image_name(entry->name)) {
         s_preview_image = lv_image_create(s_stage);
         lv_obj_set_hidden(s_preview_image, true);
-        s_preview_label = label(s_stage, T(T_LOADING), &aether_font_20, 0x9caab5);
+        s_preview_label = label(s_stage, "", &aether_font_20, OS_C_DIM);
         lv_obj_center(s_preview_label);
         lv_obj_set_width(s_preview_label, LV_PCT(100));
         lv_label_set_long_mode(s_preview_label, LV_LABEL_LONG_MODE_WRAP);
@@ -706,9 +728,10 @@ static void request_preview(void)
     } else {
         lv_obj_set_scrollable(s_stage, true);
         lv_obj_set_scroll_dir(s_stage, LV_DIR_VER);
-        s_preview_label = label(s_stage, T(T_LOADING), &aether_font_26, 0xe6edf3);
+        s_preview_label = label(s_stage, "", &aether_font_26, OS_C_TEXT);
         lv_obj_set_width(s_preview_label, LV_PCT(100));
         lv_label_set_long_mode(s_preview_label, LV_LABEL_LONG_MODE_WRAP);
+        body_wait(s_preview_label);
         files_job_t *job = job_new(FILES_TEXT);
         if (job) {
             strlcpy(job->path, s_preview_path, sizeof job->path);
@@ -725,32 +748,34 @@ static void detail_create(lv_obj_t *root)
 {
     s_detail_root = root;
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 24, 0);
+    lv_obj_set_style_pad_hor(root, OS_MARGIN, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(root, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 16, 0);
     char name[OS_DIR_NAME_MAX];
     const char *leaf = strrchr(s_detail_path, '/');
     os_text_label(leaf ? leaf + 1 : s_detail_path, name, sizeof name);
-    lv_obj_t *title = label(root, name, &aether_font_32, 0xe6edf3);
+    lv_obj_t *title = label(root, name, &aether_font_32, OS_C_TEXT);
     lv_obj_set_width(title, LV_PCT(100));
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_WRAP);
-    label(root, s_detail_meta, &aether_font_20, 0x9caab5);
+    label(root, s_detail_meta, &aether_font_20, OS_C_DIM);
     lv_obj_t *card = lv_obj_create(root);
     lv_obj_set_width(card, LV_PCT(100));
     lv_obj_set_flex_grow(card, 1);
-    lv_obj_set_style_bg_color(card, lv_color_hex(surface()), 0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), 0);
     lv_obj_set_style_border_width(card, 0, 0);
     lv_obj_set_style_radius(card, 16, 0);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_set_scroll_dir(card, LV_DIR_VER);
-    s_detail_body = label(card, T(T_LOADING), &aether_font_26, 0xe6edf3);
+    s_detail_body = label(card, "", &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(s_detail_body, LV_PCT(100));
     lv_label_set_long_mode(s_detail_body, LV_LABEL_LONG_MODE_WRAP);
+    body_wait(s_detail_body);
     files_job_t *job = job_new(FILES_TEXT);
     if (job) {
         strlcpy(job->path, s_detail_path, sizeof job->path);
         files_worker_submit(job);
     } else {
-        lv_label_set_text(s_detail_body, T(T_READERROR));
+        body_text(s_detail_body, T(T_READERROR));
     }
 }
 static void open_entry(int index)
@@ -824,7 +849,7 @@ static void show_error(int error, int completed)
         return;
     }
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    lv_obj_t *text = label(card, "", &aether_font_26, 0xffb4b4);
+    lv_obj_t *text = label(card, "", &aether_font_26, OS_C_BAD);
     lv_obj_set_width(text, LV_PCT(100));
     lv_label_set_long_mode(text, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text_fmt(text, T(T_FAILED), completed, error_text(error));
@@ -923,9 +948,9 @@ static void paste_cb(lv_event_t *event)
     strlcpy(job->destination, s_path, sizeof job->destination);
     start_operation(job);
 }
-static void delete_confirmed(lv_event_t *event)
+static void delete_yes(void *arg)
 {
-    (void)event;
+    (void)arg;
     files_job_t *job = job_new(FILES_OPERATION);
     if (!job) {
         show_error(ENOMEM, 0);
@@ -946,23 +971,15 @@ static void delete_cb(lv_event_t *event)
     if (s_selecting && !s_selected) {
         return;
     }
-    lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    lv_obj_t *question = label(card, T(T_DELETE_QUESTION), &aether_font_32, 0xe6edf3);
-    lv_obj_set_width(question, LV_PCT(100));
-    lv_label_set_long_mode(question, LV_LABEL_LONG_MODE_WRAP);
+    char name[OS_DIR_NAME_MAX] = "";
     if (!s_selecting) {
-        char name[OS_DIR_NAME_MAX];
         const char *leaf = strrchr(s_menu_path, '/');
         os_text_label(leaf ? leaf + 1 : s_menu_path, name, sizeof name);
-        lv_obj_t *caption = label(card, name, &aether_font_26, 0x9caab5);
-        lv_obj_set_width(caption, LV_PCT(100));
-        lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_WRAP);
     }
-    lv_obj_t *warning = label(card, T(T_DELETE_WARNING), &aether_font_20, 0x9caab5);
-    lv_obj_set_width(warning, LV_PCT(100));
-    lv_label_set_long_mode(warning, LV_LABEL_LONG_MODE_WRAP);
-    menu_button(card, T(T_DELETE), delete_confirmed, NULL, true);
-    menu_button(card, T(T_CANCEL), close_modal, NULL, false);
+    os_confirm(&(os_confirm_t){.question = T(T_DELETE_QUESTION),
+        .name = name,
+        .detail = T(T_DELETE_WARNING),
+        .yes = delete_yes});
 }
 static void save_name_cb(lv_event_t *event)
 {
@@ -1005,7 +1022,7 @@ static void name_cb(lv_event_t *event)
 {
     s_new_folder = lv_event_get_user_data(event) != NULL;
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    label(card, T(s_new_folder ? T_NEW_FOLDER : T_RENAME), &aether_font_32, 0xe6edf3);
+    label(card, T(s_new_folder ? T_NEW_FOLDER : T_RENAME), &aether_font_32, OS_C_TEXT);
     s_name_input = lv_textarea_create(card);
     lv_obj_set_width(s_name_input, LV_PCT(100));
     lv_obj_set_height(s_name_input, OS_ROW_MIN);
@@ -1034,7 +1051,7 @@ static void show_item_menu(int index)
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
     char name[OS_DIR_NAME_MAX];
     os_text_label(s_entries[index].name, name, sizeof name);
-    lv_obj_t *title = label(card, name, &aether_font_26, 0xe6edf3);
+    lv_obj_t *title = label(card, name, &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(title, LV_PCT(100));
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_WRAP);
     menu_button(card, T(T_RENAME), name_cb, NULL, false);
@@ -1072,10 +1089,14 @@ static void global_menu_cb(lv_event_t *event)
     }
     menu_button(card, T(T_CANCEL), close_modal, NULL, false);
 }
-static void sort_set_cb(lv_event_t *event)
+static const int SORT_T[] = {
+    [SORT_NAME] = T_SORT_NAME, [SORT_RECENT] = T_SORT_RECENT, [SORT_SIZE] = T_SORT_SIZE};
+static void sort_picked(int group, int index, void *user_data)
 {
-    s_sort = (sort_t)(intptr_t)lv_event_get_user_data(event);
-    os_modal_close();
+    (void)group;
+    (void)user_data;
+    s_sort = (sort_t)index;
+    os_sort_save("files", index);
     if (s_count > 1) {
         qsort(s_entries, (size_t)s_count, sizeof *s_entries, compare_entries);
     }
@@ -1083,29 +1104,19 @@ static void sort_set_cb(lv_event_t *event)
     s_list = NULL;
     build_browser();
 }
-/* The sort button's label: the order the list is in. */
-static const char *sort_label(void)
-{
-    if (s_sort == SORT_RECENT) {
-        return T(T_SORT_RECENT);
-    }
-    if (s_sort == SORT_SIZE) {
-        return T(T_SORT_SIZE);
-    }
-    return T(T_SORT_NAME);
-}
-
 static void sort_cb(lv_event_t *event)
 {
     (void)event;
     if (s_loading || s_busy) {
         return;
     }
-    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
-    menu_button(card, T(T_SORT_NAME), sort_set_cb, (void *)SORT_NAME, false);
-    menu_button(card, T(T_SORT_RECENT), sort_set_cb, (void *)SORT_RECENT, false);
-    menu_button(card, T(T_SORT_SIZE), sort_set_cb, (void *)SORT_SIZE, false);
-    menu_button(card, T(T_CANCEL), close_modal, NULL, false);
+    const char *names[] = {T(SORT_T[0]), T(SORT_T[1]), T(SORT_T[2])};
+    const os_choice_group_t g = {.names = names, .count = 3, .chosen = (int)s_sort};
+    os_choice_open(OS_CHOICE_SORT, &g, 1, OS_C_BLUE, NULL, sort_picked, NULL);
+}
+static void sort_chip(lv_obj_t *parent)
+{
+    os_chip_sort(parent, s_sort == SORT_NAME ? NULL : T(SORT_T[s_sort]), OS_C_BLUE, sort_cb, NULL);
 }
 static void search_changed(lv_event_t *event)
 {
@@ -1134,6 +1145,11 @@ static void cancel_operation_cb(lv_event_t *event)
     if (event) {
         lv_obj_add_state(lv_event_get_target(event), LV_STATE_DISABLED);
     }
+}
+static void retry_cb(lv_event_t *e)
+{
+    (void)e;
+    request_scan();
 }
 static void build_browser(void)
 {
@@ -1168,20 +1184,19 @@ static void build_browser(void)
     lv_obj_set_height(titles, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(titles, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(titles, 6, 0);
-    s_title = label(titles, T(T_FILES), &aether_font_32, 0xe6edf3);
+    s_title = label(titles, T(T_FILES), &aether_font_32, OS_C_TEXT);
     lv_obj_set_width(s_title, LV_PCT(100));
-    lv_label_set_long_mode(s_title, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(s_title);
     char path[FILE_OPS_PATH_MAX];
     path_caption(path, sizeof path);
-    s_subtitle = label(titles, path, &aether_font_20, 0x9caab5);
+    s_subtitle = label(titles, path, &aether_font_20, OS_C_DIM);
     lv_obj_set_width(s_subtitle, LV_PCT(100));
-    lv_label_set_long_mode(s_subtitle, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(s_subtitle);
     if (s_selecting) {
         icon_button(head, AETHER_SYM_CLOSE, true, select_cb, NULL);
     } else if (!s_busy) {
         if (s_wide) {
-            lv_obj_t *sort = menu_button(head, sort_label(), sort_cb, NULL, false);
-            lv_obj_set_size(sort, 176, OS_ROW_MIN);
+            sort_chip(head);
         }
         icon_button(head, AETHER_SYM_SEARCH, true, search_cb, NULL);
         icon_button(head, "…", false, global_menu_cb, NULL);
@@ -1205,8 +1220,8 @@ static void build_browser(void)
         lv_obj_set_flex_flow(busy, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(busy, 16, 0);
         lv_obj_set_flex_align(busy, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        label(busy, T(T_OPERATION), &aether_font_32, 0xe6edf3);
-        s_progress = label(busy, "", &aether_font_26, 0x9caab5);
+        label(busy, T(T_OPERATION), &aether_font_32, OS_C_TEXT);
+        s_progress = label(busy, "", &aether_font_26, OS_C_DIM);
         menu_button(busy, T(T_CANCEL), cancel_operation_cb, NULL, false);
         update_count();
         return;
@@ -1218,13 +1233,12 @@ static void build_browser(void)
         lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(bar, 16, 0);
-        s_count_label = label(bar, "", &aether_font_20, 0x9caab5);
+        s_count_label = label(bar, "", &aether_font_20, OS_C_DIM);
         lv_obj_set_width(s_count_label, 0);
         lv_obj_set_flex_grow(s_count_label, 1);
-        lv_label_set_long_mode(s_count_label, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(s_count_label);
         if (!s_selecting) {
-            lv_obj_t *sort = menu_button(bar, sort_label(), sort_cb, NULL, false);
-            lv_obj_set_size(sort, 176, OS_TOUCH_FLOOR);
+            sort_chip(bar);
         }
     }
     lv_obj_t *body = lv_obj_create(s_root);
@@ -1239,9 +1253,9 @@ static void build_browser(void)
     lv_obj_set_flex_grow(s_list, 1);
     os_list_set_virtual(s_list, row_height());
     if (s_loading) {
-        os_empty(s_list, T(T_LOADING), NULL);
+        os_loading_page(s_list, T(T_LOADING), NULL, OS_C_BLUE);
     } else if (s_read_error) {
-        os_empty(s_list, T(T_READERROR), NULL);
+        os_chip_retry(os_empty(s_list, T(T_FOLDERERROR), NULL), OS_C_BLUE, retry_cb, NULL);
     } else {
         filter_entries(false);
         lv_obj_update_layout(s_list);
@@ -1250,7 +1264,7 @@ static void build_browser(void)
     if (s_wide && !s_selecting && !s_searching && !s_loading && !s_read_error) {
         s_inspector = lv_obj_create(body);
         lv_obj_set_size(s_inspector, LV_PCT(37), LV_PCT(100));
-        lv_obj_set_style_bg_color(s_inspector, lv_color_hex(surface()), 0);
+        lv_obj_set_style_bg_color(s_inspector, lv_color_hex(OS_C_CARD), 0);
         lv_obj_set_style_border_width(s_inspector, 0, 0);
         lv_obj_set_style_pad_all(s_inspector, 16, 0);
         lv_obj_set_style_pad_row(s_inspector, 12, 0);
@@ -1309,10 +1323,11 @@ static void apply_text(files_result_t *result)
         return;
     }
     if (result->error) {
-        lv_label_set_text(body, T(T_READERROR));
+        body_text(body, T(T_READERROR));
     } else if (result->binary) {
-        lv_label_set_text(body, T(T_BINARY));
+        body_text(body, T(T_BINARY));
     } else {
+        body_text(body, "");
         lv_label_set_text_fmt(body, "%s%s%s", result->text ? result->text : "", result->truncated ? "\n" : "",
             result->truncated ? T(T_TRUNC) : "");
     }
@@ -1403,7 +1418,7 @@ static void poll(lv_timer_t *timer)
     }
     if (s_busy && s_progress) {
         char bytes[32];
-        os_storage_format_bytes(files_worker_bytes(), bytes, sizeof bytes);
+        os_fmt_bytes(bytes, sizeof bytes, files_worker_bytes());
         lv_label_set_text_fmt(s_progress, T(T_PROGRESS), files_worker_completed(), s_operation_count, bytes);
     }
     thumb_retry();
@@ -1480,6 +1495,7 @@ static void on_create(lv_obj_t *root)
     s_busy = s_selecting = false;
     s_read_error = 0;
     s_selected = 0;
+    s_sort = (sort_t)os_sort_load("files", 3);
     if (!s_restore) {
         strlcpy(s_path, OS_SD_ROOT, sizeof s_path);
         s_query[0] = s_focus[0] = 0;
@@ -1503,7 +1519,6 @@ static void on_resume(void)
 }
 static void on_destroy(void)
 {
-    os_modal_close();
     preview_clear();
     files_worker_cancel_all();
     if (s_poll) {

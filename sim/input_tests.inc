@@ -496,10 +496,7 @@ static void input_extra_pass(int wide)
 
 static int run_input_extra_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -516,10 +513,7 @@ static int run_input_extra_test(void)
 
 static int run_input_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();

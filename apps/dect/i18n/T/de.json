@@ -1,6 +1,4 @@
 {
-  "T_AGO_MIN": "Vor %d min",
-  "T_AGO_S": "Vor %d s",
   "T_ALL": "Alle",
   "T_ANNOUNCES": "Was sie ankündigt",
   "T_ANNOUNCES_SUB": "Sie teilt es allen Mobilteilen ringsum mit, Stück für Stück.",
@@ -24,8 +22,8 @@
   "T_INFO": "Details",
   "T_LAST_MINUTE": "Letzte Minute",
   "T_LAST_SEEN": "Zuletzt gehört",
-  "T_LISTEN": "Lauschen",
-  "T_LISTENING": "Lauscht",
+  "T_LISTEN": "Hören",
+  "T_LISTENING": "Hört zu",
   "T_MINUTE_AGO": "Vor 1 min",
   "T_NAME": "Name",
   "T_NAME_HINT": "Zuhause, Büro…",
@@ -67,7 +65,7 @@
   "T_TYPE_ANTENNA": "%s, Antenne %d",
   "T_UNKNOWN": "Unbekannt",
   "T_WAITING": "Wird erwartet",
-  "T_WIFI_ON": "Das WLAN belegt das Funkmodul. Schalten Sie es aus, um DECT-Basen zu suchen.",
+  "T_WIFI_ON": "Das WLAN belegt das Funkmodul. Schalten Sie es aus, um DECT-Basen zu suchen. Beim Verlassen kommt es zurück.",
   "T_WIFI_TURN_OFF": "WLAN ausschalten",
   "T_YES": "Ja"
 }

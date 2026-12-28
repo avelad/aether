@@ -1,19 +1,11 @@
 #pragma once
 #include "aether_font.h"
 #include "os_core.h"
+#include "os_palette.h"
 #include "lvgl.h"
-#define NF_BG     0x0b0e14
-#define NF_CARD   0x151b26
-#define NF_INSET  0x101620
-#define NF_EDGE   0x293245
-#define NF_TEXT   0xf2f4fa
-#define NF_MUTED  0x9ba7bc
 #define NF_ACCENT 0x9668ef
 #define NF_TINT   0x302346
 #define NF_LILAC  0xd0b6ff
-#define NF_GREEN  0x62d7ac
-#define NF_WARN   0xf0b429
-#define NF_RED    0xff7b72
 static inline lv_obj_t *nf_box(lv_obj_t *p, bool row, bool solid)
 {
     lv_obj_t *o = lv_obj_create(p);
@@ -25,7 +17,7 @@ static inline lv_obj_t *nf_box(lv_obj_t *p, bool row, bool solid)
     lv_obj_set_clickable(o, false);
     lv_obj_set_scrollable(o, false);
     if (solid) {
-        lv_obj_set_style_bg_color(o, lv_color_hex(NF_CARD), 0);
+        lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_CARD), 0);
         lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(o, 20, 0);
         lv_obj_set_style_pad_all(o, 16, 0);
@@ -52,9 +44,9 @@ static inline lv_obj_t *nf_button(lv_obj_t *p, const char *s, lv_event_cb_t cb, 
     lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_80, LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(b, color == NF_INSET ? 1 : 0, 0);
-    lv_obj_set_style_border_color(b, lv_color_hex(NF_EDGE), 0);
-    lv_obj_t *l = nf_text(b, s, &aether_font_26, NF_TEXT);
+    lv_obj_set_style_border_width(b, color == OS_C_WELL ? 1 : 0, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(OS_C_LINE), 0);
+    lv_obj_t *l = nf_text(b, s, &aether_font_26, OS_C_TEXT);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(l);
     if (cb) {

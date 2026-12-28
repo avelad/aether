@@ -1,10 +1,10 @@
 {
-  "T_AGO_FMT": "há %lu s",
   "T_ALT": "Altitude",
   "T_FROM_YOU": "A partir de si",
   "T_GONE": "Já não é recebido.",
   "T_LAST": "Última receção",
   "T_MSGS": "mensagens",
+  "T_NO_POS": "sem posição",
   "T_POSITION": "Posição",
   "T_POS_ENC": "Posição cifrada",
   "T_POS_ENC_HINT": "O FLARM cifra onde está a aeronave. Os seus pacotes dizem quem é e com que intensidade se ouve, nunca onde.",

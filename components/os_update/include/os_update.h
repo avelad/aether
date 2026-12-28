@@ -275,9 +275,6 @@ os_update_err_t os_update_stream_end(void);
 void os_update_status(os_update_status_t *out);
 bool os_update_busy(void);
 
-/* "4,6 MB" / "961 KB", with the current language's decimal separator. */
-void os_update_fmt_size(long bytes, char *out, size_t cap);
-
 /* The chip's marketing name, "ESP32-C6". */
 const char *os_update_chip_name(uint16_t chip);
 

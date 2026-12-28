@@ -1,6 +1,4 @@
 {
-  "T_AGO_MIN": "Il y a %d min",
-  "T_AGO_S": "Il y a %d s",
   "T_ALL": "Toutes",
   "T_ANNOUNCES": "Ce qu'elle annonce",
   "T_ANNOUNCES_SUB": "Elle le dit à tous les combinés alentour, par morceaux.",
@@ -21,7 +19,7 @@
   "T_GAP": "Compatible GAP",
   "T_HOME": "Domestique",
   "T_IDENTITY": "Identité",
-  "T_INFO": "Fiche",
+  "T_INFO": "Détails",
   "T_LAST_MINUTE": "Dernière minute",
   "T_LAST_SEEN": "Dernière fois",
   "T_LISTEN": "Écouter",
@@ -67,7 +65,7 @@
   "T_TYPE_ANTENNA": "%s, antenne %d",
   "T_UNKNOWN": "Inconnu",
   "T_WAITING": "En attente",
-  "T_WIFI_ON": "Le Wi-Fi utilise la radio. Coupez-le pour chercher des bases DECT.",
+  "T_WIFI_ON": "Le Wi-Fi utilise la radio. Coupez-le pour chercher des bases DECT. Il revient quand vous quittez.",
   "T_WIFI_TURN_OFF": "Couper le Wi-Fi",
   "T_YES": "Oui"
 }

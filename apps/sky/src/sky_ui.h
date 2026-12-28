@@ -9,27 +9,18 @@
 #include "lvgl.h"
 #include "sky_astro.h"
 #include "sky_draw.h"
+#include "os_palette.h"
 
 /* Short names, and not for the firmware to see. */
 #pragma GCC visibility push(hidden)
 
-#define C_BG     0x070a0e
-#define C_CARD   0x161b22
-#define C_BTN    0x26303b
-#define C_LINE   0x2c3642
-#define C_TEXT   0xe6edf3
-#define C_DIM    0x9da7b3
 #define C_SUN    0xffc94d
-#define C_DARK   0x2b1d00
-#define C_WARM   0x2b2310 /* the card of what the sun does next */
 #define C_COOL   0x16243a
 #define C_NOTE   0x1d2433
 #define C_MOON   0xc9d6f2
 #define C_SHOWER 0x9fd0ff
 #define C_ECL    0xff9d5c
-#define C_WARN   0xffb020
-#define C_GOOD   0x3fd97f
-#define C_NORTH  0xff7b72
+#define C_NORTH  OS_C_BAD
 
 #define F20 (&aether_font_20)
 #define F26 (&aether_font_26)
@@ -42,7 +33,7 @@
 
 enum { TAB_SUN, TAB_MOON, TAB_PLANETS, TAB_EVENTS, TAB_SATS, TABS };
 typedef enum {
-    V_TABS, V_YEAR, V_CAL, V_PLANET, V_EVENT, V_SETTINGS, V_MANUAL, V_PASS, V_SAT, V_SAT_SHOW
+    V_TABS, V_YEAR, V_CAL, V_PLANET, V_EVENT, V_SETTINGS, V_MANUAL, V_PASS, V_SAT
 } view_t;
 
 extern bool s_wide;
@@ -91,7 +82,7 @@ const char *fmt_dir(float az, char *out, size_t cap);   /* one of eight */
 
 typedef enum {
     A_TAB, A_PREV, A_NEXT, A_CAL, A_SETTINGS, A_YEAR, A_YEAR_BY, A_MONTH_BY, A_MONTH_PICK, A_MONTH_SET, A_PICK_YEAR_BY,
-    A_CAL_DAY, A_CAL_TODAY, A_CAL_GO, A_PLANET, A_LIST_YEAR_BY, A_FILTER, A_SHOW, A_EVENT, A_ELSE, A_HERE, A_GPS,
+    A_CAL_DAY, A_CAL_TODAY, A_CAL_GO, A_PLANET, A_LIST_YEAR_BY, A_FILTER, A_EVENT, A_ELSE, A_HERE, A_GPS,
     A_TYPE, A_LAST, A_CANCEL, A_SAVE, A_MODE_GPS, A_STARS, A_POINT, A_HALF, A_SAT
 } action_t;
 
@@ -114,7 +105,6 @@ lv_obj_t *chip(lv_obj_t *parent, const char *sym, const char *s, const lv_font_t
 lv_obj_t *wide_button(lv_obj_t *parent, const char *s, bool on, action_t a, int v);
 void big_button(lv_obj_t *parent, const char *s, bool on, action_t a, int v);
 lv_obj_t *toggle(lv_obj_t *parent, bool on, action_t a, int v);
-lv_obj_t *radio_dot(lv_obj_t *parent, bool on);
 lv_obj_t *fact(lv_obj_t *parent, const char *k, const char *v, const char *where, bool hot);
 lv_obj_t *scroller(lv_obj_t *parent, int gap);
 void split(lv_obj_t *body, int left, lv_obj_t **a, lv_obj_t **b);

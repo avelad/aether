@@ -3,18 +3,13 @@
 #include "aether_font.h"
 #include "lvgl.h"
 #include "os_core.h"
+#include "os_label.h"
+#include "os_palette.h"
 
 /* Shared geometry and colours for the three sections and their detail views. */
-#define SG_BG     0x0b0e14
-#define SG_CARD   0x151b26
-#define SG_INSET  0x101620
-#define SG_EDGE   0x293245
-#define SG_TEXT   0xf2f4fa
-#define SG_MUTED  0x9ba7bc
 #define SG_ACCENT 0x9668ef
 #define SG_TINT   0x302346
 #define SG_LILAC  0xd0b6ff
-#define SG_GREEN  0x62d7ac
 
 enum {
     SG_REMOTES,
@@ -36,7 +31,7 @@ static inline lv_obj_t *sg_box(lv_obj_t *parent, lv_flex_flow_t flow, bool solid
     lv_obj_set_style_pad_row(o, 16, 0);
     lv_obj_set_style_pad_column(o, 16, 0);
     if (solid) {
-        lv_obj_set_style_bg_color(o, lv_color_hex(SG_CARD), 0);
+        lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_CARD), 0);
         lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(o, 20, 0);
         lv_obj_set_style_pad_all(o, 16, 0);
@@ -75,15 +70,15 @@ static inline lv_obj_t *sg_button(
     lv_obj_set_style_bg_opa(b, LV_OPA_80, LV_STATE_PRESSED);
     lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);
     lv_obj_set_style_radius(b, 16, 0);
-    lv_obj_set_style_border_color(b, lv_color_hex(SG_EDGE), 0);
-    lv_obj_set_style_border_width(b, color == SG_CARD || color == SG_INSET ? 1 : 0, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(OS_C_LINE), 0);
+    lv_obj_set_style_border_width(b, color == OS_C_CARD || color == OS_C_WELL ? 1 : 0, 0);
     if (height == OS_CHIP_H) {
         lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
     }
     if (cb) {
         lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)data);
     }
-    lv_obj_t *l = sg_label(b, s, &aether_font_26, SG_TEXT);
+    lv_obj_t *l = sg_label(b, s, &aether_font_26, OS_C_TEXT);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(l);
     return b;
@@ -101,7 +96,7 @@ static inline lv_obj_t *sg_full(lv_obj_t *p, const char *s, uint32_t color, lv_e
     lv_obj_set_width(b, LV_PCT(100));
     lv_obj_t *l = lv_obj_get_child(b, 0);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(l);
     return b;
 }
 
@@ -125,8 +120,6 @@ static inline lv_obj_t *sg_scroll(lv_obj_t *p)
 
 static inline void sg_root_style(lv_obj_t *root)
 {
-    lv_obj_set_style_bg_color(root, lv_color_hex(SG_BG), 0);
-    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(root, 32, 0);
     lv_obj_set_style_pad_row(root, 16, 0);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
@@ -137,8 +130,8 @@ static inline void sg_heading(lv_obj_t *p, const char *title, const char *meta)
 {
     lv_obj_t *h = sg_box(p, LV_FLEX_FLOW_COLUMN, false);
     lv_obj_set_style_pad_row(h, 4, 0);
-    sg_prose(h, title, &aether_font_32, SG_TEXT);
+    sg_prose(h, title, &aether_font_32, OS_C_TEXT);
     if (meta) {
-        sg_prose(h, meta, &aether_font_20, SG_MUTED);
+        sg_prose(h, meta, &aether_font_20, OS_C_DIM);
     }
 }

@@ -102,12 +102,12 @@ int main(void)
     assert(lv_obj_get_scroll_y(root) == 300);
     a->last_seen_ms = test_time;
     detail_tick(NULL);
-    assert(has_value("0 s ago"));
+    assert(has_value("now"));
     /* Unsigned elapsed time also handles tick-counter rollover. */
     test_time = 1000;
-    a->last_seen_ms = UINT32_MAX - 999;
+    a->last_seen_ms = UINT32_MAX - 8999;
     detail_tick(NULL);
-    assert(has_value("2 s ago"));
+    assert(has_value("10 s ago"));
     a->last_seen_ms = test_time;
     strcpy(a->uas_id, "NEW-UAS-ID");
     a->odid.BasicIDValid[0] = 1;

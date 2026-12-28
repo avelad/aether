@@ -170,7 +170,7 @@ V1 TFT, 1 dp = 2 px, touch targets ≥ 96 px.
 - **Main**, portrait: a channel stepper (◀ number ▶, frequency under it); a **Code**
   chip (`CTCSS 01 · 67.0 Hz`) and a **Squelch** chip; a status card (Listening /
   Receiving / Transmitting) with an S-meter and the squelch marker, dBm, last-heard or
-  elapsed time; a volume slider; and one large **Hold to talk** button. While
+  elapsed time; and one large **Hold to talk** button. While
   transmitting the button turns red and the card shows a deviation meter and the
   time-out.
 - **Channel sheet**: 4 × 4 grid, frequency under each number.
@@ -216,7 +216,7 @@ hardware.
   `/sdcard/appdata/walkie/settings` (`os_appdata.h`, 11 bytes: a version, then
   one byte a field); settings an earlier Walkie left in NVS namespace `walkie`
   are moved there on first open and erased once the file reads back.
-- As an ELF it is 47.6 KB with 135 imports, in API 1.1; on V1 it loads from
+- As an ELF it is 47.6 KB with 135 imports, in API 2.0; on V1 it loads from
   the card in 78–82 ms, and opening and closing it three times left the internal
   heap where it was, with nothing for the loader to release.
 - Simulator: the app is built as a host `app.so` onto a card

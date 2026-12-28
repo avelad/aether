@@ -3,7 +3,7 @@
 Broadcast FM, 87.5 to 108 MHz, on the LoRa radio: play a station, search the
 band, see the name and the text each station sends (RDS) and keep favourites.
 An external app: it lives on the microSD and is released apart from Aether
-(`app-fm-v<version>`). Its sources are `apps/fm/`, built for API 1.7
+(`app-fm-v<version>`). Its sources are `apps/fm/`, built for API 2.0
 ([APPS-SDK.md](../APPS-SDK.md)). The receiver is the firmware's
 (`components/os_fm`, `os_fm.h`), because it needs more than an app may do: a
 radio stream read on time, a demodulator on the P4's vector unit and the audio

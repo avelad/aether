@@ -1,7 +1,6 @@
 {
   "G_ALERTS": "Avisos de zona",
   "G_ALERT_NOTE": "Estas preferencias se quedan en tu dispositivo. Recibir o compartir una zona nunca activa avisos en otro nodo.",
-  "G_ALL_NODES": "Todos los nodos de este perfil",
   "G_BOTH": "Mi nodo y otros",
   "G_BOX": "Rectángulo",
   "G_CIRCLE": "Círculo",
@@ -18,7 +17,6 @@
   "G_FILTER_ALL": "Todos",
   "G_FILTER_POINTS": "Puntos",
   "G_FILTER_ZONES": "Zonas",
-  "G_GEOMETRY": "Geometría de zona",
   "G_GPS_NOTE": "Vigilar tu nodo mantiene el GPS activo en segundo plano y consume batería. No comparte tu ubicación.",
   "G_GPS_OFF": "Mi nodo en pausa · GPS apagado",
   "G_GPS_OK": "Mi nodo · GPS activo",

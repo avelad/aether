@@ -485,15 +485,3 @@ uint32_t cs_dpmr_hz(int n)
 {
     return n >= 1 && n <= 32 ? 446003125u + 6250u * (uint32_t)(n - 1) : 0;
 }
-
-void cs_fmt_mhz(uint32_t hz, char *out, size_t out_len)
-{
-    char frac[8];
-    snprintf(frac, sizeof frac, "%06u", (unsigned)(hz % 1000000u));
-    int len = 6;
-    while (len > 3 && frac[len - 1] == '0') {
-        len--;
-    }
-    frac[len] = '\0';
-    snprintf(out, out_len, "%u.%s", (unsigned)(hz / 1000000u), frac);
-}

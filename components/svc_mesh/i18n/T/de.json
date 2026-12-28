@@ -1,5 +1,4 @@
 {
-  "T_AGE": "vor %s",
   "T_BEACON_INVITE": "Einladung zum Kanal %s",
   "T_BEACON_TITLE": "Mesh in der Nähe",
   "T_COMPASS_E": "O",
@@ -11,7 +10,7 @@
   "T_COMPASS_SW": "SW",
   "T_COMPASS_W": "W",
   "T_EXPIRED": "Abgelaufen",
-  "T_EXPIRES_IN": "Läuft in %s ab",
+  "T_EXPIRES_IN": "Noch %s gültig",
   "T_GF_ENTER": "%s hat %s betreten",
   "T_GF_EXIT": "%s hat %s verlassen",
   "T_GF_SELF_ENTER": "Du hast %s betreten",

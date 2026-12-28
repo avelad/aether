@@ -32,7 +32,7 @@ static const char *IR_LABELS[2][18] = {
     {"Capture", "Listen", "Record RAW", "Stop", "New remote", "Save", "Send", "Remotes", "Files",
         "Universals", "Power", "Pause", "It responded", "Save button", "Close", "RAW", "Decode",
         "Add button"},
-    {"Capturar", "Escuchar", "Grabar RAW", "Detener", "Nuevo mando", "Guardar", "Enviar", "Mandos",
+    {"Capturar", "Escuchar", "Grabar RAW", "Parar", "Nuevo mando", "Guardar", "Enviar", "Mandos",
         "Archivos", "Universales", "Encendido", "Pausar", "Ha respondido", "Guardar botón", "Cerrar", "RAW",
         "Decodificar", "Añadir botón"}};
 static const char *ir_t(int index)

@@ -1,3 +1,4 @@
+#include "os_palette.h"
 #include "os_volume.h"
 #include "volume_policy.h"
 #include "board.h"
@@ -5,6 +6,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_metrics.h"
+#include "os_fmt.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -207,8 +209,8 @@ static void panel_create(void)
 {
     s_panel = lv_obj_create(lv_layer_top());
     lv_obj_set_style_text_font(s_panel, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_panel, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_panel, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_panel, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_panel, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_panel, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_panel, 48, LV_PART_MAIN);
@@ -222,9 +224,9 @@ static void panel_create(void)
     lv_obj_set_style_text_font(s_percent, &aether_font_20, LV_PART_MAIN);
     s_slider = lv_slider_create(s_panel);
     lv_slider_set_range(s_slider, 0, 100);
-    lv_obj_set_style_bg_color(s_slider, lv_color_hex(0x303b4b), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_slider, lv_color_hex(0x58a6ff), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(s_slider, lv_color_hex(0x58a6ff), LV_PART_KNOB);
+    lv_obj_set_style_bg_color(s_slider, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_slider, lv_color_hex(OS_C_BLUE), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_slider, lv_color_hex(OS_C_BLUE), LV_PART_KNOB);
     lv_obj_set_style_bg_opa(s_slider, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_slider, LV_OPA_COVER, LV_PART_INDICATOR);
     lv_obj_set_style_radius(s_slider, 12, LV_PART_MAIN);
@@ -242,7 +244,7 @@ static void panel_create(void)
     lv_obj_set_size(mute, MUTE_W, MUTE_W);
     lv_obj_set_ext_click_area(mute, (OS_ROW_MIN - MUTE_W) / 2);
     lv_obj_set_style_radius(mute, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(mute, lv_color_hex(0x303b4b), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(mute, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(mute, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(mute, 0, LV_PART_MAIN);
     lv_obj_set_gesture_bubble(mute, false);
@@ -285,8 +287,8 @@ static void percent_sync(lv_obj_t *slider, lv_obj_t *label, int value)
         lv_slider_set_value(slider, value, LV_ANIM_OFF);
     }
     if (label && lv_obj_is_valid(label)) {
-        char text[12];
-        snprintf(text, sizeof text, "%d %%", value);
+        char text[16];
+        os_fmt_percent(text, sizeof text, value, 0);
         if (strcmp(lv_label_get_text(label), text) != 0) {
             lv_label_set_text(label, text);
         }
@@ -309,14 +311,21 @@ static void controls_deleted(lv_event_t *event)
     }
 }
 
+static void percent_set(lv_obj_t *label, int value)
+{
+    char t[16];
+    os_fmt_percent(t, sizeof t, value, 0);
+    lv_label_set_text(label, t);
+}
+
 static lv_obj_t *add_percent(lv_obj_t *slider)
 {
     lv_obj_t *label = lv_label_create(lv_obj_get_parent(slider));
     lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(label, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(label, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_add_event_cb(slider, controls_deleted, LV_EVENT_DELETE, NULL);
     bind_touch_owner(slider);
-    lv_label_set_text_fmt(label, "%d %%", os_volume_value());
+    percent_set(label, os_volume_value());
     return label;
 }
 
@@ -408,7 +417,7 @@ static void volume_tick(lv_timer_t *timer)
     lv_obj_set_clickable(mute, !locked);
     if (s_drawn != value) {
         lv_slider_set_value(s_slider, value, LV_ANIM_OFF);
-        lv_label_set_text_fmt(s_percent, "%d %%", value);
+        percent_set(s_percent, value);
         lv_label_set_text(s_icon, value ? AETHER_SYM_VOLUME : AETHER_SYM_SILENT);
         s_drawn = value;
     }

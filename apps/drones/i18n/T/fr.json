@@ -1,8 +1,6 @@
 {
   "T_AGAIN": "Répéter la recherche",
   "T_AGAIN_SUB": "Plus souvent, l'alerte vient plus tôt, mais l'identification prend plus de temps.",
-  "T_AGO_MIN": "il y a %d min",
-  "T_AGO_S": "il y a %d s",
   "T_ALL_KINDS": "O2, O3, O4 et O4+ · recommandé",
   "T_BEFORE": "Vus avant · 30 dernières min",
   "T_BETWEEN": "Du drone au pilote",
@@ -74,6 +72,6 @@
   "T_VIDEO_LINK": "Liaison vidéo",
   "T_WARN_LINKS": "Signaler les drones possibles",
   "T_WARN_LINKS_SUB": "Par leur liaison vidéo, sans identification.",
-  "T_WIFI_ON": "Le Wi-Fi utilise la radio. Coupez-le pour chercher des drones.",
+  "T_WIFI_ON": "Le Wi-Fi utilise la radio. Coupez-le pour chercher des drones. Il revient quand vous quittez.",
   "T_WIFI_TURN_OFF": "Couper le Wi-Fi"
 }

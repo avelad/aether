@@ -70,7 +70,7 @@
   "T_SEEKING_SUB": "Demora cerca de cinco minutos",
   "T_SIGNAL": "Sinal, último minuto",
   "T_SIGNAL_SUB": "Relativo: serve para comparar locais e momentos, não são dBm.",
-  "T_SPECTRUM": "Espectro",
+  "T_SPECTRUM": "Espetro",
   "T_SPEC_NONE": "Nenhuma célula encontrada nesta banda.",
   "T_SPEC_SUB": "Toque numa célula para a ver.",
   "T_STOP": "Parar",
@@ -86,7 +86,7 @@
   "T_WIDTH": "Largura",
   "T_WIDTH_2G": "%d kHz (%d canais de 200 kHz)",
   "T_WIDTH_ONE": "%d kHz (%d canal)",
-  "T_WIFI_ON": "O Wi-Fi está a usar o rádio. Desligue-o para procurar 4G e 5G.",
+  "T_WIFI_ON": "O Wi-Fi está a usar o rádio. Desligue-o para procurar 4G e 5G. Volta quando sair.",
   "T_WIFI_TURN_OFF": "Desligar Wi-Fi",
   "T_WITH": "com %s",
   "T_YES": "Sim"

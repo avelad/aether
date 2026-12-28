@@ -25,6 +25,7 @@
 #include "os_input.h"
 #include "os_codeinfo.h"
 #include "os_clipboard.h"
+#include "os_confirm.h"
 #include "scan_table.h"
 #include <time.h>
 
@@ -35,6 +36,11 @@
 #include "board.h"
 #include "mesh_config.h"
 #include "os_notify.h"
+#include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
+#include "os_palette.h"
+#include "os_signal.h"
 #include "svc_mesh.h"
 #include "mesh_access.h"
 #include "app_settings.h"
@@ -80,9 +86,8 @@ static void radio_note(lv_obj_t *c, const char *text)
     settings_hint(c, text);
 }
 
-/* Signal as bars, because dBm is a logarithmic scale most people cannot place.
- * The thresholds are the usual Wi-Fi ones: -55 is excellent, -67 is the floor
- * for video, -75 is workable, -85 is barely there. */
+/* The Wi-Fi sign of the connection card, in the steps of the bars
+ * (os_signal.h) with one more for a link that is barely there. */
 static const char *wifi_bars(float dbm)
 {
     if (dbm >= -55.0f) {
@@ -187,7 +192,7 @@ static void spark_draw(lv_event_t *ev)
 
     lv_draw_line_dsc_t l;
     lv_draw_line_dsc_init(&l);
-    l.color = lv_color_hex(0x58a6ff);
+    l.color = lv_color_hex(OS_C_LINK);
     l.width = 2;
     l.opa = LV_OPA_COVER;
     l.round_start = l.round_end = 1;
@@ -369,14 +374,30 @@ static void wj_join_cb(lv_event_t *e)
     wj_rebuild();
 }
 
-static void wj_forget_cb(lv_event_t *e)
+static void wj_forget_yes(void *arg)
 {
-    (void)e;
+    (void)arg;
     if (net_creds_forget(s_wj_ssid)) {
         net_creds_save();
     }
     s_wj_typed[0] = s_wj_ident_txt[0] = s_wj_user_txt[0] = '\0';
     wj_rebuild();
+}
+
+/* The same question from the join screen and from the network's own. */
+static void forget_ask(const char *ssid, void (*yes)(void *arg))
+{
+    os_confirm(&(os_confirm_t){.question = settings_d(D_WJ_FORGET_ASK),
+        .name = ssid,
+        .detail = settings_d(D_WJ_FORGET_SUB),
+        .verb = OS_CONFIRM_FORGET,
+        .yes = yes});
+}
+
+static void wj_forget_cb(lv_event_t *e)
+{
+    (void)e;
+    forget_ask(s_wj_ssid, wj_forget_yes);
 }
 
 static void wj_disconnect_cb(lv_event_t *e)
@@ -485,8 +506,7 @@ static void wj_build(lv_obj_t *parent)
         lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-        lv_obj_t *sp = lv_spinner_create(box);
-        lv_obj_set_size(sp, 40, 40);
+        os_loading(box, OS_LOADING_MEDIUM, OS_C_BLUE);
 
         lv_obj_t *l = lv_label_create(parent);
         lv_label_set_text(l, wj_phase_text(j.state));
@@ -510,12 +530,12 @@ static void wj_build(lv_obj_t *parent)
         settings_info_row(c, settings_d(D_WJ_DONE), st.ip[0] ? st.ip : "—");
         lv_obj_t *b = lv_button_create(settings_page_parent(parent));
         lv_obj_set_width(b, LV_PCT(100));
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x2b1416), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BAD_DIM), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(b, wj_disconnect_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_t *bl = lv_label_create(b);
         lv_label_set_text(bl, settings_d(D_WJ_DISCONNECT));
-        lv_obj_set_style_text_color(bl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_set_style_text_color(bl, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
         lv_obj_center(bl);
         return;
     }
@@ -546,7 +566,7 @@ static void wj_build(lv_obj_t *parent)
         wj_auto_row(settings_card(parent));
         lv_obj_t *ob = lv_button_create(parent);
         lv_obj_set_width(ob, LV_PCT(100));
-        lv_obj_set_style_bg_color(ob, lv_color_hex(0x238636), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(ob, lv_color_hex(OS_C_GOOD_FILL), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(ob, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(ob, wj_join_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_t *obl = lv_label_create(ob);
@@ -597,7 +617,7 @@ static void wj_build(lv_obj_t *parent)
     lv_obj_add_event_cb(sh, wj_show_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *shl = lv_label_create(sh);
     lv_label_set_text(shl, settings_d(D_WJ_SHOW));
-    lv_obj_set_style_text_color(shl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(shl, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_center(shl);
 
     wj_auto_row(c);
@@ -608,14 +628,14 @@ static void wj_build(lv_obj_t *parent)
         lv_label_set_long_mode(s_wj_err, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(s_wj_err, LV_PCT(100));
         lv_obj_set_style_text_font(s_wj_err, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_wj_err, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_wj_err, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
         lv_obj_set_style_pad_hor(s_wj_err, 4, LV_PART_MAIN);
         lv_obj_set_hidden(s_wj_err, true);
     }
 
     lv_obj_t *b = lv_button_create(settings_page_parent(parent));
     lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x238636), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_GOOD_FILL), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, wj_join_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *bl = lv_label_create(b);
@@ -636,7 +656,7 @@ static void wj_build(lv_obj_t *parent)
         lv_obj_add_event_cb(fb, wj_forget_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_t *fl = lv_label_create(fb);
         lv_label_set_text(fl, settings_d(D_WJ_FORGET));
-        lv_obj_set_style_text_color(fl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_set_style_text_color(fl, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
         lv_obj_center(fl);
     }
 }
@@ -748,14 +768,11 @@ static void net_info_create(lv_obj_t *root)
 
     /* --- signal --- */
     lv_obj_t *r = settings_row(c, settings_d(D_NOW));
-    snprintf(buf, sizeof buf, "%d dBm", (int)lroundf(n->rssi.value));
+    os_fmt_dbm(buf, sizeof buf, lroundf(n->rssi.value));
     lv_obj_t *v = lv_label_create(r);
     lv_label_set_text(v, buf);
-    lv_obj_set_style_text_color(v, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_t *bars = lv_label_create(r);
-    lv_label_set_text(bars, wifi_bars(n->rssi.value));
-    lv_obj_set_style_text_font(bars, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(v, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    os_signal_bars_set(os_signal_bars(r), os_signal_level(OS_SIGNAL_WIFI, n->rssi.value));
 
     lv_obj_t *sr = settings_row(c, settings_d(D_LAST60));
     lv_obj_t *sp = lv_obj_create(sr);
@@ -775,7 +792,10 @@ static void net_info_create(lv_obj_t *root)
                                                 : scan_auth_name((scan_auth_t)n->auth));
     snprintf(buf, sizeof buf, "%u", n->channel);
     settings_info_row(c, settings_d(D_CHANNEL), buf);
-    settings_info_row(c, settings_d(D_BAND), "2,4 GHz");
+    char ghz[8];
+    os_fmt_num(ghz, sizeof ghz, scan_band_ghz((scan_band_t)n->band), 0, 1);
+    snprintf(buf, sizeof buf, "%s GHz", ghz);
+    settings_info_row(c, settings_d(D_BAND), n->band == SCAN_BAND_UNKNOWN ? "—" : buf);
     scan_phy_str(buf, sizeof buf, n->phy, n->sec);
     settings_info_row(c, settings_d(D_PHY), buf[0] ? buf : "—");
     snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X", n->bssid[0], n->bssid[1], n->bssid[2],
@@ -800,7 +820,7 @@ static void net_info_create(lv_obj_t *root)
     lv_textarea_set_one_line(s_pass, true);
     lv_textarea_set_password_mode(s_pass, true);
     lv_textarea_set_placeholder_text(s_pass, settings_d(D_PASS_HINT));
-    lv_obj_set_style_bg_color(s_pass, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_pass, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_pass, 0, LV_PART_MAIN);
     os_input_bind(s_pass);
     /* Open networks take no password, so do not ask for one. */
@@ -810,7 +830,7 @@ static void net_info_create(lv_obj_t *root)
 
     lv_obj_t *sb = lv_button_create(sc);
     lv_obj_set_width(sb, LV_PCT(100));
-    lv_obj_set_style_bg_color(sb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sb, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
     lv_obj_set_style_radius(sb, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(sb, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(sb, share_net_cb, LV_EVENT_CLICKED, NULL);
@@ -834,7 +854,7 @@ static void net_info_create(lv_obj_t *root)
         lv_obj_add_event_cb(fb, wj_forget_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_t *fl = lv_label_create(fb);
         lv_label_set_text(fl, settings_d(D_WJ_FORGET));
-        lv_obj_set_style_text_color(fl, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+        lv_obj_set_style_text_color(fl, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
         lv_obj_center(fl);
     }
 
@@ -898,7 +918,7 @@ static void net_info_clicked(lv_event_t *e)
  * so "WPA2" and "WPA3" stop looking the same, and an open network says so in
  * the same place instead of by the absence of an icon. */
 static lv_obj_t *net_row_base(
-    lv_obj_t *card, const char *bars, uint32_t bars_col, const char *name, uint32_t name_col, const char *sub)
+    lv_obj_t *card, const float *rssi, const char *name, uint32_t name_col, const char *sub)
 {
     lv_obj_t *r = lv_obj_create(card);
     lv_obj_set_width(r, LV_PCT(100));
@@ -913,12 +933,6 @@ static lv_obj_t *net_row_base(
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(r, false);
-
-    lv_obj_t *ic = lv_label_create(r);
-    lv_obj_set_width(ic, 32);
-    lv_label_set_text(ic, bars);
-    lv_obj_set_style_text_font(ic, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(ic, lv_color_hex(bars_col), LV_PART_MAIN);
 
     /* NOT CLICKABLE, or it swallows the tap on the name: LVGL containers are
      * clickable by default and the click does not bubble to the row. */
@@ -935,17 +949,22 @@ static lv_obj_t *net_row_base(
 
     lv_obj_t *nm = lv_label_create(col);
     lv_obj_set_width(nm, LV_PCT(100));
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(nm);
     lv_label_set_text(nm, name);
     lv_obj_set_style_text_font(nm, &aether_font_26, LV_PART_MAIN);   /* §7: body */
     lv_obj_set_style_text_color(nm, lv_color_hex(name_col), LV_PART_MAIN);
 
     lv_obj_t *sl = lv_label_create(col);
     lv_obj_set_width(sl, LV_PCT(100));
-    lv_label_set_long_mode(sl, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(sl);
     lv_label_set_text(sl, sub);
     lv_obj_set_style_text_font(sl, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-    lv_obj_set_style_text_color(sl, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(sl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+
+    lv_obj_t *signal = os_signal_create(r);
+    if (rssi) {
+        os_signal_set(signal, OS_SIGNAL_WIFI, *rssi);
+    }
     return r;
 }
 
@@ -975,14 +994,14 @@ static void net_row(lv_obj_t *card, const scan_net_t *n)
     /* A hidden network has nothing else to be told apart by, so its channel
      * goes on the line too. */
     if (hidden) {
-        snprintf(sub, sizeof sub, "%s · %d dBm · %s %u", net_auth_word(n), (int)lroundf(n->rssi.value),
-            settings_d(D_CHANNEL), (unsigned)n->channel);
+        snprintf(
+            sub, sizeof sub, "%s · %s %u", net_auth_word(n), settings_d(D_CHANNEL), (unsigned)n->channel);
     } else {
-        snprintf(sub, sizeof sub, "%s · %d dBm", net_auth_word(n), (int)lroundf(n->rssi.value));
+        snprintf(sub, sizeof sub, "%s", net_auth_word(n));
     }
 
-    lv_obj_t *r = net_row_base(card, wifi_bars(n->rssi.value), hidden ? 0x7d8590 : 0xe6edf3,
-        hidden ? settings_d(D_HIDDEN) : n->ssid, hidden ? 0x8b949e : 0xe6edf3, sub);
+    lv_obj_t *r = net_row_base(
+        card, &n->rssi.value, hidden ? settings_d(D_HIDDEN) : n->ssid, hidden ? OS_C_DIM : OS_C_TEXT, sub);
     lv_obj_add_event_cb(r, hidden ? hidden_clicked : net_clicked, LV_EVENT_CLICKED, (void *)n);
 
     /* THE DETAIL, BEHIND ITS OWN TARGET. A real button and not a label: §2's
@@ -1001,7 +1020,7 @@ static void net_row(lv_obj_t *card, const scan_net_t *n)
      * text on these screens uses. */
     lv_label_set_text(il, AETHER_SYM_INFO);
     lv_obj_set_style_text_font(il, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(il, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(il, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_center(il);
 }
 
@@ -1150,7 +1169,7 @@ static lv_obj_t *w_label(lv_obj_t *parent, const lv_font_t *font, uint32_t colou
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(l);
     lv_label_set_text(l, "");
     lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
     lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
@@ -1230,19 +1249,19 @@ static void c_tick(lv_timer_t *t)
     char buf[64];
     if (!up) {
         w_set(s_c_state, settings_d(D_NO_CONN));
-        w_colour(s_c_state, 0x7d8590, LV_PART_MAIN, false);
+        w_colour(s_c_state, OS_C_DIM, LV_PART_MAIN, false);
     } else {
         w_set(s_c_state, settings_d(eth_up ? D_STANDBY : D_IN_USE));
-        w_colour(s_c_state, eth_up ? 0xd29922 : 0x3fb950, LV_PART_MAIN, false);
+        w_colour(s_c_state, eth_up ? OS_C_WARN : OS_C_GOOD, LV_PART_MAIN, false);
     }
 
     if (up) {
-        snprintf(buf, sizeof buf, "%d dBm", (int)w.rssi);
+        os_fmt_dbm(buf, sizeof buf, w.rssi);
     } else {
         snprintf(buf, sizeof buf, "—");
     }
     w_set(s_c_sig, buf);
-    w_set(s_c_bars, up ? wifi_bars((float)w.rssi) : AETHER_SYM_WIFI_0);
+    os_signal_bars_set(s_c_bars, up ? os_signal_level(OS_SIGNAL_WIFI, (float)w.rssi) : 0);
 
     const char *phy = up ? settings_phy_name(w.phy) : "";
     if (phy[0] && w.channel) {
@@ -1328,9 +1347,9 @@ static void c_disc_cb(lv_event_t *e)
     os_view_pop();
 }
 
-static void c_forget_cb(lv_event_t *e)
+static void c_forget_yes(void *arg)
 {
-    (void)e;
+    (void)arg;
     /* Disconnect first: forgetting the network you are on and staying on it is
      * a state nobody asked for, and it would rejoin from a password that is no
      * longer stored the moment the toggle moved. */
@@ -1342,6 +1361,12 @@ static void c_forget_cb(lv_event_t *e)
         net_creds_save();
     }
     os_view_pop();
+}
+
+static void c_forget_cb(lv_event_t *e)
+{
+    (void)e;
+    forget_ask(s_c_ssid, c_forget_yes);
 }
 
 static void c_gone(lv_event_t *e)
@@ -1372,11 +1397,8 @@ static void cur_create(lv_obj_t *root)
     lv_obj_set_flex_align(sv, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_c_sig = lv_label_create(sv);
     lv_label_set_text(s_c_sig, "…");
-    lv_obj_set_style_text_color(s_c_sig, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    s_c_bars = lv_label_create(sv);
-    lv_label_set_text(s_c_bars, AETHER_SYM_WIFI_0);
-    lv_obj_set_style_text_font(s_c_bars, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_c_bars, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_c_sig, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    s_c_bars = os_signal_bars(sv);
 
     lv_obj_t *spr = settings_row(c, settings_d(D_LAST60));
     s_c_spark = lv_obj_create(spr);
@@ -1407,16 +1429,16 @@ static void cur_create(lv_obj_t *root)
     settings_mirror_add(sw, MIRROR_SWITCH, rd_c_auto);
 
     s_c_share = settings_row(s_c_saved, settings_d(D_SHARE_QR_NET));
-    lv_obj_set_style_text_color(lv_obj_get_child(s_c_share, 0), lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(lv_obj_get_child(s_c_share, 0), lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_set_clickable(s_c_share, true);
     lv_obj_add_event_cb(s_c_share, c_share_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *qr = lv_label_create(s_c_share);
     lv_label_set_text(qr, AETHER_SYM_QR);
     lv_obj_set_style_text_font(qr, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(qr, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(qr, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
 
-    s_c_disc = w_button(root, settings_d(D_WJ_DISCONNECT), 0xe6edf3, 0x21262d, c_disc_cb);
-    s_c_forget = w_button(root, settings_d(D_WJ_FORGET), 0xff9d9d, 0, c_forget_cb);
+    s_c_disc = w_button(root, settings_d(D_WJ_DISCONNECT), OS_C_TEXT, OS_C_BTN, c_disc_cb);
+    s_c_forget = w_button(root, settings_d(D_WJ_FORGET), OS_C_BAD, 0, c_forget_cb);
 
     c_tick(NULL);
     s_c_tick = lv_timer_create(c_tick, 1000, NULL);
@@ -1560,7 +1582,7 @@ static lv_obj_t *wh_field(lv_obj_t *card, int label, int max_len, lv_obj_t **row
     /* One label column for every field, so the boxes start at the same x
      * instead of wherever each language's word ends. */
     lv_obj_set_width(lv_obj_get_child(r, 0), 170);
-    lv_label_set_long_mode(lv_obj_get_child(r, 0), LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(lv_obj_get_child(r, 0));
     lv_obj_t *ta = lv_textarea_create(r);
     lv_obj_set_flex_grow(ta, 1);
     lv_textarea_set_one_line(ta, true);
@@ -1611,19 +1633,19 @@ static void wh_create(lv_obj_t *root)
     }
     lv_buttonmatrix_set_button_ctrl(s_wh_seg, sel, LV_BUTTONMATRIX_CTRL_CHECKED);
     lv_obj_set_size(s_wh_seg, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_wh_seg, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_wh_seg, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_wh_seg, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_gap(s_wh_seg, 6, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_wh_seg, &aether_font_20, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(0x161b22), LV_PART_ITEMS);
-    lv_obj_set_style_text_color(s_wh_seg, lv_color_hex(0x8b949e), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(OS_C_CARD), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(s_wh_seg, lv_color_hex(OS_C_DIM), LV_PART_ITEMS);
     lv_obj_set_style_shadow_width(s_wh_seg, 0, LV_PART_ITEMS);
     lv_obj_set_style_border_width(s_wh_seg, 0, LV_PART_ITEMS);
     lv_obj_set_style_radius(s_wh_seg, 8, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(0x1f6feb), LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_text_color(s_wh_seg, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(OS_C_BLUE), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(s_wh_seg, lv_color_hex(OS_C_WHITE), LV_PART_ITEMS | LV_STATE_CHECKED);
     lv_obj_add_event_cb(s_wh_seg, wh_seg_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     s_wh_ident = wh_field(c, D_WJ_IDENT, NET_IDENT_MAX - 1, &s_wh_ident_row);
@@ -1637,7 +1659,7 @@ static void wh_create(lv_obj_t *root)
     lv_obj_add_event_cb(sh, wh_reveal_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *shl = lv_label_create(sh);
     lv_label_set_text(shl, settings_d(D_WJ_SHOW));
-    lv_obj_set_style_text_color(shl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(shl, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_center(shl);
 
     lv_obj_t *ar = settings_row(c, settings_d(D_WJ_AUTO));
@@ -1648,11 +1670,11 @@ static void wh_create(lv_obj_t *root)
     lv_label_set_long_mode(s_wh_err, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_wh_err, LV_PCT(100));
     lv_obj_set_style_text_font(s_wh_err, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_wh_err, lv_color_hex(0xff9d9d), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_wh_err, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(s_wh_err, 4, LV_PART_MAIN);
     w_show(s_wh_err, false);
 
-    w_button(root, settings_d(D_WJ_JOIN), 0xffffff, 0x238636, wh_join_cb);
+    w_button(root, settings_d(D_WJ_JOIN), OS_C_WHITE, OS_C_GOOD, wh_join_cb);
     settings_hint(root, settings_d(D_WH_NOTE));
     settings_hint(root, settings_d(D_WJ_AUTO_NOTE));
     s_wh_ent_note = settings_note_create(root);
@@ -1747,13 +1769,13 @@ static void hero_build(lv_obj_t *root)
     lv_obj_set_flex_grow(col, 1);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_row(col, 2, LV_PART_MAIN);
-    s_h_title = w_label(col, &aether_font_32, 0xe6edf3);   /* §7: title */
-    s_h_state = w_label(col, &aether_font_20, 0x3fb950);
-    s_h_sub = w_label(col, &aether_font_20, 0x7d8590);
+    s_h_title = w_label(col, &aether_font_32, OS_C_TEXT);   /* §7: title */
+    s_h_state = w_label(col, &aether_font_20, OS_C_GOOD);
+    s_h_sub = w_label(col, &aether_font_20, OS_C_DIM);
 
     s_h_chev = lv_label_create(r);
     lv_label_set_text(s_h_chev, LV_SYMBOL_RIGHT);
-    lv_obj_set_style_text_color(s_h_chev, lv_color_hex(0x484f58), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_h_chev, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 }
 
 static void hero_tick(void)
@@ -1767,24 +1789,24 @@ static void hero_tick(void)
     svc_net_wifi_join_state(&j);
 
     char buf[96];
-    uint32_t card = 0x161b22;
-    uint32_t disc = 0x21262d;
-    uint32_t icon = 0x7d8590;
+    uint32_t card = OS_C_CARD;
+    uint32_t disc = OS_C_BTN;
+    uint32_t icon = OS_C_DIM;
     const char *glyph = AETHER_SYM_WIFI_0;
 
     if (up) {
         /* CONNECTED, AND WHETHER IT IS CARRYING ANYTHING. Associated and idle
          * because a cable is in is the state that confuses people, so it says
          * so in amber and names the reason. */
-        card = 0x10241a;
-        disc = 0x1a3d29;
-        icon = 0x3fb950;
+        card = OS_C_GOOD_DIM;
+        disc = OS_C_GOOD_DIM;
+        icon = OS_C_GOOD;
         glyph = wifi_bars((float)wifi.rssi);
         w_set(s_h_title, wifi.ssid);
         snprintf(
             buf, sizeof buf, "%s · %s", settings_d(D_WJ_DONE), settings_d(eth_up ? D_STANDBY : D_IN_USE));
         w_set(s_h_state, buf);
-        w_colour(s_h_state, eth_up ? 0xd29922 : 0x3fb950, LV_PART_MAIN, false);
+        w_colour(s_h_state, eth_up ? OS_C_WARN : OS_C_GOOD, LV_PART_MAIN, false);
         if (eth_up) {
             snprintf(buf, sizeof buf, "%s", settings_d(D_ETH_FIRST));
         } else if (wifi.channel) {
@@ -1797,10 +1819,10 @@ static void hero_tick(void)
     } else if (join_busy(&j)) {
         /* Somebody is joining, or the toggle is rejoining on its own -- the
          * phase, not just a spinner, as on the join screen. */
-        icon = 0x58a6ff;
+        icon = OS_C_LINK;
         w_set(s_h_title, j.ssid);
         w_set(s_h_state, wj_phase_text(j.state));
-        w_colour(s_h_state, 0x58a6ff, LV_PART_MAIN, false);
+        w_colour(s_h_state, OS_C_LINK, LV_PART_MAIN, false);
         w_set(s_h_sub, "");
     } else if (!os_radio_on(OS_RADIO_WIFI)) {
         w_set(s_h_title, settings_d(D_WIFI_OFF));
@@ -1828,15 +1850,8 @@ static void w_tick(lv_timer_t *t)
     /* A SURVEY, BUT ONLY WHILE SOMEBODY IS LOOKING AT THE LIST. Joining a
      * network stops the promiscuous sweep that fills it -- one radio -- so
      * without this the list empties the moment you connect and never comes
-     * back. Every eight seconds rather than every tick: a scan steps off the
-     * working channel, and doing that once a second to a screen nobody is
-     * reading is a connection made worse for nothing. */
-    static uint32_t last_scan;
-    const uint32_t now = lv_tick_get();
-    if (last_scan == 0 || (uint32_t)(now - last_scan) > 8000) {
-        last_scan = now;
-        svc_net_wifi_scan();
-    }
+     * back. svc_net keeps the pace. */
+    svc_net_wifi_scan();
     hero_tick();
 }
 
@@ -1909,7 +1924,7 @@ void settings_wifi_detail(lv_obj_t *root)
         char sub[64];
         snprintf(sub, sizeof sub, "%s · %s", settings_d(D_SAVED_NET), settings_d(D_AWAY));
         for (int i = 0; i < away; i++) {
-            lv_obj_t *r = net_row_base(kc, AETHER_SYM_WIFI_0, 0x484f58, s_away[i], 0xe6edf3, sub);
+            lv_obj_t *r = net_row_base(kc, NULL, s_away[i], OS_C_TEXT, sub);
             lv_obj_add_event_cb(r, away_clicked, LV_EVENT_CLICKED, s_away[i]);
         }
     }
@@ -1925,12 +1940,12 @@ void settings_wifi_detail(lv_obj_t *root)
     }
     lv_obj_t *hr = settings_row(lc, settings_d(D_JOIN_HIDDEN));
     lv_obj_t *hl = lv_obj_get_child(hr, 0);
-    lv_obj_set_style_text_color(hl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(hl, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_set_flex_grow(hl, 1);
     lv_obj_t *plus = lv_label_create(hr);
     lv_label_set_text(plus, AETHER_SYM_ADD);
     lv_obj_set_style_text_font(plus, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(plus, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(plus, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_move_to_index(plus, 0);
     lv_obj_set_width(plus, 32);
     lv_obj_set_style_pad_column(hr, 14, LV_PART_MAIN);
@@ -2060,7 +2075,7 @@ void settings_traffic_detail(lv_obj_t *root)
             lv_obj_set_clickable(row, true);
             lv_obj_add_event_cb(row, traffic_lr_cb, LV_EVENT_CLICKED, (void *)(intptr_t)ORDER[i]);
             lv_obj_t *check = lv_label_create(row);
-            lv_obj_set_style_text_color(check, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+            lv_obj_set_style_text_color(check, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
             lv_label_set_text(check, CHECK[i]());
             settings_mirror_add_text(check, CHECK[i]);
         }
@@ -2254,33 +2269,21 @@ static void mesh_params_text(char *out, size_t cap, const mesh_config_t *cfg)
         return;
     }
 
-    char bw[16];
-    if (bw_hz % 1000 == 0) {
-        snprintf(bw, sizeof bw, "%u kHz", (unsigned)(bw_hz / 1000));
-    } else {
-        /* 62 500 Hz is 62.5 kHz, and rounding it to 62 or 63 would print a
-         * bandwidth that does not exist. */
-        snprintf(bw, sizeof bw, "%u.%u kHz", (unsigned)(bw_hz / 1000), (unsigned)((bw_hz % 1000) / 100));
-    }
-
+    /* 62 500 Hz is 62.5 kHz, and rounding it to 62 or 63 would print a
+     * bandwidth that does not exist. */
+    char bw[24];
+    os_fmt_num(bw, sizeof bw, bw_hz / 1000.0, 0, 1);
     char frequency[24];
-    snprintf(frequency, sizeof frequency, "%u.%06u", (unsigned)(hz / 1000000u), (unsigned)(hz % 1000000u));
-    size_t frequency_len = strlen(frequency);
-    while (frequency_len && frequency[frequency_len - 1] == '0') {
-        frequency[--frequency_len] = '\0';
-    }
-    if (frequency_len && frequency[frequency_len - 1] == '.') {
-        frequency[--frequency_len] = '\0';
-    }
+    os_fmt_mhz(frequency, sizeof frequency, hz, 0, 6);
 
     if (cfg->slot) {
         snprintf(out, cap,
-            "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET " CR 4/%u " LV_SYMBOL_BULLET
-            " %s MHz " LV_SYMBOL_BULLET " Slot %u",
+            "%s kHz " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET " CR 4/%u " LV_SYMBOL_BULLET
+            " %s " LV_SYMBOL_BULLET " Slot %u",
             bw, sf, cr, frequency, cfg->slot);
     } else {
         snprintf(out, cap,
-            "%s " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET " CR 4/%u " LV_SYMBOL_BULLET " %s MHz", bw, sf,
+            "%s kHz " LV_SYMBOL_BULLET " SF%u " LV_SYMBOL_BULLET " CR 4/%u " LV_SYMBOL_BULLET " %s", bw, sf,
             cr, frequency);
     }
 }
@@ -2456,11 +2459,11 @@ static void mesh_air_tick(lv_timer_t *t)
     const uint32_t pct = (uint32_t)(((uint64_t)spent * 100u) / limit);
     uint32_t colour;
     if (pct >= 100) {
-        colour = 0xe5484d;
+        colour = OS_C_BAD;
     } else if (pct >= 80) {
-        colour = 0xf0b429;
+        colour = OS_C_WARN;
     } else {
-        colour = 0x2f9e44;
+        colour = OS_C_GOOD;
     }
 
     char buf[160];
@@ -2468,20 +2471,22 @@ static void mesh_air_tick(lv_timer_t *t)
      * "0 s" beside a bar that has started to fill. */
     snprintf(buf, sizeof buf, "%u s", (unsigned)((st.airtime_ms + 999u) / 1000u));
     lv_label_set_text(s_air_value, buf);
-    lv_obj_set_style_text_color(s_air_value, lv_color_hex(pct >= 80 ? colour : 0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_air_value, lv_color_hex(pct >= 80 ? colour : OS_C_TEXT), LV_PART_MAIN);
 
     lv_bar_set_value(s_air_bar, (int32_t)pct, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(s_air_bar, lv_color_hex(colour), LV_PART_INDICATOR);
 
     char of[96];
     snprintf(of, sizeof of, settings_d(D_MESH_AIRTIME_OF), (unsigned)(limit / 1000u));
-    snprintf(buf, sizeof buf, "%u %% %s", (unsigned)pct, of);
+    char share[16];
+    os_fmt_percent(share, sizeof share, pct, 0);
+    snprintf(buf, sizeof buf, "%s %s", share, of);
     lv_label_set_text(s_air_detail, buf);
 
-    snprintf(buf, sizeof buf, "%u %% " LV_SYMBOL_BULLET " %s", (unsigned)(st.channel_util_pct + 0.5f),
-        settings_d(D_MESH_LAST_MIN));
+    os_fmt_percent(share, sizeof share, st.channel_util_pct, 0);
+    snprintf(buf, sizeof buf, "%s " LV_SYMBOL_BULLET " %s", share, settings_d(D_MESH_LAST_MIN));
     lv_label_set_text(s_air_util, buf);
-    snprintf(buf, sizeof buf, "%.2f %%", (double)st.tx_util_pct);
+    os_fmt_percent(buf, sizeof buf, st.tx_util_pct, 2);
     lv_label_set_text(s_air_tx, buf);
     int state;
     if (!st.configured) {
@@ -2513,7 +2518,7 @@ static void mesh_air_tick(lv_timer_t *t)
         note_id = D_MESH_AIRTIME_NOTE;
     }
     lv_label_set_text(s_air_note, settings_d(note_id));
-    lv_obj_set_style_text_color(s_air_note, lv_color_hex(pct >= 80 ? colour : 0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_air_note, lv_color_hex(pct >= 80 ? colour : OS_C_DIM), LV_PART_MAIN);
 }
 
 void settings_mesh_detail(lv_obj_t *root)
@@ -2544,7 +2549,7 @@ void settings_mesh_detail(lv_obj_t *root)
     mesh_radio_refresh_options();
 
     s_mesh_params = lv_label_create(c);
-    lv_obj_set_style_text_color(s_mesh_params, lv_color_hex(0x6e7681), 0);
+    lv_obj_set_style_text_color(s_mesh_params, lv_color_hex(OS_C_FAINT), 0);
     lv_obj_set_width(s_mesh_params, LV_PCT(100));
     lv_label_set_long_mode(s_mesh_params, LV_LABEL_LONG_MODE_WRAP);
     mesh_params_refresh();
@@ -2580,7 +2585,7 @@ void settings_mesh_detail(lv_obj_t *root)
         char pw[64];
         const uint32_t frequency = mesh_config_frequency_hz(&s_mesh_cfg);
         const int8_t tx_power = board_lora_max_power_dbm_for_frequency(frequency);
-        snprintf(pw, sizeof pw, "%d dBm", tx_power);
+        os_fmt_dbm(pw, sizeof pw, tx_power);
         settings_info_row(c, settings_d(D_MESH_POWER), pw);
         radio_note(c, settings_d(D_MESH_POWER_NOTE));
         if (s_mesh_cfg.region == MESH_REGION_EU_866) {
@@ -2596,7 +2601,7 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_obj_set_height(s_air_bar, 8);
     /* The track has to show, or an empty hour draws nothing at all and a
      * nearly full one has no end to be measured against. */
-    lv_obj_set_style_bg_color(s_air_bar, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_air_bar, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_air_bar, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_air_bar, LV_OPA_COVER, LV_PART_INDICATOR);
     lv_obj_set_style_radius(s_air_bar, 4, LV_PART_MAIN);
@@ -2606,7 +2611,7 @@ void settings_mesh_detail(lv_obj_t *root)
     lv_label_set_long_mode(s_air_detail, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_air_detail, LV_PCT(100));
     lv_obj_set_style_text_font(s_air_detail, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_air_detail, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_air_detail, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_pad_top(s_air_detail, 8, LV_PART_MAIN);
     s_air_util = settings_value_row(c, settings_d(D_MESH_CHAN_USE), "");
     s_air_tx = settings_value_row(c, settings_d(D_MESH_TX_UTIL), "");

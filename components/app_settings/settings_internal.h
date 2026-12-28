@@ -183,7 +183,6 @@ enum {
     D_MESH_CHAN_NEW,
     D_MESH_CHAN_NAME,
     D_MESH_CHAN_SAVE,
-    D_MESH_CHAN_DELETE,
     D_MESH_CHAN_NEW_NOTE,
     D_MESH_LONG,
     D_MESH_SHORT,
@@ -210,7 +209,6 @@ enum {
     D_MESH_CHAN_SLOT,
     D_MESH_CHAN_PUBLIC_NOTE,
     D_MESH_CHAN_CLEAR_NOTE,
-    D_MESH_CHAN_FORGET,
     D_MESH_CHAN_JOIN,
     D_MESH_CHAN_CREATE,
     D_MESH_CHAN_COUNT,
@@ -221,10 +219,6 @@ enum {
     D_MESH_CHAN_PREVIEW,
     D_MESH_CHAN_INVALID,
     D_MESH_CHAN_FULL,
-    D_MESH_CHAN_REMOVE,
-    D_MESH_CHAN_REMOVE_TITLE,
-    D_MESH_CHAN_REMOVE_NAMED,
-    D_MESH_CHAN_REMOVE_NOTE,
     D_MESH_CHAN_CANCEL,
     D_MESH_CHAN_PRIMARY_NOTE,
     D_MESH_CHAN_SAVE_ERROR,
@@ -281,6 +275,8 @@ enum {
     D_WJ_USER,
     D_WJ_ENT_NOTE,
     D_WJ_FORGET,
+    D_WJ_FORGET_ASK,
+    D_WJ_FORGET_SUB,
     D_WJ_OWE,
     D_WJ_OPENNET,
     D_WJ_AUTO,
@@ -342,7 +338,8 @@ enum {
     D_DL_STATS,
     D_DL_NOTE,
     D_CLEAR,
-    D_CLEAR_OK,
+    D_CLEAR_ASK,
+    D_CLEAR_SUB,
     /* "Connected" -- the Ethernet row. The co-processor firmware screen that
      * also used it moved to the Updates app (os_update). */
     D_CP_CONN,
@@ -366,7 +363,8 @@ enum {
     D_VDB_UPDATE,
     D_VDB_CANCEL,
     D_VDB_DELETE,
-    D_VDB_DELETE_OK,
+    D_VDB_DELETE_ASK,
+    D_VDB_DELETE_SUB,
     D_VDB_NEED_NET,
     D_VDB_NOTE,
     D_VDB_E_OFFLINE,
@@ -419,9 +417,10 @@ enum {
     D_BLE_FAILED_BODY,
     D_BLE_FORGET,
     D_BLE_FORGET_ALL,
-    D_BLE_FORGET_ALL_OK,
+    D_BLE_FORGET_ALL_ASK,
+    D_BLE_FORGET_SUB,
     D_BLE_FORGET_NOTE,
-    D_BLE_FORGET_OK,
+    D_BLE_FORGET_ASK,
     D_BLE_LEFT,
     D_BLE_LOADING,
     D_BLE_NONE,
@@ -592,7 +591,5 @@ enum {
 const char *settings_q(int id);
 
 /* A second tap confirms; an unattended action disarms after five seconds. */
-bool settings_confirm_action(lv_obj_t *button, const char *normal, const char *confirm);
-void settings_confirm_reset(lv_obj_t *origin);
 
 void settings_group_visible(lv_obj_t *card, bool visible);

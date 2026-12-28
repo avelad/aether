@@ -162,34 +162,6 @@ static void test_dir_bytes(void)
     ieq((long)os_storage_dir_bytes(NULL, NULL), 0, "NULL is zero, not a crash");
 }
 
-static void test_format(void)
-{
-    printf("format:\n");
-    char b[32];
-    os_storage_format_bytes(0, b, sizeof b);
-    seq(b, "0 B", "zero");
-    os_storage_format_bytes(512, b, sizeof b);
-    seq(b, "512 B", "bytes");
-    os_storage_format_bytes(1024, b, sizeof b);
-    seq(b, "1 kB", "one kB");
-    os_storage_format_bytes(18 * 1024, b, sizeof b);
-    seq(b, "18 kB", "no decimal below a MB");
-    os_storage_format_bytes(1024 * 1024, b, sizeof b);
-    seq(b, "1,0 MB", "one MB");
-    os_storage_format_bytes(1536 * 1024, b, sizeof b);
-    seq(b, "1,5 MB", "a decimal from a MB up");
-    os_storage_format_bytes(1024u * 1024u * 1024u, b, sizeof b);
-    seq(b, "1,0 GB", "one GB");
-    /* 2.8 GB — the size a real tile cache reaches, and the number the storage
-     * screen exists to show. */
-    os_storage_format_bytes((size_t)(2.8 * 1024 * 1024 * 1024), b, sizeof b);
-    seq(b, "2,8 GB", "a full tile cache");
-    /* The carry rounding creates. Truncating gives "1,9"; rounding gives ten
-     * tenths, which must become 2,0 and not "1,10". */
-    os_storage_format_bytes((size_t)(1.97 * 1024 * 1024 * 1024), b, sizeof b);
-    seq(b, "2,0 GB", "ten tenths carries into the whole");
-}
-
 static void test_export(void)
 {
     /* path holds dir, '/', name and ".tmp": sized from them, never truncated. */
@@ -238,7 +210,6 @@ int main(void)
     test_ensure_does_not_write_to_its_argument();
     test_ensure_parent();
     test_dir_bytes();
-    test_format();
     test_export();
 
     snprintf(cmd, sizeof cmd, "rm -rf %s", ROOT);

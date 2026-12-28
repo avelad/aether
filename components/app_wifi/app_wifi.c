@@ -23,12 +23,21 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_chips.h"
 #include "os_empty.h"
 #include "os_core.h"
+#include "os_metrics.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
+#include "os_signal.h"
+#include "os_tabs.h"
 #include "scan_metrics.h"
+#include "svc_net.h"
 #include "svc_scan.h"
 #include "vendor_db.h"
 
@@ -60,7 +69,7 @@ static lv_obj_t *s_root;
 static lv_obj_t *s_body;
 static lv_obj_t *s_count;
 static lv_obj_t *s_band;
-static lv_obj_t *s_tabs[VIEW_COUNT];
+static lv_obj_t *s_tabs;
 static lv_timer_t *s_tick;
 static view_t s_view = VIEW_LIST;
 static bool s_was_wide;
@@ -172,15 +181,29 @@ static lv_obj_t *right_label(lv_obj_t *parent, const char *text, uint32_t color)
     return l;
 }
 
+/* "2.4 GHz", "5 GHz", "6 GHz", or empty when the band is unknown. */
+static void band_label(char *out, size_t cap, scan_band_t b)
+{
+    const double ghz = scan_band_ghz(b);
+    if (ghz == 0) {
+        out[0] = '\0';
+        return;
+    }
+    char n[8];
+    os_fmt_num(n, sizeof n, ghz, 0, 1);
+    snprintf(out, cap, "%s GHz", n);
+}
+
 /* Which bands the networks on screen are actually in.
  *
- * Not a constant. "2,4 GHz" was hardcoded, which is right for a C6 and wrong
- * for a C5, and the app cannot know which co-processor it is talking to — nor
- * should it need to. Channels 1-14 are 2.4 GHz; everything above is 5 GHz.
+ * Not a constant: a C6 hears one band and a C5 two, and the app cannot know
+ * which co-processor it is talking to — nor should it need to. Channels 1-14 are 2.4 GHz; everything above is 5 GHz.
  * Empty when there is nothing to describe. */
 static const char *band_str(void)
 {
     static char out[24];
+    char low[16];
+    band_label(low, sizeof low, SCAN_BAND_2G4);
     const scan_net_table_t *t = svc_scan_networks();
     bool b24 = false, b5 = false;
     for (size_t i = 0; i < t->n; i++) {
@@ -191,11 +214,11 @@ static const char *band_str(void)
         }
     }
     if (b24 && b5) {
-        snprintf(out, sizeof out, "2,4 · 5 GHz");
+        snprintf(out, sizeof out, "%.*s · 5 GHz", (int)strcspn(low, " "), low);
     } else if (b5) {
         snprintf(out, sizeof out, "5 GHz");
     } else if (b24) {
-        snprintf(out, sizeof out, "2,4 GHz");
+        snprintf(out, sizeof out, "%s", low);
     } else {
         out[0] = '\0';
     }
@@ -220,15 +243,8 @@ static void band_chips(lv_obj_t *parent)
         return;
     }
 
-    lv_obj_t *r = plain(parent);
-    lv_obj_set_width(r, LV_PCT(100));
-    lv_obj_set_height(r, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(r, OS_CHIP_GAP, LV_PART_MAIN);   /* hit areas meet, never overlap */
-    /* The chips grow to share the row, so the row itself has to stop at the
-     * screen margin — without this the third one ran off the right edge. */
-    lv_obj_set_style_pad_hor(r, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_bottom(r, OS_TOUCH_GAP, LV_PART_MAIN);
+    lv_obj_t *r = os_chips(parent);
+    lv_obj_set_style_pad_hor(r, OS_MARGIN, LV_PART_MAIN);
 
     unsigned m = bands_present();
     /* "All" only where an axis is not being drawn. The graph and the rating
@@ -239,48 +255,40 @@ static void band_chips(lv_obj_t *parent)
         if (b != SCAN_BAND_UNKNOWN && !(m & (1u << b))) {
             continue;
         }
-        const char *txt = (b == SCAN_BAND_UNKNOWN) ? T(T_BAND_ALL) : scan_band_label((scan_band_t)b);
+        char label[16];
+        band_label(label, sizeof label, (scan_band_t)b);
+        const char *txt = (b == SCAN_BAND_UNKNOWN) ? T(T_BAND_ALL) : label;
         bool on = (b == SCAN_BAND_UNKNOWN) ? (s_pick == SCAN_BAND_UNKNOWN)
                                            : (axis_band() == b && s_pick != SCAN_BAND_UNKNOWN);
         if (!allow_all && b == axis_band()) {
             on = true;
         }
 
-        lv_obj_t *c = lv_button_create(r);
-        /* Drawn as a chip, tappable as a control — os_metrics.h. Three of these
-         * at 96 px were "horrible y enormes", and they are a secondary filter:
-         * the tab bar above is the primary way around this app. */
-        lv_obj_set_height(c, OS_CHIP_H);
-        lv_obj_set_ext_click_area(c, OS_CHIP_EXT);
-        lv_obj_set_flex_grow(c, 1);                /* share the row, one line */
-        lv_obj_set_style_radius(c, OS_CHIP_H / 2, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(c, lv_color_hex(on ? 0x1f6feb : 0x161b22), LV_PART_MAIN);
-        lv_obj_set_style_border_color(c, lv_color_hex(0x30363d), LV_PART_MAIN);
-        lv_obj_set_style_border_width(c, on ? 0 : 1, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(c, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(c, band_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)b);
-        lv_obj_t *l = lv_label_create(c);
-        lv_label_set_text(l, txt ? txt : "?");
-        lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);   /* §7 */
-        lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : 0x8a949e), LV_PART_MAIN);
-        lv_obj_center(l);
+        lv_obj_set_flex_grow(os_chip(r, txt, on, OS_C_BLUE, band_pick_cb, (void *)(intptr_t)b), 1);
+    }
+}
+
+/* Why there is nothing to show. A receiver that is searching, one that is busy
+ * joining and one that is not there leave the same empty list. */
+static void nothing(lv_obj_t *parent)
+{
+    net_join_t join;
+    net_status_t net;
+    svc_net_wifi_join_state(&join);
+    if (join.state >= NET_JOIN_SWITCHING && join.state <= NET_JOIN_GETTING_IP) {
+        os_loading_page(parent, T(T_JOINING), T(T_JOINING_WHY), OS_C_BLUE);
+    } else if (svc_net_wifi_status(&net) && net.connected) {
+        os_loading_page(parent, T(T_SEARCHING), T(T_SEARCHING_NET), OS_C_BLUE);
+    } else if (svc_scan_source() == SCAN_SOURCE_NONE) {
+        os_empty(parent, T(T_NO_RX), T(T_NO_RX_WHY));
+    } else {
+        os_loading_page(parent, T(T_SEARCHING), T(T_SEARCHING_WHY), OS_C_BLUE);
     }
 }
 
 static void view_list(lv_obj_t *parent)
 {
     const scan_net_table_t *t = svc_scan_networks();
-    /* THE ONE PLACE IN THIS OS WHERE THE HINT IS NOT DECORATION — UI-DESIGN §13.
-     *
-     * An empty list of networks has two completely different causes and they
-     * look identical: the receiver is listening and the air is quiet, or there
-     * is no receiver at all. svc_scan_source() knows which. On a board with no C6 link the honest answer is not
-     * "give it a moment" — waiting will never help. */
-    if (t->n == 0) {
-        bool no_src = svc_scan_source() == SCAN_SOURCE_NONE;
-        os_empty(parent, T(T_EMPTY), no_src ? T(T_EMPTY_NOSRC) : "");
-        return;
-    }
     band_chips(parent);
 
     for (size_t i = 0; i < t->n; i++) {
@@ -294,11 +302,12 @@ static void view_list(lv_obj_t *parent)
         lv_obj_set_height(row, LV_SIZE_CONTENT);
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
         lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row, lv_color_hex(0x1b2028), LV_PART_MAIN);
+        lv_obj_set_style_border_color(row, lv_color_hex(OS_C_SHEET), LV_PART_MAIN);
         lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
 
         lv_obj_t *left = plain(row);
         lv_obj_set_height(left, LV_SIZE_CONTENT);
@@ -307,8 +316,8 @@ static void view_list(lv_obj_t *parent)
 
         lv_obj_t *ssid = lv_label_create(left);
         lv_label_set_text(ssid, w->hidden ? T(T_HIDDEN) : w->ssid);
-        lv_obj_set_style_text_color(ssid, lv_color_hex(w->hidden ? 0x8a949e : 0xffffff), LV_PART_MAIN);
-        lv_label_set_long_mode(ssid, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_color(ssid, lv_color_hex(w->hidden ? OS_C_DIM : OS_C_WHITE), LV_PART_MAIN);
+        os_label_scroll(ssid);
         lv_obj_set_width(ssid, LV_PCT(100));
         /* A colour swatch matching the graphs, so a row can be found in them. */
         lv_obj_set_style_border_side(ssid, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
@@ -326,53 +335,48 @@ static void view_list(lv_obj_t *parent)
         const char *v = vendor_db_oui(w->bssid, vendor, sizeof vendor);
         /* No separator when there is nothing to separate: most sources report
          * no PHY flags at all, which left every row ending in a bare "·". */
-        int at = snprintf(buf, sizeof buf, "%s", scan_auth_name((scan_auth_t)w->auth));
+        int at = snprintf(buf, sizeof buf, "%s %d", T(T_CHANNEL), w->channel);
+        /* The band beside the channel ONLY when there is more than one on
+         * screen: channel 36 and channel 6 are not comparable numbers and the
+         * list is where they sit together. With a single band the header
+         * already names it. */
+        char bl[16] = "";
+        if (band_count() > 1) {
+            band_label(bl, sizeof bl, (scan_band_t)w->band);
+        }
+        if (bl[0]) {
+            at += snprintf(buf + at, sizeof buf - (size_t)at, " · %s", bl);
+        }
+        at += snprintf(buf + at, sizeof buf - (size_t)at, " · %s", scan_auth_name((scan_auth_t)w->auth));
         if (phy[0]) {
             at += snprintf(buf + at, sizeof buf - (size_t)at, " · %s", phy);
         }
         if (v) {
             snprintf(buf + at, sizeof buf - (size_t)at, " · %s", v);
         }
-        lv_obj_t *meta = small_label(left, buf, 0x8a949e);
+        lv_obj_t *meta = small_label(left, buf, OS_C_DIM);
         lv_obj_set_style_pad_top(meta, 3, LV_PART_MAIN);
         lv_obj_set_style_pad_left(meta, 11, LV_PART_MAIN);
         /* Truncate: adding the vendor made this line long enough to overflow —
          * "AVM Audiovisuelles Marketing und Computersysteme GmbH" is a real
          * company name, and the row is 401 px. Caught by --smoke on the same
          * change that caused it. */
-        lv_label_set_long_mode(meta, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(meta);
         lv_obj_set_width(meta, LV_PCT(100));
+        lv_obj_set_style_text_font(meta, &aether_font_20, LV_PART_MAIN);
+        /* One line: the dots need a height to stop at. */
+        lv_obj_set_height(meta, lv_font_get_line_height(&aether_font_20) + 3);
 
         /* An open network is the one thing a user must see at a glance. OWE is
          * deliberately not counted as open — no password, but every client
          * still gets an encrypted link. */
         if (scan_auth_is_open((scan_auth_t)w->auth)) {
-            lv_obj_t *warn = small_label(left, T(T_OPEN_WARN), 0xf0b849);
+            lv_obj_t *warn = small_label(left, T(T_OPEN_WARN), OS_C_WARN);
             lv_obj_set_style_pad_top(warn, 3, LV_PART_MAIN);
             lv_obj_set_style_pad_left(warn, 11, LV_PART_MAIN);
         }
 
-        lv_obj_t *right = plain(row);
-        lv_obj_set_size(right, 104, LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-
-        snprintf(buf, sizeof buf, "%d dBm", (int)(w->rssi.value - 0.5f));
-        right_label(right, buf, w->rssi.value > -60.0f ? 0x3fb950 : 0xe6edf3);
-        /* The band beside the channel ONLY when there is more than one on
-         * screen: channel 36 and channel 6 are not comparable numbers and the
-         * list is where they sit together. With a single band the header
-         * already names it, and repeating it on every row wrapped the column
-         * onto two lines to say nothing. */
-        snprintf(buf, sizeof buf, "%s %d", T(T_CHANNEL), w->channel);
-        lv_obj_t *ch = right_label(right, buf, 0x6b7480);
-        lv_obj_set_style_pad_top(ch, 3, LV_PART_MAIN);
-        /* On its own line, not appended: the column is 104 px and
-         * "canal 100 · 5 GHz" wrapped onto two of them anyway — so it may as
-         * well wrap where it was meant to. */
-        const char *bl = band_count() > 1 ? scan_band_label((scan_band_t)w->band) : NULL;
-        if (bl) {
-            right_label(right, bl, 0x6b7480);
-        }
+        os_signal_set(os_signal_create(row), OS_SIGNAL_WIFI, w->rssi.value);
     }
 }
 
@@ -432,7 +436,7 @@ static void draw_channels(lv_event_t *ev)
 
     lv_draw_line_dsc_t grid;
     lv_draw_line_dsc_init(&grid);
-    grid.color = lv_color_hex(0x21262d);
+    grid.color = lv_color_hex(OS_C_BTN);
     grid.width = 1;
     for (int d = -40; d >= -90; d -= 10) {
         grid.p1.x = (float)x0;
@@ -448,13 +452,13 @@ static void draw_channels(lv_event_t *ev)
         snprintf(tmp, sizeof tmp, "%d", d);
         lab.text = tmp;
         lab.font = &aether_font_16;
-        lab.color = lv_color_hex(0x6b7480);
+        lab.color = lv_color_hex(OS_C_FAINT);
         lv_area_t la = {a.x1, YOF(d) - 10, a.x1 + 30, YOF(d) + 8};
         lv_draw_label(layer, &lab, &la);
     }
 
     /* baseline + channel ticks */
-    grid.color = lv_color_hex(0x484f58);
+    grid.color = lv_color_hex(OS_C_FAINT);
     grid.width = 2;
     grid.p1.x = (float)x0;
     grid.p1.y = (float)y1;
@@ -477,7 +481,7 @@ static void draw_channels(lv_event_t *ev)
         snprintf(tmp, sizeof tmp, "%d", ch);
         lab.text = tmp;
         lab.font = &aether_font_16;
-        lab.color = lv_color_hex(0x8a949e);
+        lab.color = lv_color_hex(OS_C_DIM);
         lab.align = LV_TEXT_ALIGN_CENTER;
         /* +-20, not +-12: a 5 GHz channel is three digits and 24 px of box
          * turned 100 into "10". */
@@ -613,7 +617,7 @@ static void draw_time(lv_event_t *ev)
 
     lv_draw_line_dsc_t grid;
     lv_draw_line_dsc_init(&grid);
-    grid.color = lv_color_hex(0x21262d);
+    grid.color = lv_color_hex(OS_C_BTN);
     grid.width = 1;
     for (int d = -40; d >= -90; d -= 10) {
         grid.p1.x = (float)x0;
@@ -628,7 +632,7 @@ static void draw_time(lv_event_t *ev)
         snprintf(tmp, sizeof tmp, "%d", d);
         lab.text = tmp;
         lab.font = &aether_font_16;
-        lab.color = lv_color_hex(0x6b7480);
+        lab.color = lv_color_hex(OS_C_FAINT);
         lv_area_t la = {a.x1, YOF(d) - 10, a.x1 + 30, YOF(d) + 8};
         lv_draw_label(layer, &lab, &la);
     }
@@ -670,11 +674,11 @@ static void view_time(lv_obj_t *parent)
     lv_obj_t *axis = plain(parent);
     lv_obj_set_width(axis, LV_PCT(100));
     lv_obj_set_height(axis, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(axis, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(axis, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_flex_flow(axis, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(axis, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    small_label(axis, T(T_WINDOW), 0x6b7480);
-    small_label(axis, T(T_NOW), 0x6b7480);
+    small_label(axis, T(T_WINDOW), OS_C_FAINT);
+    small_label(axis, T(T_NOW), OS_C_FAINT);
 
     /* The legend is what makes two graphs one dataset: same colour, same AP. */
     const scan_net_table_t *t = svc_scan_networks();
@@ -736,31 +740,31 @@ static void rating_row(lv_obj_t *parent, const scan_ap_t *aps, size_t n, int ch,
 
     uint32_t col;
     if (pct < 30) {
-        col = 0x3fb950;
+        col = OS_C_GOOD;
     } else if (pct < 55) {
         col = 0x8bc34a;
     } else if (pct < 80) {
-        col = 0xf0b849;
+        col = OS_C_WARN;
     } else {
-        col = 0xe5484d;
+        col = OS_C_BAD;
     }
 
     lv_obj_t *row = plain(parent);
     lv_obj_set_width(row, LV_PCT(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 7, LV_PART_MAIN);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     snprintf(buf, sizeof buf, "%2d", ch);
-    lv_obj_t *cl = small_label(row, buf, 0xffffff);
+    lv_obj_t *cl = small_label(row, buf, OS_C_WHITE);
     lv_obj_set_width(cl, 34);
 
     lv_obj_t *track = lv_obj_create(row);
     lv_obj_set_height(track, 14);
     lv_obj_set_flex_grow(track, 1);
-    lv_obj_set_style_bg_color(track, lv_color_hex(0x232a34), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(track, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_border_width(track, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(track, 4, LV_PART_MAIN);
     lv_obj_set_style_pad_all(track, 0, LV_PART_MAIN);
@@ -784,7 +788,7 @@ static void rating_row(lv_obj_t *parent, const scan_ap_t *aps, size_t n, int ch,
         }
     }
     snprintf(buf, sizeof buf, "%d dBm · %d", (int)(noise - 0.5f), here);
-    lv_obj_t *cnt = right_label(row, buf, 0x6b7480);
+    lv_obj_t *cnt = right_label(row, buf, OS_C_FAINT);
     lv_obj_set_width(cnt, 104);
     lv_obj_set_style_pad_left(cnt, 8, LV_PART_MAIN);
 }
@@ -838,23 +842,23 @@ static void view_rating(lv_obj_t *parent)
     lv_obj_t *best = lv_obj_create(parent);
     lv_obj_set_width(best, LV_PCT(100));
     lv_obj_set_height(best, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(best, lv_color_hex(0x12261a), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(best, lv_color_hex(OS_C_GOOD_DIM), LV_PART_MAIN);
     lv_obj_set_style_border_width(best, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(best, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_all(best, 12, LV_PART_MAIN);
     lv_obj_set_scrollable(best, false);
-    small_label(best, buf, 0x3fb950);
+    small_label(best, buf, OS_C_GOOD);
 
     /* Header row. */
     lv_obj_t *hdr = plain(parent);
     lv_obj_set_width(hdr, LV_PCT(100));
     lv_obj_set_height(hdr, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(hdr, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(hdr, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_style_pad_top(hdr, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    small_label(hdr, T(T_CHANNEL), 0x8a949e);
-    small_label(hdr, T(T_LOAD), 0x8a949e);
+    small_label(hdr, T(T_CHANNEL), OS_C_DIM);
+    small_label(hdr, T(T_LOAD), OS_C_DIM);
 
     /* The bar is RELATIVE to this scan, not absolute dBm — and that is not a
      * cosmetic choice. One loud HT40 access point raises the floor across nine
@@ -897,20 +901,6 @@ static void tab_clicked(lv_event_t *ev)
     build_body();
 }
 
-static void style_tabs(void)
-{
-    for (int i = 0; i < VIEW_COUNT; i++) {
-        if (!s_tabs[i]) {
-            continue;
-        }
-        lv_obj_t *l = lv_obj_get_child(s_tabs[i], 0);
-        lv_obj_set_style_text_color(l, lv_color_hex(i == (int)s_view ? 0x4c8dff : 0x6b7480), LV_PART_MAIN);
-        lv_obj_set_style_border_side(s_tabs[i], LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-        lv_obj_set_style_border_width(s_tabs[i], i == (int)s_view ? 3 : 0, LV_PART_MAIN);
-        lv_obj_set_style_border_color(s_tabs[i], lv_color_hex(0x4c8dff), LV_PART_MAIN);
-    }
-}
-
 static void build_body(void)
 {
     if (!s_body) {
@@ -922,7 +912,11 @@ static void build_body(void)
      * callback and are unaffected. */
     int32_t keep = lv_obj_get_scroll_y(s_body);
     lv_obj_clean(s_body);
-    style_tabs();
+    os_tabs_set(s_tabs, (int)s_view);
+    if (svc_scan_networks()->n == 0) {
+        nothing(s_body);
+        return;
+    }
 
     switch (s_view) {
     case VIEW_CHAN:
@@ -954,6 +948,9 @@ static void build_body(void)
 static void refresh(void)
 {
     svc_scan_poll(lv_tick_get());
+    /* On a network the receiver no longer listens by itself: each survey has
+     * to be asked for (svc_net.h), and somebody is looking at this list. */
+    svc_net_wifi_scan();
 
     /* THE LIST STOPS BEING REWRITTEN WHILE A FINGER IS ON IT.
      *
@@ -1008,48 +1005,24 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
 
-    lv_obj_t *bar = plain(root);
-    lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
+    s_tabs = os_tabs(root, OS_C_LINK);
     static const int TAB_STR[VIEW_COUNT] = {T_TAB_LIST, T_TAB_CHAN, T_TAB_TIME, T_TAB_RATE};
     for (int i = 0; i < VIEW_COUNT; i++) {
-        lv_obj_t *b = lv_button_create(bar);
-        /* §2: a bar control is 96. Four tabs at 40 px tall was 3.2 mm, and they
-         * are the only way between the app's four views. */
-        lv_obj_set_height(b, OS_ROW_MIN);
-        lv_obj_set_flex_grow(b, 1);
-        lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_radius(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(b, 2, LV_PART_MAIN);
-        lv_obj_add_event_cb(b, tab_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, T(TAB_STR[i]));
-        lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);   /* §7 */
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_width(l, LV_PCT(100));
-        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_center(l);
-        s_tabs[i] = b;
+        os_tab(s_tabs, T(TAB_STR[i]), i == (int)s_view, tab_clicked, (void *)(intptr_t)i);
     }
 
     lv_obj_t *sub = plain(root);
     lv_obj_set_width(sub, LV_PCT(100));
     lv_obj_set_height(sub, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(sub, lv_color_hex(0x12161c), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sub, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(sub, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(sub, 7, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(sub, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(sub, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_flex_flow(sub, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(sub, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_count = small_label(sub, "", 0x8a949e);
+    s_count = small_label(sub, "", OS_C_DIM);
     /* The band is stated, not implied — and so is what was left out of it. */
-    s_band = small_label(sub, band_str(), 0x8a949e);
+    s_band = small_label(sub, band_str(), OS_C_DIM);
 
     s_body = lv_obj_create(root);
     lv_obj_set_width(s_body, LV_PCT(100));
@@ -1081,7 +1054,7 @@ static void on_resize(lv_event_t *ev)
     s_body = NULL;
     s_count = NULL;
     s_band = NULL;
-    memset(s_tabs, 0, sizeof s_tabs);
+    s_tabs = NULL;
     build_face(s_root);
 }
 
@@ -1094,6 +1067,8 @@ static void on_create(lv_obj_t *root)
      * moment. */
     os_power_wake_lock();
     s_root = root;
+    s_view = VIEW_LIST;
+    s_pick = SCAN_BAND_UNKNOWN;
     /* Zeroed so the first refresh sorts: opening on arrival order, with the
      * strongest network somewhere in the middle, is what the throttle would
      * otherwise buy for its first five seconds. */
@@ -1121,7 +1096,7 @@ static void on_destroy(void)
     s_body = NULL;
     s_count = NULL;
     s_band = NULL;
-    memset(s_tabs, 0, sizeof s_tabs);
+    s_tabs = NULL;
 }
 
 static void on_resume(void)

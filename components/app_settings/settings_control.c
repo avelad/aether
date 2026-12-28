@@ -3,6 +3,7 @@
 #include "settings_internal.h"
 #include "os_ctrl.h"
 #include "os_notify.h"
+#include "os_palette.h"
 #include "os_ui.h"
 #include "os_metrics.h"
 #include "aether_font.h"
@@ -211,7 +212,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t callba
 {
     lv_obj_t *obj = lv_button_create(parent);
     lv_obj_set_size(obj, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(obj, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(obj, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(obj, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(obj, 16, LV_PART_MAIN);
     if (callback) {
@@ -251,7 +252,7 @@ static void item_row(lv_obj_t *list, os_ctrl_item_t id, bool checked, control_ed
     lv_obj_set_style_pad_column(row, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-    lv_obj_set_style_border_color(row, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_border_color(row, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_t *cb = checkbox(row, os_ctrl_item_name(id), id, checked, editor);
     /* Reserve space between the native indicator and caption for the exact
      * same glyph as the shade. The whole checkbox, including the glyph and
@@ -260,7 +261,7 @@ static void item_row(lv_obj_t *list, os_ctrl_item_t id, bool checked, control_ed
     lv_obj_t *icon = lv_label_create(cb);
     lv_label_set_text(icon, os_ctrl_item_icon(id));
     lv_obj_set_style_text_font(icon, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(icon, lv_color_hex(0x9ba8b7), LV_PART_MAIN);
+    lv_obj_set_style_text_color(icon, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_align(icon, LV_ALIGN_LEFT_MID, 52, 0);
     if (checked) {
         lv_obj_t *handle = button(row, "", NULL, editor);
@@ -275,7 +276,7 @@ static void item_row(lv_obj_t *list, os_ctrl_item_t id, bool checked, control_ed
             lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, LV_PART_MAIN);
             lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, LV_PART_MAIN);
             lv_obj_set_style_bg_color(
-                mark, lv_color_hex(editor->selected == (int)id ? 0x58a6ff : 0x7d8590), LV_PART_MAIN);
+                mark, lv_color_hex(editor->selected == (int)id ? OS_C_BLUE : OS_C_DIM), LV_PART_MAIN);
             lv_obj_align(mark, LV_ALIGN_CENTER, (dot % 2) * 12 - 6, (dot / 2) * 12 - 12);
             lv_obj_set_clickable(mark, false);
             lv_obj_set_scrollable(mark, false);
@@ -320,7 +321,7 @@ static void render(void *data)
     lv_obj_t *view = button(header, C(C_PREVIEW), preview, editor);
     lv_obj_set_width(view, LV_PCT(100));
     lv_obj_set_style_bg_opa(view, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_text_color(view, lv_color_hex(0x58a6ff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(view, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     settings_hint(editor->body, C(C_HINT));
     if (editor->error) {
         settings_hint(editor->body, C(C_ERROR));
@@ -345,7 +346,7 @@ static void render(void *data)
     }
     lv_obj_t *add_button = button(editor->body, C(C_ADD), add, editor);
     lv_obj_set_style_bg_opa(add_button, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_text_color(add_button, lv_color_hex(0x58a6ff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(add_button, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_t *add_label = lv_obj_get_child(add_button, 0);
     lv_obj_set_style_text_align(add_label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
     if (editor->expanded) {
@@ -377,7 +378,7 @@ static void render(void *data)
         lv_label_set_text(icon, icons[i]);
         lv_obj_set_style_text_font(
             icon, i == OS_CTRL_MEDIA ? &aether_icons_28 : &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(icon, lv_color_hex(0x9ba8b7), LV_PART_MAIN);
+        lv_obj_set_style_text_color(icon, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         lv_obj_align(icon, LV_ALIGN_LEFT_MID, 52, 0);
     }
     settings_hint(editor->extra, C(C_MEDIA_HINT));

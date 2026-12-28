@@ -296,7 +296,7 @@ What the GNSS receiver is doing.
 Plain-text notes, one `.txt` per note in `/sdcard/notes`, readable on a computer.
 
 **What it does**
-- List with the first line and a relative time, and search.
+- List with the first line and a relative time, and search once there is a note.
 - Editor with a real newline key, word count, and a selection mode (long press)
   with copy, cut, paste and undo.
 - **Share as a code** (QR), and receives text from a scanned code
@@ -1340,8 +1340,8 @@ Five sections, in both orientations: **Connections**, **Display & sound**,
   allow notifications when checked. Language requires Apply and restart.
 - About saves the device name explicitly. Maps saves the provider URL and key
   together, validates URL placeholders and shows live download counters. Save
-  failures preserve the live configuration. Database and cache deletion requires
-  a second tap within five seconds; completion feedback expires after three seconds.
+  failures preserve the live configuration. Database and cache deletion asks
+  first; completion feedback expires after three seconds.
 - Home offers six named background colours in a three-column grid with
   112 px selection targets. Reset order restores the shipped app order.
   A local success message disappears after three seconds; it neither changes

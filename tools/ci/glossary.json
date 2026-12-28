@@ -1,0 +1,688 @@
+{
+  "Address": {
+    "es": "Dirección",
+    "fr": "Adresse",
+    "de": "Adresse",
+    "it": "Indirizzo",
+    "pt": "Endereço"
+  },
+  "Air traffic": {
+    "es": "Tráfico aéreo",
+    "fr": "Trafic aérien",
+    "de": "Flugverkehr",
+    "it": "Traffico aereo",
+    "pt": "Tráfego aéreo"
+  },
+  "Altitude": {
+    "es": "Altitud",
+    "fr": "Altitude",
+    "de": "Höhe",
+    "it": "Quota",
+    "pt": "Altitude"
+  },
+  "Back to map": {
+    "es": "Volver al mapa",
+    "fr": "Retour à la carte",
+    "de": "Zurück zur Karte",
+    "it": "Torna alla mappa",
+    "pt": "Voltar ao mapa"
+  },
+  "Band": {
+    "es": "Banda",
+    "fr": "Bande",
+    "de": "Band",
+    "it": "Banda",
+    "pt": "Banda"
+  },
+  "Battery": {
+    "es": "Batería",
+    "fr": "Batterie",
+    "de": "Akku",
+    "it": "Batteria",
+    "pt": "Bateria"
+  },
+  "Calibrate": {
+    "es": "Calibrar",
+    "fr": "Étalonner",
+    "de": "Kalibrieren",
+    "it": "Calibra",
+    "pt": "Calibrar"
+  },
+  "Cancel": {
+    "es": "Cancelar",
+    "fr": "Annuler",
+    "de": "Abbrechen",
+    "it": "Annulla",
+    "pt": "Cancelar"
+  },
+  "Channel": {
+    "es": "Canal",
+    "fr": "Canal",
+    "de": "Kanal",
+    "it": "Canale",
+    "pt": "Canal"
+  },
+  "Channel use": {
+    "es": "Uso del canal",
+    "fr": "Occupation du canal",
+    "de": "Kanalauslastung",
+    "it": "Uso del canale",
+    "pt": "Uso do canal"
+  },
+  "Channels": {
+    "es": "Canales",
+    "fr": "Canaux",
+    "de": "Kanäle",
+    "it": "Canali",
+    "pt": "Canais"
+  },
+  "Close": {
+    "es": "Cerrar",
+    "fr": "Fermer",
+    "de": "Schließen",
+    "it": "Chiudi",
+    "pt": "Fechar"
+  },
+  "Co-processor": {
+    "es": "Coprocesador",
+    "fr": "Coprocesseur",
+    "de": "Coprozessor",
+    "it": "Coprocessore",
+    "pt": "Coprocessador"
+  },
+  "Connect automatically": {
+    "es": "Conectarse automáticamente",
+    "fr": "Se connecter automatiquement",
+    "de": "Automatisch verbinden",
+    "it": "Connettersi automaticamente",
+    "pt": "Ligar automaticamente"
+  },
+  "Connected": {
+    "es": "Conectado",
+    "fr": "Connecté",
+    "de": "Verbunden",
+    "it": "Connesso",
+    "pt": "Ligado"
+  },
+  "Connecting…": {
+    "es": "Conectando…",
+    "fr": "Connexion…",
+    "de": "Verbinde…",
+    "it": "Connessione…",
+    "pt": "A ligar…"
+  },
+  "Contact": {
+    "es": "Contacto",
+    "fr": "Contact",
+    "de": "Kontakt",
+    "it": "Contatto",
+    "pt": "Contacto"
+  },
+  "Copy": {
+    "es": "Copiar",
+    "fr": "Copier",
+    "de": "Kopieren",
+    "it": "Copia",
+    "pt": "Copiar"
+  },
+  "Could not save": {
+    "es": "No se pudo guardar",
+    "fr": "Enregistrement impossible",
+    "de": "Speichern fehlgeschlagen",
+    "it": "Salvataggio non riuscito",
+    "pt": "Não foi possível guardar"
+  },
+  "Could not save the channel settings. Try again.": {
+    "es": "No se pudieron guardar los ajustes del canal. Inténtalo de nuevo.",
+    "fr": "Impossible d'enregistrer les réglages. Réessayez.",
+    "de": "Die Kanaleinstellungen konnten nicht gespeichert werden. Versuche es erneut.",
+    "it": "Impossibile salvare le impostazioni. Riprova.",
+    "pt": "Não foi possível guardar as definições. Tenta novamente."
+  },
+  "Could not send": {
+    "es": "No se pudo enviar",
+    "fr": "Envoi impossible",
+    "de": "Senden fehlgeschlagen",
+    "it": "Invio non riuscito",
+    "pt": "Não foi possível enviar"
+  },
+  "Delete": {
+    "es": "Borrar",
+    "fr": "Supprimer",
+    "de": "Löschen",
+    "it": "Elimina",
+    "pt": "Apagar"
+  },
+  "Details": {
+    "es": "Detalles",
+    "fr": "Détails",
+    "de": "Details",
+    "it": "Dettagli",
+    "pt": "Detalhes"
+  },
+  "Distance": {
+    "es": "Distancia",
+    "fr": "Distance",
+    "de": "Entfernung",
+    "it": "Distanza",
+    "pt": "Distância"
+  },
+  "Done": {
+    "es": "Hecho",
+    "fr": "Terminé",
+    "de": "Fertig",
+    "it": "Fatto",
+    "pt": "Concluído"
+  },
+  "Edit": {
+    "es": "Editar",
+    "fr": "Modifier",
+    "de": "Bearbeiten",
+    "it": "Modifica",
+    "pt": "Editar"
+  },
+  "Error": {
+    "es": "Error",
+    "fr": "Erreur",
+    "de": "Fehler",
+    "it": "Errore",
+    "pt": "Erro"
+  },
+  "Every day": {
+    "es": "Todos los días",
+    "fr": "Tous les jours",
+    "de": "Täglich",
+    "it": "Ogni giorno",
+    "pt": "Todos os dias"
+  },
+  "Files": {
+    "es": "Archivos",
+    "fr": "Fichiers",
+    "de": "Dateien",
+    "it": "File",
+    "pt": "Ficheiros"
+  },
+  "Frames": {
+    "es": "Tramas",
+    "fr": "Trames",
+    "de": "Telegramme",
+    "it": "Telegrammi",
+    "pt": "Tramas"
+  },
+  "Frequency": {
+    "es": "Frecuencia",
+    "fr": "Fréquence",
+    "de": "Frequenz",
+    "it": "Frequenza",
+    "pt": "Frequência"
+  },
+  "Humidity": {
+    "es": "Humedad",
+    "fr": "Humidité",
+    "de": "Luftfeuchte",
+    "it": "Umidità",
+    "pt": "Humidade"
+  },
+  "Identity": {
+    "es": "Identidad",
+    "fr": "Identité",
+    "de": "Identität",
+    "it": "Identità",
+    "pt": "Identidade"
+  },
+  "Infrared": {
+    "es": "Infrarrojos",
+    "fr": "Infrarouge",
+    "de": "Infrarot",
+    "it": "Infrarossi",
+    "pt": "Infravermelhos"
+  },
+  "Install": {
+    "es": "Instalar",
+    "fr": "Installer",
+    "de": "Installieren",
+    "it": "Installa",
+    "pt": "Instalar"
+  },
+  "Interval": {
+    "es": "Intervalo",
+    "fr": "Intervalle",
+    "de": "Intervall",
+    "it": "Intervallo",
+    "pt": "Intervalo"
+  },
+  "Last frame": {
+    "es": "Última trama",
+    "fr": "Dernière trame",
+    "de": "Letztes Telegramm",
+    "it": "Ultimo telegramma",
+    "pt": "Última trama"
+  },
+  "Latitude": {
+    "es": "Latitud",
+    "fr": "Latitude",
+    "de": "Breitengrad",
+    "it": "Latitudine",
+    "pt": "Latitude"
+  },
+  "Layers": {
+    "es": "Capas",
+    "fr": "Calques",
+    "de": "Ebenen",
+    "it": "Livelli",
+    "pt": "Camadas"
+  },
+  "Listen": {
+    "es": "Escuchar",
+    "fr": "Écouter",
+    "de": "Hören",
+    "it": "Ascolta",
+    "pt": "Ouvir"
+  },
+  "Listening": {
+    "es": "Escuchando",
+    "fr": "À l'écoute",
+    "de": "Hört zu",
+    "it": "In ascolto",
+    "pt": "A ouvir"
+  },
+  "Listening…": {
+    "es": "Escuchando…",
+    "fr": "À l'écoute…",
+    "de": "Hört zu…",
+    "it": "In ascolto…",
+    "pt": "A ouvir…"
+  },
+  "Loading…": {
+    "es": "Cargando…",
+    "fr": "Chargement…",
+    "de": "Wird geladen…",
+    "it": "Caricamento…",
+    "pt": "A carregar…"
+  },
+  "Location": {
+    "es": "Ubicación",
+    "fr": "Position",
+    "de": "Standort",
+    "it": "Posizione",
+    "pt": "Localização"
+  },
+  "Longitude": {
+    "es": "Longitud",
+    "fr": "Longitude",
+    "de": "Längengrad",
+    "it": "Longitudine",
+    "pt": "Longitude"
+  },
+  "Maps": {
+    "es": "Mapas",
+    "fr": "Cartes",
+    "de": "Karten",
+    "it": "Mappe",
+    "pt": "Mapas"
+  },
+  "Meshtastic pauses while it listens.": {
+    "es": "Meshtastic se pausa mientras escucha.",
+    "fr": "Meshtastic est en pause pendant l'écoute.",
+    "de": "Meshtastic pausiert während des Empfangs.",
+    "it": "Meshtastic è in pausa durante l'ascolto.",
+    "pt": "O Meshtastic fica em pausa durante a escuta."
+  },
+  "Message": {
+    "es": "Mensaje",
+    "fr": "Message",
+    "de": "Nachricht",
+    "it": "Messaggio",
+    "pt": "Mensagem"
+  },
+  "microSD not mounted": {
+    "es": "microSD no montada",
+    "fr": "microSD non montée",
+    "de": "microSD nicht eingebunden",
+    "it": "microSD non montata",
+    "pt": "microSD não montada"
+  },
+  "Model": {
+    "es": "Modelo",
+    "fr": "Modèle",
+    "de": "Modell",
+    "it": "Modello",
+    "pt": "Modelo"
+  },
+  "Most recent": {
+    "es": "Más recientes",
+    "fr": "Plus récents",
+    "de": "Neueste",
+    "it": "Più recenti",
+    "pt": "Mais recentes"
+  },
+  "My node": {
+    "es": "Mi nodo",
+    "fr": "Mon nœud",
+    "de": "Mein Knoten",
+    "it": "Il mio nodo",
+    "pt": "O meu nó"
+  },
+  "Name": {
+    "es": "Nombre",
+    "fr": "Nom",
+    "de": "Name",
+    "it": "Nome",
+    "pt": "Nome"
+  },
+  "Network": {
+    "es": "Red",
+    "fr": "Réseau",
+    "de": "Netzwerk",
+    "it": "Rete",
+    "pt": "Rede"
+  },
+  "Never": {
+    "es": "Nunca",
+    "fr": "Jamais",
+    "de": "Nie",
+    "it": "Mai",
+    "pt": "Nunca"
+  },
+  "No": {
+    "es": "No",
+    "fr": "Non",
+    "de": "Nein",
+    "it": "No",
+    "pt": "Não"
+  },
+  "No microSD card": {
+    "es": "No hay tarjeta microSD",
+    "fr": "Pas de carte microSD",
+    "de": "Keine microSD-Karte",
+    "it": "Nessuna scheda microSD",
+    "pt": "Sem cartão microSD"
+  },
+  "No name": {
+    "es": "Sin nombre",
+    "fr": "Sans nom",
+    "de": "Ohne Namen",
+    "it": "Senza nome",
+    "pt": "Sem nome"
+  },
+  "Not enough memory": {
+    "es": "No hay memoria suficiente",
+    "fr": "Mémoire insuffisante",
+    "de": "Nicht genug Speicher",
+    "it": "Memoria insufficiente",
+    "pt": "Memória insuficiente"
+  },
+  "Not enough memory. Close other apps and try again.": {
+    "es": "No hay memoria suficiente. Cierra otras apps y vuelve a probar.",
+    "fr": "Mémoire insuffisante. Fermez d'autres apps et réessayez.",
+    "de": "Nicht genug Speicher. Schließen Sie andere Apps und versuchen Sie es erneut.",
+    "it": "Memoria insufficiente. Chiudi altre app e riprova.",
+    "pt": "Memória insuficiente. Feche outras apps e tente de novo."
+  },
+  "Notes": {
+    "es": "Notas",
+    "fr": "Notes",
+    "de": "Notizen",
+    "it": "Note",
+    "pt": "Notas"
+  },
+  "Nothing has been saved yet.": {
+    "es": "Todavía no se ha guardado nada.",
+    "fr": "Rien n'a encore été enregistré.",
+    "de": "Es wurde noch nichts gespeichert.",
+    "it": "Non è stato ancora salvato nulla.",
+    "pt": "Ainda não foi guardado nada."
+  },
+  "Nothing heard yet": {
+    "es": "Aún no se ha oído nada",
+    "fr": "Rien d'entendu pour l'instant",
+    "de": "Noch nichts gehört",
+    "it": "Non si è ancora sentito nulla",
+    "pt": "Ainda não se ouviu nada"
+  },
+  "Nothing passes the filter": {
+    "es": "Nada pasa el filtro",
+    "fr": "Rien ne passe le filtre",
+    "de": "Nichts passt zum Filter",
+    "it": "Niente passa il filtro",
+    "pt": "Nada passa o filtro"
+  },
+  "now": {
+    "es": "ahora",
+    "fr": "maintenant",
+    "de": "jetzt",
+    "it": "ora",
+    "pt": "agora"
+  },
+  "Now": {
+    "es": "Ahora",
+    "fr": "Maintenant",
+    "de": "Jetzt",
+    "it": "Ora",
+    "pt": "Agora"
+  },
+  "Paused": {
+    "es": "En pausa",
+    "fr": "En pause",
+    "de": "Pausiert",
+    "it": "In pausa",
+    "pt": "Em pausa"
+  },
+  "Pressure": {
+    "es": "Presión",
+    "fr": "Pression",
+    "de": "Luftdruck",
+    "it": "Pressione",
+    "pt": "Pressão"
+  },
+  "Previous": {
+    "es": "Anterior",
+    "fr": "Précédent",
+    "de": "Zurück",
+    "it": "Precedente",
+    "pt": "Anterior"
+  },
+  "Radio": {
+    "es": "Radio",
+    "fr": "Radio",
+    "de": "Funk",
+    "it": "Radio",
+    "pt": "Rádio"
+  },
+  "Radio unavailable": {
+    "es": "Radio no disponible",
+    "fr": "Radio indisponible",
+    "de": "Funkmodul nicht verfügbar",
+    "it": "Radio non disponibile",
+    "pt": "Rádio indisponível"
+  },
+  "Receiver": {
+    "es": "Receptor",
+    "fr": "Récepteur",
+    "de": "Empfänger",
+    "it": "Ricevitore",
+    "pt": "Recetor"
+  },
+  "Restart": {
+    "es": "Reiniciar",
+    "fr": "Redémarrer",
+    "de": "Neu starten",
+    "it": "Riavvia",
+    "pt": "Reiniciar"
+  },
+  "Rolling code": {
+    "es": "Código variable",
+    "fr": "Code tournant",
+    "de": "Rolling-Code",
+    "it": "Codice variabile",
+    "pt": "Código variável"
+  },
+  "Save": {
+    "es": "Guardar",
+    "fr": "Enregistrer",
+    "de": "Speichern",
+    "it": "Salva",
+    "pt": "Guardar"
+  },
+  "Search": {
+    "es": "Buscar",
+    "fr": "Rechercher",
+    "de": "Suchen",
+    "it": "Cerca",
+    "pt": "Procurar"
+  },
+  "Settings": {
+    "es": "Ajustes",
+    "fr": "Réglages",
+    "de": "Einstellungen",
+    "it": "Impostazioni",
+    "pt": "Definições"
+  },
+  "Share channel": {
+    "es": "Compartir canal",
+    "fr": "Partager le canal",
+    "de": "Kanal teilen",
+    "it": "Condividi canale",
+    "pt": "Partilhar canal"
+  },
+  "Signal": {
+    "es": "Señal",
+    "fr": "Signal",
+    "de": "Signal",
+    "it": "Segnale",
+    "pt": "Sinal"
+  },
+  "Spectrum": {
+    "es": "Espectro",
+    "fr": "Spectre",
+    "de": "Spektrum",
+    "it": "Spettro",
+    "pt": "Espetro"
+  },
+  "Start": {
+    "es": "Iniciar",
+    "fr": "Démarrer",
+    "de": "Starten",
+    "it": "Avvia",
+    "pt": "Iniciar"
+  },
+  "Stop": {
+    "es": "Parar",
+    "fr": "Arrêter",
+    "de": "Stopp",
+    "it": "Ferma",
+    "pt": "Parar"
+  },
+  "Strongest signal": {
+    "es": "Señal más fuerte",
+    "fr": "Signal le plus fort",
+    "de": "Stärkstes Signal",
+    "it": "Segnale più forte",
+    "pt": "Sinal mais forte"
+  },
+  "Tap again to delete": {
+    "es": "Toca otra vez para borrar",
+    "fr": "Touchez à nouveau pour supprimer",
+    "de": "Zum Löschen erneut tippen",
+    "it": "Tocca di nuovo per eliminare",
+    "pt": "Toca outra vez para apagar"
+  },
+  "Telemetry": {
+    "es": "Telemetría",
+    "fr": "Télémétrie",
+    "de": "Telemetrie",
+    "it": "Telemetria",
+    "pt": "Telemetria"
+  },
+  "Temperature": {
+    "es": "Temperatura",
+    "fr": "Température",
+    "de": "Temperatur",
+    "it": "Temperatura",
+    "pt": "Temperatura"
+  },
+  "Text": {
+    "es": "Texto",
+    "fr": "Texte",
+    "de": "Text",
+    "it": "Testo",
+    "pt": "Texto"
+  },
+  "The radio did not answer": {
+    "es": "La radio no responde",
+    "fr": "La radio ne répond pas",
+    "de": "Das Funkmodul antwortet nicht",
+    "it": "La radio non risponde",
+    "pt": "O rádio não respondeu"
+  },
+  "The radio did not answer. Try again.": {
+    "es": "La radio no ha respondido. Vuelve a probar.",
+    "fr": "La radio n'a pas répondu. Réessayez.",
+    "de": "Das Funkmodul hat nicht geantwortet. Versuchen Sie es erneut.",
+    "it": "La radio non ha risposto. Riprova.",
+    "pt": "O rádio não respondeu. Tente de novo."
+  },
+  "Total": {
+    "es": "Total",
+    "fr": "Total",
+    "de": "Gesamt",
+    "it": "Totale",
+    "pt": "Total"
+  },
+  "Try again": {
+    "es": "Reintentar",
+    "fr": "Réessayer",
+    "de": "Erneut versuchen",
+    "it": "Riprova",
+    "pt": "Tentar de novo"
+  },
+  "Turn Wi-Fi off": {
+    "es": "Apagar Wi-Fi",
+    "fr": "Couper le Wi-Fi",
+    "de": "WLAN ausschalten",
+    "it": "Disattiva Wi-Fi",
+    "pt": "Desligar Wi-Fi"
+  },
+  "Unknown": {
+    "es": "Desconocido",
+    "fr": "Inconnu",
+    "de": "Unbekannt",
+    "it": "Sconosciuto",
+    "pt": "Desconhecido"
+  },
+  "Uptime": {
+    "es": "Tiempo encendido",
+    "fr": "Durée de fonctionnement",
+    "de": "Betriebszeit",
+    "it": "Tempo di attività",
+    "pt": "Tempo ligado"
+  },
+  "Voltage": {
+    "es": "Voltaje",
+    "fr": "Tension",
+    "de": "Spannung",
+    "it": "Tensione",
+    "pt": "Tensão"
+  },
+  "Volume": {
+    "es": "Volumen",
+    "fr": "Volume",
+    "de": "Lautstärke",
+    "it": "Volume",
+    "pt": "Volume"
+  },
+  "Wi-Fi": {
+    "es": "Wi-Fi",
+    "fr": "Wi-Fi",
+    "de": "WLAN",
+    "it": "Wi-Fi",
+    "pt": "Wi-Fi"
+  },
+  "You": {
+    "es": "Tú",
+    "fr": "Vous",
+    "de": "Du",
+    "it": "Tu",
+    "pt": "Tu"
+  }
+}

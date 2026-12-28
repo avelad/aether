@@ -22,8 +22,13 @@
 #include "os_input.h"
 #include "os_metrics.h"
 #include "os_modal.h"
+#include "os_palette.h"
 #include "os_svc.h"
 #include "os_time.h"
+#include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
+#include "os_signal.h"
 
 #include "fm_i18n_T.inc"
 
@@ -35,22 +40,8 @@ static const char *T(int id)
 
 #define ID "fm"
 
-#define C_NONE  0x000000 /* shows what is behind */
-#define C_BG    0x0a0d11
-#define C_CARD  0x101821
-#define C_EDGE  0x1c2733
-#define C_WELL  0x0b1118
-#define C_BTN   0x16202b
-#define C_BLUE  0x186def
-#define C_SEL   0x12306a
-#define C_STOP  0x24405f
-#define C_MARK  0x4c8dff
-#define C_RED   0xff453a
-#define C_GREEN 0x31d35a
-#define C_AMBER 0xffb020
-#define C_DIM   0x8a94a0
-#define C_FAINT 0x3a4552
-#define C_TEXT  0xe6edf3
+#define C_BLUE OS_C_BLUE
+#define C_STOP 0x24405f
 
 #define GAP        12
 #define PAD        16
@@ -114,7 +105,7 @@ static struct {
 /* The stations. */
 static struct {
     pic_t graph;
-    lv_obj_t *at, *count, *list;
+    lv_obj_t *ring, *at, *count, *list;
     int found, named;
 } s_l;
 
@@ -124,12 +115,6 @@ static uint32_t s_save_hz;
 static void render(void);
 
 /* ----------------------------------------------------------------- strings */
-
-static void freq_text(char *out, size_t n, uint32_t hz)
-{
-    const unsigned d = (unsigned)((hz + 50000) / 100000);
-    snprintf(out, n, "%u%c%u", d / 10, os_i18n_lang() == OS_LANG_EN ? '.' : ',', d % 10);
-}
 
 static const char *pty_text(int pty)
 {
@@ -187,10 +172,10 @@ static lv_obj_t *row(lv_obj_t *parent, int gap)
 static lv_obj_t *card(lv_obj_t *parent, int pad, int gap)
 {
     lv_obj_t *o = col(parent, gap);
-    lv_obj_set_style_bg_color(o, lv_color_hex(C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(o, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(o, lv_color_hex(C_EDGE), LV_PART_MAIN);
+    lv_obj_set_style_border_color(o, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_radius(o, 28, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, pad, LV_PART_MAIN);
     return o;
@@ -218,7 +203,7 @@ static lv_obj_t *line(lv_obj_t *parent, const char *txt, const lv_font_t *font, 
 {
     lv_obj_t *l = text(parent, txt, font, color);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    os_label_scroll(l);
     return l;
 }
 
@@ -242,7 +227,7 @@ static lv_obj_t *button(lv_obj_t *parent, uint32_t color, int radius, act_t act,
 {
     lv_obj_t *b = lv_button_create(parent);
     lv_obj_set_style_bg_color(b, lv_color_hex(color), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, color == C_NONE ? LV_OPA_TRANSP : LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, color == OS_C_BG ? LV_OPA_TRANSP : LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(b, radius, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
@@ -261,7 +246,7 @@ static lv_obj_t *icon_button(lv_obj_t *parent, const char *glyph, const lv_font_
 {
     lv_obj_t *b = button(parent, color, h > w ? w / 2 : h / 2, act, arg);
     lv_obj_set_size(b, w, h);
-    lv_obj_center(text(b, glyph, font, C_TEXT));
+    lv_obj_center(text(b, glyph, font, OS_C_TEXT));
     return b;
 }
 
@@ -270,7 +255,7 @@ static lv_obj_t *wide_button(
 {
     lv_obj_t *b = button(parent, color, h / 2, act, arg);
     lv_obj_set_size(b, LV_PCT(100), h);
-    lv_obj_center(text(b, txt, &aether_font_26, C_TEXT));
+    lv_obj_center(text(b, txt, &aether_font_26, OS_C_TEXT));
     return b;
 }
 
@@ -344,7 +329,7 @@ static void dial_draw(void)
     }
     const int here = step_of(g_fm.hz);
     const int mid = p->w / 2;
-    fill(p, 0, 0, p->w, p->h, C_WELL);
+    fill(p, 0, 0, p->w, p->h, OS_C_WELL);
     int label = 0;
     for (int i = 0; i < OS_FM_STEPS; i++) {
         const int x = mid + (i - here) * DIAL_STEP;
@@ -353,10 +338,10 @@ static void dial_draw(void)
         }
         const int tenth = (i + 875) % 10; /* the band starts at 87.5 */
         int h = 24;
-        uint32_t color = C_FAINT;
+        uint32_t color = OS_C_OFF;
         if (tenth == 0) {
             h = 56;
-            color = C_DIM;
+            color = OS_C_DIM;
             if (label < DIAL_N && s_p.mhz[label]) {
                 char s[8];
                 snprintf(s, sizeof s, "%d", (i + 875) / 10);
@@ -375,9 +360,9 @@ static void dial_draw(void)
     }
     for (int i = 0; i < g_fm.favs_n + g_fm.found_n; i++) {
         const uint32_t hz = i < g_fm.favs_n ? g_fm.favs[i].hz : g_fm.found[i - g_fm.favs_n].hz;
-        disc(p, mid + (step_of(hz) - here) * DIAL_STEP, 16, 6, C_MARK);
+        disc(p, mid + (step_of(hz) - here) * DIAL_STEP, 16, 6, OS_C_LINK);
     }
-    fill(p, mid - 2, 4, 4, p->h - 4, C_RED);
+    fill(p, mid - 2, 4, 4, p->h - 4, OS_C_BAD_FILL);
     lv_obj_invalidate(p->obj);
 }
 
@@ -388,7 +373,7 @@ static void graph_draw(int at)
     if (!p->px) {
         return;
     }
-    fill(p, 0, 0, p->w, p->h, C_CARD);
+    fill(p, 0, 0, p->w, p->h, OS_C_CARD);
     for (int i = 0; i < OS_FM_STEPS; i++) {
         if (g_fm.levels[i] == -127) {
             continue;
@@ -398,10 +383,10 @@ static void graph_draw(int at)
         /* 5 dB and less is noise; 35 is as good as it gets. */
         const int h = 6 + (LV_CLAMP(5, g_fm.levels[i], 35) - 5) * (p->h - 14) / 30;
         const int x = i * p->w / OS_FM_STEPS;
-        fill(p, x, p->h - h, (i + 1) * p->w / OS_FM_STEPS - x - 1, h, station ? C_MARK : C_FAINT);
+        fill(p, x, p->h - h, (i + 1) * p->w / OS_FM_STEPS - x - 1, h, station ? OS_C_LINK : OS_C_OFF);
     }
     if (at >= 0 && at < OS_FM_STEPS) {
-        fill(p, at * p->w / OS_FM_STEPS, 0, 3, p->h, C_RED);
+        fill(p, at * p->w / OS_FM_STEPS, 0, 3, p->h, OS_C_BAD_FILL);
     }
     lv_obj_invalidate(p->obj);
 }
@@ -463,7 +448,7 @@ static void words_keep(void)
 static void arrow(lv_obj_t *parent, const char *glyph, int dir)
 {
     lv_obj_t *b =
-        icon_button(parent, glyph, &aether_icons_40, OS_ROW_MIN, OS_ROW_MIN, C_BTN, A_STEP, (uint32_t)dir);
+        icon_button(parent, glyph, &aether_icons_40, OS_ROW_MIN, OS_ROW_MIN, OS_C_BTN, A_STEP, (uint32_t)dir);
     lv_obj_set_style_radius(b, 28, LV_PART_MAIN);
 }
 
@@ -477,15 +462,15 @@ static void build_tuner(lv_obj_t *parent, int width)
     lv_obj_set_height(mid, 104);
     lv_obj_t *f = row(mid, 8);
     lv_obj_set_flex_align(f, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
-    s_p.freq = text(f, "", &aether_display_64, C_TEXT);
-    lv_obj_t *unit = text(f, "MHz", &aether_font_26, C_DIM);
+    s_p.freq = text(f, "", &aether_display_64, OS_C_TEXT);
+    lv_obj_t *unit = text(f, "MHz", &aether_font_26, OS_C_DIM);
     lv_obj_set_style_pad_bottom(unit, 8, LV_PART_MAIN);
     lv_obj_t *n = row(mid, 8);
     lv_obj_set_flex_align(n, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_p.name = text(n, "", &aether_font_26, C_TEXT);
-    lv_label_set_long_mode(s_p.name, LV_LABEL_LONG_DOT);
+    s_p.name = text(n, "", &aether_font_26, OS_C_TEXT);
+    os_label_scroll(s_p.name);
     lv_obj_set_style_max_width(s_p.name, width - 2 * PAD - 2 * OS_ROW_MIN - 80, LV_PART_MAIN);
-    s_p.rds = text(n, "RDS", &aether_font_20, C_DIM);
+    s_p.rds = text(n, "RDS", &aether_font_20, OS_C_DIM);
     arrow(r, AETHER_SYM_CHEVRON, 1);
 
     lv_obj_t *w = row(c, 12);
@@ -495,20 +480,20 @@ static void build_tuner(lv_obj_t *parent, int width)
     lv_obj_set_size(s_p.chip, LV_SIZE_CONTENT, 36);
     lv_obj_set_style_radius(s_p.chip, 18, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_p.chip, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_p.chip, lv_color_hex(0x2b4a7a), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_p.chip, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(s_p.chip, 14, LV_PART_MAIN);
     s_p.chip_l = text(s_p.chip, "", &aether_font_20, 0x9cc0ff);
     lv_obj_center(s_p.chip_l);
-    s_p.text = text(w, "", &aether_font_26, 0xb8c2cc);
+    s_p.text = text(w, "", &aether_font_26, OS_C_DIM);
     lv_obj_set_flex_grow(s_p.text, 1);
-    lv_label_set_long_mode(s_p.text, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    os_label_scroll(s_p.text);
 
     const int inner = width - 2 * PAD - 4;
     pic_make(&s_p.dial, c, inner, s_wide ? 60 : 136);
     lv_obj_t *names = plain(c);
     lv_obj_set_size(names, inner, DIAL_LABEL);
     for (int i = 0; i < DIAL_N; i++) {
-        s_p.mhz[i] = text(names, "", &aether_font_20, C_DIM);
+        s_p.mhz[i] = text(names, "", &aether_font_20, OS_C_DIM);
         lv_obj_set_width(s_p.mhz[i], 60);
         lv_obj_set_style_text_align(s_p.mhz[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     }
@@ -522,10 +507,10 @@ static void fill_signal(void)
     s_p.dot = s_p.title = s_p.level = s_p.unit = s_p.bar = s_p.hint = NULL;
     if (s_p.failed) {
         lv_obj_t *r = row(c, 12);
-        text(r, AETHER_SYM_WARNING, &aether_icons_40, C_AMBER);
-        lv_obj_t *t = line(r, T(T_FAIL_TITLE), &aether_font_32, C_TEXT);
+        text(r, AETHER_SYM_WARNING, &aether_icons_40, OS_C_WARN);
+        lv_obj_t *t = line(r, T(T_FAIL_TITLE), &aether_font_32, OS_C_TEXT);
         lv_obj_set_flex_grow(t, 1);
-        para(c, T(T_FAIL_BODY), &aether_font_26, C_DIM);
+        para(c, T(T_FAIL_BODY), &aether_font_26, OS_C_DIM);
         wide_button(c, T(T_RETRY), s_wide ? OS_ROW_MIN : OS_TOUCH_COMFY, C_BLUE, A_POWER, 1);
         return;
     }
@@ -534,19 +519,19 @@ static void fill_signal(void)
     lv_obj_set_size(s_p.dot, 20, 20);
     lv_obj_set_style_radius(s_p.dot, 10, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_p.dot, LV_OPA_COVER, LV_PART_MAIN);
-    s_p.title = line(r, "", &aether_font_32, C_TEXT);
+    s_p.title = line(r, "", &aether_font_32, OS_C_TEXT);
     lv_obj_set_flex_grow(s_p.title, 1);
-    s_p.level = text(r, "", &aether_font_26, C_TEXT);
-    s_p.unit = text(r, "dB", &aether_font_20, C_DIM);
+    s_p.level = text(r, "", &aether_font_26, OS_C_TEXT);
+    s_p.unit = text(r, "dB", &aether_font_20, OS_C_DIM);
     s_p.bar = lv_bar_create(c);
     lv_obj_set_size(s_p.bar, LV_PCT(100), 12);
     lv_bar_set_range(s_p.bar, 0, 100);
     lv_obj_set_style_radius(s_p.bar, 6, LV_PART_MAIN);
     lv_obj_set_style_radius(s_p.bar, 6, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(s_p.bar, lv_color_hex(0x232d38), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_p.bar, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_p.bar, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_anim_duration(s_p.bar, 0, LV_PART_MAIN);
-    s_p.hint = para(c, "", &aether_font_20, C_DIM);
+    s_p.hint = para(c, "", &aether_font_20, OS_C_DIM);
 }
 
 static lv_obj_t *tile(lv_obj_t *row_, uint32_t color, act_t act, uint32_t arg)
@@ -590,22 +575,22 @@ static void fill_grid(void)
     lv_obj_clean(s_p.grid);
     lv_obj_t *r = NULL;
     int n = 0;
-    lv_obj_t *b = tile(next_row(&r, n++), C_BTN, A_LIST, 0);
-    text(b, AETHER_SYM_SORT, &aether_icons_40, C_TEXT);
-    centred(b, T(T_STATIONS), &aether_font_20, C_TEXT);
+    lv_obj_t *b = tile(next_row(&r, n++), OS_C_BTN, A_LIST, 0);
+    text(b, AETHER_SYM_SORT, &aether_icons_40, OS_C_TEXT);
+    centred(b, T(T_STATIONS), &aether_font_20, OS_C_TEXT);
     if (!fm_fav(g_fm.hz)) {
-        b = tile(next_row(&r, n++), C_BTN, A_SAVE, 0);
-        text(b, AETHER_SYM_ADD, &aether_icons_40, C_TEXT);
-        centred(b, T(T_SAVE), &aether_font_20, C_TEXT);
+        b = tile(next_row(&r, n++), OS_C_BTN, A_SAVE, 0);
+        text(b, AETHER_SYM_ADD, &aether_icons_40, OS_C_TEXT);
+        centred(b, T(T_SAVE), &aether_font_20, OS_C_TEXT);
     }
     for (int i = 0; i < g_fm.favs_n; i++) {
         const fm_station_t *f = &g_fm.favs[i];
         const bool sel = f->hz == g_fm.hz;
-        b = tile(next_row(&r, n++), sel ? C_SEL : C_BTN, A_PLAY, f->hz);
+        b = tile(next_row(&r, n++), sel ? OS_C_BLUE_DIM : OS_C_BTN, A_PLAY, f->hz);
         char s[12];
-        freq_text(s, sizeof s, f->hz);
-        centred(b, f->name[0] ? f->name : T(T_NO_NAME), &aether_font_26, C_TEXT);
-        centred(b, s, &aether_font_20, sel ? 0xb7cdf5 : C_DIM);
+        os_fmt_num(s, sizeof s, f->hz / 1e6, 1, 1);
+        centred(b, f->name[0] ? f->name : T(T_NO_NAME), &aether_font_26, OS_C_TEXT);
+        centred(b, s, &aether_font_20, sel ? 0xb7cdf5 : OS_C_DIM);
         if (sel) {
             lv_obj_scroll_to_view(b, LV_ANIM_OFF);
         }
@@ -622,18 +607,18 @@ static void build_transport(lv_obj_t *parent)
     lv_obj_t *r = row(parent, OS_TOUCH_GAP);
     const bool any = g_fm.favs_n + g_fm.found_n > 0;
     lv_obj_t *b =
-        icon_button(r, LV_SYMBOL_PREV, &aether_font_32, OS_TOUCH_COMFY, 128, C_BTN, A_JUMP, (uint32_t)-1);
-    set_color(lv_obj_get_child(b, 0), any ? C_TEXT : C_FAINT);
+        icon_button(r, LV_SYMBOL_PREV, &aether_font_32, OS_TOUCH_COMFY, 128, OS_C_BTN, A_JUMP, (uint32_t)-1);
+    set_color(lv_obj_get_child(b, 0), any ? OS_C_TEXT : OS_C_OFF);
     s_p.power = button(r, C_BLUE, 64, A_POWER, 0);
     lv_obj_set_height(s_p.power, 128);
     lv_obj_set_flex_grow(s_p.power, 1);
     lv_obj_set_flex_flow(s_p.power, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(s_p.power, 16, LV_PART_MAIN);
     lv_obj_set_flex_align(s_p.power, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_p.power_i = text(s_p.power, "", &aether_font_32, C_TEXT);
-    s_p.power_l = text(s_p.power, "", &aether_font_32, C_TEXT);
-    b = icon_button(r, LV_SYMBOL_NEXT, &aether_font_32, OS_TOUCH_COMFY, 128, C_BTN, A_JUMP, 1);
-    set_color(lv_obj_get_child(b, 0), any ? C_TEXT : C_FAINT);
+    s_p.power_i = text(s_p.power, "", &aether_font_32, OS_C_TEXT);
+    s_p.power_l = text(s_p.power, "", &aether_font_32, OS_C_TEXT);
+    b = icon_button(r, LV_SYMBOL_NEXT, &aether_font_32, OS_TOUCH_COMFY, 128, OS_C_BTN, A_JUMP, 1);
+    set_color(lv_obj_get_child(b, 0), any ? OS_C_TEXT : OS_C_OFF);
 }
 
 /* The text says something the name does not. */
@@ -645,11 +630,11 @@ static bool text_adds(const char *name)
 static void paint_words(void)
 {
     char s[16];
-    freq_text(s, sizeof s, g_fm.hz);
+    os_fmt_num(s, sizeof s, g_fm.hz / 1e6, 1, 1);
     set_text(s_p.freq, s);
     const char *name = name_of(g_fm.hz);
     set_text(s_p.name, name[0] ? name : T(T_NO_NAME));
-    set_color(s_p.name, name[0] ? C_TEXT : C_DIM);
+    set_color(s_p.name, name[0] ? OS_C_TEXT : OS_C_DIM);
     const bool here = s_st.freq_hz == g_fm.hz && s_on;
     lv_obj_set_hidden(s_p.rds, !(here && s_st.name[0] && name == s_st.name));
 
@@ -673,16 +658,16 @@ typedef struct {
 static say_t say_signal(void)
 {
     if (!s_on) {
-        return (say_t){T_STOPPED, T_STOPPED_SUB, C_DIM};
+        return (say_t){T_STOPPED, T_STOPPED_SUB, OS_C_DIM};
     }
     if (s_tune_at || s_st.state != OS_FM_PLAYING || s_st.pilot_db == -127) {
-        return (say_t){T_TUNING, -1, C_DIM};
+        return (say_t){T_TUNING, -1, OS_C_DIM};
     }
-    say_t y = {T_NONE, T_NONE_SUB, C_DIM};
+    say_t y = {T_NONE, T_NONE_SUB, OS_C_DIM};
     if (s_st.signal == OS_FM_SIGNAL_GOOD) {
-        y = (say_t){T_GOOD, T_GOOD_SUB, C_GREEN};
+        y = (say_t){T_GOOD, T_GOOD_SUB, OS_C_GOOD};
     } else if (s_st.signal == OS_FM_SIGNAL_WEAK) {
-        y = (say_t){T_WEAK, T_WEAK_SUB, C_AMBER};
+        y = (say_t){T_WEAK, T_WEAK_SUB, os_signal_color(1)};
     }
     if (!s_st.sound) {
         y.hint = T_SPEAKER;
@@ -776,74 +761,47 @@ static void build_player(void)
 
 /* ---------------------------------------------------------------- stations */
 
-/* One to three bars: the same three words as the player's signal. */
-static void bars(lv_obj_t *parent, int pilot_db)
-{
-    int n = 1;
-    if (pilot_db >= 20) {
-        n = 3;
-    } else if (pilot_db >= 15) {
-        n = 2;
-    }
-    lv_obj_t *b = plain(parent);
-    lv_obj_set_size(b, 32, 32);
-    for (int i = 0; i < 3; i++) {
-        lv_obj_t *o = plain(b);
-        const int h = 10 + 9 * i;
-        uint32_t color = C_EDGE;
-        if (i < n) {
-            color = n == 1 ? C_AMBER : C_MARK;
-        }
-        lv_obj_set_size(o, 8, h);
-        lv_obj_set_pos(o, 12 * i, 32 - h);
-        lv_obj_set_style_radius(o, 2, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(o, lv_color_hex(color), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
-    }
-}
-
 static void station_row(uint32_t hz)
 {
     const fm_station_t *seen = fm_found(hz);
     const fm_station_t *fav = fm_fav(hz);
     const bool sel = !s_scanning && hz == g_fm.hz;
-    lv_obj_t *r = button(s_l.list, sel ? C_SEL : C_NONE, sel ? 20 : 0, A_PLAY, hz);
+    lv_obj_t *r = button(s_l.list, sel ? OS_C_BLUE_DIM : OS_C_BG, sel ? 20 : 0, A_PLAY, hz);
     lv_obj_set_size(r, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_left(r, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_column(r, 12, LV_PART_MAIN);
     char s[16];
-    freq_text(s, sizeof s, hz);
-    lv_obj_set_width(text(r, s, &aether_font_32, C_TEXT), 100);
+    os_fmt_num(s, sizeof s, hz / 1e6, 1, 1);
+    lv_obj_set_width(text(r, s, &aether_font_32, OS_C_TEXT), 100);
     lv_obj_t *c = col(r, 2);
     lv_obj_set_flex_grow(c, 1);
     const char *name = name_of(hz);
-    line(c, name[0] ? name : T(T_NO_NAME), &aether_font_26, name[0] ? C_TEXT : C_DIM);
+    line(c, name[0] ? name : T(T_NO_NAME), &aether_font_26, name[0] ? OS_C_TEXT : OS_C_DIM);
     int pty = fav ? fav->pty : -1;
     if (seen && seen->pty > 0) {
         pty = seen->pty;
     }
     if (pty_text(pty)[0]) {
-        line(c, pty_text(pty), &aether_font_20, C_DIM);
+        line(c, pty_text(pty), &aether_font_20, OS_C_DIM);
     }
     if (seen) {
-        bars(r, seen->pilot_db);
-        snprintf(s, sizeof s, "%d", seen->pilot_db);
-        lv_obj_t *l = text(r, s, &aether_font_20, C_DIM);
-        lv_obj_set_width(l, 48);
-        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+        /* Green from where the player calls it good: the pilot over the noise. */
+        const int db = seen->pilot_db;
+        os_fmt_unit(s, sizeof s, db, 0, "dB");
+        os_signal_set_level(os_signal_create(r), 1 + (db >= 10) + (db >= 15) + (db >= 20), s);
     }
-    lv_obj_t *star = button(r, sel ? C_SEL : C_NONE, 20, A_STAR, hz);
+    lv_obj_t *star = button(r, sel ? OS_C_BLUE_DIM : OS_C_BG, 20, A_STAR, hz);
     lv_obj_set_size(star, OS_TOUCH_FLOOR, OS_ROW_MIN);
-    lv_obj_center(text(star, AETHER_SYM_STAR, &aether_icons_40, fav ? C_AMBER : 0x5a6673));
+    lv_obj_center(text(star, AETHER_SYM_STAR, &aether_icons_40, fav ? OS_C_WARN : OS_C_FAINT));
 }
 
 static void rule(void)
 {
     lv_obj_t *o = plain(s_l.list);
     lv_obj_set_size(o, LV_PCT(100), 2);
-    lv_obj_set_style_bg_color(o, lv_color_hex(C_EDGE), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
 }
 
@@ -853,10 +811,10 @@ static void fill_empty(void)
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_ver(c, s_wide ? 24 : 96, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(c, 24, LV_PART_MAIN);
-    text(c, AETHER_SYM_SUBGHZ, &aether_icons_40, 0x5a6673);
-    lv_obj_t *t = para(c, T(T_EMPTY_TITLE), &aether_font_32, C_TEXT);
+    text(c, AETHER_SYM_SUBGHZ, &aether_icons_40, OS_C_FAINT);
+    lv_obj_t *t = para(c, T(T_EMPTY_TITLE), &aether_font_32, OS_C_TEXT);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    t = para(c, T(s_st.antenna == OS_FM_ANT_INTERNAL ? T_ANT : T_EMPTY_BODY), &aether_font_26, C_DIM);
+    t = para(c, T(s_st.antenna == OS_FM_ANT_INTERNAL ? T_ANT : T_EMPTY_BODY), &aether_font_26, OS_C_DIM);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 }
 
@@ -866,7 +824,7 @@ static void fill_list(void)
     lv_obj_clean(s_l.list);
     s_l.found = g_fm.found_n;
     if (!s_scanning && g_fm.favs_n) {
-        text(s_l.list, T(T_FAVS), &aether_font_20, C_DIM);
+        text(s_l.list, T(T_FAVS), &aether_font_20, OS_C_DIM);
         for (int i = 0; i < g_fm.favs_n; i++) {
             station_row(g_fm.favs[i].hz);
             rule();
@@ -879,7 +837,7 @@ static void fill_list(void)
         }
         if (!head) {
             head = true;
-            lv_obj_t *l = text(s_l.list, T(T_FOUND), &aether_font_20, C_DIM);
+            lv_obj_t *l = text(s_l.list, T(T_FOUND), &aether_font_20, OS_C_DIM);
             lv_obj_set_style_pad_top(l, 12, LV_PART_MAIN);
         }
         station_row(g_fm.found[i].hz);
@@ -902,7 +860,7 @@ static void build_graph(lv_obj_t *parent, int width)
     for (int mhz = 88; mhz <= 108; mhz += 4) {
         char s[8];
         snprintf(s, sizeof s, "%d", mhz);
-        lv_obj_t *l = text(names, s, &aether_font_20, C_DIM);
+        lv_obj_t *l = text(names, s, &aether_font_20, OS_C_DIM);
         lv_obj_set_width(l, 60);
         lv_obj_set_style_text_align(l, mhz == 108 ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         const int x = (mhz * 10 - 875) * inner / OS_FM_STEPS - 30;
@@ -921,34 +879,35 @@ static void build_stations(void)
     int width;
     halves(&a, &b, &width);
     lv_obj_t *h = row(a, 12);
-    lv_obj_t *t = line(h, T(s_scanning ? T_SCANNING : T_STATIONS), &aether_font_32, C_TEXT);
+    lv_obj_t *t = line(h, T(s_scanning ? T_SCANNING : T_STATIONS), &aether_font_32, OS_C_TEXT);
     lv_obj_set_flex_grow(t, 1);
-    lv_obj_t *go = button(h, s_scanning ? C_BTN : C_BLUE, OS_ROW_MIN / 2, A_SEARCH, 0);
+    lv_obj_t *go = button(h, s_scanning ? OS_C_BTN : C_BLUE, OS_ROW_MIN / 2, A_SEARCH, 0);
     lv_obj_set_size(go, LV_SIZE_CONTENT, OS_ROW_MIN);
     lv_obj_set_style_pad_hor(go, 36, LV_PART_MAIN);
     lv_obj_set_flex_flow(go, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(go, 12, LV_PART_MAIN);
     lv_obj_set_flex_align(go, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     if (!s_scanning) {
-        text(go, AETHER_SYM_SEARCH, &aether_icons_40, C_TEXT);
+        text(go, AETHER_SYM_SEARCH, &aether_icons_40, OS_C_TEXT);
     }
-    text(go, T(s_scanning ? T_CANCEL : T_SEARCH), &aether_font_26, C_TEXT);
+    text(go, T(s_scanning ? T_CANCEL : T_SEARCH), &aether_font_26, OS_C_TEXT);
 
     if (s_scanning || g_fm.when != -1) {
         build_graph(a, width);
     }
     if (s_scanning) {
-        lv_obj_t *r = row(a, 12);
-        s_l.at = line(r, "", &aether_font_26, C_TEXT);
+        lv_obj_t *r = row(a, 16);
+        s_l.ring = os_loading(r, OS_LOADING_MEDIUM, C_BLUE);
+        s_l.at = line(r, "", &aether_font_26, OS_C_TEXT);
         lv_obj_set_flex_grow(s_l.at, 1);
-        s_l.count = text(r, "", &aether_font_20, C_DIM);
-        para(a, T(T_SCAN_NOTE), &aether_font_20, C_DIM);
+        s_l.count = text(r, "", &aether_font_20, OS_C_DIM);
+        para(a, T(T_SCAN_NOTE), &aether_font_20, OS_C_DIM);
     } else if (g_fm.when > 0) {
         char when[48];
         char s[256];
         os_time_stamp(g_fm.when, when, sizeof when);
         snprintf(s, sizeof s, T(T_SEARCHED), when);
-        para(a, s, &aether_font_20, C_DIM);
+        para(a, s, &aether_font_20, OS_C_DIM);
     }
     s_l.list = col(b, 0);
     lv_obj_set_flex_grow(s_l.list, 1);
@@ -1021,10 +980,12 @@ static void tick_search(void)
     }
     char s[64];
     if (s_st.scan_step < OS_FM_STEPS) {
+        os_loading_set(s_l.ring, s_st.scan_step * 100 / OS_FM_STEPS);
         char f[12];
-        freq_text(f, sizeof f, s_st.freq_hz);
+        os_fmt_num(f, sizeof f, s_st.freq_hz / 1e6, 1, 1);
         snprintf(s, sizeof s, "%s MHz", f);
     } else {
+        os_loading_set(s_l.ring, s_st.found ? s_st.named * 100 / s_st.found : OS_LOADING_UNKNOWN);
         snprintf(
             s, sizeof s, T(T_NAMES), s_st.named + 1 > s_st.found ? s_st.found : s_st.named + 1, s_st.found);
     }
@@ -1053,7 +1014,7 @@ static void field_cb(lv_event_t *ev);
 static void two_buttons(lv_obj_t *c, const char *no, const char *yes, act_t act, uint32_t arg)
 {
     lv_obj_t *r = row(c, OS_TOUCH_GAP);
-    lv_obj_t *b = wide_button(r, no, OS_ROW_MIN, 0x2a323c, A_CLOSE, 0);
+    lv_obj_t *b = wide_button(r, no, OS_ROW_MIN, OS_C_BTN, A_CLOSE, 0);
     lv_obj_set_flex_grow(b, 1);
     b = wide_button(r, yes, OS_ROW_MIN, C_BLUE, act, arg);
     lv_obj_set_flex_grow(b, 1);
@@ -1066,17 +1027,17 @@ static void open_save(uint32_t hz)
     char s[96];
     if (g_fm.favs_n == FM_FAVS_MAX) {
         snprintf(s, sizeof s, T(T_SAVE_FULL), FM_FAVS_MAX);
-        para(c, s, &aether_font_26, C_TEXT);
+        para(c, s, &aether_font_26, OS_C_TEXT);
         wide_button(c, T(T_NOTICE_OK), OS_ROW_MIN, C_BLUE, A_CLOSE, 0);
         return;
     }
     char f[12];
-    freq_text(f, sizeof f, hz);
+    os_fmt_num(f, sizeof f, hz / 1e6, 1, 1);
     snprintf(s, sizeof s, T(T_SAVE_AT), f);
-    para(c, s, &aether_font_32, C_TEXT);
+    para(c, s, &aether_font_32, OS_C_TEXT);
     char name[FM_NAME_BYTES];
     fm_copy(name, name_of(hz), sizeof name);
-    para(c, T(name[0] ? T_SAVE_RDS : T_SAVE_OWN), &aether_font_20, C_DIM);
+    para(c, T(name[0] ? T_SAVE_RDS : T_SAVE_OWN), &aether_font_20, OS_C_DIM);
     s_field = lv_textarea_create(c);
     lv_textarea_set_one_line(s_field, true);
     lv_textarea_set_max_length(s_field, 20);
@@ -1143,10 +1104,10 @@ static void open_notice(void)
 {
     lv_obj_t *c = os_modal_open(OS_MODAL_CENTRE);
     lv_obj_set_style_pad_row(c, 16, LV_PART_MAIN);
-    para(c, T(T_NOTICE_TITLE), &aether_font_32, C_TEXT);
+    para(c, T(T_NOTICE_TITLE), &aether_font_32, OS_C_TEXT);
     const lv_font_t *font = s_wide ? &aether_font_20 : &aether_font_26;
-    para(c, T(T_NOTICE_BODY), font, C_TEXT);
-    para(c, T(s_st.antenna == OS_FM_ANT_FIXED ? T_NOTICE_ANT_FIXED : T_NOTICE_ANT), font, C_TEXT);
+    para(c, T(T_NOTICE_BODY), font, OS_C_TEXT);
+    para(c, T(s_st.antenna == OS_FM_ANT_FIXED ? T_NOTICE_ANT_FIXED : T_NOTICE_ANT), font, OS_C_TEXT);
     wide_button(c, T(T_NOTICE_OK), s_wide ? OS_ROW_MIN : OS_TOUCH_COMFY, C_BLUE, A_NOTICE, 0);
 }
 
@@ -1386,7 +1347,6 @@ static void on_create(lv_obj_t *root)
     s_st = (os_fm_status_t){.size = sizeof s_st};
     os_fm_status(&s_st);
 
-    lv_obj_set_style_bg_color(root, lv_color_hex(C_BG), LV_PART_MAIN);
     lv_obj_set_style_pad_all(root, PAD, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_column(root, PAD, LV_PART_MAIN);

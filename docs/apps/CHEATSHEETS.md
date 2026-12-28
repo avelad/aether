@@ -120,7 +120,7 @@ in little-endian order. A file of another version is ignored.
   and asks for a redraw from an `lv_async_call`; the widgets that were tapped
   are deleted by it, which cannot happen inside their own event. The pinned
   headings are a copy of the heading row laid over the scroller, placed from
-  its scroll position (`lv_obj_get_scroll_y`, API 1.6): LVGL has no sticky
+  its scroll position (`lv_obj_get_scroll_y`): LVGL has no sticky
   position, and a row moved inside the scroller would be drawn under the rows
   that follow it.
 - `apps/cheatsheets/i18n/T/`: its strings in the six languages.

@@ -84,10 +84,6 @@ int os_dirwalk(const char *dir, os_dir_cb cb, void *user);
  * `ext` includes the dot. All three apps had their own copy of this. */
 bool os_dirwalk_ext_is(const char *name, const char *ext);
 
-/* "673 B", "25.9 KB", "1.4 MB". Files and Gallery had identical copies.
- * Writes at most `max` bytes including the terminator. */
-void os_dirwalk_size_text(long bytes, char *out, size_t max);
-
 #ifdef __cplusplus
 }
 #endif

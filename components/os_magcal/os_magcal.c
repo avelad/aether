@@ -9,6 +9,7 @@
 #include "os_i18n.h"
 #include "os_metrics.h"
 #include "os_modal.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "svc_motion.h"
 
@@ -121,12 +122,12 @@ static void draw_ring(lv_event_t *e)
     /* The grey track first, then the touched runs over it. Drawn here and not
      * as the object's border, because LVGL paints a border AFTER the children
      * and it covered both the red runs and the ball. */
-    d.color = lv_color_hex(0x30363d);
+    d.color = lv_color_hex(OS_C_LINE);
     d.start_angle = 0;
     d.end_angle = 360;
     lv_draw_arc(layer, &d);
     d.rounded = 1;
-    d.color = lv_color_hex(0xe5484d);
+    d.color = lv_color_hex(OS_C_BAD);
     /* Contiguous runs, one arc each, rather than a stroke per segment. */
     for (int i = 0; i < SEGMENTS;) {
         if (!s_touched[i]) {
@@ -153,10 +154,10 @@ static void move_ball(const motion_state_t *st)
 {
     if (!st->attitude_valid) {
         lv_obj_center(s_ball);
-        lv_obj_set_style_bg_color(s_ball, lv_color_hex(0x30363d), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_ball, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
         return;
     }
-    lv_obj_set_style_bg_color(s_ball, lv_color_hex(0xe5484d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_ball, lv_color_hex(OS_C_BAD_FILL), LV_PART_MAIN);
     /* The horizontal part of "up" in the board frame: zero flat, one on edge.
      * The ball reaches the track only when the device is stood on a side,
      * which is the point -- and it turns with the display, so it runs the way
@@ -190,7 +191,7 @@ static void to_retry(const char *why)
 {
     release();
     s_phase = PH_STOPPED;
-    show_state(why, 0xf59e0b);
+    show_state(why, OS_C_WARN);
     lv_label_set_text(s_go_label, T(M_RETRY));
     lv_obj_set_hidden(s_go, false);
 }
@@ -234,7 +235,7 @@ static void tick(lv_timer_t *t)
         s_ok = true;
         release();
         lv_bar_set_value(s_bar, 100, LV_ANIM_ON);
-        show_state(T(M_DONE), 0x2f9e44);
+        show_state(T(M_DONE), OS_C_GOOD);
         os_haptic_click();
         s_done_us = now;
         s_phase = PH_DONE;      /* the timer carries on, for the hold */
@@ -259,13 +260,13 @@ static void tick(lv_timer_t *t)
         ring_full = s_touched[i];
     }
     if (!st.attitude_valid) {
-        show_state(T(M_WAIT), 0x8a949e);
+        show_state(T(M_WAIT), OS_C_DIM);
     } else if (st.cal_checking) {
-        show_state(T(M_CHECKING), 0xe6edf3);
+        show_state(T(M_CHECKING), OS_C_TEXT);
     } else if (ring_full) {
-        show_state(T(M_TILT_MORE), 0xe6edf3);
+        show_state(T(M_TILT_MORE), OS_C_TEXT);
     } else {
-        show_state(T(M_TILT), 0xe6edf3);
+        show_state(T(M_TILT), OS_C_TEXT);
     }
 }
 
@@ -292,7 +293,7 @@ static void start_cb(lv_event_t *e)
     lv_obj_set_hidden(s_body, true);
     lv_obj_set_hidden(s_status, false);
     lv_label_set_text(lv_obj_get_child(s_quit, 0), T(M_CANCEL));
-    show_state(T(M_WAIT), 0x8a949e);
+    show_state(T(M_WAIT), OS_C_DIM);
     if (!s_timer) {
         s_timer = lv_timer_create(tick, TICK_MS, NULL);
     }
@@ -370,13 +371,13 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
     lv_obj_set_width(t, LV_PCT(100));
     lv_label_set_text(t, T(M_TITLE));
     lv_obj_set_style_text_font(t, &aether_font_32, LV_PART_MAIN);
-    lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
     s_body = lv_label_create(s_text);
     lv_obj_set_width(s_body, LV_PCT(100));
     lv_label_set_long_mode(s_body, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(s_body, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_body, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_body, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_label_set_text(s_body, T(M_BODY));
 
     /* The track: a grey circle, with the touched runs drawn over it in red,
@@ -395,7 +396,7 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
     lv_obj_set_size(s_ball, BALL_PX, BALL_PX);
     lv_obj_set_style_radius(s_ball, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_ball, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_ball, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_ball, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_scrollable(s_ball, false);
     lv_obj_set_clickable(s_ball, false);
     lv_obj_center(s_ball);
@@ -414,9 +415,9 @@ void os_magcal_open(void (*done)(bool ok), bool allow_skip)
     lv_obj_set_hidden(s_bar, true);
 
     s_actions = container(s_card, LV_FLEX_FLOW_COLUMN);
-    s_go = button(s_actions, T(M_START), 0x2f6feb, start_cb);
+    s_go = button(s_actions, T(M_START), OS_C_BLUE, start_cb);
     s_go_label = lv_obj_get_child(s_go, 0);
-    s_quit = button(s_actions, allow_skip ? T(M_SKIP) : T(M_CANCEL), 0x21262d, quit_cb);
+    s_quit = button(s_actions, allow_skip ? T(M_SKIP) : T(M_CANCEL), OS_C_BTN, quit_cb);
     lv_obj_add_event_cb(s_card, reflow, LV_EVENT_SIZE_CHANGED, NULL);
     reflow(NULL);
 }

@@ -18,7 +18,7 @@ static void beacon_tx_summary(const mesh_config_t *cfg, char *out, size_t cap)
         snprintf(out, cap, "%s", B(B_NEED_CONFIRM));
     } else {
         char span[40];
-        svc_mesh_fmt_span(span, sizeof span, cfg->beacon_interval_s);
+        os_fmt_span(span, sizeof span, cfg->beacon_interval_s);
         snprintf(out, cap, "%s · %s", B(B_PERIODIC), span);
     }
 }
@@ -26,7 +26,7 @@ static void beacon_tx_summary(const mesh_config_t *cfg, char *out, size_t cap)
 static void beacon_tx_feedback(const char *value, bool error)
 {
     lv_label_set_text(s_beacon_tx_feedback, value);
-    lv_obj_set_style_text_color(s_beacon_tx_feedback, lv_color_hex(error ? C_BAD : C_ACC_TXT), 0);
+    lv_obj_set_style_text_color(s_beacon_tx_feedback, lv_color_hex(error ? OS_C_BAD : C_ACC_TXT), 0);
     lv_obj_set_hidden(s_beacon_tx_feedback, !value[0]);
 }
 
@@ -76,7 +76,7 @@ static void beacon_tx_update(lv_timer_t *timer)
     lv_label_set_text(
         s_beacon_tx_disclosure, B(beacon_tx_private(&s_beacon_tx_edit) ? B_PRIVATE_NOTE : B_SHARE_NOTE));
     lv_obj_set_style_text_color(
-        s_beacon_tx_disclosure, lv_color_hex(beacon_tx_private(&s_beacon_tx_edit) ? C_WARN : C_T2), 0);
+        s_beacon_tx_disclosure, lv_color_hex(beacon_tx_private(&s_beacon_tx_edit) ? OS_C_WARN : OS_C_DIM), 0);
     char value[160];
     char span[48];
     snprintf(value, sizeof value, B(B_BYTE_COUNT), (unsigned)strlen(s_beacon_tx_edit.beacon_message));
@@ -93,14 +93,14 @@ static void beacon_tx_update(lv_timer_t *timer)
     if (runtime.queued) {
         snprintf(value, sizeof value, "%s", B(B_QUEUED));
     } else if (runtime.cooldown_s) {
-        svc_mesh_fmt_span(span, sizeof span, runtime.cooldown_s);
+        os_fmt_span(span, sizeof span, runtime.cooldown_s);
         snprintf(value, sizeof value, B(B_COOLDOWN), span);
     } else if (enabled && !svc_mesh_running()) {
         snprintf(value, sizeof value, "%s", B(B_NO_RADIO));
     } else if (enabled && !runtime.authorized) {
         snprintf(value, sizeof value, "%s", B(B_NEED_CONFIRM));
     } else if (enabled) {
-        svc_mesh_fmt_span(span, sizeof span, runtime.next_s);
+        os_fmt_span(span, sizeof span, runtime.next_s);
         snprintf(value, sizeof value, B(B_NEXT), span);
     } else {
         snprintf(value, sizeof value, "%s", B(B_NO_SCHEDULE));

@@ -838,9 +838,7 @@ bool os_rf_wifi_on(void)
 
 void os_rf_wifi_off(void)
 {
-    if (os_radio_on(OS_RADIO_WIFI)) {
-        os_radio_set(OS_RADIO_WIFI, false);
-    }
+    os_radio_pause(OS_RADIO_WIFI);
 }
 
 void os_rf_close(os_rf_session_t *s)

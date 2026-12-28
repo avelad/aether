@@ -1,5 +1,5 @@
 /*
- * API 1.7's test app, never published: a text from the internet (os_http.h).
+ * A test app, never published: a text from the internet (os_http.h).
  * Each button asks for another path of example.org, which the test's own
  * server answers; what came back is text for the test to read. It never stops
  * its request when it closes: the loader does.

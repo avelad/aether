@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "nvs_flash.h"
 
@@ -57,16 +58,23 @@ static void store_load(void)
     fclose(f);
 }
 
+/* Written beside it and put in its place at once: a simulator that is killed
+ * here, or a second one in the same folder, never leaves the settings empty. */
 static void store_save(void)
 {
-    FILE *f = fopen(STORE, "w");
+    char temp[48];
+    snprintf(temp, sizeof temp, STORE ".%d", (int)getpid());
+    FILE *f = fopen(temp, "w");
     if (!f) {
         return;
     }
     for (int i = 0; i < s_n; i++) {
         fprintf(f, "%s\t%s\t%c\t%s\n", s_rec[i].ns, s_rec[i].key, s_rec[i].type, s_rec[i].val);
     }
-    fclose(f);
+    const bool bad = ferror(f) != 0;
+    if (fclose(f) != 0 || bad || rename(temp, STORE) != 0) {
+        remove(temp);
+    }
 }
 
 esp_err_t nvs_flash_init(void)

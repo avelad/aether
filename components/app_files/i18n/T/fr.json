@@ -14,6 +14,7 @@
   "T_FAILED": "%d terminés. %s",
   "T_FILES": "Fichiers",
   "T_FOLDER": "Dossier",
+  "T_FOLDERERROR": "Impossible de lire ce dossier",
   "T_INVALID_NAME": "Choisissez un nom valide pour la carte.",
   "T_IO_ERROR": "La carte ne peut pas terminer cette opération.",
   "T_ITEMS": "%d éléments",
@@ -36,7 +37,7 @@
   "T_SELECT": "Sélectionner des éléments",
   "T_SELECTED": "%d sélectionnés",
   "T_SORT_NAME": "Nom",
-  "T_SORT_RECENT": "Récents",
+  "T_SORT_RECENT": "Plus récents",
   "T_SORT_SIZE": "Taille",
   "T_TRUNC": "… (aperçu tronqué)"
 }

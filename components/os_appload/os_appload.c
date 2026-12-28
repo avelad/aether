@@ -38,7 +38,9 @@
 #include "os_fm.h"
 #include "os_http.h"
 #include "os_location.h"
+#include "os_palette.h"
 #include "os_storage.h"
+#include "os_svc.h"
 
 #include "aeapp.h"
 #include "appload_data.h"
@@ -239,13 +241,13 @@ static void paused_screen(slot_t *s, lv_obj_t *root)
     lv_obj_set_height(b, 96);
     lv_obj_set_style_pad_hor(b, 32, LV_PART_MAIN);
     lv_obj_set_style_radius(b, 20, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, open_anyway_cb, LV_EVENT_CLICKED, s);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, T(A_OPEN_ANYWAY));
     lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_center(l);
 }
 
@@ -267,7 +269,7 @@ static void other_api(lv_obj_t *root, const slot_t *s, uint32_t api)
 {
     char why[192];
     /* Another major either way: an app of an older one needs its own update. */
-    const int key = (api >> 16) < (appload_api_version >> 16) ? A_OLDER : A_NEWER;
+    const int key = os_appload_api_old(api) ? A_OLDER : A_NEWER;
     snprintf(why, sizeof why, T(key), (unsigned)(api >> 16), (unsigned)(api & 0xffff), appload_api_version >> 16,
         appload_api_version & 0xffff);
     cant_open(root, s, why);
@@ -430,6 +432,8 @@ static void proxy_destroy(void)
                 left.wake_locks, left.radios, left.blocks, (unsigned)left.block_bytes);
         }
         appload_backend_unload();
+        /* Last, with every radio session closed: Wi-Fi wants the same chip. */
+        os_radio_resume();
     }
     if (s_run.settle) {
         lv_timer_delete(s_run.settle);
@@ -898,6 +902,11 @@ bool os_appload_installed(const char *id, char *version, size_t cap)
 bool os_appload_api_ok(uint32_t api)
 {
     return api_ok(api);
+}
+
+bool os_appload_api_old(uint32_t api)
+{
+    return (api >> 16) < (appload_api_version >> 16);
 }
 
 bool os_appload_cap_present(const char *cap)

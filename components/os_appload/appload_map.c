@@ -20,6 +20,7 @@
 #include "appload_private.h"
 #include "os_map.h"
 #include "os_map_layers.h"
+#include "os_palette.h"
 
 static const char *TAG = "appload";
 
@@ -155,7 +156,7 @@ size_t os_map_layers_load(os_map_layer_t **out)
             os_map_layer_t *l = &layers[n++];
             strlcpy(l->app, info.id, sizeof l->app);
             strlcpy(l->name, info.name, sizeof l->name);
-            l->color = info.color ? info.color : 0x8b949e;
+            l->color = info.color ? info.color : OS_C_DIM;
         }
     }
     heap_caps_free(file);

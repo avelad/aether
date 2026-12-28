@@ -1,11 +1,8 @@
 #include "os_empty.h"
 
-/* One grey for the title, one for the hint, one padding. The values are the
- * most common of the three variants that existed rather than new ones: 8a949e
- * was already on Notes and Remote ID, 6b7480 already on the only two hints in
- * the OS. The padding is §6's `xl`, which is what separates sections. */
-#define EMPTY_TITLE  0x8a949e
-#define EMPTY_HINT   0x6b7480
+#include "aether_font.h"
+#include "os_palette.h"
+
 #define EMPTY_PAD    48
 #define EMPTY_MARGIN 32          /* §6: the screen margin */
 
@@ -26,22 +23,25 @@ lv_obj_t *os_empty(lv_obj_t *parent, const char *title, const char *hint)
     lv_obj_set_style_pad_row(box, 16, LV_PART_MAIN);   /* §6: `s` */
     lv_obj_set_scrollable(box, false);
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *t = lv_label_create(box);
     lv_label_set_text(t, title);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(t, LV_PCT(100));
-    lv_obj_set_style_text_color(t, lv_color_hex(EMPTY_TITLE), LV_PART_MAIN);
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(t, &aether_font_26, LV_PART_MAIN);
+    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
-    /* Absent rather than blank. An empty second label still takes a row and
-     * still pushes whatever follows, which is how "no hint" became a subtly
-     * different layout from "hint" in the three versions this replaces. */
+    /* Absent rather than blank: an empty label still takes a row. */
     if (hint != NULL && hint[0] != '\0') {
         lv_obj_t *h = lv_label_create(box);
         lv_label_set_text(h, hint);
         lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(h, LV_PCT(100));
-        lv_obj_set_style_text_color(h, lv_color_hex(EMPTY_HINT), LV_PART_MAIN);
+        lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(h, &aether_font_20, LV_PART_MAIN);
+        lv_obj_set_style_text_color(h, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     }
     return box;
 }

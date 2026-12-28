@@ -5,7 +5,7 @@ which addresses are in use, whose network they belong to, how often they talk
 and how strong. An external app: it lives on the microSD, is released apart
 from Aether (`app-lorawan-v<version>`) and listens through the app radio API,
 `os_rf.h` LORA ([RADIO.md](../RADIO.md) §7, [APPS-SDK.md](../APPS-SDK.md),
-API 1.5). Its sources are `apps/lorawan/`. It only listens: nothing is sent,
+API 2.0). Its sources are `apps/lorawan/`. It only listens: nothing is sent,
 nothing is decrypted, and the devices heard are forgotten when it closes.
 
 ## 1. What there is to hear

@@ -8,6 +8,7 @@
  * Runtime-gated on board_info()->has_mic.
  */
 #include "os_empty.h"
+#include "os_palette.h"
 #include "os_storage.h"
 #include "aether_font.h"
 #include "app_recorder.h"
@@ -25,6 +26,7 @@
 #include "os_core.h"
 #include "os_power.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_swipe.h"
 #include "os_ui.h"
 #include "esp_attr.h"
@@ -342,7 +344,7 @@ static void wave_draw(lv_event_t *e)
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
     d.bg_opa = LV_OPA_COVER;
-    d.bg_color = lv_color_hex(0xf85149);
+    d.bg_color = lv_color_hex(OS_C_BAD_FILL);
     d.radius = 3;
     for (int i = 0; i < bars; i++) {
         uint8_t level = s_wave_history[WAVE_SAMPLES - bars + i];
@@ -444,7 +446,6 @@ static void ui_tick(lv_timer_t *t)
         lv_label_set_text(s_reclbl, action);
     }
     if (was_recording != s_recording) {
-        lv_obj_set_style_bg_color(s_recbtn, lv_color_hex(s_recording ? 0x8e2a2a : 0xda3633), LV_PART_MAIN);
         if (s_recording) {
             memset(s_wave_history, 0, sizeof(s_wave_history));
             lv_obj_set_hidden(s_wave, false);
@@ -536,6 +537,7 @@ static void rebuild_list(void)
 
     /* No hint: nothing has been recorded because nobody has pressed record. */
     if (s_count == 0) {
+        /* ui-ok(empty): the record button is on the same screen */
         os_empty(s_list, T(R_EMPTY), NULL);
         return;
     }
@@ -544,7 +546,7 @@ static void rebuild_list(void)
         /* Swipe reveals a trash button; deleting is a second, deliberate tap on
          * it. Same component as Notes. */
         lv_obj_t *row = os_swipe_row_create(s_list, del_cb, NULL, (void *)(intptr_t)i);
-        lv_obj_set_style_bg_color(row, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
         lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(row, 10, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
@@ -564,7 +566,7 @@ static void rebuild_list(void)
         lv_obj_set_size(pb, OS_CHIP_H, OS_CHIP_H);
         lv_obj_set_ext_click_area(pb, OS_CHIP_EXT);
         lv_obj_set_style_radius(pb, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(pb, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(pb, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(pb, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(pb, play_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         s_play_lbl[i] = lv_label_create(pb);
@@ -586,16 +588,16 @@ static void rebuild_list(void)
 
         lv_obj_t *nm = lv_label_create(col);
         lv_label_set_text(nm, s_items[i]);
-        lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+        os_label_scroll(nm);
         lv_obj_set_width(nm, LV_PCT(100));
-        lv_obj_set_style_text_color(nm, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_color(nm, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
         char dur[16];
         mmss(secs_of(s_sizes[i]), dur, sizeof(dur));
         lv_obj_t *dl = lv_label_create(col);
         lv_obj_set_style_text_font(dl, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
         lv_label_set_text(dl, dur);
-        lv_obj_set_style_text_color(dl, lv_color_hex(0x7d8590), LV_PART_MAIN);
+        lv_obj_set_style_text_color(dl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     }
     refresh_play_icons();
 }
@@ -604,7 +606,7 @@ static void message(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_pad_top(l, 32, LV_PART_MAIN);
 }
 
@@ -619,7 +621,8 @@ static void on_create(lv_obj_t *root)
     s_root = root;
     lv_obj_add_event_cb(root, recorder_resized, LV_EVENT_SIZE_CHANGED, NULL);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(root, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(root, OS_MARGIN, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(root, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
@@ -647,12 +650,12 @@ static void on_create(lv_obj_t *root)
     s_timer_lbl = lv_label_create(s_header);
     lv_label_set_text(s_timer_lbl, "0:00");
     lv_obj_set_style_text_align(s_timer_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_timer_lbl, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_timer_lbl, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_timer_lbl, &aether_display_28, LV_PART_MAIN);
 
     s_wave = lv_obj_create(s_header);
     lv_obj_set_size(s_wave, LV_PCT(100), 146);
-    lv_obj_set_style_bg_color(s_wave, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_wave, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_wave, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_wave, 18, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_wave, 0, LV_PART_MAIN);
@@ -675,7 +678,7 @@ static void on_create(lv_obj_t *root)
 
     os_touch_reach(s_recbtn, 84, 84);   /* §2: drawing stays, target reaches */
     lv_obj_set_style_radius(s_recbtn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_recbtn, lv_color_hex(0xda3633), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_recbtn, lv_color_hex(OS_C_BAD_FILL), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_recbtn, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(s_recbtn, recbtn_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *mic = lv_label_create(s_recbtn);
@@ -684,9 +687,9 @@ static void on_create(lv_obj_t *root)
 
     s_reclbl = lv_label_create(s_action);
     lv_label_set_text(s_reclbl, T(R_REC));
-    os_ui_label_scroll_circular(s_reclbl);
+    os_label_scroll(s_reclbl);
     lv_obj_set_style_text_align(s_reclbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_reclbl, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_reclbl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     s_list = lv_obj_create(root);
     lv_obj_set_width(s_list, LV_PCT(100));

@@ -17,13 +17,19 @@
 #include "nfc_ui.h"
 #include "aether_icons.h"
 #include "board.h"
+#include "os_confirm.h"
+#include "os_palette.h"
 #include "os_svc.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_fmt.h"
 #include "os_input.h"
+#include "os_label.h"
 #include "os_list.h"
+#include "os_loading.h"
 #include "os_modal.h"
 #include "os_power.h"
+#include "os_tabs.h"
 #include "os_ui.h"
 #include "esp_attr.h"
 #include "lvgl.h"
@@ -54,7 +60,6 @@ typedef enum {
     WRITE,
     EMULATE,
     NAME,
-    DELETE_CARD,
     MAGIC,
     UL_KEY,
     UL_UNLOCK,
@@ -482,15 +487,15 @@ static void read_start(void)
 }
 static lv_obj_t *text(lv_obj_t *p, const char *s)
 {
-    return nf_text(p, s, &aether_font_26, NF_TEXT);
+    return nf_text(p, s, &aether_font_26, OS_C_TEXT);
 }
 static lv_obj_t *small(lv_obj_t *p, const char *s)
 {
-    return nf_text(p, s, &aether_font_20, NF_MUTED);
+    return nf_text(p, s, &aether_font_20, OS_C_DIM);
 }
 static void heading(lv_obj_t *p, const char *s)
 {
-    nf_text(p, s, &aether_font_32, NF_TEXT);
+    nf_text(p, s, &aether_font_32, OS_C_TEXT);
 }
 static lv_obj_t *row(lv_obj_t *p)
 {
@@ -507,8 +512,8 @@ static void go_cb(lv_event_t *e)
 static void pair(lv_obj_t *p, int a, lv_event_cb_t acb, int b, lv_event_cb_t bcb)
 {
     lv_obj_t *r = row(p);
-    nf_grow(nf_button(r, T(a), acb, NF_INSET, NULL));
-    nf_grow(nf_button(r, T(b), bcb, NF_INSET, NULL));
+    nf_grow(nf_button(r, T(a), acb, OS_C_WELL, NULL));
+    nf_grow(nf_button(r, T(b), bcb, OS_C_WELL, NULL));
 }
 static const char *observed_magic(void)
 {
@@ -755,9 +760,8 @@ static void transit_money(const nfc_transit_row_t *entry, char *buf, size_t cap)
     if (euros && scale == 100) {
         amount /= 10;
     }
-    snprintf(buf, cap, "%s%lu%c%0*lu %s", sign, (unsigned long)(amount / scale),
-        os_i18n_lang() == OS_LANG_EN ? '.' : ',', scale == 1000 ? 3 : 2, (unsigned long)(amount % scale),
-        currency);
+    snprintf(buf, cap, "%s%lu%c%0*lu %s", sign, (unsigned long)(amount / scale), os_fmt_mark(),
+        scale == 1000 ? 3 : 2, (unsigned long)(amount % scale), currency);
 }
 
 static void transit_value(const nfc_transit_row_t *entry, char *buf, size_t cap)
@@ -870,7 +874,7 @@ static void render_transit(void)
         nf_grow(reading);
         lv_obj_set_style_text_align(reading, LV_TEXT_ALIGN_RIGHT, 0);
     }
-    button(s_right, T_DONE, detail_back, NF_INSET);
+    button(s_right, T_DONE, detail_back, OS_C_WELL);
 }
 static void operation_start(operation_t op)
 {
@@ -878,7 +882,7 @@ static void operation_start(operation_t op)
     stop_all();
     s_op_done = false;
     s_op_percent = 0;
-    s_op_color = NF_MUTED;
+    s_op_color = OS_C_DIM;
     if (op != OP_SYNC) {
         s_sync_op_title = 0;
     }
@@ -1017,7 +1021,7 @@ static void sync_ask(lv_event_t *event)
     }
     small(card, T(confirm_id));
     lv_obj_t *actions = row(card);
-    nf_grow(nf_button(actions, T(T_CANCEL), sync_close, NF_INSET, NULL));
+    nf_grow(nf_button(actions, T(T_CANCEL), sync_close, OS_C_WELL, NULL));
     nf_grow(nf_button(actions, T(T_SYNC_CONFIRM), sync_confirmed, NF_ACCENT, (void *)(uintptr_t)action));
 }
 
@@ -1034,7 +1038,7 @@ static void sync_menu(lv_event_t *event)
     lv_obj_t *card = sync_dialog(T_SYNC);
     if (snapshot == SNAPSHOT_PENDING) {
         small(card, T(T_SYNC_SAVING));
-        button(card, T_DONE, sync_close, NF_INSET);
+        button(card, T_DONE, sync_close, OS_C_WELL);
         return;
     }
     char path[128];
@@ -1046,17 +1050,17 @@ static void sync_menu(lv_event_t *event)
     lv_obj_t *first = row(card);
     if (s_sync_shadow) {
         nf_grow(nf_button(first, T(s_sync_modified ? T_SYNC_SHOW_ORIGINAL : T_SYNC_SHOW_MODIFIED),
-            sync_toggle, NF_INSET, NULL));
+            sync_toggle, OS_C_WELL, NULL));
     }
-    nf_grow(nf_button(first, T(T_SYNC_UPDATE), sync_ask, NF_INSET, (void *)(uintptr_t)SYNC_UPDATE));
+    nf_grow(nf_button(first, T(T_SYNC_UPDATE), sync_ask, OS_C_WELL, (void *)(uintptr_t)SYNC_UPDATE));
     if (s_sync_shadow || nfc_shadow_exists(path)) {
         lv_obj_t *second = row(card);
         if (s_sync_shadow) {
             nf_grow(nf_button(second, T(T_SYNC_WRITE), sync_ask, NF_TINT, (void *)(uintptr_t)SYNC_WRITE));
         }
-        nf_grow(nf_button(second, T(T_SYNC_DISCARD), sync_ask, NF_INSET, (void *)(uintptr_t)SYNC_DISCARD));
+        nf_grow(nf_button(second, T(T_SYNC_DISCARD), sync_ask, OS_C_WELL, (void *)(uintptr_t)SYNC_DISCARD));
     }
-    button(card, T_DONE, sync_close, NF_INSET);
+    button(card, T_DONE, sync_close, OS_C_WELL);
 }
 
 static int nib(char c)
@@ -1120,7 +1124,7 @@ static void magic_begin(operation_t operation)
     s_start_at = lv_tick_get();
     s_op_done = false;
     s_op_percent = 0;
-    s_op_color = NF_MUTED;
+    s_op_color = OS_C_DIM;
     s_op_text = T(operation == OP_MAGIC_DETECT ? T_MAGIC_DETECTING : T_MAGIC_CLONING);
     s_magic_ready = s_magic_result = false;
     activity();
@@ -1206,17 +1210,16 @@ static void render_magic(void)
     heading(source, card_title());
     small(source, tag_name(&s_tag));
     text(source, uid);
-    nf_text(source, T(T_MAGIC_OVERWRITE), &aether_font_20, NF_WARN);
+    nf_text(source, T(T_MAGIC_OVERWRITE), &aether_font_20, OS_C_WARN);
     if (s_operation == OP_MAGIC_DETECT || s_operation == OP_MAGIC_CLONE) {
         heading(s_right, T(s_operation == OP_MAGIC_DETECT ? T_MAGIC_DETECTING : T_MAGIC_CLONING));
         s_status = small(s_right, s_op_text ? s_op_text : "");
-        s_progress = lv_bar_create(s_right);
-        lv_obj_set_size(s_progress, LV_PCT(100), 12);
-        lv_bar_set_value(s_progress, s_op_percent, LV_ANIM_OFF);
+        s_progress = os_loading(s_right, OS_LOADING_MEDIUM, NF_ACCENT);
+        os_loading_set(s_progress, s_op_percent);
         lv_obj_t *actions = nf_box(s_right, false, false);
         lv_obj_set_flex_grow(actions, 1);
         lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        button(actions, T_STOP, magic_stop, NF_INSET);
+        button(actions, T_STOP, magic_stop, OS_C_WELL);
         return;
     }
     if (s_magic_ready) {
@@ -1233,7 +1236,7 @@ static void render_magic(void)
             small(details, T(T_MAGIC_INCOMPATIBLE));
         }
         lv_obj_t *r = row(s_right);
-        nf_grow(nf_button(r, T(T_MAGIC_OTHER), magic_again, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_MAGIC_OTHER), magic_again, OS_C_WELL, NULL));
         if (compatible) {
             nf_grow(nf_button(r, T(T_MAGIC_CLONE), magic_clone, NF_TINT, NULL));
         }
@@ -1251,7 +1254,7 @@ static void render_magic(void)
         } else {
             label = T_MAGIC_ERROR;
         }
-        nf_text(s_right, T(label), &aether_font_26, done ? NF_GREEN : NF_WARN);
+        nf_text(s_right, T(label), &aether_font_26, done ? OS_C_GOOD : OS_C_WARN);
         lv_obj_t *actions = nf_box(s_right, false, false);
         lv_obj_set_flex_grow(actions, 1);
         lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -1266,12 +1269,12 @@ static void render_magic(void)
     lv_textarea_set_max_length(s_magic_password_field, 8);
     lv_obj_set_size(s_magic_password_field, LV_PCT(100), OS_TOUCH_FLOOR);
     lv_obj_set_style_text_font(s_magic_password_field, &aether_font_26, 0);
-    lv_obj_set_style_bg_color(s_magic_password_field, lv_color_hex(NF_CARD), 0);
-    lv_obj_set_style_text_color(s_magic_password_field, lv_color_hex(NF_TEXT), 0);
+    lv_obj_set_style_bg_color(s_magic_password_field, lv_color_hex(OS_C_CARD), 0);
+    lv_obj_set_style_text_color(s_magic_password_field, lv_color_hex(OS_C_TEXT), 0);
     lv_textarea_set_text(s_magic_password_field, s_magic_password_text);
     os_input_bind(s_magic_password_field);
     os_input_set_autocap(s_magic_password_field, false);
-    s_error = nf_text(s_right, "", &aether_font_20, NF_WARN);
+    s_error = nf_text(s_right, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
     button(s_right, T_MAGIC_DETECT, magic_detect, NF_TINT);
 }
@@ -1324,7 +1327,7 @@ static void data_actions(lv_obj_t *p)
         nf_grow(nf_button(p, T(T_READ_PUBLIC), public_cb, NF_ACCENT, NULL));
     }
     if (recoverable()) {
-        nf_grow(nf_button(p, T(T_RECOVER_KEYS), recover_cb, NF_INSET, NULL));
+        nf_grow(nf_button(p, T(T_RECOVER_KEYS), recover_cb, OS_C_WELL, NULL));
     }
 }
 static bool can_emulate_card(void)
@@ -1343,23 +1346,23 @@ static void block_read_actions(lv_obj_t *parent)
     heading(parent, T(T_MEMORY));
     lv_obj_t *inspect = row(parent);
     if (s_dump_len) {
-        nf_grow(nf_button(inspect, T(T_VIEW_MEMORY), memory_cb, NF_INSET, NULL));
+        nf_grow(nf_button(inspect, T(T_VIEW_MEMORY), memory_cb, OS_C_WELL, NULL));
     }
-    nf_grow(nf_button(inspect, T(T_DETAILS), details_cb, NF_INSET, NULL));
+    nf_grow(nf_button(inspect, T(T_DETAILS), details_cb, OS_C_WELL, NULL));
     if (v_can_read_with_key()) {
-        nf_grow(nf_button(inspect, T(T_READ_DATA), v_read_cb, NF_INSET, NULL));
+        nf_grow(nf_button(inspect, T(T_READ_DATA), v_read_cb, OS_C_WELL, NULL));
     }
     if (flipper_felica_lite_s(&s_tag)) {
-        nf_grow(nf_button(inspect, T(T_READ_DATA), ultralight_cb, NF_INSET, NULL));
+        nf_grow(nf_button(inspect, T(T_READ_DATA), ultralight_cb, OS_C_WELL, NULL));
     }
 
     lv_obj_t *actions = row(parent);
-    nf_grow(nf_button(actions, T(T_SAVE), save_cb, NF_INSET, NULL));
+    nf_grow(nf_button(actions, T(T_SAVE), save_cb, OS_C_WELL, NULL));
     if (nfc_card_writable(&s_tag, s_dump_len)) {
-        nf_grow(nf_button(actions, T(T_WRITE), write_cb, NF_INSET, NULL));
+        nf_grow(nf_button(actions, T(T_WRITE), write_cb, OS_C_WELL, NULL));
     }
     if (can_emulate_card()) {
-        nf_grow(nf_button(actions, T(T_EMULATE), emulate_cb, NF_INSET, NULL));
+        nf_grow(nf_button(actions, T(T_EMULATE), emulate_cb, OS_C_WELL, NULL));
     }
 }
 /* A fresh read's actions in the wide layout. */
@@ -1370,9 +1373,9 @@ static void wide_read_actions(lv_obj_t *p)
     if (data_card()) {
         data_actions(first);
     } else if (s_dump_len) {
-        nf_grow(nf_button(first, T(T_VIEW_MEMORY), memory_cb, NF_INSET, NULL));
+        nf_grow(nf_button(first, T(T_VIEW_MEMORY), memory_cb, OS_C_WELL, NULL));
     }
-    nf_grow(nf_button(first, T(T_DETAILS), details_cb, NF_INSET, NULL));
+    nf_grow(nf_button(first, T(T_DETAILS), details_cb, OS_C_WELL, NULL));
     if (magic_source()) {
         nf_grow(nf_button(first, T(T_MAGIC_CLONE), magic_cb, NF_TINT, NULL));
     }
@@ -1386,12 +1389,12 @@ static void wide_read_actions(lv_obj_t *p)
     lv_obj_set_flex_grow(actions, 1);
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_t *last = row(actions);
-    nf_grow(nf_button(last, T(T_SAVE), save_cb, NF_INSET, NULL));
+    nf_grow(nf_button(last, T(T_SAVE), save_cb, OS_C_WELL, NULL));
     if (nfc_card_writable(&s_tag, s_dump_len)) {
-        nf_grow(nf_button(last, T(T_WRITE), write_cb, NF_INSET, NULL));
+        nf_grow(nf_button(last, T(T_WRITE), write_cb, OS_C_WELL, NULL));
     }
     if (can_emulate_card()) {
-        nf_grow(nf_button(last, T(T_EMULATE), emulate_cb, NF_INSET, NULL));
+        nf_grow(nf_button(last, T(T_EMULATE), emulate_cb, OS_C_WELL, NULL));
     }
 }
 
@@ -1401,18 +1404,20 @@ static void memory_actions(lv_obj_t *p)
         heading(p, T(T_MEMORY));
     }
     lv_obj_t *r = row(p);
-    nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, NF_INSET, NULL));
+    nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, OS_C_WELL, NULL));
     if (s_tag.type == BOARD_NFC_T_ULTRALIGHT || flipper_felica_lite_s(&s_tag)) {
-        nf_grow(nf_button(r, T(T_READ_DATA), ultralight_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_READ_DATA), ultralight_cb, OS_C_WELL, NULL));
     }
     if (recoverable()) {
-        nf_grow(nf_button(r, T(T_RECOVER_KEYS), recover_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_RECOVER_KEYS), recover_cb, OS_C_WELL, NULL));
     }
     if (magic_source()) {
         nf_grow(nf_button(r, T(s_tag.type == BOARD_NFC_T_ULTRALIGHT ? T_MAGIC_CLONE : T_CLONE_MAGIC),
             magic_cb, NF_TINT, NULL));
     }
 }
+
+static void delete_cb(lv_event_t *e);
 
 /* Save or rename/delete, then write and emulate. */
 static void card_actions(lv_obj_t *p, bool saved)
@@ -1425,21 +1430,14 @@ static void card_actions(lv_obj_t *p, bool saved)
     if (!saved) {
         pair(actions, s_saved ? T_SAVED_OK : T_SAVE, save_cb, T_DETAILS, details_cb);
     } else {
-        pair(actions, T_RENAME, rename_cb, T_DELETE, go_cb);
-    }
-    /* Delete needs a destination; keep the action's explicit callback data. */
-    if (saved) {
-        lv_obj_t *r = lv_obj_get_child(actions, -1);
-        lv_obj_t *del = lv_obj_get_child(r, 1);
-        lv_obj_remove_event_cb(del, go_cb);
-        lv_obj_add_event_cb(del, go_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)DELETE_CARD);
+        pair(actions, T_RENAME, rename_cb, T_DELETE, delete_cb);
     }
     lv_obj_t *r = row(actions);
     if (nfc_card_writable(&s_tag, s_dump_len)) {
-        nf_grow(nf_button(r, T(T_WRITE), write_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_WRITE), write_cb, OS_C_WELL, NULL));
     }
     if (can_emulate_card()) {
-        nf_grow(nf_button(r, T(T_EMULATE), emulate_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_EMULATE), emulate_cb, OS_C_WELL, NULL));
     }
     if (!lv_obj_get_child_count(r)) {
         lv_obj_delete(r);
@@ -1473,10 +1471,10 @@ static void action_area(lv_obj_t *p, bool saved)
         button(p, T_TRANSIT, transit_cb, NF_TINT);
     }
     if (v_can_read_with_key()) {
-        button(p, T_READ_DATA, v_read_cb, NF_INSET);
+        button(p, T_READ_DATA, v_read_cb, OS_C_WELL);
     }
     if (!s_dump_len && flipper_felica_lite_s(&s_tag)) {
-        button(p, T_READ_DATA, ultralight_cb, NF_INSET);
+        button(p, T_READ_DATA, ultralight_cb, OS_C_WELL);
     }
     card_actions(p, saved);
 }
@@ -1543,7 +1541,7 @@ static void read_mode_choose(lv_event_t *e)
     s_read_choice = (board_nfc_read_mode_t)(uintptr_t)lv_event_get_user_data(e);
     for (unsigned i = 0; i < BOARD_NFC_READ_MODE_COUNT; i++) {
         lv_obj_set_style_bg_color(
-            s_read_options[i], lv_color_hex(i == s_read_choice ? NF_TINT : NF_INSET), 0);
+            s_read_options[i], lv_color_hex(i == s_read_choice ? NF_TINT : OS_C_WELL), 0);
     }
 }
 
@@ -1566,7 +1564,7 @@ static void render_read_mode(void)
             lv_obj_set_style_pad_column(r, 8, 0);
         }
         lv_obj_t *b = nf_button(r, read_mode_name((board_nfc_read_mode_t)i), read_mode_choose,
-            i == s_read_choice ? NF_TINT : NF_INSET, (void *)(uintptr_t)i);
+            i == s_read_choice ? NF_TINT : OS_C_WELL, (void *)(uintptr_t)i);
         lv_obj_set_height(b, OS_TOUCH_FLOOR);
         lv_obj_set_style_pad_hor(b, 8, 0);
         lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &aether_font_20, 0);
@@ -1576,7 +1574,7 @@ static void render_read_mode(void)
         s_read_options[i] = b;
     }
     r = row(card);
-    nf_grow(nf_button(r, T(T_CANCEL), read_mode_cancel, NF_INSET, NULL));
+    nf_grow(nf_button(r, T(T_CANCEL), read_mode_cancel, OS_C_WELL, NULL));
     nf_grow(nf_button(r, T(T_READ_APPLY), read_mode_apply, NF_ACCENT, NULL));
 }
 
@@ -1591,17 +1589,17 @@ static void read_mode_button(lv_obj_t *parent)
 {
     char label[96];
     snprintf(label, sizeof label, "%s\n%s", T(T_READ_MODE), read_mode_name(s_read_mode));
-    lv_obj_t *b = nf_button(parent, label, read_mode_open, NF_INSET, NULL);
+    lv_obj_t *b = nf_button(parent, label, read_mode_open, OS_C_WELL, NULL);
     lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &aether_font_20, 0);
 }
 
 static void read_v_shortcut(lv_obj_t *parent)
 {
-    lv_obj_t *unlock = nf_button(parent, T(T_V_UNLOCK), v_unlock_cb, NF_BG, NULL);
+    lv_obj_t *unlock = nf_button(parent, T(T_V_UNLOCK), v_unlock_cb, OS_C_BG, NULL);
     lv_obj_set_style_bg_opa(unlock, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_color(unlock, lv_color_hex(NF_INSET), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(unlock, lv_color_hex(OS_C_WELL), LV_STATE_PRESSED);
     lv_obj_t *label = lv_obj_get_child(unlock, 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(NF_MUTED), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(OS_C_DIM), 0);
     lv_obj_set_style_text_font(label, &aether_font_20, 0);
 }
 
@@ -1622,7 +1620,7 @@ static void render_read(void)
         }
         read_mode_button(s_right);
         if (s_read_waiting) {
-            button(s_right, T_READ_BACK_AUTO, read_mode_auto, NF_INSET);
+            button(s_right, T_READ_BACK_AUTO, read_mode_auto, OS_C_WELL);
         } else if (s_read_mode == BOARD_NFC_READ_AUTO) {
             small(s_right, T(T_READ_HYBRID));
         }
@@ -1734,26 +1732,26 @@ static void saved_row(lv_obj_t *list, char *name)
         imported_name(name, &tag, alias, sizeof alias);
     }
     uid_text(&tag, uid, sizeof uid, true);
-    lv_obj_t *b = nf_button(list, "", select_card, NF_CARD, name);
+    lv_obj_t *b = nf_button(list, "", select_card, OS_C_CARD, name);
     lv_obj_clean(b);
     lv_obj_set_height(b, 112);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(b, 16, 0);
     lv_obj_set_style_pad_row(b, 8, 0);
     lv_obj_t *nm = text(b, alias[0] ? alias : tag_name(&tag));
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(nm);
     lv_obj_set_height(nm, lv_font_get_line_height(&aether_font_26));
     snprintf(meta, sizeof meta, "%s · %s", tag_name(&tag), uid);
     lv_obj_t *sub = small(b, meta);
-    lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(sub);
     lv_obj_set_height(sub, lv_font_get_line_height(&aether_font_20));
 }
 
 /* The wide layout's preview of the chosen card, and what it can do. */
 static void saved_preview(void)
 {
-    lv_obj_t *nm = nf_text(s_right, card_title(), &aether_font_32, NF_TEXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_t *nm = nf_text(s_right, card_title(), &aether_font_32, OS_C_TEXT);
+    os_label_scroll(nm);
     lv_obj_set_height(nm, lv_font_get_line_height(&aether_font_32));
     char uid[40];
     uid_text(&s_tag, uid, sizeof uid, true);
@@ -1764,24 +1762,24 @@ static void saved_preview(void)
     if (s_transit.profile) {
         nf_grow(nf_button(r, T(T_TRANSIT), transit_cb, NF_TINT, NULL));
     } else {
-        nf_grow(nf_button(r, T(T_RENAME), rename_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_RENAME), rename_cb, OS_C_WELL, NULL));
         if (magic_source()) {
             nf_grow(nf_button(r, T(T_MAGIC_CLONE), magic_cb, NF_TINT, NULL));
         }
     }
     r = row(s_right);
     if (s_transit.profile) {
-        nf_grow(nf_button(r, T(T_RENAME), rename_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_RENAME), rename_cb, OS_C_WELL, NULL));
         if (magic_source()) {
             nf_grow(nf_button(r, T(T_MAGIC_CLONE), magic_cb, NF_TINT, NULL));
         }
         r = row(s_right);
     }
     if (nfc_card_writable(&s_tag, s_dump_len)) {
-        nf_grow(nf_button(r, T(T_WRITE), write_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_WRITE), write_cb, OS_C_WELL, NULL));
     }
     if (can_emulate_card()) {
-        nf_grow(nf_button(r, T(T_EMULATE), emulate_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_EMULATE), emulate_cb, OS_C_WELL, NULL));
     }
     if (!lv_obj_get_child_count(r)) {
         lv_obj_delete(r);
@@ -1995,7 +1993,10 @@ static void memory_row(lv_obj_t *parent, int index, void *context)
     }
     lv_obj_t *label = metadata ? small(parent, line) : text(parent, line);
     lv_obj_set_height(label, MEMORY_ROW_HEIGHT);
-    lv_label_set_long_mode(label, metadata ? LV_LABEL_LONG_MODE_SCROLL_CIRCULAR : LV_LABEL_LONG_MODE_CLIP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_CLIP);
+    if (metadata) {
+        os_label_scroll(label);
+    }
 }
 typedef struct {
     lv_obj_t *parent;
@@ -2091,7 +2092,7 @@ static void passport_field(lv_obj_t *column, int label, const char *value)
     lv_obj_t *field = nf_box(column, false, false);
     lv_obj_set_style_pad_row(field, 2, 0);
     small(field, T(label));
-    os_ui_label_scroll_circular(text(field, *value ? value : "—"));
+    os_label_scroll(text(field, *value ? value : "—"));
 }
 
 /* One authenticity check: its name and what it found. */
@@ -2099,7 +2100,7 @@ static void passport_check(lv_obj_t *parent, int label, uint8_t check)
 {
     static const int states[] = {
         T_CHECK_NOT_DONE, T_CHECK_OK, T_CHECK_FAILED, T_CHECK_UNKNOWN, T_CHECK_UNSUPPORTED};
-    static const uint32_t colors[] = {NF_MUTED, NF_GREEN, NF_RED, NF_WARN, NF_MUTED};
+    static const uint32_t colors[] = {OS_C_DIM, OS_C_GOOD, OS_C_BAD, OS_C_WARN, OS_C_DIM};
     const unsigned state = check < sizeof states / sizeof *states ? check : NFC_CHECK_NOT_DONE;
     lv_obj_t *line = row(parent);
     lv_obj_set_flex_align(line, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -2125,16 +2126,16 @@ static void passport_verdict(lv_obj_t *parent)
     const bool data = s_passport.hashes == NFC_CHECK_OK && s_passport.signature == NFC_CHECK_OK &&
                       s_passport.csca == NFC_CHECK_OK;
     int verdict = T_VERDICT_UNVERIFIED;
-    uint32_t color = NF_WARN;
+    uint32_t color = OS_C_WARN;
     if (failed) {
         verdict = T_VERDICT_FAKE;
-        color = NF_RED;
+        color = OS_C_BAD;
     } else if (data && s_passport.chip == NFC_CHECK_OK) {
         verdict = T_VERDICT_GENUINE;
-        color = NF_GREEN;
+        color = OS_C_GOOD;
     } else if (data) {
         verdict = T_VERDICT_DATA;
-        color = NF_GREEN;
+        color = OS_C_GOOD;
     }
     lv_obj_t *box = nf_box(parent, false, true);
     lv_obj_set_style_pad_all(box, 10, 0);
@@ -2214,7 +2215,7 @@ static void render_passport(void)
     passport_verdict(scroll);
     lv_obj_t *actions = row(s_root);
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *done = nf_button(actions, T(T_DONE), passport_done, NF_INSET, NULL);
+    lv_obj_t *done = nf_button(actions, T(T_DONE), passport_done, OS_C_WELL, NULL);
     if (s_wide) {
         lv_obj_set_width(done, LV_PCT(34));
         lv_obj_set_height(done, OS_TOUCH_FLOOR);
@@ -2305,7 +2306,7 @@ static void render_memory_wide(void)
     render_lds(summary);
     info(summary);
     lv_obj_set_style_pad_row(lv_obj_get_child(summary, 0), 8, 0);
-    button(s_right, T_DONE, detail_back, NF_INSET);
+    button(s_right, T_DONE, detail_back, OS_C_WELL);
 }
 /* The structured part at the page offset: its header lines, then its bytes into hex. */
 static size_t structured_memory(lv_obj_t *scroll, bool decoded, char *hex, size_t size)
@@ -2414,7 +2415,7 @@ static void render_memory(void)
     lv_obj_t *actions = nf_box(s_right, false, false);
     lv_obj_set_flex_align(actions, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     pair(actions, T_PREVIOUS, prev_memory, T_NEXT, next_memory);
-    button(actions, T_DONE, detail_back, NF_INSET);
+    button(actions, T_DONE, detail_back, OS_C_WELL);
 }
 static void render_tech(void)
 {
@@ -2461,7 +2462,7 @@ static void render_tech(void)
     if (magic_source()) {
         pair(s_right, T_CLONE_MAGIC, magic_cb, T_DONE, detail_back);
     } else {
-        button(s_right, T_DONE, detail_back, NF_INSET);
+        button(s_right, T_DONE, detail_back, OS_C_WELL);
     }
 }
 static void op_screen(int title_id)
@@ -2485,13 +2486,8 @@ static void op_screen(int title_id)
         small(s_right, T(T_NDEF_EMU));
     }
     if (s_page != EMULATE) {
-        s_progress = lv_bar_create(s_right);
-        lv_obj_set_size(s_progress, LV_PCT(100), 12);
-        lv_bar_set_range(s_progress, 0, 100);
-        lv_bar_set_value(s_progress, s_op_percent, LV_ANIM_OFF);
-        lv_obj_set_style_bg_color(s_progress, lv_color_hex(NF_EDGE), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(s_progress, lv_color_hex(NF_ACCENT), LV_PART_INDICATOR);
-        lv_obj_set_style_border_width(s_progress, 0, LV_PART_MAIN);
+        s_progress = os_loading(s_right, OS_LOADING_MEDIUM, NF_ACCENT);
+        os_loading_set(s_progress, s_op_percent);
     }
     lv_obj_t *actions = nf_box(s_right, false, false);
     lv_obj_set_flex_grow(actions, 1);
@@ -2500,7 +2496,7 @@ static void op_screen(int title_id)
         s_page == EMULATE || s_page == CLASSIC || s_operation == OP_SYNC || s_operation == OP_DESFIRE_WRITE
             ? T_STOP
             : T_DONE,
-        return_cb, NF_INSET);
+        return_cb, OS_C_WELL);
 }
 static void ultralight_result(void)
 {
@@ -2520,17 +2516,17 @@ static void ultralight_result(void)
     }
     heading(s_right, T(T_MEMORY));
     lv_obj_t *r = row(s_right);
-    nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, NF_INSET, NULL));
+    nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, OS_C_WELL, NULL));
     nf_grow(nf_button(r, T(T_SAVE), save_cb, NF_ACCENT, NULL));
     if (magic_source()) {
         nf_grow(nf_button(r, T(T_MAGIC_CLONE), magic_cb, NF_TINT, NULL));
     }
     r = row(s_right);
-    nf_grow(nf_button(r, T(T_READ_DATA), ultralight_cb, NF_INSET, NULL));
+    nf_grow(nf_button(r, T(T_READ_DATA), ultralight_cb, OS_C_WELL, NULL));
     if (nfc_card_writable(&s_tag, s_dump_len)) {
-        nf_grow(nf_button(r, T(T_WRITE), write_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_WRITE), write_cb, OS_C_WELL, NULL));
     }
-    nf_grow(nf_button(r, T(T_AGAIN), another_cb, NF_INSET, NULL));
+    nf_grow(nf_button(r, T(T_AGAIN), another_cb, OS_C_WELL, NULL));
 }
 
 /* A structured card (DESFire, Type 4): its applications, files and content actions. */
@@ -2572,7 +2568,7 @@ static void structured_result(void)
     if ((s_tag.type == BOARD_NFC_T_DESFIRE && s_tag.applications) || ndef) {
         pair(s_right, T_EMULATE, emulate_cb, T_AGAIN, another_cb);
     } else {
-        button(s_right, T_AGAIN, another_cb, NF_INSET);
+        button(s_right, T_AGAIN, another_cb, OS_C_WELL);
     }
 }
 
@@ -2605,7 +2601,7 @@ static void classic_wide_actions(int opened)
         small(s_right, T(T_MFC_NONE));
     } else {
         lv_obj_t *r = row(s_right);
-        nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, OS_C_WELL, NULL));
         nf_grow(nf_button(r, T(T_SAVE), save_cb, NF_ACCENT, NULL));
         if (magic_source()) {
             nf_grow(nf_button(r, T(T_MAGIC_CLONE), magic_cb, NF_TINT, NULL));
@@ -2613,12 +2609,12 @@ static void classic_wide_actions(int opened)
     }
     lv_obj_t *r = row(s_right);
     if (nfc_card_writable(&s_tag, s_dump_len)) {
-        nf_grow(nf_button(r, T(T_WRITE), write_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_WRITE), write_cb, OS_C_WELL, NULL));
     }
     if (recoverable()) {
-        nf_grow(nf_button(r, T(T_RECOVER_KEYS), recover_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_RECOVER_KEYS), recover_cb, OS_C_WELL, NULL));
     }
-    nf_grow(nf_button(r, T(T_AGAIN), another_cb, NF_INSET, NULL));
+    nf_grow(nf_button(r, T(T_AGAIN), another_cb, OS_C_WELL, NULL));
     if (s_transit.profile) {
         button(s_right, T_TRANSIT, transit_cb, NF_TINT);
     }
@@ -2665,7 +2661,7 @@ static void render_result(void)
         small(s_right, T(T_MFC_NONE));
     } else {
         lv_obj_t *r = row(s_right);
-        nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_VIEW_MEMORY), memory_cb, OS_C_WELL, NULL));
         nf_grow(nf_button(r, T(T_SAVE), save_cb, NF_ACCENT, NULL));
         if (magic_source()) {
             nf_grow(nf_button(r, T(T_MAGIC_CLONE), magic_cb, NF_TINT, NULL));
@@ -2673,10 +2669,10 @@ static void render_result(void)
     }
     lv_obj_t *r = row(s_right);
     if (nfc_card_writable(&s_tag, s_dump_len)) {
-        nf_grow(nf_button(r, T(T_WRITE), write_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_WRITE), write_cb, OS_C_WELL, NULL));
     }
     if (recoverable()) {
-        nf_grow(nf_button(r, T(T_RECOVER_KEYS), recover_cb, NF_INSET, NULL));
+        nf_grow(nf_button(r, T(T_RECOVER_KEYS), recover_cb, OS_C_WELL, NULL));
     }
     if (!lv_obj_get_child_count(r)) {
         lv_obj_delete(r);
@@ -2684,7 +2680,7 @@ static void render_result(void)
     if (s_transit.profile) {
         pair(s_right, T_TRANSIT, transit_cb, T_AGAIN, another_cb);
     } else {
-        button(s_right, T_AGAIN, another_cb, NF_INSET);
+        button(s_right, T_AGAIN, another_cb, OS_C_WELL);
     }
 }
 static void ultralight_key_cancel(lv_event_t *e)
@@ -2844,14 +2840,14 @@ static void render_ul_unlock(void)
     lv_obj_t *methods = nf_scroll(s_right);
     uint8_t type = 0;
     if (flipper_ul_capture_ready(&s_tag, s_dump, s_dump_len)) {
-        button(methods, T_UL_READER, ul_reader_start, NF_INSET);
+        button(methods, T_UL_READER, ul_reader_start, OS_C_WELL);
     }
     if (flipper_ul_pwd_model(&s_tag, &type) && (type == 5 || type == 6)) {
         small(methods, T(T_UL_PROFILE_HINT));
-        nf_button(methods, T(type == 6 ? T_UL_AMIIBO : T_UL_XIAOMI), ul_derive, NF_INSET,
+        nf_button(methods, T(type == 6 ? T_UL_AMIIBO : T_UL_XIAOMI), ul_derive, OS_C_WELL,
             (void *)(uintptr_t)(type == 6 ? NFC_UL_AMIIBO : NFC_UL_XIAOMI));
     }
-    button(s_right, T_CANCEL, ul_unlock_back, NF_INSET);
+    button(s_right, T_CANCEL, ul_unlock_back, OS_C_WELL);
 }
 
 static void render_ul_reader(void)
@@ -2866,7 +2862,7 @@ static void render_ul_reader(void)
         pair(s_right, T_CANCEL, ul_reader_exit, T_READ_DATA, ul_reader_continue);
     } else {
         text(status, T(s_ul_capture == BOARD_NFC_DATA_ERROR ? T_UL_CAPTURE_ERR : T_UL_READER_HOLD));
-        button(s_right, T_CANCEL, ul_reader_exit, NF_INSET);
+        button(s_right, T_CANCEL, ul_reader_exit, OS_C_WELL);
     }
 }
 
@@ -2889,12 +2885,12 @@ static void render_ultralight_key(void)
     }
     lv_obj_set_size(s_ul_key_field, LV_PCT(100), OS_TOUCH_FLOOR);
     lv_obj_set_style_text_font(s_ul_key_field, &aether_font_26, 0);
-    lv_obj_set_style_bg_color(s_ul_key_field, lv_color_hex(NF_CARD), 0);
-    lv_obj_set_style_text_color(s_ul_key_field, lv_color_hex(NF_TEXT), 0);
+    lv_obj_set_style_bg_color(s_ul_key_field, lv_color_hex(OS_C_CARD), 0);
+    lv_obj_set_style_text_color(s_ul_key_field, lv_color_hex(OS_C_TEXT), 0);
     os_input_bind(s_ul_key_field);
     os_input_set_autocap(s_ul_key_field, false);
     small(fields, T(T_UL_PRESENT));
-    s_error = nf_text(fields, "", &aether_font_20, NF_WARN);
+    s_error = nf_text(fields, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
     uint8_t type = 0;
     if (!s_ul_writing && flipper_ul_pwd_model(&s_tag, &type) &&
@@ -3246,8 +3242,8 @@ static lv_obj_t *content_dropdown(lv_obj_t *p, const char *options, unsigned sel
     lv_obj_set_size(dd, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_text_font(dd, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_style_text_font(dd, &aether_icons_20, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(dd, lv_color_hex(NF_CARD), 0);
-    lv_obj_set_style_text_color(dd, lv_color_hex(NF_TEXT), 0);
+    lv_obj_set_style_bg_color(dd, lv_color_hex(OS_C_CARD), 0);
+    lv_obj_set_style_text_color(dd, lv_color_hex(OS_C_TEXT), 0);
     lv_dropdown_set_symbol(dd, AETHER_SYM_DOWN);
     lv_dropdown_set_options(dd, options);
     lv_dropdown_set_selected(dd, selected);
@@ -3269,8 +3265,8 @@ static lv_obj_t *content_field(
     lv_textarea_set_password_mode(field, secret);
     lv_obj_set_size(field, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_text_font(field, &aether_font_26, 0);
-    lv_obj_set_style_bg_color(field, lv_color_hex(NF_CARD), 0);
-    lv_obj_set_style_text_color(field, lv_color_hex(NF_TEXT), 0);
+    lv_obj_set_style_bg_color(field, lv_color_hex(OS_C_CARD), 0);
+    lv_obj_set_style_text_color(field, lv_color_hex(OS_C_TEXT), 0);
     if (number) {
         os_input_bind_number(field);
     } else {
@@ -3373,7 +3369,7 @@ static void render_v_key(void)
     if (!s_v_hidden) {
         small(fields, T(T_V_SINGLE));
     }
-    s_error = nf_text(fields, "", &aether_font_20, NF_WARN);
+    s_error = nf_text(fields, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
     pair(s_right, T_CANCEL, v_cancel, s_v_writing ? T_WRITE : T_READ_DATA, v_commit);
 }
@@ -3497,10 +3493,10 @@ static void render_content_key(void)
             iso_fields(fields);
         }
     }
-    s_error = nf_text(fields, "", &aether_font_20, NF_WARN);
+    s_error = nf_text(fields, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
     lv_obj_t *actions = row(s_right);
-    nf_grow(nf_button(actions, T(T_CANCEL), content_cancel, NF_INSET, NULL));
+    nf_grow(nf_button(actions, T(T_CANCEL), content_cancel, OS_C_WELL, NULL));
     int commit_id;
     if (writing) {
         commit_id = T_WRITE;
@@ -3593,23 +3589,23 @@ static void render_name(void)
     lv_textarea_set_one_line(s_name_field, true);
     lv_obj_set_size(s_name_field, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_text_font(s_name_field, &aether_font_26, 0);
-    lv_obj_set_style_bg_color(s_name_field, lv_color_hex(NF_CARD), 0);
-    lv_obj_set_style_text_color(s_name_field, lv_color_hex(NF_TEXT), 0);
+    lv_obj_set_style_bg_color(s_name_field, lv_color_hex(OS_C_CARD), 0);
+    lv_obj_set_style_text_color(s_name_field, lv_color_hex(OS_C_TEXT), 0);
     lv_textarea_set_max_length(s_name_field, 32);
     lv_textarea_set_text(s_name_field, s_draft);
     lv_textarea_set_placeholder_text(s_name_field, T(T_NAME_HINT));
     os_input_bind(s_name_field);
     os_input_set_autocap(s_name_field, true);
-    s_error = nf_text(s_root, "", &aether_font_20, NF_WARN);
+    s_error = nf_text(s_root, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
     if (!s_wide) {
         small(actions, T(T_NAME_OPTIONAL));
     }
     pair(actions, T_CANCEL, name_cancel, T_SAVE, name_commit);
 }
-static void delete_commit(lv_event_t *e)
+static void delete_yes(void *arg)
 {
-    (void)e;
+    (void)arg;
     char path[128];
     char backup[140];
     card_path(path, sizeof path);
@@ -3618,7 +3614,7 @@ static void delete_commit(lv_event_t *e)
                  !strcmp(path, s_snapshot_path)) ||
                 !nfc_shadow_discard(path))) ||
         remove(path)) {
-        lv_label_set_text(s_status, T(T_DELETE_ERR));
+        os_confirm_failed(T(T_DELETE_ERR), NULL);
         return;
     }
     snprintf(backup, sizeof backup, "%s.bak", path);
@@ -3628,10 +3624,10 @@ static void delete_commit(lv_event_t *e)
     s_alias[0] = 0;
     go(SAVED);
 }
-static void delete_cancel(lv_event_t *e)
+static void delete_cb(lv_event_t *e)
 {
     (void)e;
-    go(FILE_VIEW);
+    os_confirm(&(os_confirm_t){.question = T(T_DELETE_CONFIRM), .name = card_title(), .yes = delete_yes});
 }
 static void on_resize(lv_event_t *e)
 {
@@ -3712,28 +3708,13 @@ static focus_t fields_detach(void)
 /* The Read / Saved / Dictionary tabs. */
 static void nav_tabs(void)
 {
-    lv_obj_t *nav = row(s_root);
-    lv_obj_set_height(nav, s_wide ? OS_TOUCH_FLOOR : OS_ROW_MIN);
-    lv_obj_set_style_pad_column(nav, 16, 0);
-    nf_grow(nf_button(nav, T(T_READ), read_tab, s_page == READ ? NF_TINT : NF_INSET, NULL));
-    nf_grow(nf_button(nav, T(T_SAVED), saved_tab,
-        s_page != DICTIONARY && (s_page == SAVED || s_saved) ? NF_TINT : NF_INSET, NULL));
-    lv_obj_t *dict_tab =
-        nf_button(nav, T(T_DICT), dictionary_tab, s_page == DICTIONARY ? NF_TINT : NF_INSET, NULL);
-    nf_grow(dict_tab);
-    if (!s_wide) {
-        lv_obj_set_style_text_font(lv_obj_get_child(dict_tab, 0), &aether_font_20, 0);
-    }
+    lv_obj_t *tabs = os_tabs(s_root, NF_ACCENT);
     if (s_wide) {
-        lv_obj_set_width(nav, LV_PCT(67));
+        lv_obj_set_width(tabs, LV_PCT(67));
     }
-    for (unsigned i = 0; i < lv_obj_get_child_count(nav); i++) {
-        lv_obj_t *tab = lv_obj_get_child(nav, i);
-        lv_obj_set_style_pad_hor(tab, 8, 0);
-        if (s_wide) {
-            lv_obj_set_height(tab, OS_TOUCH_FLOOR);
-        }
-    }
+    os_tab(tabs, T(T_READ), s_page == READ, read_tab, NULL);
+    os_tab(tabs, T(T_SAVED), s_page != DICTIONARY && (s_page == SAVED || s_saved), saved_tab, NULL);
+    os_tab(tabs, T(T_DICT), s_page == DICTIONARY, dictionary_tab, NULL);
 }
 
 /* How the two panes share the page: side by side when wide, stacked otherwise. */
@@ -3790,15 +3771,13 @@ static void render(void)
     memory_clear();
     s_wide = wide();
     s_relayout = false;
-    lv_obj_set_style_bg_color(s_root, lv_color_hex(NF_BG), 0);
-    lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(s_root, 32, 0);
     lv_obj_set_style_pad_row(s_root, 16, 0);
     lv_obj_set_style_text_font(s_root, &aether_font_26, 0);
-    lv_obj_set_style_text_color(s_root, lv_color_hex(NF_TEXT), 0);
+    lv_obj_set_style_text_color(s_root, lv_color_hex(OS_C_TEXT), 0);
     lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(s_root, false);
-    if (s_page != NAME && s_page != DELETE_CARD && s_page != MAGIC && s_page != UL_KEY &&
+    if (s_page != NAME && s_page != MAGIC && s_page != UL_KEY &&
         s_page != UL_UNLOCK && s_page != UL_READER && s_page != CONTENT_KEY && s_page != V_KEY &&
         s_page != TRANSIT) {
         nav_tabs();
@@ -3897,12 +3876,6 @@ static void render(void)
         if (focus.magic && s_magic_password_field) {
             os_input_focus(s_magic_password_field);
         }
-        break;
-    case DELETE_CARD:
-        info(s_left);
-        heading(s_right, T(T_DELETE_CONFIRM));
-        s_status = small(s_right, "");
-        pair(s_right, T_CANCEL, delete_cancel, T_DELETE, delete_commit);
         break;
     }
 }
@@ -4079,7 +4052,7 @@ static bool start_failed(void)
     }
     s_op_text = T(error_id);
     s_op_done = true;
-    s_op_color = NF_WARN;
+    s_op_color = OS_C_WARN;
     stop_all();
     return false;
 }
@@ -4095,7 +4068,7 @@ static bool classic_poll(void)
         p.state == BOARD_NFC_MFC_UNSUPPORTED) {
         s_op_text = T(p.state == BOARD_NFC_MFC_UNSUPPORTED ? T_MFC_UNSUPPORTED : T_READ_ERR);
         s_op_done = true;
-        s_op_color = NF_WARN;
+        s_op_color = OS_C_WARN;
         stop_all();
     } else {
         static char progress[128];
@@ -4189,7 +4162,7 @@ static bool ultralight_poll(void)
     if (state == BOARD_NFC_DATA_ERROR) {
         s_op_done = true;
         s_op_text = T(T_READ_ERR);
-        s_op_color = NF_WARN;
+        s_op_color = OS_C_WARN;
         stop_all();
     } else if (s_ul_report.searching) {
         static char searching[128];
@@ -4225,7 +4198,7 @@ static bool data_poll(void)
     if (state == BOARD_NFC_DATA_ERROR) {
         s_op_done = true;
         s_op_text = T(T_READ_ERR);
-        s_op_color = NF_WARN;
+        s_op_color = OS_C_WARN;
         stop_all();
     } else {
         s_op_text = T(felica && !percent ? T_FELICA_HOLD : T_READING);
@@ -4242,7 +4215,7 @@ static bool desfire_write_poll(void)
         bool ok = state == BOARD_NFC_DATA_DONE;
         s_op_done = true;
         s_op_text = T(ok ? T_DESFIRE_WRITE_DONE : T_DESFIRE_WRITE_ERROR);
-        s_op_color = ok ? NF_GREEN : NF_WARN;
+        s_op_color = ok ? OS_C_GOOD : OS_C_WARN;
         if (ok) {
             os_haptic_click();
         }
@@ -4275,7 +4248,7 @@ static bool type4_poll(void)
     if (state == BOARD_NFC_DATA_ERROR) {
         s_op_done = true;
         s_op_text = T(T_READ_ERR);
-        s_op_color = NF_WARN;
+        s_op_color = OS_C_WARN;
         stop_all();
     } else {
         s_op_text = T(T_READING);
@@ -4320,7 +4293,7 @@ static bool sync_poll(void)
         }
         s_op_done = true;
         s_op_text = T(s_sync_notice);
-        s_op_color = ok ? NF_GREEN : NF_WARN;
+        s_op_color = ok ? OS_C_GOOD : OS_C_WARN;
         if (ok) {
             os_haptic_click();
         }
@@ -4353,35 +4326,35 @@ static void write_poll(void)
         break;
     case BOARD_NFC_WR_MISMATCH:
         s_op_text = T(T_WRITE_MISMATCH);
-        s_op_color = NF_WARN;
+        s_op_color = OS_C_WARN;
         break;
     case BOARD_NFC_WR_WRITING: {
         static char progress[64];
         snprintf(progress, sizeof progress, T(T_WRITING), percent);
         s_op_text = progress;
-        s_op_color = NF_MUTED;
+        s_op_color = OS_C_DIM;
         break;
     }
     case BOARD_NFC_WR_DONE:
         s_op_text = T(T_WRITE_DONE);
         s_op_percent = 100;
-        s_op_color = NF_GREEN;
+        s_op_color = OS_C_GOOD;
         s_op_done = true;
         os_haptic_click();
         break;
     case BOARD_NFC_WR_LOCKED:
         s_op_text = T(T_WRITE_LOCKED);
-        s_op_color = NF_WARN;
+        s_op_color = OS_C_WARN;
         s_op_done = true;
         break;
     case BOARD_NFC_WR_PARTIAL:
         s_op_text = T(T_WRITE_PARTIAL);
-        s_op_color = NF_WARN;
+        s_op_color = OS_C_WARN;
         s_op_done = true;
         break;
     case BOARD_NFC_WR_ERROR:
         s_op_text = T(T_WRITE_ERR);
-        s_op_color = NF_WARN;
+        s_op_color = OS_C_WARN;
         s_op_done = true;
         break;
     default:
@@ -4400,11 +4373,11 @@ static void emulate_poll(void)
         break;
     case BOARD_NFC_EMU_ACTIVE:
         s_op_text = T(T_EMU_ACTIVE);
-        s_op_color = NF_GREEN;
+        s_op_color = OS_C_GOOD;
         break;
     case BOARD_NFC_EMU_ERROR:
         s_op_text = T(T_EMU_ERR);
-        s_op_color = NF_WARN;
+        s_op_color = OS_C_WARN;
         s_op_done = true;
         stop_all();
         break;
@@ -4423,7 +4396,7 @@ static void op_status_paint(void)
         lv_obj_set_style_text_color(s_status, lv_color_hex(s_op_color), 0);
     }
     if (s_progress) {
-        lv_bar_set_value(s_progress, s_op_percent, LV_ANIM_OFF);
+        os_loading_set(s_progress, s_op_percent);
     }
 }
 
@@ -4545,7 +4518,7 @@ static bool on_back(void)
         passport_done(NULL);
         return true;
     }
-    if (s_page == FILE_VIEW || s_page == DELETE_CARD) {
+    if (s_page == FILE_VIEW) {
         go(SAVED);
         return true;
     }

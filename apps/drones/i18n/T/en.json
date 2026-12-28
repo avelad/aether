@@ -1,8 +1,6 @@
 {
   "T_AGAIN": "Search again",
   "T_AGAIN_SUB": "More often warns sooner, but takes longer to identify.",
-  "T_AGO_MIN": "%d min ago",
-  "T_AGO_S": "%d s ago",
   "T_ALL_KINDS": "O2, O3, O4 and O4+ · recommended",
   "T_BEFORE": "Seen before · last 30 min",
   "T_BETWEEN": "Drone to pilot",
@@ -74,6 +72,6 @@
   "T_VIDEO_LINK": "Video link",
   "T_WARN_LINKS": "Warn of possible drones",
   "T_WARN_LINKS_SUB": "By their video link, not identified.",
-  "T_WIFI_ON": "Wi-Fi is using the radio. Turn it off to look for drones.",
+  "T_WIFI_ON": "Wi-Fi is using the radio. Turn it off to look for drones. It comes back when you leave.",
   "T_WIFI_TURN_OFF": "Turn Wi-Fi off"
 }

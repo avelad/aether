@@ -1,7 +1,7 @@
 {
   "N_ARP_HINT": "ARP et les adresses MAC ne décrivent que ce segment local. Une absence de réponse ICMP ne signifie pas qu'un appareil est éteint.",
   "N_AVG": "moy.",
-  "N_BACKGROUND": "D’autres outils réseau sont en cours",
+  "N_BACKGROUND": "D'autres outils réseau sont en cours",
   "N_CANCEL": "Annuler",
   "N_CLOSED": "refusé",
   "N_ERR_ADDRESS": "Adresse IPv4 ou masque invalide.",
@@ -9,7 +9,7 @@
   "N_ERR_INTERFACE": "Aucune interface IPv4 active.",
   "N_ERR_MDNS": "mDNS est indisponible.",
   "N_ERR_RESOLVE": "Impossible de résoudre ce nom.",
-  "N_ERR_RESOURCE": "Mémoire insuffisante pour démarrer l’opération.",
+  "N_ERR_RESOURCE": "Mémoire insuffisante pour démarrer l'opération.",
   "N_FRIENDLY": "Nom convivial",
   "N_GATEWAY": "Passerelle",
   "N_HOSTS": "appareils",

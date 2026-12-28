@@ -1,7 +1,7 @@
 /* Accepted timer layouts, explicit duration fixtures and real pointer actions.
  * Included from clocks_tests.inc so --test-clocks keeps one isolated contract. */
 #include <SDL2/SDL.h>
-static const char *const TIMER_START[] = {"Start", "Iniciar", "Démarrer", "Start", "Avvia", "Iniciar"};
+static const char *const TIMER_START[] = {"Start", "Iniciar", "Démarrer", "Starten", "Avvia", "Iniciar"};
 static const char *const TIMER_PAUSE[] = {"Pause", "Pausar", "Pause", "Pause", "Pausa", "Pausa"};
 static const char *const TIMER_RESUME[] = {
     "Resume", "Continuar", "Reprendre", "Weiter", "Riprendi", "Continuar"};
@@ -11,7 +11,7 @@ static const char *const TIMER_PAUSED[] = {
     "Paused", "En pausa", "En pause", "Pausiert", "In pausa", "Em pausa"};
 static const char *const TIMER_DONE[] = {
     "Time is up", "Tiempo terminado", "Temps écoulé", "Zeit abgelaufen", "Tempo scaduto", "Acabou o tempo"};
-static const char *const TIMER_STOP[] = {"Stop", "Detener", "Arrêter", "Stopp", "Ferma", "Parar"};
+static const char *const TIMER_STOP[] = {"Stop", "Parar", "Arrêter", "Stopp", "Ferma", "Parar"};
 
 /* Infinite rollers deliberately carry an oversized internal option label.
  * Their visible widget, every other label and every button must fit the view. */

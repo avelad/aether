@@ -7,8 +7,8 @@
  *
  * test/host/run_appload_ui.py builds test/apps/probe as host shared objects
  * into a scratch card -- probe (leaks one of everything it can), missing
- * (imports a name outside the API), newer (asks for API 1.9), older (built
- * for API 0.9, an older major), crasher -- and,
+ * (imports a name outside the API), newer (asks for API 2.9), older (built
+ * for API 1.9, an older major), crasher -- and,
  * for the safe-mode pass, leaves the "opening" mark for crasher with
  * AETHER_SIM_RESET_REASON=panic, as a crash while opening it would. The
  * expectations are what the screen says and what is left over, not what the
@@ -165,8 +165,11 @@ static void appload_2048(uint32_t top)
 
     /* Leaving keeps the game on the card, and opening resumes it. */
     game_cells(before, sizeof before);
+    os_radio_set(OS_RADIO_WIFI, true);
+    os_radio_pause(OS_RADIO_WIFI);
     os_app_home();
     settle(60);
+    step("a radio the app borrowed is back when it closes", os_radio_on(OS_RADIO_WIFI));
     struct stat st;
     step("2048: the game is saved on the card", stat("/sdcard/appdata/2048/game", &st) == 0 && st.st_size == 26);
     os_app_open("2048");
@@ -400,8 +403,7 @@ static void appload_wmbus_filter(void)
     step("wmbus: the filter opens", sg_click("Filter") && sg_contains(lv_layer_top(), "What it measures"));
     settle(30);
     appload_shot("wmbus-filter");
-    step("wmbus: only heat", wmbus_chip("Heat"));
-    tap(lv_display_get_horizontal_resolution(NULL) / 2, 130, 12);
+    step("wmbus: only heat", wmbus_chip("Heat") && sg_click("Close"));
     settle(60);
     const int heat = wmbus_rows(lv_screen_active(), num, sig, 0, 32);
     char count[32];
@@ -413,12 +415,11 @@ static void appload_wmbus_filter(void)
     step("wmbus: a filtered row opens its meter", sg_click("Heat · Techem Compact V") && wmbus_shows("155917 kWh", 120));
     os_view_pop();
     settle(60);
-    step("wmbus: heat and encrypted", sg_click("Heat") && wmbus_chip("Encrypted"));
-    tap(lv_display_get_horizontal_resolution(NULL) / 2, 130, 12);
+    step("wmbus: heat and encrypted", sg_click("Heat") && wmbus_chip("Encrypted") && sg_click("Close"));
     settle(60);
     step("wmbus: none passes, and it says so", wmbus_shows("No meter passes the filter", 120));
     appload_shot("wmbus-none");
-    step("wmbus: back to all", sg_click("Show all"));
+    step("wmbus: back to all", sg_click("Clear filters"));
     settle(60);
     step("wmbus: all are there", wmbus_rows(lv_screen_active(), num, sig, 0, 32) == all);
 
@@ -434,7 +435,7 @@ static void appload_wmbus_filter(void)
         sg_click("Water · Sappel Izar") && wmbus_shows("3.488 m³", 120));
     os_view_pop();
     settle(60);
-    step("wmbus: by signal", sg_click("By number") && sg_click("Strongest signal"));
+    step("wmbus: by signal", sg_click("Number") && sg_click("Signal"));
     settle(30);
     n = wmbus_rows(lv_screen_active(), num, sig, 0, 32);
     ok = n == all;
@@ -455,8 +456,8 @@ static void appload_wmbus_filter(void)
     settle(60);
     os_app_open("wmbus");
     step("wmbus: opened again, the order is kept and the filter is off",
-        wmbus_shows("By signal", 3000) && sg_find(lv_screen_active(), "Filter"));
-    step("wmbus: and back as they came", sg_click("By signal") && sg_click("First heard") && wmbus_shows("Sort", 120));
+        wmbus_shows("Signal", 3000) && sg_find(lv_screen_active(), "Filter"));
+    step("wmbus: and back as they came", sg_click("Signal") && sg_click("First heard") && wmbus_shows("Sort", 120));
 }
 
 static void appload_wmbus(void)
@@ -562,7 +563,7 @@ static void appload_lorawan_devices(void)
         !sg_find(lv_screen_active(), "26 01 1A 2B") && wmbus_shows("1 of 7 devices", 120));
     step("lorawan: of one network, none", sg_click("Joins") && wmbus_chip("Netmore") && sg_click("Close"));
     settle(60);
-    step("lorawan: and it says so", wmbus_shows("No device passes the filter", 120) && sg_click("Show all"));
+    step("lorawan: and it says so", wmbus_shows("No device passes the filter", 120) && sg_click("Clear filters"));
     settle(60);
     step("lorawan: by address", sg_click("Sort") && sg_click("Address"));
     settle(60);
@@ -680,7 +681,7 @@ static void appload_aprs(void)
         wmbus_shows("via N0CALL-10", 60));
     step("aprs: a weather station", wmbus_shows("8.3\xC2\xA0\xC2\xB0" "C", 3000)); /* 47 F */
     step("aprs: six of them, however many times heard", wmbus_shows("6 saved", 3000));
-    step("aprs: how far, once the position is known", wmbus_shows("\xC2\xA0km", 3000));
+    step("aprs: how far, once the position is known", wmbus_shows(" km", 3000));
     appload_shot("aprs");
     appload_aprs_map();
 
@@ -688,7 +689,7 @@ static void appload_aprs(void)
         sg_contains(lv_screen_active(), "REP-DEMO \xC2\xB7 D-Star") && wmbus_shows("145.600 MHz", 3000));
     appload_shot("aprs-repeaters");
     step("aprs: how to use one", sg_click("145.600 MHz") && wmbus_shows("145.000 MHz (-0.6 MHz)", 120) &&
-        sg_contains(lv_screen_active(), "88.5 Hz") && sg_contains(lv_screen_active(), "40\xC2\xA0km"));
+        sg_contains(lv_screen_active(), "88.5 Hz") && sg_contains(lv_screen_active(), "40 km"));
     os_view_pop();
     settle(60);
     step("aprs: and what one does not say", sg_click("438.200 MHz") && wmbus_shows("430.600 MHz (-7.6 MHz)", 120) &&
@@ -784,7 +785,7 @@ static void appload_sky_eclipse(void)
     step("sky: Back returns to the eclipse, and to the list", wmbus_shows("Total for", 120));
     os_view_pop();
     settle(60);
-    step("sky: only the eclipses", wmbus_shows("Highlights", 120) && sg_click("Highlights") && sg_click("Eclipses") &&
+    step("sky: only the eclipses", wmbus_shows("Filter", 120) && sg_click("Filter") && wmbus_chip("Eclipses") &&
         wmbus_shows("Eclipse of the moon", 300) && !sg_find(lv_screen_active(), "Perseids"));
 }
 
@@ -977,7 +978,7 @@ static void appload_text_input(void)
     step("probe: closed again, the keyboard is free", lv_keyboard_get_textarea(kb) == NULL);
 }
 
-/* --- API 1.5: position, points on Maps, LoRa -------------------------------- */
+/* --- Position, points on Maps, LoRa ----------------------------------------- */
 
 /* Where Maps drew the point `id`, from its hit list. */
 static bool points_at(const char *id, int32_t *x, int32_t *y)
@@ -1145,7 +1146,7 @@ static void appload_points(uint32_t top)
     svc_gnss_set_enabled(gnss_was);
 }
 
-/* --- API 1.7: a text from the internet -------------------------------------- */
+/* --- A text from the internet ----------------------------------------------- */
 
 static bool fetch_wait(const char *text)
 {
@@ -1447,7 +1448,7 @@ static int run_appload_test(void)
 
     os_app_open("newer");
     settle(60);
-    step("newer: needs a newer Aether", sg_contains(lv_screen_active(), "It needs a newer Aether (API 1.9; this one has " APPLOAD_API ")") != NULL);
+    step("newer: needs a newer Aether", sg_contains(lv_screen_active(), "It needs a newer Aether (API 2.9; this one has " APPLOAD_API ")") != NULL);
     appload_shot("newer");
     os_app_home();
     settle(60);
@@ -1455,7 +1456,7 @@ static int run_appload_test(void)
     os_app_open("older");
     settle(60);
     step("older: built for an older Aether",
-        sg_contains(lv_screen_active(), "It was built for an older Aether (API 0.9; this one has " APPLOAD_API ")") != NULL);
+        sg_contains(lv_screen_active(), "It was built for an older Aether (API 1.9; this one has " APPLOAD_API ")") != NULL);
     appload_shot("older");
     os_app_home();
     settle(60);

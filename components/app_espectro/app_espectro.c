@@ -61,12 +61,17 @@
 #include "esp_heap_caps.h"
 #include "nvs.h"
 #include "svc_sdr.h"
+#include "os_chips.h"
 #include "os_core.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
 #include "os_modal.h"
+#include "os_palette.h"
 #include "os_power.h"
+#include "os_tabs.h"
 #include "os_ui.h"
+#include "os_fmt.h"
+#include "os_label.h"
 #include "rfscan_acc.h"
 
 #include "espectro_priv.h"
@@ -103,7 +108,7 @@ const uint32_t ESP_THERMAL[9] = {
     0x35c759,
     0xffd60a,
     0xff7a1a,
-    0xffffff,
+    OS_C_WHITE,
 };
 
 /* Wi-Fi's three non-overlapping channels, in nRF24 channel numbers: a 20 MHz
@@ -136,7 +141,7 @@ static lv_obj_t *s_dot;
 static lv_obj_t *s_peak_col;   /* landscape: gives way to the networks column */
 static lv_obj_t *s_net_col;    /* landscape only */
 static lv_obj_t *s_net_lbl;    /* the networks over the channel being read */
-static lv_obj_t *s_view_chip[3];
+static lv_obj_t *s_views;
 static lv_obj_t *s_pause_chip;
 static lv_obj_t *s_nets_chip;
 static lv_timer_t *s_tick;
@@ -207,9 +212,6 @@ static void settings_load(void)
      * whose persistence nobody ever tests. */
     if (nvs_open("espectro", NVS_READONLY, &h) == ESP_OK) {
         int32_t v = 0;
-        if (nvs_get_i32(h, "view", &v) == ESP_OK && v >= VIEW_BARS && v <= VIEW_ZOOM) {
-            s_view = (int)v;
-        }
         if (nvs_get_i32(h, "auto", &v) == ESP_OK) {
             s_auto = v != 0;
         }
@@ -256,9 +258,9 @@ static void settings_load(void)
     if (sg_band_source(s_band) == ESP_SRC_NONE) {
         s_band = sg_band_default();
     }
-    if (s_view == VIEW_ZOOM && !zm_available(s_band)) {
-        s_view = VIEW_WATERFALL;
-    }
+    /* The view is not a setting: every opening starts on the bars. */
+    s_view = VIEW_BARS;
+    s_paused = false;
     s_window = window;
     board_nrf_set_window(window);
     board_nrf_set_cadence((board_nrf_cadence_t)cadence);
@@ -270,7 +272,6 @@ static void settings_save(void)
     if (nvs_open("espectro", NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
-    nvs_set_i32(h, "view", s_view);
     nvs_set_i32(h, "zcentre", (int32_t)(zm_centre() / 1000u));
     nvs_set_i32(h, "zspan", zm_span());
     nvs_set_i32(h, "auto", s_auto);
@@ -386,21 +387,21 @@ static uint32_t bar_colour(uint16_t pm, uint16_t maxpm)
         const uint32_t m = maxpm ? maxpm : 1;
         const uint32_t f = (uint32_t)pm * 8u / m;
         if (f >= 4) {
-            return C_RED;
+            return OS_C_BAD;
         }
         if (f >= 1) {
             return C_YELLOW;
         }
-        return C_GREEN;
+        return OS_C_GOOD;
     }
     /* Absolute, calibrated on the hardware measurement: 1 % and 4 % occupancy. */
     if (pm >= 40) {
-        return C_RED;
+        return OS_C_BAD;
     }
     if (pm >= 10) {
         return C_YELLOW;
     }
-    return C_GREEN;
+    return OS_C_GOOD;
 }
 
 static int32_t bar_h(uint16_t pm, uint16_t maxpm, int32_t h)
@@ -514,9 +515,9 @@ static void wifi_guides_draw(lv_layer_t *layer, const geom_t *g)
          * moment, and over a white row it disappears. A dark plate under it
          * costs nothing and makes the label independent of the data. */
         if (s_view == VIEW_WATERFALL) {
-            fill(layer, x1 + 2, g->py1 + 1, x1 + 2 + 34, g->py1 + 23, 0x0a0d12, 190);
+            fill(layer, x1 + 2, g->py1 + 1, x1 + 2 + 34, g->py1 + 23, OS_C_WELL, 190);
         }
-        draw_text(layer, WIFI[i].tag, x1 + 6, g->py1 + 2, s_view == VIEW_BARS ? C_DIM : 0xcfe0ff,
+        draw_text(layer, WIFI[i].tag, x1 + 6, g->py1 + 2, s_view == VIEW_BARS ? OS_C_FAINT : 0xcfe0ff,
             &aether_font_16, LV_TEXT_ALIGN_LEFT);
     }
 }
@@ -542,8 +543,8 @@ static void bars_draw(lv_layer_t *layer, const geom_t *g, int32_t h, uint16_t ma
         if (s_snap.last[ch >> 3] & (1u << (ch & 7))) {
             const int32_t bh = bar_h(pm, maxpm, h);
             const int32_t cy = g->py2 - bh - 5;
-            fill(layer, x, cy < g->py1 ? g->py1 : cy, x + g->bw - 1, (cy < g->py1 ? g->py1 : cy) + 3, C_WHITE,
-                LV_OPA_COVER);
+            fill(layer, x, cy < g->py1 ? g->py1 : cy, x + g->bw - 1, (cy < g->py1 ? g->py1 : cy) + 3,
+                OS_C_WHITE, LV_OPA_COVER);
         }
     }
 }
@@ -566,15 +567,11 @@ static void bars_scale_draw(lv_layer_t *layer, const geom_t *g, int32_t h, uint1
     for (int q = 4; q >= 1; q--) {
         char buf[16];
         const uint32_t v = top * (uint32_t)q / 4u;
-        if (v % 10) {
-            snprintf(buf, sizeof buf, "%u.%u", (unsigned)(v / 10), (unsigned)(v % 10));
-        } else {
-            snprintf(buf, sizeof buf, "%u", (unsigned)(v / 10));
-        }
-        draw_text(
-            layer, buf, g->px1 - 8, g->py2 - (h * q) / 4 - 10, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        os_fmt_num(buf, sizeof buf, v / 10.0, 0, 1);
+        draw_text(layer, buf, g->px1 - 8, g->py2 - (h * q) / 4 - 10, OS_C_FAINT, &aether_font_16,
+            LV_TEXT_ALIGN_RIGHT);
     }
-    draw_text(layer, "%", g->px1 - 8, g->py2 - 22, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+    draw_text(layer, "%", g->px1 - 8, g->py2 - 22, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
 }
 
 static void waterfall_clock_draw(lv_layer_t *layer, const geom_t *g, int32_t h)
@@ -590,7 +587,7 @@ static void waterfall_clock_draw(lv_layer_t *layer, const geom_t *g, int32_t h)
         } else {
             snprintf(buf, sizeof buf, "-%ds", span_s * q / 4);
         }
-        draw_text(layer, buf, g->px1 - 8, g->py1 + (h * q) / 4 - (q ? 10 : 0), q ? C_DIM : C_TEXT,
+        draw_text(layer, buf, g->px1 - 8, g->py1 + (h * q) / 4 - (q ? 10 : 0), q ? OS_C_FAINT : OS_C_TEXT,
             &aether_font_16, LV_TEXT_ALIGN_RIGHT);
     }
 }
@@ -598,7 +595,7 @@ static void waterfall_clock_draw(lv_layer_t *layer, const geom_t *g, int32_t h)
 static void axis_draw(lv_layer_t *layer, const geom_t *g)
 {
     /* The baseline, then the channel axis under it. */
-    fill(layer, g->px1, g->py2, g->px2, g->py2, C_AXIS, LV_OPA_COVER);
+    fill(layer, g->px1, g->py2, g->px2, g->py2, OS_C_OFF, LV_OPA_COVER);
 
     /* Bluetooth's three advertising channels, 2402/2426/2480 MHz: the spikes
      * the first measurement found at exactly these channels (ESPECTRO §2).
@@ -619,14 +616,14 @@ static void axis_draw(lv_layer_t *layer, const geom_t *g)
     for (int ch = g->lo; ch <= g->hi; ch += 25) {
         char buf[16];
         snprintf(buf, sizeof buf, "%d", ch);
-        draw_text(layer, buf, ch_x(g, ch), g->py2 + 6, C_DIM, &aether_font_16, LV_TEXT_ALIGN_CENTER);
+        draw_text(layer, buf, ch_x(g, ch), g->py2 + 6, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_CENTER);
     }
     {
         char buf[24];
         snprintf(buf, sizeof buf, "%d MHz", 2400 + g->lo);
-        draw_text(layer, buf, g->px1, g->py2 + 24, 0x4a525e, &aether_font_16, LV_TEXT_ALIGN_LEFT);
+        draw_text(layer, buf, g->px1, g->py2 + 24, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_LEFT);
         snprintf(buf, sizeof buf, "%d MHz", 2400 + g->hi);
-        draw_text(layer, buf, g->px2, g->py2 + 24, 0x4a525e, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+        draw_text(layer, buf, g->px2, g->py2 + 24, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
     }
 }
 
@@ -664,9 +661,9 @@ static void stage_draw(lv_event_t *ev)
      * among the bars it is supposed to single out. */
     if (s_cursor >= g.lo && s_cursor <= g.hi) {
         const int32_t x = ch_x(&g, s_cursor);
-        fill(layer, x - 1, g.py1, x + g.bw, g.py1 + 1, C_WHITE, LV_OPA_COVER);
-        fill(layer, x - 1, g.py1, x - 1, g.py2, C_WHITE, 200);
-        fill(layer, x + g.bw, g.py1, x + g.bw, g.py2, C_WHITE, 200);
+        fill(layer, x - 1, g.py1, x + g.bw, g.py1 + 1, OS_C_WHITE, LV_OPA_COVER);
+        fill(layer, x - 1, g.py1, x - 1, g.py2, OS_C_WHITE, 200);
+        fill(layer, x + g.bw, g.py1, x + g.bw, g.py2, OS_C_WHITE, 200);
     }
 }
 
@@ -710,7 +707,7 @@ static void wf_paint(void)
                  * yet and a row measured as empty are different claims, and
                  * painting both with THERMAL[0] told the second lie for four
                  * minutes after every launch. */
-                colour = C_CARD;
+                colour = OS_C_CARD;
             }
             lv_canvas_set_px(s_canvas, x, py, lv_color_hex(colour), LV_OPA_COVER);
         }
@@ -766,20 +763,22 @@ static void telemetry_paint(void)
     if (strcmp(lv_label_get_text(s_peak_big), big) != 0) {
         lv_label_set_text(s_peak_big, big);
     }
-    lv_obj_set_style_text_color(
-        s_peak_big, lv_color_hex(s_cursor >= 0 ? C_TEXT : bar_colour(pm, s_snap.max_permille)), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_peak_big,
+        lv_color_hex(s_cursor >= 0 ? OS_C_TEXT : bar_colour(pm, s_snap.max_permille)), LV_PART_MAIN);
 
     const bool now = (s_snap.last[ch >> 3] & (1u << (ch & 7))) != 0;
     if (s_peak_sub) {
-        snprintf(sub, sizeof sub, "CH %d · %u.%u %% · %u/%u%s%s", ch, (unsigned)(pm / 10),
-            (unsigned)(pm % 10), (unsigned)((uint32_t)pm * s_snap.denom / 1000u), (unsigned)s_snap.denom,
-            now ? " · " : "", now ? T(T_LASTSWEEP) : "");
+        char share[16];
+        os_fmt_percent(share, sizeof share, pm / 10.0, 1);
+        snprintf(sub, sizeof sub, "CH %d · %s · %u/%u%s%s", ch, share,
+            (unsigned)((uint32_t)pm * s_snap.denom / 1000u), (unsigned)s_snap.denom, now ? " · " : "",
+            now ? T(T_LASTSWEEP) : "");
         if (strcmp(lv_label_get_text(s_peak_sub), sub) != 0) {
             lv_label_set_text(s_peak_sub, sub);
         }
     }
     if (s_occ) {
-        snprintf(sub, sizeof sub, "%u.%u %%", (unsigned)(pm / 10), (unsigned)(pm % 10));
+        os_fmt_percent(sub, sizeof sub, pm / 10.0, 1);
         lv_label_set_text(s_occ, sub);
         lv_obj_set_style_text_color(s_occ, lv_color_hex(bar_colour(pm, s_snap.max_permille)), LV_PART_MAIN);
     }
@@ -798,8 +797,7 @@ static void telemetry_paint(void)
     if (s_rate) {
         char r[32];
         if (s_snap.running && s_snap.rate_x10) {
-            snprintf(
-                r, sizeof r, "%u.%u Hz", (unsigned)(s_snap.rate_x10 / 10), (unsigned)(s_snap.rate_x10 % 10));
+            os_fmt_unit(r, sizeof r, s_snap.rate_x10 / 10.0, 1, "Hz");
         } else {
             snprintf(r, sizeof r, "—");
         }
@@ -808,7 +806,7 @@ static void telemetry_paint(void)
         }
     }
     if (s_dot) {
-        lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_snap.running ? C_GREEN : C_DIM), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_snap.running ? OS_C_GOOD : OS_C_FAINT), LV_PART_MAIN);
     }
 }
 
@@ -973,36 +971,10 @@ static void net_col_show(void)
 
 /* ------------------------------------------------------------------- chips */
 
-static void chip_style(lv_obj_t *c, bool on)
+static lv_obj_t *chip_make(lv_obj_t *parent, const char *txt, bool on)
 {
-    lv_obj_set_style_bg_color(c, lv_color_hex(on ? C_CHIP_ON : C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(c, on ? 0 : 1, LV_PART_MAIN);
-    lv_obj_t *l = lv_obj_get_child(c, 0);
-    if (l) {
-        lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : C_MUTED), LV_PART_MAIN);
-    }
-}
-
-static lv_obj_t *chip_make(lv_obj_t *parent, const char *txt, bool on, bool grow)
-{
-    lv_obj_t *c = lv_button_create(parent);
-    /* Drawn at 64 and reaching 88 with an invisible margin — os_metrics.h. A
-     * secondary control does not get to be the size of a primary one. */
-    lv_obj_set_height(c, OS_CHIP_H);
-    lv_obj_set_ext_click_area(c, OS_CHIP_EXT);
-    if (grow) {
-        lv_obj_set_flex_grow(c, 1);
-    } else {
-        lv_obj_set_style_pad_hor(c, 18, LV_PART_MAIN);
-    }
-    lv_obj_set_style_radius(c, OS_CHIP_H / 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(c, lv_color_hex(0x30363d), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(c, 0, LV_PART_MAIN);
-    lv_obj_t *l = lv_label_create(c);
-    lv_label_set_text(l, txt);
-    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
-    lv_obj_center(l);
-    chip_style(c, on);
+    lv_obj_t *c = os_chip(parent, txt, on, C_CHIP_ON, NULL, NULL);
+    os_chip_tight(c);
     return c;
 }
 
@@ -1011,7 +983,7 @@ static lv_obj_t *chip_make(lv_obj_t *parent, const char *txt, bool on, bool grow
  * inside a 64 px circle. */
 static lv_obj_t *icon_chip(lv_obj_t *parent, const char *sym, bool on)
 {
-    lv_obj_t *c = chip_make(parent, sym, on, false);
+    lv_obj_t *c = chip_make(parent, sym, on);
     lv_obj_set_width(c, OS_CHIP_H);
     lv_obj_set_style_pad_hor(c, 0, LV_PART_MAIN);
     lv_obj_set_style_text_font(lv_obj_get_child(c, 0), &aether_font_26, LV_PART_MAIN);
@@ -1023,67 +995,7 @@ lv_obj_t *esp_icon_chip(lv_obj_t *parent, const char *sym)
     return icon_chip(parent, sym, false);
 }
 
-static void seg_style(lv_obj_t *s, bool on)
-{
-    lv_obj_set_style_bg_opa(s, on ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_t *l = lv_obj_get_child(s, 0);
-    if (l) {
-        lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xffffff : C_MUTED), LV_PART_MAIN);
-    }
-}
-
-/* The views: one pill holding a segment per view, each as wide as its word,
- * the chosen one filled as a pill of its own -- so nothing has to clip to the
- * track's corners.
- *
- * EACH SEGMENT IS ITS OWN BUTTON, reaching past what it is drawn at like a
- * chip (OS_CHIP_EXT). LVGL looks for children only inside the parent's area,
- * or its extra draw area when overflow is visible, so the track lets its
- * children overflow and widens that area by the same margin. A segment fills
- * the track INSIDE its border, 62 px and not 64, so both reach that much
- * further: SEG_EXT brings the hit area to the 88 px floor. */
-#define SEG_BORDER 1
-#define SEG_EXT    (OS_CHIP_EXT + SEG_BORDER)
 static void view_cb(lv_event_t *ev);
-
-static lv_obj_t *seg_make(lv_obj_t *parent)
-{
-    lv_obj_t *seg = lv_obj_create(parent);
-    lv_obj_set_size(seg, LV_SIZE_CONTENT, OS_CHIP_H);
-    lv_obj_set_clickable(seg, false);
-    lv_obj_set_overflow_visible(seg, true);
-    lv_obj_set_ext_draw_size(seg, SEG_EXT);
-    lv_obj_set_style_radius(seg, OS_CHIP_H / 2, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(seg, lv_color_hex(C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_color(seg, lv_color_hex(0x30363d), LV_PART_MAIN);
-    lv_obj_set_style_border_width(seg, SEG_BORDER, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(seg, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(seg, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(seg, false);
-    lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
-    return seg;
-}
-
-static lv_obj_t *seg_add(lv_obj_t *seg, const char *txt, int view)
-{
-    lv_obj_t *s = lv_button_create(seg);
-    lv_obj_set_size(s, LV_SIZE_CONTENT, LV_PCT(100));
-    lv_obj_set_ext_click_area(s, SEG_EXT);
-    lv_obj_set_style_radius(s, OS_CHIP_H / 2, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(s, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(s, 18, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s, 0, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s, lv_color_hex(C_CHIP_ON), LV_PART_MAIN);
-    lv_obj_set_flex_flow(s, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(s, view_cb, LV_EVENT_CLICKED, (void *)(intptr_t)view);
-    lv_obj_t *l = lv_label_create(s);
-    lv_label_set_text(l, txt);
-    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
-    seg_style(s, view == s_view);
-    return s;
-}
 
 /* The layer is shared by the occupancy view and the LR2021's dBm view; the
  * lane coming or going moves the plot's top edge either way. */
@@ -1145,7 +1057,7 @@ static void chips_repaint(void)
 {
     for (int i = 0; i < s_nchips; i++) {
         if (s_chips[i].obj) {
-            chip_style(s_chips[i].obj, chip_is_on(s_chips[i].group, s_chips[i].value));
+            os_chip_set(s_chips[i].obj, chip_is_on(s_chips[i].group, s_chips[i].value));
         }
     }
 }
@@ -1263,7 +1175,7 @@ static void sheet_group_values(
     lv_obj_t *lab = lv_label_create(card);
     lv_label_set_text(lab, title);
     lv_obj_set_style_text_font(lab, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(lab, lv_color_hex(C_DIM), LV_PART_MAIN);
+    lv_obj_set_style_text_color(lab, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 
     /* WRAPPING, AND THE CHIPS MEASURE THEMSELVES. Three equal columns clipped
      * "Equilibrado" to "quilibrad" in the simulator, and that is the shortest
@@ -1282,7 +1194,7 @@ static void sheet_group_values(
 
     for (int i = 0; i < n && s_nchips < CHIPS_MAX; i++) {
         const uint8_t value = (uint8_t)(values ? values[i] : i);
-        lv_obj_t *c = chip_make(row, labels[i], chip_is_on(group, value), false);
+        lv_obj_t *c = chip_make(row, labels[i], chip_is_on(group, value));
         lv_obj_add_event_cb(c, sheet_chip_cb, LV_EVENT_CLICKED, (void *)(intptr_t)((group << 8) | value));
         s_chips[s_nchips].obj = c;
         s_chips[s_nchips].group = group;
@@ -1359,14 +1271,16 @@ static void options_open(lv_event_t *ev)
     }
 
     if (s_view == VIEW_ZOOM) {
-        const char *span[2] = {"±125 kHz", "±62.5 kHz"};
+        char half[24] = "±";
+        os_fmt_unit(half + strlen(half), sizeof half - strlen(half), 62.5, 1, "kHz");
+        const char *span[2] = {"±125 kHz", half};
         sheet_group(colA, T(T_SPAN), G_SPAN, span, 2);
         lv_obj_t *foot = lv_label_create(card);
         lv_label_set_text(foot, T(T_FOOT_ZOOM));
         lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(foot, LV_PCT(100));
         lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
-        lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
+        lv_obj_set_style_text_color(foot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
         return;
     }
 
@@ -1375,7 +1289,9 @@ static void options_open(lv_event_t *ev)
         sheet_group(colA, T(T_HOLD), G_HOLD, hold, 3);
         if (s_band == ESP_BAND_SDR) {
             static const char *width[SVC_SDR_VIEW_COUNT] = {"40 MHz", "20 MHz", "10 MHz"};
-            const char *range[SDR_RANGE_COUNT] = {"1850–2700", "ISM 2.4", "B1 2100", "B7 2600"};
+            char ism[16] = "ISM ";
+            os_fmt_num(ism + strlen(ism), sizeof ism - strlen(ism), 2.4, 1, 1);
+            const char *range[SDR_RANGE_COUNT] = {"1850–2700", ism, "B1 2100", "B7 2600"};
             sheet_group(colA, T(T_SDR_WIDTH), G_SDR_WIDTH, width, SVC_SDR_VIEW_COUNT);
             sheet_group(colB, T(T_RANGE), G_SDR_RANGE, range, SDR_RANGE_COUNT);
             lv_obj_t *foot = lv_label_create(card);
@@ -1383,7 +1299,7 @@ static void options_open(lv_event_t *ev)
             lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
             lv_obj_set_width(foot, LV_PCT(100));
             lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
-            lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
+            lv_obj_set_style_text_color(foot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
             return;
         }
         /* The LR2021's 2.4 GHz has the Wi-Fi layer too; sideways its switch
@@ -1401,14 +1317,14 @@ static void options_open(lv_event_t *ev)
         lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(foot, LV_PCT(100));
         lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
-        lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
+        lv_obj_set_style_text_color(foot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
         if (lr24) {
             lv_obj_t *nfoot = lv_label_create(card);
             lv_label_set_text(nfoot, T(T_FOOT_NETS));
             lv_label_set_long_mode(nfoot, LV_LABEL_LONG_MODE_WRAP);
             lv_obj_set_width(nfoot, LV_PCT(100));
             lv_obj_set_style_text_font(nfoot, &aether_font_16, LV_PART_MAIN);
-            lv_obj_set_style_text_color(nfoot, lv_color_hex(C_DIM), LV_PART_MAIN);
+            lv_obj_set_style_text_color(nfoot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
         }
         return;
     }
@@ -1435,14 +1351,14 @@ static void options_open(lv_event_t *ev)
     lv_label_set_long_mode(foot, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(foot, LV_PCT(100));
     lv_obj_set_style_text_font(foot, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(foot, lv_color_hex(C_DIM), LV_PART_MAIN);
+    lv_obj_set_style_text_color(foot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 
     lv_obj_t *nfoot = lv_label_create(card);
     lv_label_set_text(nfoot, T(T_FOOT_NETS));
     lv_label_set_long_mode(nfoot, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(nfoot, LV_PCT(100));
     lv_obj_set_style_text_font(nfoot, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(nfoot, lv_color_hex(C_DIM), LV_PART_MAIN);
+    lv_obj_set_style_text_color(nfoot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 }
 
 /* Sideways the band has its own chip, and its own small sheet. */
@@ -1493,16 +1409,10 @@ static void view_set(int view)
     face_rebuild();
 }
 
-/* The three views' segments. */
 static void views_paint(void)
 {
-    static const int of[3] = {VIEW_BARS, VIEW_WATERFALL, VIEW_ZOOM};
-    for (int i = 0; i < 3; i++) {
-        if (!s_view_chip[i]) {
-            continue;
-        }
-        seg_style(s_view_chip[i], s_view == of[i]);
-    }
+    static const int at[] = {[VIEW_BARS] = 0, [VIEW_WATERFALL] = 1, [VIEW_ZOOM] = 2};
+    os_tabs_set(s_views, at[s_view]);
 }
 
 static void view_pick(int v);
@@ -1522,7 +1432,6 @@ static void view_pick(int v)
         return;
     }
     s_view = v;
-    settings_save();
     views_paint();
     if (s_band != ESP_BAND_24) {
         sg_set_view(s_view);
@@ -1552,7 +1461,7 @@ static void nets_cb(lv_event_t *ev)
     (void)ev;
     nets_toggled(!esp_nets_on());
     settings_save();
-    chip_style(s_nets_chip, esp_nets_on());
+    os_chip_set(s_nets_chip, esp_nets_on());
 }
 
 static const char *pause_text(void)
@@ -1568,7 +1477,7 @@ static void pause_cb(lv_event_t *ev)
     if (l) {
         lv_label_set_text(l, pause_text());
     }
-    chip_style(s_pause_chip, s_paused);
+    os_chip_set(s_pause_chip, s_paused);
 }
 
 /* -------------------------------------------------------------------- face */
@@ -1577,8 +1486,8 @@ static lv_obj_t *card_make(lv_obj_t *parent)
 {
     lv_obj_t *c = lv_obj_create(parent);
     lv_obj_set_width(c, LV_PCT(100));
-    lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_color(c, lv_color_hex(C_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_border_color(c, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_border_width(c, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(c, 16, LV_PART_MAIN);
     lv_obj_set_scrollable(c, false);
@@ -1609,7 +1518,7 @@ static void stat_tag(lv_obj_t *parent, const char *txt)
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, txt);
     lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(C_DIM), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 }
 
 /* The dot (green while the radio sweeps) and the chip's name, at the end of
@@ -1630,12 +1539,12 @@ lv_obj_t *esp_status(lv_obj_t *tel, const char *chip_name)
     lv_obj_set_size(dot, 12, 12);
     lv_obj_set_style_radius(dot, 6, LV_PART_MAIN);
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(dot, lv_color_hex(C_DIM), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 
     lv_obj_t *chip = lv_label_create(statusrow);
     lv_label_set_text(chip, chip_name);
     lv_obj_set_style_text_font(chip, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(chip, lv_color_hex(C_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_color(chip, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     return dot;
 }
 
@@ -1672,30 +1581,31 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_height(head, s_wide ? 96 : 104);
     lv_obj_set_style_radius(head, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(head, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(head, lv_color_hex(0x12161c), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(head, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(head, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(head, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     if (s_wide) {
-        lv_obj_t *bc = chip_make(head, sg_band_label(s_band), false, false);
+        lv_obj_t *bc = chip_make(head, sg_band_label(s_band), false);
         lv_obj_add_event_cb(bc, band_open, LV_EVENT_CLICKED, NULL);
     }
-    lv_obj_t *seg = seg_make(head);
-    s_view_chip[0] = seg_add(seg, T(T_BARS), VIEW_BARS);
-    s_view_chip[1] = seg_add(seg, T(T_WATERFALL), VIEW_WATERFALL);
-    s_view_chip[2] = zoom_offered ? seg_add(seg, T(T_ZOOM), VIEW_ZOOM) : NULL;
+    s_views = os_tabs(head, C_ACCENT);
+    lv_obj_set_width(s_views, 0);
+    lv_obj_set_flex_grow(s_views, 1);
+    os_tab(s_views, T(T_BARS), false, view_cb, (void *)(intptr_t)VIEW_BARS);
+    os_tab(s_views, T(T_WATERFALL), false, view_cb, (void *)(intptr_t)VIEW_WATERFALL);
+    if (zoom_offered) {
+        os_tab(s_views, T(T_ZOOM), false, view_cb, (void *)(intptr_t)VIEW_ZOOM);
+    }
     views_paint();
 
-    /* The actions, right-aligned by a group that takes the rest of the row --
-     * not by a spring, which costs a gap of its own: on the 508 px of the TFT
-     * German's pill leaves no 24 px to spare. The group is as tall as the bar
-     * and lets its chips' reach overflow it sideways, so the margin of a tap
-     * survives (LVGL looks for children inside the parent's area). */
+    /* As tall as the bar, and its chips' reach overflows it sideways: LVGL
+     * looks for children inside the parent's area. */
     lv_obj_t *acts = lv_obj_create(head);
     lv_obj_set_height(acts, LV_PCT(100));
-    lv_obj_set_flex_grow(acts, 1);
+    lv_obj_set_width(acts, LV_SIZE_CONTENT);
     lv_obj_set_clickable(acts, false);
     lv_obj_set_overflow_visible(acts, true);
     lv_obj_set_ext_draw_size(acts, OS_CHIP_EXT);
@@ -1709,7 +1619,7 @@ static void build_face(lv_obj_t *root)
 
     s_nets_chip = NULL;
     if (s_wide && (s_band == ESP_BAND_24 || s_band == ESP_BAND_LR24)) {
-        s_nets_chip = chip_make(acts, "Wi-Fi", esp_nets_on(), false);
+        s_nets_chip = chip_make(acts, "Wi-Fi", esp_nets_on());
         lv_obj_add_event_cb(s_nets_chip, nets_cb, LV_EVENT_CLICKED, NULL);
     }
     s_pause_chip = icon_chip(acts, pause_text(), s_paused);
@@ -1771,16 +1681,16 @@ static void build_face(lv_obj_t *root)
         lv_label_set_text(s_peak_sub, "");
         /* "· en el último barrido" is longer than the column in every
          * language: it scrolls, as the networks line does. */
-        os_ui_label_scroll_circular(s_peak_sub);
+        os_label_scroll(s_peak_sub);
         lv_obj_set_width(s_peak_sub, LV_PCT(100));
         lv_obj_set_style_text_font(s_peak_sub, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_peak_sub, lv_color_hex(C_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_peak_sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
         s_net_lbl = lv_label_create(left);
         lv_label_set_text(s_net_lbl, "");
         /* A long SSID scrolls rather than being cut: the name is the answer
          * this line exists to give. The shell's marquee, as on Home. */
-        os_ui_label_scroll_circular(s_net_lbl);
+        os_label_scroll(s_net_lbl);
         lv_obj_set_width(s_net_lbl, LV_PCT(100));
         lv_obj_set_style_text_font(s_net_lbl, &aether_font_20, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(ESP_C_NET), LV_PART_MAIN);
@@ -1795,7 +1705,7 @@ static void build_face(lv_obj_t *root)
         stat_tag(s_net_col, T(T_NETS_HERE));
         s_net_lbl = lv_label_create(s_net_col);
         lv_label_set_text(s_net_lbl, "");
-        os_ui_label_scroll_circular(s_net_lbl);
+        os_label_scroll(s_net_lbl);
         lv_obj_set_width(s_net_lbl, LV_PCT(100));
         lv_obj_set_style_text_font(s_net_lbl, &aether_font_26, LV_PART_MAIN);
         lv_obj_set_style_text_color(s_net_lbl, lv_color_hex(ESP_C_NET_HOT), LV_PART_MAIN);
@@ -1980,9 +1890,6 @@ static void on_destroy(void)
         s_tick = NULL;
     }
     /* The sheet lives on the top layer, which outlives this root. */
-    if (os_modal_is_open()) {
-        os_modal_close();
-    }
     s_nchips = 0;
     radio_stop();
     chip_sync();
@@ -2004,7 +1911,7 @@ static void on_destroy(void)
     s_peak_big = s_peak_sub = s_occ = s_rate = s_dot = NULL;
     s_peak_col = s_net_col = s_net_lbl = NULL;
     esp_nets_forget();
-    s_view_chip[0] = s_view_chip[1] = s_view_chip[2] = NULL;
+    s_views = NULL;
     s_pause_chip = NULL;
     s_nets_chip = NULL;
 }

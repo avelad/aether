@@ -14,6 +14,7 @@
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_notify.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "svc_gnss.h"
 #include "svc_scan.h"
@@ -24,7 +25,14 @@
 #include "os_time.h"
 #include "os_glyph.h"
 #include "os_ui.h"
+#include "os_fmt.h"
+#include "os_label.h"
 #include "vendor_db.h"
+
+/* The status bar's own: Meshtastic, a radio at work, the external antenna. */
+#define C_MESH    0x7048e8
+#define C_RADIO   0x3fc1b0
+#define C_ANTENNA 0x9b7bff
 
 #define OS_MAX_VIEWS 6
 
@@ -208,8 +216,11 @@ static void publish_bottom_inset(void)
     os_modal_set_bottom_inset((!wide && showing) ? 96 : 0);
 }
 
+/* A sheet lives on the top layer, not in the view: it goes with the app whose
+ * callbacks it would call. */
 static void clear_stack(void)
 {
+    os_modal_close();
     for (int i = s_depth - 1; i >= 0; i--) {
         if (s_stack[i].on_destroy != NULL) {
             s_stack[i].on_destroy();
@@ -316,7 +327,7 @@ static lv_obj_t *nav_key(lv_obj_t *parent, const char *glyph, lv_event_cb_t cb)
     lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(b, 0, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
 
@@ -328,7 +339,7 @@ static lv_obj_t *nav_key(lv_obj_t *parent, const char *glyph, lv_event_cb_t cb)
      * draws arrows on the em and its house on the baseline. Material Symbols
      * draws every glyph on one grid, which is why the launcher's tiles line up. */
     lv_obj_set_style_text_font(l, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_center(l);
     return b;
 }
@@ -485,7 +496,7 @@ static const void *notif_icon_img(const char *id)
 static uint32_t notif_color(const char *id)
 {
     const os_app_t *a = os_app_find(id);
-    return (a && a->color) ? a->color : 0x30363d;
+    return (a && a->color) ? a->color : OS_C_LINE;
 }
 static const char *notif_name(const char *id)
 {
@@ -930,11 +941,11 @@ static void chip_icons_refresh(void)
         const bool waiting = u[i].background && u[i].chip == OS_CHIP_LORA && !board_lora_lent_to_background();
         uint32_t col;
         if (u[i].tx) {
-            col = 0xe5484d;
+            col = OS_C_BAD;
         } else if (waiting) {
             col = 0x8a6d1f;
         } else {
-            col = 0x3fc1b0;
+            col = C_RADIO;
         }
         os_glyph_set(s_chip_icon[i], app && app->icon ? app->icon : AETHER_SYM_SUBGHZ, app ? app->icon_img : NULL);
         if (col != s_chip_col[i]) {
@@ -975,7 +986,7 @@ static void traffic_icon_refresh(void)
     }
     const bool rid = os_radio_on(OS_RADIO_RID);
     static uint32_t shown;
-    const uint32_t col = rid || !lr_waiting ? 0x3fc1b0 : 0x8a6d1f;
+    const uint32_t col = rid || !lr_waiting ? C_RADIO : 0x8a6d1f;
     if (col != shown) {
         lv_obj_set_style_text_color(s_rid_icon, lv_color_hex(col), LV_PART_MAIN);
         shown = col;
@@ -1034,17 +1045,17 @@ static void battery_glyph(const board_battery_t *bat, const char **glyph, uint32
 {
     if (!bat->present) {
         *glyph = AETHER_SYM_PLUG;
-        *col = 0x58a6ff;
+        *col = OS_C_LINK;
         return;
     }
     if (bat->charging) {
         *glyph = AETHER_SYM_BATT_CHG;
-        *col = 0x58a6ff;
+        *col = OS_C_LINK;
         return;
     }
     if (bat->external) {
         *glyph = AETHER_SYM_PLUG;
-        *col = bat->full ? 0x3fb950 : 0x58a6ff;
+        *col = bat->full ? OS_C_GOOD : OS_C_LINK;
         return;
     }
 
@@ -1071,11 +1082,11 @@ static void battery_glyph(const board_battery_t *bat, const char **glyph, uint32
     *glyph = pct >= 95 ? AETHER_SYM_BATTERY : bars[n > 6 ? 6 : n];
     uint32_t color;
     if (pct < 15) {
-        color = 0xe5484d;
+        color = OS_C_BAD;
     } else if (pct < 35) {
-        color = 0xd29922;
+        color = OS_C_WARN;
     } else {
-        color = 0x3fb950;
+        color = OS_C_GOOD;
     }
     *col = color;
 }
@@ -1100,7 +1111,7 @@ static void status_tick(lv_timer_t *t)
         uint32_t col;
         battery_glyph(&bat, &glyph, &col);
         if (bat.present) {
-            snprintf(b, sizeof(b), "%d%%", bat.percent);
+            os_fmt_percent(b, sizeof(b), bat.percent, 0);
         } else {
             b[0] = '\0';
         }
@@ -1169,7 +1180,7 @@ static void status_tick(lv_timer_t *t)
     static int mesh_lent_shown = -1;
     if (s_mesh_glyph && (int)mesh_lent != mesh_lent_shown) {
         lv_obj_set_style_text_color(
-            s_mesh_glyph, lv_color_hex(mesh_lent ? 0x4a3a8a : 0x7048e8), LV_PART_MAIN);
+            s_mesh_glyph, lv_color_hex(mesh_lent ? 0x4a3a8a : C_MESH), LV_PART_MAIN);
         mesh_lent_shown = mesh_lent;
     }
     chip_icons_refresh();
@@ -1258,7 +1269,7 @@ static void statusbar_layout(bool wide)
         lv_obj_set_flex_grow(s_date, 0);
         lv_obj_set_width(s_date, LV_PCT(100));
         lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
-        lv_label_set_long_mode(s_date, LV_LABEL_LONG_MODE_DOTS);
+        os_label_cut(s_date);
 
         lv_obj_set_width(s_sb_right, ear);
         lv_obj_set_flex_flow(s_sb_right, LV_FLEX_FLOW_COLUMN);
@@ -1326,7 +1337,7 @@ void os_core_start(void)
      * bar in both orientations and the clock never appears anywhere else. It
      * is READ, not operated, so its height is a type decision rather than a
      * touch one. */
-    lv_obj_t *sb = bare_row(scr, OS_STATUSBAR_H, os_ui_color_bar());
+    lv_obj_t *sb = bare_row(scr, OS_STATUSBAR_H, os_ui_color_bg());
     /* Clear the panel's rounded corners — see os_metrics.h. bare_row() gives
      * every row 12 px, which is right for a row inside the content area and
      * not for one that runs into the corner of the glass. */
@@ -1349,14 +1360,14 @@ void os_core_start(void)
     s_statusbar = sb;
     s_sb_left = sb_cluster(sb);
     s_time = lv_label_create(s_sb_left);
-    lv_obj_set_style_text_color(s_time, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_time, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_label_set_text(s_time, "--:--");
 
     s_date = lv_label_create(s_sb_left);
     lv_obj_set_width(s_date, 0);
     lv_obj_set_flex_grow(s_date, 1);
     lv_obj_set_style_text_font(s_date, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_date, lv_color_hex(0xadbac7), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_date, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_label_set_long_mode(s_date, LV_LABEL_LONG_MODE_CLIP);
     lv_label_set_text(s_date, "");
@@ -1378,10 +1389,10 @@ void os_core_start(void)
      * Order across the cluster: Air traffic, Wi-Fi, Bluetooth, GNSS, mesh, the
      * chips in use (oldest claim first), the antenna (EXT, V1), unread,
      * battery icon, percentage. */
-    s_rid_icon = status_icon(right, AETHER_SYM_ADSB, 0x3fc1b0);   /* Air traffic */
-    s_wifi_icon = status_icon(right, AETHER_SYM_WIFI_ON, 0x58a6ff);
-    s_bt_icon = status_icon(right, AETHER_SYM_BT_ON, 0x58a6ff);
-    s_gnss_icon = status_icon(right, AETHER_SYM_GPSINFO, 0xd29922);
+    s_rid_icon = status_icon(right, AETHER_SYM_ADSB, C_RADIO);   /* Air traffic */
+    s_wifi_icon = status_icon(right, AETHER_SYM_WIFI_ON, OS_C_LINK);
+    s_bt_icon = status_icon(right, AETHER_SYM_BT_ON, OS_C_LINK);
+    s_gnss_icon = status_icon(right, AETHER_SYM_GPSINFO, OS_C_WARN);
 
     s_mesh_icon = lv_obj_create(right);
     lv_obj_remove_style_all(s_mesh_icon);
@@ -1392,7 +1403,7 @@ void os_core_start(void)
     s_mesh_glyph = lv_label_create(s_mesh_icon);
     lv_label_set_text(s_mesh_glyph, AETHER_SYM_MESH);
     lv_obj_set_style_text_font(s_mesh_glyph, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_mesh_glyph, lv_color_hex(0x7048e8), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_mesh_glyph, lv_color_hex(C_MESH), LV_PART_MAIN);
     /* Floating, so the mark overhangs the corner without widening the icon. */
     s_mesh_pause = lv_obj_create(s_mesh_icon);
     lv_obj_remove_style_all(s_mesh_pause);
@@ -1401,45 +1412,45 @@ void os_core_start(void)
     lv_obj_set_size(s_mesh_pause, 12, 12);
     lv_obj_set_style_radius(s_mesh_pause, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_mesh_pause, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_mesh_pause, lv_color_hex(0xf0b429), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_mesh_pause, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_mesh_pause, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_mesh_pause, lv_color_hex(os_ui_color_bar()), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_mesh_pause, lv_color_hex(os_ui_color_bg()), LV_PART_MAIN);
     lv_obj_align(s_mesh_pause, LV_ALIGN_BOTTOM_RIGHT, 4, 3);
     lv_obj_set_hidden(s_mesh_pause, true);
 
     for (int i = 0; i < CHIP_ICONS; i++) {
-        s_chip_icon[i] = status_icon(right, AETHER_SYM_SUBGHZ, 0x3fc1b0);
+        s_chip_icon[i] = status_icon(right, AETHER_SYM_SUBGHZ, C_RADIO);
     }
     for (int i = 0; i < CHIP_ICONS; i++) {
-        s_chip_col[i] = 0x3fc1b0;
+        s_chip_col[i] = C_RADIO;
     }
     s_chip_more = lv_label_create(right);
     lv_obj_set_style_text_font(s_chip_more, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_chip_more, lv_color_hex(0x3fc1b0), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_chip_more, lv_color_hex(C_RADIO), LV_PART_MAIN);
     lv_obj_set_hidden(s_chip_more, true);
 
 #ifdef OS_CORE_ANT_SELECTOR
     s_ant_ext = lv_label_create(right);
     lv_label_set_text(s_ant_ext, "EXT");
     lv_obj_set_style_text_font(s_ant_ext, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_ant_ext, lv_color_hex(0x9b7bff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_ant_ext, lv_color_hex(C_ANTENNA), LV_PART_MAIN);
     lv_obj_set_hidden(s_ant_ext, true);
 #endif
 
     s_unread_dot = lv_obj_create(right);
     lv_obj_set_size(s_unread_dot, 8, 8);
     lv_obj_set_style_radius(s_unread_dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_unread_dot, lv_color_hex(0xe5484d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_unread_dot, lv_color_hex(OS_C_BAD_FILL), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_unread_dot, 0, LV_PART_MAIN);
     lv_obj_set_hidden(s_unread_dot, true);
 
     s_batt_icon = lv_label_create(s_sb_power);
     lv_label_set_text(s_batt_icon, AETHER_SYM_BATTERY);
     lv_obj_set_style_text_font(s_batt_icon, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(0x3fb950), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(OS_C_GOOD), LV_PART_MAIN);
 
     s_batt = lv_label_create(s_sb_power);
-    lv_obj_set_style_text_color(s_batt, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_batt, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_label_set_text(s_batt, "");
 
     /* Everything below the status bar lives in one band, and ROTATION ONLY
@@ -1484,9 +1495,9 @@ void os_core_start(void)
      * 96 px is 48 dp on this 2x panel, and the keys run to the bezel: a target
      * that stops short of it leaves the corner where the digitiser is least
      * reliable and the thumb is already off the glass. */
-    s_navbar = bare_row(s_band, 96, os_ui_color_nav());
+    s_navbar = bare_row(s_band, 96, os_ui_color_bg());
     lv_obj_set_style_border_side(s_navbar, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_navbar, lv_color_hex(0x1f2630), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_navbar, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_navbar, 1, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_navbar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_navbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);

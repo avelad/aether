@@ -5,7 +5,7 @@ LoRa-APRS announces around the board: what each one is, how far and in which
 direction, and whose signal brought it. An external app: it lives on the
 microSD, is released apart from Aether (`app-aprs-v<version>`) and listens
 through the app radio API, `os_rf.h` LORA ([RADIO.md](../RADIO.md) §7,
-[APPS-SDK.md](../APPS-SDK.md), API 1.5). Its sources are `apps/aprs/`. It only
+[APPS-SDK.md](../APPS-SDK.md)). Its sources are `apps/aprs/`. It only
 listens: it sends nothing, neither by radio nor to the internet.
 
 ## 1. What there is to hear

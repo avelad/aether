@@ -1,6 +1,6 @@
 /* UI expectations come from UI-DESIGN's 88 px floor, the accepted adaptive
  * mockup, and explicit fixture records. Use pointer input for navigation. */
-static const char *const CLOCK_SAVE[] = {"Save", "Guardar", "Enregistrer", "Sichern", "Salva", "Guardar"};
+static const char *const CLOCK_SAVE[] = {"Save", "Guardar", "Enregistrer", "Speichern", "Salva", "Guardar"};
 static const char *const CLOCK_LABEL[] = {
     "Label", "Etiqueta", "Libellé", "Bezeichnung", "Etichetta", "Etiqueta"};
 static const char *const CLOCK_REPEAT[] = {
@@ -81,10 +81,7 @@ static bool clocks_modal_click(const char *value)
 
 static int run_clocks_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -297,7 +294,7 @@ static int run_clocks_test(void)
     step("cancel keeps the alarm", svc_alarms_count() == 1);
     step("request delete again", input_test_click(LV_SYMBOL_TRASH));
     settle(70);
-    step("confirm delete", clocks_modal_click("Delete alarm"));
+    step("confirm delete", clocks_modal_click("Delete"));
     settle(100);
     step("confirmed delete returns to empty list", svc_alarms_count() == 0 && os_view_depth() == 1);
     clocks_geometry(input_test_foreground(), "alarm-empty");

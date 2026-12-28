@@ -454,7 +454,7 @@ type come from tar1090-db's export of the Mictronics database
 device downloads it from the public URL when its owner asks, online, from
 **Settings › Network › Aircraft** -- beside Manufacturers and built the same
 way (state, last update, count, size, progress with rate and time left,
-Update/Cancel, Delete with a second tap). The row exists only where
+Update/Cancel, Delete after a question). The row exists only where
 `svc_adsb_available()`: an LR2021, or V1's SX1262.
 
 The download streams: HTTP in 4 KB pieces, a 32 KB inflate window (the chip

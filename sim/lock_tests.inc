@@ -46,7 +46,7 @@ static int lock_test_dots(lv_obj_t *o)
 static lv_obj_t *lock_test_unread_dot(lv_obj_t *o)
 {
     if (lv_obj_get_width(o) == 8 && lv_obj_get_height(o) == 8 &&
-        (lv_color_to_u32(lv_obj_get_style_bg_color(o, LV_PART_MAIN)) & 0xffffff) == 0xe5484d) {
+        (lv_color_to_u32(lv_obj_get_style_bg_color(o, LV_PART_MAIN)) & 0xffffff) == OS_C_BAD_FILL) {
         return o;
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
@@ -149,10 +149,7 @@ static void lock_test_clear(void)
 
 static int run_lock_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     char pin_was[9] = "";

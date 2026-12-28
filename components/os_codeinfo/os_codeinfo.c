@@ -1,5 +1,6 @@
 #include "os_codeinfo.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,6 +9,7 @@
 #include "lvgl.h"
 #include "os_clipboard.h"
 #include "aether_font.h"
+#include "os_fmt.h"
 #include "os_metrics.h"
 #include "os_input.h"
 #include "os_core.h"
@@ -23,6 +25,7 @@
 #include "vcard.h"
 #include "app_calendar.h"
 #include "ical.h"
+#include "os_palette.h"
 #include "os_time.h"
 #ifdef ESP_PLATFORM
 #include "esp_attr.h"
@@ -153,13 +156,13 @@ static void key_row(lv_obj_t *card, const char *k, const char *v, lv_obj_t **val
 {
     lv_obj_t *kl = lv_label_create(card);
     lv_label_set_text(kl, k);
-    lv_obj_set_style_text_color(kl, lv_color_hex(0x6e7681), LV_PART_MAIN);
+    lv_obj_set_style_text_color(kl, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
     lv_obj_set_style_pad_top(kl, 8, LV_PART_MAIN);
     lv_obj_t *vl = lv_label_create(card);
     lv_label_set_text(vl, v);
     lv_label_set_long_mode(vl, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(vl, LV_PCT(100));
-    lv_obj_set_style_text_color(vl, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(vl, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     if (val_out) {
         *val_out = vl;
     }
@@ -170,7 +173,7 @@ static lv_obj_t *card_of(lv_obj_t *root)
     lv_obj_t *c = lv_obj_create(root);
     lv_obj_set_width(c, LV_PCT(100));
     lv_obj_set_height(c, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(c, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
     lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(c, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(c, 12, LV_PART_MAIN);
@@ -378,7 +381,7 @@ static lv_obj_t *action(lv_obj_t *root, const char *text, bool on, lv_event_cb_t
 {
     lv_obj_t *b = lv_button_create(root);
     lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_set_style_bg_color(b, lv_color_hex(on ? 0x21262d : 0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(on ? OS_C_BTN : OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_opa(b, on ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
@@ -389,7 +392,7 @@ static lv_obj_t *action(lv_obj_t *root, const char *text, bool on, lv_event_cb_t
     }
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(on ? 0xe6edf3 : 0x8b949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(on ? OS_C_TEXT : OS_C_DIM), LV_PART_MAIN);
     lv_obj_center(l);
     return b;
 }
@@ -409,7 +412,7 @@ static lv_obj_t *mesh_label(lv_obj_t *parent, const char *text, bool body)
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(l, text);
     lv_obj_set_style_text_font(l, body ? &aether_font_26 : &aether_font_20, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(body ? 0xe6edf3 : 0x9da7b3), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(body ? OS_C_TEXT : OS_C_DIM), 0);
     return l;
 }
 static void mesh_preview_layout(lv_event_t *e)
@@ -435,7 +438,7 @@ static void mesh_channel_card(lv_obj_t *info, const mesh_channel_t *ch)
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(c, 24, 0);
     lv_obj_set_style_pad_row(c, 8, 0);
-    lv_obj_set_style_bg_color(c, lv_color_hex(0x161b22), 0);
+    lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), 0);
     lv_obj_set_style_border_width(c, 0, 0);
     lv_obj_set_scrollable(c, false);
     lv_obj_set_clickable(c, false);
@@ -473,15 +476,16 @@ static void mesh_preview_info(lv_obj_t *info)
 {
     lv_obj_t *explanation = mesh_label(info, pick(mesh_effect_text()), true);
     if (!s_mesh_url_work.add_only) {
-        lv_obj_set_style_text_color(explanation, lv_color_hex(0xf0b429), 0);
+        lv_obj_set_style_text_color(explanation, lv_color_hex(OS_C_WARN), 0);
     }
     for (int i = 0; i < s_mesh_url_work.channel_count; i++) {
         mesh_channel_card(info, &s_mesh_url_work.channels[i]);
     }
     if (!s_mesh_url_work.add_only && s_mesh_url_work.has_lora && s_mesh_url_work.override_freq_mhz > 0) {
         char freq[96];
-        snprintf(
-            freq, sizeof freq, "%s: %.5f MHz", pick(T_MESH_FREQ), (double)s_mesh_url_work.override_freq_mhz);
+        char mhz[24];
+        os_fmt_mhz(mhz, sizeof mhz, (uint32_t)lroundf(s_mesh_url_work.override_freq_mhz * 1e6f), 3, 5);
+        snprintf(freq, sizeof freq, "%s: %s", pick(T_MESH_FREQ), mhz);
         mesh_label(info, freq, false);
     }
     mesh_label(info, pick(T_MESH_KEY), false);
@@ -540,14 +544,14 @@ static void mesh_preview_create(lv_obj_t *root)
     lv_obj_center(lv_obj_get_child(join, 0));
     if (ready) {
         lv_obj_set_style_bg_color(
-            join, lv_color_hex(decoded && !s_mesh_url_work.add_only ? 0x5a1e1e : 0x1f6feb), 0);
+            join, lv_color_hex(decoded && !s_mesh_url_work.add_only ? 0x5a1e1e : OS_C_BLUE), 0);
     }
     lv_obj_t *copy = action(actions, pick(T_COPY), true, copy_cb, s_payload);
     lv_obj_set_height(copy, OS_ROW_MIN);
     lv_obj_set_style_text_font(lv_obj_get_child(copy, 0), &aether_font_26, 0);
     const char *error = mesh_preview_error(decoded, ready);
     s_mesh_error = mesh_label(actions, error, false);
-    lv_obj_set_style_text_color(s_mesh_error, lv_color_hex(0xff7b72), 0);
+    lv_obj_set_style_text_color(s_mesh_error, lv_color_hex(OS_C_BAD), 0);
     lv_obj_add_event_cb(root, mesh_preview_layout, LV_EVENT_SIZE_CHANGED, columns);
     lv_obj_update_layout(root);
     lv_obj_send_event(root, LV_EVENT_SIZE_CHANGED, NULL);
@@ -569,7 +573,7 @@ static void url_rows(lv_obj_t *c)
     a[n] = '\0';
     lv_obj_t *hv;
     key_row(c, pick(T_HOST), a, &hv);
-    lv_obj_set_style_text_color(hv, lv_color_hex(0xf0b429), LV_PART_MAIN);
+    lv_obj_set_style_text_color(hv, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
     key_row(c, pick(T_ADDR), s_payload, NULL);
 }
 static void contact_rows(lv_obj_t *c)
@@ -699,9 +703,10 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_t *badge = lv_label_create(root);
     lv_label_set_text(badge, pick(KIND[k]));
-    lv_obj_set_style_bg_color(badge, lv_color_hex(k == K_UNKNOWN ? 0x241f12 : 0x12233d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(
+        badge, lv_color_hex(k == K_UNKNOWN ? OS_C_WARN_DIM : OS_C_BLUE_DIM), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(badge, lv_color_hex(k == K_UNKNOWN ? 0xf0b429 : 0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(badge, lv_color_hex(k == K_UNKNOWN ? OS_C_WARN : OS_C_LINK), LV_PART_MAIN);
     lv_obj_set_style_radius(badge, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(badge, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(badge, 4, LV_PART_MAIN);
@@ -759,7 +764,7 @@ static void on_create(lv_obj_t *root)
     lv_label_set_text(note, pick(T_NOTHING_RAN));
     lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(note, LV_PCT(100));
-    lv_obj_set_style_text_color(note, lv_color_hex(0x484f58), LV_PART_MAIN);
+    lv_obj_set_style_text_color(note, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
     lv_obj_set_style_pad_top(note, 10, LV_PART_MAIN);
 }
 

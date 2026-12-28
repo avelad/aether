@@ -225,5 +225,7 @@ test("aeapp: a package signed with node:crypto reads and verifies", async () => 
   assert.equal(aeapp.fits(manifest, { api: "1.0", caps: ["lora"] }), "ok");
   assert.equal(aeapp.fits(manifest, { api: "1.0", caps: [] }), "caps");
   assert.equal(aeapp.fits({ ...manifest, api: "1.1" }, { api: "1.0", caps: ["lora"] }), "api");
+  assert.equal(aeapp.fits(manifest, { api: "2.0", caps: ["lora"] }), "old");
+  assert.equal(aeapp.fits({ ...manifest, api: "2.0" }, { api: "1.9", caps: ["lora"] }), "api");
   assert.equal(aeapp.compareVersions("1.10.0", "1.9.9"), 1);
 });

@@ -20,7 +20,6 @@ void sats_tick(void);  /* every second */
 void sats_tab(lv_obj_t *page); /* under the tabs */
 void sats_pass(lv_obj_t *page);
 void sats_one(lv_obj_t *page);
-void sats_show(lv_obj_t *page);
 void sats_settings(lv_obj_t *parent); /* their card */
 
 void sats_act(int v); /* A_SAT */

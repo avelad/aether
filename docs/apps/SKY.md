@@ -7,7 +7,7 @@ and other satellites pass, to see them or to hear them. An external app: it
 lives on the microSD, is released apart from Aether (`app-sky-v<version>`) and
 needs no radio. Everything is worked out on the board; only the satellites'
 orbits come from the internet, and stay on the card. Its sources are
-`apps/sky/`, built for API 1.7 ([APPS-SDK.md](../APPS-SDK.md)).
+`apps/sky/`, built for API 2.0 ([APPS-SDK.md](../APPS-SDK.md)).
 
 ## 1. Screens
 

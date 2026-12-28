@@ -146,6 +146,8 @@ Portrait works and is checked by `--smoke`, but almost nobody will see it.
   neighbours two, which turns a legible band into speckle. Rows nothing has been
   measured into yet are painted in the **card** colour, not the palette's black,
   because "not yet" and "empty" are different claims.
+- **The app always opens on Bars.** The band and the options are remembered;
+  the view is not.
 - **Tap a channel** to pin a cursor; the telemetry box then reads that channel
   instead of the peak. Tap it again to let go.
 - **The bar is one row, the same both ways up**: the views share one
@@ -225,8 +227,9 @@ or the LR2021, and the LR2021's dBm view.
 - **A faint wash behind the bars**, every block, so overlaps darken; none over
   the waterfall, whose colours are the measurement.
 - **The telemetry names who covers the channel being read** -- the peak, or the
-  pinned channel -- and keeps its three empty answers apart: no Wi-Fi receiver,
-  nothing heard on 2.4 GHz, nothing over this channel.
+  pinned channel -- and keeps its four empty answers apart: no Wi-Fi receiver,
+  a receiver on a network and therefore not hearing the others, nothing heard on
+  2.4 GHz, nothing over this channel.
 - The lane exists only while there is something in it; with no networks the
   plot shows fixed W1/W6/W11 guides instead, its only reference.
 - **The switch is the `Wi-Fi` chip on the bar sideways**, and a group in

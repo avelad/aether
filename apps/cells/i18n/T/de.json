@@ -39,7 +39,7 @@
   "T_NEAR": "Kündigt in der Nähe an: %d 2G-Kanäle",
   "T_NEAR_ONE": "Kündigt in der Nähe an: %d 2G-Kanal",
   "T_NEIGHBOURS": "Kündigt in der Nähe an",
-  "T_NETWORK": "Netz",
+  "T_NETWORK": "Netzwerk",
   "T_NO": "Nein",
   "T_NONE_FOUND": "Keine Zellen gefunden. Gehen Sie ans Fenster und suchen Sie erneut.",
   "T_NONE_HERE": "Keine Zelle kündigt welche an.",
@@ -86,7 +86,7 @@
   "T_WIDTH": "Breite",
   "T_WIDTH_2G": "%d kHz (%d Kanäle zu 200 kHz)",
   "T_WIDTH_ONE": "%d kHz (%d Kanal)",
-  "T_WIFI_ON": "Das WLAN belegt das Funkmodul. Schalten Sie es aus, um 4G und 5G zu suchen.",
+  "T_WIFI_ON": "Das WLAN belegt das Funkmodul. Schalten Sie es aus, um 4G und 5G zu suchen. Beim Verlassen kommt es zurück.",
   "T_WIFI_TURN_OFF": "WLAN ausschalten",
   "T_WITH": "mit %s",
   "T_YES": "Ja"

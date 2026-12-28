@@ -10,13 +10,20 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_chips.h"
+#include "os_sort.h"
 #include "os_core.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_empty.h"
 #include "os_modal.h"
 #include "os_notify.h"
+#include "os_fmt.h"
+#include "os_label.h"
+#include "os_loading.h"
+#include "os_signal.h"
 #include "scan_metrics.h"
 #include "svc_gatt.h"
 #include "svc_scan.h"
@@ -50,6 +57,7 @@ static scan_sort_t s_sort = SCAN_SORT_SIGNAL;
  * a switch flicked last week is how somebody concludes the scanner is broken. */
 static scan_filter_t s_filter;
 static lv_obj_t *s_filter_btn;
+static lv_obj_t *s_sort_btn;
 /* Declared here rather than with the row table below: the filter sheet has to
  * force a reorder the moment a switch moves, and it is defined above it. */
 static bool s_need_reorder;
@@ -63,9 +71,6 @@ static scan_dev_t s_detail_snapshot;
 
 static void sync_list(lv_obj_t *parent);
 static void refresh(void);
-static void sheet_close(void);
-static void sheet_cancel(lv_event_t *ev);
-static void filter_btn_paint(void);
 static void reorder_list(lv_obj_t *parent, uint32_t now_ms, bool force);
 
 /* ----------------------------------------------------------- formatting */
@@ -92,40 +97,11 @@ static void fmt_addr(char *out, size_t cap, const uint8_t a[6])
     snprintf(out, cap, "%02X:%02X:%02X:%02X:%02X:%02X", a[0], a[1], a[2], a[3], a[4], a[5]);
 }
 
-/* The decimal separator follows the language, as everywhere else in this OS. */
-static char dec_sep(void)
-{
-    return os_i18n_lang() == OS_LANG_EN ? '.' : ',';
-}
-
 static void fmt_distance(char *out, size_t cap, const scan_dev_t *d)
 {
     int tx = d->has_tx_ref ? d->tx_ref : -59;
     float m = scan_distance_m((int)d->rssi.value, tx, SCAN_PLE_INDOOR);
-    if (m < 10.0f) {
-        int whole = (int)m;
-        int frac = (int)((m - (float)whole) * 10.0f + 0.5f);
-        if (frac > 9) {
-            whole++;
-            frac = 0;
-        }
-        snprintf(out, cap, "%d%c%d m", whole, dec_sep(), frac);
-    } else {
-        snprintf(out, cap, "%d m", (int)(m + 0.5f));
-    }
-}
-
-/* A colour for signal strength, so the list reads at a glance rather than
- * needing every number parsed. */
-static uint32_t rssi_color(float rssi)
-{
-    if (rssi > -55.0f) {
-        return 0x3fb950;
-    }
-    if (rssi > -75.0f) {
-        return 0xe6edf3;
-    }
-    return 0x8a949e;
+    os_fmt_unit(out, cap, m, m < 9.95f ? 1 : 0, "m");
 }
 
 /* ------------------------------------------------------------- detail */
@@ -138,14 +114,14 @@ static lv_obj_t *kv_row(lv_obj_t *parent, const char *k, const char *v, uint32_t
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_scrollable(row, false);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *kl = lv_label_create(row);
     lv_label_set_text(kl, k);
-    lv_obj_set_style_text_color(kl, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(kl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     lv_obj_t *vl = lv_label_create(row);
     lv_label_set_text(vl, v);
@@ -161,14 +137,14 @@ static lv_obj_t *group(lv_obj_t *parent, const char *title)
     if (title) {
         lv_obj_t *h = lv_label_create(parent);
         lv_label_set_text(h, title);
-        lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
+        lv_obj_set_style_text_color(h, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
         lv_obj_set_style_pad_left(h, 12, LV_PART_MAIN);
         lv_obj_set_style_pad_top(h, 10, LV_PART_MAIN);
     }
     lv_obj_t *g = lv_obj_create(parent);
     lv_obj_set_width(g, LV_PCT(100));
     lv_obj_set_height(g, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(g, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(g, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(g, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(g, 4, LV_PART_MAIN);
@@ -195,172 +171,90 @@ static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
     lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
 }
 
-/* ------------------------------------------------------------- sort sheet */
+/* -------------------------------------------------------- filter and sort */
 
-static void sheet_close(void)
+static const char *sort_name(scan_sort_t how)
 {
-    os_modal_close();
+    static const int NAME[] = {
+        [SCAN_SORT_SIGNAL] = T_BY_SIGNAL, [SCAN_SORT_NAME] = T_BY_NAME, [SCAN_SORT_LAST_SEEN] = T_BY_SEEN};
+    return T(NAME[how]);
 }
 
-static void sheet_pick(lv_event_t *ev)
+/* The filter's answers, in the sheet's order. */
+static bool *const FLAG[] = {&s_filter.named, &s_filter.connectable, &s_filter.near, &s_filter.identified};
+static const int FLAG_T[] = {T_F_NAMED, T_F_CONN, T_F_NEAR, T_F_IDENT};
+#define FLAGS ((int)(sizeof FLAG / sizeof FLAG[0]))
+
+/* The first answer that is on, and how many more: "Con nombre +1". */
+static void filter_paint(void)
 {
-    s_sort = (scan_sort_t)(intptr_t)lv_event_get_user_data(ev);
-    sheet_close();
-    os_haptic_tick();
-    if (s_list) {
-        svc_scan_sort_devices(s_sort);
-        sync_list(s_list);
-        reorder_list(s_list, lv_tick_get(), true);
-        lv_obj_scroll_to_y(s_list, 0, LV_ANIM_OFF);
+    char t[96];
+    int on = 0;
+    for (int i = 0; i < FLAGS; i++) {
+        if (*FLAG[i] && on++ == 0) {
+            snprintf(t, sizeof t, "%s", T(FLAG_T[i]));
+        }
+    }
+    if (on > 1) {
+        const size_t n = strlen(t);
+        snprintf(t + n, sizeof t - n, " +%d", on - 1);
+    }
+    if (s_filter_btn) {
+        os_chip_filter_set(s_filter_btn, on ? t : NULL);
     }
 }
 
-static void sheet_item(lv_obj_t *parent, const char *text, scan_sort_t how, bool sel)
+static void filter_changed(void)
 {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_set_height(b, 52);
-    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_side(b, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-    lv_obj_set_style_border_width(b, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(b, lv_color_hex(0x262d37), LV_PART_MAIN);
-    lv_obj_add_event_cb(b, sheet_pick, LV_EVENT_CLICKED, (void *)(intptr_t)how);
-
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_color(l, lv_color_hex(sel ? 0xffffff : 0x4c8dff), LV_PART_MAIN);
-    lv_obj_center(l);
-}
-
-static void sheet_cancel(lv_event_t *ev)
-{
-    LV_UNUSED(ev);
-    sheet_close();
-}
-
-/* Both sheets are os_modal SHEETs: backdrop, card, radius and font are one
- * call, and identical to every other sheet in the OS. */
-static lv_obj_t *sheet_shell(const char *heading)
-{
-    lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
-
-    lv_obj_t *h = lv_label_create(card);
-    lv_label_set_text(h, heading);
-    lv_obj_set_style_text_color(h, lv_color_hex(0x6b7480), LV_PART_MAIN);
-    lv_obj_set_style_align(h, LV_ALIGN_CENTER, LV_PART_MAIN);
-    return card;
-}
-
-/* The button says whether anything is hidden. A filter you cannot see is on is
- * the same bug as an empty list with no explanation. */
-static void filter_btn_paint(void)
-{
-    if (!s_filter_btn) {
-        return;
-    }
-    lv_obj_t *l = lv_obj_get_child(s_filter_btn, 0);
-    if (l) {
-        lv_obj_set_style_text_color(
-            l, lv_color_hex(scan_filter_any(&s_filter) ? 0xf0b849 : 0x4c8dff), LV_PART_MAIN);
-    }
-}
-
-/* --- the filter sheet ---------------------------------------------------- */
-
-static void filter_toggled(lv_event_t *ev)
-{
-    bool *flag = (bool *)lv_event_get_user_data(ev);
-    *flag = lv_obj_has_state(lv_event_get_target(ev), LV_STATE_CHECKED);
-    /* Rows appear and disappear, so the order has to be redone now rather than
-     * at the next five-second tick — otherwise the list sits visibly wrong for
-     * several seconds after every switch. */
-    s_need_reorder = true;
+    s_need_reorder = true; /* rows come and go: the order is redone now, not at the next tick */
     refresh();
-    filter_btn_paint();
+    filter_paint();
 }
 
-static void filter_clear(lv_event_t *ev)
+static void filter_cb(int group, int index, void *user_data)
 {
-    LV_UNUSED(ev);
-    memset(&s_filter, 0, sizeof s_filter);
-    s_need_reorder = true;
-    sheet_close();
-    refresh();
-    filter_btn_paint();
-}
-
-static void filter_row(lv_obj_t *parent, const char *label, bool *flag)
-{
-    lv_obj_t *row = lv_obj_create(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, 52);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(row, false);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t *l = lv_label_create(row);
-    lv_label_set_text(l, label);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
-
-    lv_obj_t *sw = lv_switch_create(row);
-    if (*flag) {
-        lv_obj_add_state(sw, LV_STATE_CHECKED);
-    }
-    lv_obj_add_event_cb(sw, filter_toggled, LV_EVENT_VALUE_CHANGED, flag);
+    LV_UNUSED(group);
+    LV_UNUSED(user_data);
+    *FLAG[index] = !*FLAG[index];
+    filter_changed();
 }
 
 static void filter_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    if (os_modal_is_open()) {
-        return;
+    const char *names[FLAGS];
+    int counts[FLAGS];
+    os_choice_group_t g = {.names = names, .counts = counts, .count = FLAGS, .several = true};
+    for (int i = 0; i < FLAGS; i++) {
+        const scan_filter_t only = {
+            .named = i == 0, .connectable = i == 1, .near = i == 2, .identified = i == 3};
+        names[i] = T(FLAG_T[i]);
+        counts[i] = (int)scan_dev_count_passing(svc_scan_devices(), &only);
+        g.chosen |= *FLAG[i] << i;
     }
-    lv_obj_t *card = sheet_shell(T(T_FILTER));
+    os_choice_open(OS_CHOICE_FILTER, &g, 1, OS_C_BLUE, NULL, filter_cb, NULL);
+}
 
-    filter_row(card, T(T_F_NAMED), &s_filter.named);
-    filter_row(card, T(T_F_CONN), &s_filter.connectable);
-    filter_row(card, T(T_F_NEAR), &s_filter.near);
-    filter_row(card, T(T_F_IDENT), &s_filter.identified);
-
-    lv_obj_t *c = lv_button_create(card);
-    lv_obj_set_width(c, LV_PCT(100));
-    lv_obj_set_height(c, 52);
-    lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(c, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(c, filter_clear, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *cl = lv_label_create(c);
-    lv_label_set_text(cl, T(T_F_CLEAR));
-    lv_obj_set_style_text_color(cl, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    lv_obj_center(cl);
+static void sort_cb(int group, int index, void *user_data)
+{
+    LV_UNUSED(group);
+    LV_UNUSED(user_data);
+    s_sort = (scan_sort_t)index;
+    os_sort_save("ble", index);
+    os_haptic_tick();
+    os_chip_sort_set(s_sort_btn, s_sort == SCAN_SORT_SIGNAL ? NULL : sort_name(s_sort));
+    svc_scan_sort_devices(s_sort);
+    sync_list(s_list);
+    reorder_list(s_list, lv_tick_get(), true);
+    lv_obj_scroll_to_y(s_list, 0, LV_ANIM_OFF);
 }
 
 static void sort_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    if (os_modal_is_open()) {
-        return;
-    }
-    lv_obj_t *card = sheet_shell(T(T_SORT));
-
-    sheet_item(card, T(T_BY_SIGNAL), SCAN_SORT_SIGNAL, s_sort == SCAN_SORT_SIGNAL);
-    sheet_item(card, T(T_BY_NAME), SCAN_SORT_NAME, s_sort == SCAN_SORT_NAME);
-    sheet_item(card, T(T_BY_SEEN), SCAN_SORT_LAST_SEEN, s_sort == SCAN_SORT_LAST_SEEN);
-
-    lv_obj_t *c = lv_button_create(card);
-    lv_obj_set_width(c, LV_PCT(100));
-    lv_obj_set_height(c, 52);
-    lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(c, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(c, sheet_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *cl = lv_label_create(c);
-    lv_label_set_text(cl, T(T_CANCEL));
-    lv_obj_set_style_text_color(cl, lv_color_hex(0x8a949e), LV_PART_MAIN);
-    lv_obj_center(cl);
+    const char *names[] = {sort_name((scan_sort_t)0), sort_name((scan_sort_t)1), sort_name((scan_sort_t)2)};
+    const os_choice_group_t g = {.names = names, .count = 3, .chosen = (int)s_sort};
+    os_choice_open(OS_CHOICE_SORT, &g, 1, OS_C_BLUE, NULL, sort_cb, NULL);
 }
 
 /* ---------------------------------------------------------------- list */
@@ -372,7 +266,7 @@ static void sort_open(lv_event_t *ev)
  * constantly; the objects showing them must not. */
 typedef struct {
     uint8_t addr[6];
-    lv_obj_t *row, *name, *tag, *db, *dist;
+    lv_obj_t *row, *name, *tag, *signal;
     bool live;
 } row_t;
 EXT_RAM_BSS_ATTR static row_t s_rows[SCAN_DEV_MAX];
@@ -422,7 +316,7 @@ static lv_obj_t *detail_column(lv_obj_t *parent, int32_t width)
 
 static lv_obj_t *detail_value(lv_obj_t *parent, const char *key, const char *value)
 {
-    lv_obj_t *row = kv_row(parent, key, value, 0xe6edf3);
+    lv_obj_t *row = kv_row(parent, key, value, OS_C_TEXT);
     if (!value[0] || strlen(value) > 24) {
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_width(lv_obj_get_child(row, 0), LV_PCT(100));
@@ -541,7 +435,7 @@ static void detail_status_paint(const gatt_result_t *g)
     }
     detail_text(s_detail_scan_note, active ? T(T_SCAN_PAUSED) : T(T_SIGNAL_CAPTURED));
     lv_obj_set_style_text_color(
-        s_detail_status, lv_color_hex(g->state == GATT_FAILED ? 0xff9d9d : 0x7ee2a0), 0);
+        s_detail_status, lv_color_hex(g->state == GATT_FAILED ? OS_C_BAD : OS_C_GOOD), 0);
 }
 
 /* The device information fields and the battery; "no information" when none. */
@@ -558,7 +452,7 @@ static void detail_fields_paint(const gatt_result_t *g)
         }
     }
     if (g->has_battery) {
-        snprintf(buf, sizeof buf, "%u %%", g->battery);
+        os_fmt_percent(buf, sizeof buf, g->battery, 0);
         detail_text(lv_obj_get_child(s_detail_battery, 1), buf);
     }
     lv_obj_set_hidden(s_detail_battery, !g->has_battery);
@@ -602,7 +496,7 @@ static void detail_tree_grow(const gatt_result_t *g)
         }
         snprintf(buf, sizeof buf, "%s%s%s", name ? name : "", name ? " · " : "", g->svc[index].uuid);
         s_detail_groups[index] = group(s_detail_services, NULL);
-        detail_label(s_detail_groups[index], buf, 0x8ab4f8);
+        detail_label(s_detail_groups[index], buf, OS_C_LINK);
     }
     while (s_detail_built_chars < g->chr_count) {
         uint8_t index = s_detail_built_chars;
@@ -614,12 +508,12 @@ static void detail_tree_grow(const gatt_result_t *g)
         lv_obj_t *column = detail_column(s_detail_groups[c->svc], LV_PCT(100));
         const char *name = detail_chr_name(c->uuid);
         snprintf(buf, sizeof buf, "%s%s%s", c->uuid, name ? " · " : "", name ? name : "");
-        detail_label(column, buf, 0x8ab4f8);
+        detail_label(column, buf, OS_C_LINK);
         snprintf(buf, sizeof buf, "%s%s%s", c->props & GATT_PROP_READ ? T(T_PROP_READ) : "",
             c->props & GATT_PROP_WRITE ? T(T_PROP_WRITE) : "",
             c->props & GATT_PROP_NOTIFY ? T(T_PROP_NOTIFY) : "");
-        detail_label(column, buf, 0x8a949e);
-        s_detail_chr_value[index] = detail_label(column, "", 0xe6edf3);
+        detail_label(column, buf, OS_C_DIM);
+        s_detail_chr_value[index] = detail_label(column, "", OS_C_TEXT);
     }
 }
 
@@ -655,7 +549,7 @@ static void detail_paint(void)
     for (uint8_t i = 0; i < s_detail_built_chars; i++) {
         const gatt_chr_t *c = &g->chr[i];
         if (!strcmp(c->uuid, "2A19") && c->has_value && g->has_battery) {
-            snprintf(buf, sizeof buf, "%u %%", g->battery);
+            os_fmt_percent(buf, sizeof buf, g->battery, 0);
             detail_text(s_detail_chr_value[i], buf);
         } else {
             detail_text(s_detail_chr_value[i], detail_value_text(c));
@@ -667,7 +561,8 @@ static void detail_action_cb(lv_event_t *ev);
 
 static void detail_build(lv_obj_t *root)
 {
-    lv_obj_set_style_pad_all(root, 16, 0);
+    lv_obj_set_style_pad_hor(root, OS_MARGIN, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(root, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 12, 0);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(root, false);
@@ -678,12 +573,13 @@ static void detail_build(lv_obj_t *root)
     s_detail_bar = bar;
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_detail_status = detail_label(bar, "", 0x7ee2a0);
+    os_loading(bar, OS_LOADING_SMALL, OS_C_GOOD);
+    s_detail_status = detail_label(bar, "", OS_C_GOOD);
     lv_obj_set_width(s_detail_status, 0);
     lv_obj_set_flex_grow(s_detail_status, 1);
     s_detail_action = lv_button_create(bar);
     lv_obj_set_size(s_detail_action, 188, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(s_detail_action, lv_color_hex(0x1f3b63), 0);
+    lv_obj_set_style_bg_color(s_detail_action, lv_color_hex(OS_C_BLUE_DIM), 0);
     lv_obj_set_style_shadow_width(s_detail_action, 0, 0);
     lv_obj_add_event_cb(s_detail_action, detail_action_cb, LV_EVENT_CLICKED, NULL);
     s_detail_action_label = lv_label_create(s_detail_action);
@@ -710,13 +606,13 @@ static void detail_build(lv_obj_t *root)
     char addr[24];
     fmt_addr(addr, sizeof addr, d->addr);
     if (svc_trackers_is_suspect(d->addr)) {
-        note(left, T(T_TRACKER), 0x2b1416, 0xff9d9d);
-        note(left, T(T_TRACKER_NOTE), 0x1c2128, 0x8a949e);
+        note(left, T(T_TRACKER), OS_C_BAD_DIM, OS_C_BAD);
+        note(left, T(T_TRACKER_NOTE), OS_C_SHEET, OS_C_DIM);
     }
-    lv_obj_t *title = detail_label(left, d->has_name ? d->name : T(T_UNNAMED), 0xffffff);
+    lv_obj_t *title = detail_label(left, d->has_name ? d->name : T(T_UNNAMED), OS_C_WHITE);
     lv_obj_set_style_text_font(title, &aether_display_48, 0);
     snprintf(buf, sizeof buf, "%s\n%s", addr, addr_type_str(d->addr_type));
-    detail_label(left, buf, 0x8a949e);
+    detail_label(left, buf, OS_C_DIM);
     s_detail_info = group(left, s_detail_can_read ? T(T_DIS) : NULL);
     if (!s_detail_can_read) {
         lv_obj_set_hidden(s_detail_info, true);
@@ -727,15 +623,15 @@ static void detail_build(lv_obj_t *root)
         lv_obj_set_hidden(s_detail_fields[i], true);
     }
     s_detail_battery = detail_value(s_detail_info, T(T_BATTERY), "");
-    s_detail_no_info = detail_label(s_detail_info, T(T_NO_IDENTITY), 0x8a949e);
-    s_detail_error = detail_label(left, "", 0xff9d9d);
+    s_detail_no_info = detail_label(s_detail_info, T(T_NO_IDENTITY), OS_C_DIM);
+    s_detail_error = detail_label(left, "", OS_C_BAD);
     lv_obj_t *adv = group(left, T(T_AD_SNAPSHOT));
-    snprintf(buf, sizeof buf, "%d dBm", d->rssi_last);
+    os_fmt_dbm(buf, sizeof buf, d->rssi_last);
     detail_value(adv, T(T_SIGNAL), buf);
     fmt_distance(buf, sizeof buf, d);
     detail_value(adv, T(T_DISTANCE), buf);
     if (d->has_tx_ref) {
-        snprintf(buf, sizeof buf, "%d dBm", d->tx_ref);
+        os_fmt_dbm(buf, sizeof buf, d->tx_ref);
     } else {
         snprintf(buf, sizeof buf, "%s", T(T_TX_GUESS));
     }
@@ -780,7 +676,7 @@ static void detail_build(lv_obj_t *root)
         snprintf(buf, sizeof buf, "%u mV", d->tlm_batt_mv);
         detail_value(adv, T(T_BATTERY), buf);
         if (d->tlm_has_temp) {
-            snprintf(buf, sizeof buf, "%.1f C", (double)d->tlm_temp_c);
+            os_fmt_unit(buf, sizeof buf, d->tlm_temp_c, 1, "°C");
             detail_value(adv, T(T_TEMP), buf);
         }
         snprintf(buf, sizeof buf, "%lu s", (unsigned long)d->tlm_uptime_s);
@@ -797,11 +693,11 @@ static void detail_build(lv_obj_t *root)
         }
         detail_value(adv, T(T_AD_BYTES), buf);
     }
-    s_detail_scan_note = detail_label(left, "", 0x8a949e);
+    s_detail_scan_note = detail_label(left, "", OS_C_DIM);
     detail_label(left, T(T_APPROX), 0xe5be7a);
     s_detail_service_title = s_detail_services = NULL;
     if (s_detail_can_read) {
-        s_detail_service_title = detail_label(right, "", 0x8a949e);
+        s_detail_service_title = detail_label(right, "", OS_C_DIM);
         s_detail_services = detail_column(right, LV_PCT(100));
     }
     detail_paint();
@@ -900,26 +796,25 @@ static uint32_t s_last_reorder_ms;   /* s_need_reorder is up top: the first pass
  * created, moved or destroyed here, which is the whole point. */
 static void row_paint(row_t *r, const scan_dev_t *d)
 {
-    char buf[48];
+    char buf[80];
     char addr[24];
     fmt_addr(addr, sizeof addr, d->addr);
     lv_label_set_text(r->name, d->has_name ? d->name : addr);
 
+    /* How far, and what it is when that is known: a column of "Sin
+     * identificar" would be noise, and the detail says it. */
+    char dist[24];
+    fmt_distance(dist, sizeof dist, d);
     if (d->kind != BLE_KIND_UNKNOWN) {
-        /* The list row shows nothing at all for an unidentified device --
-         * a column of "Sin identificar" would be noise. The detail says it. */
-        lv_label_set_text(r->tag, d->kind == BLE_KIND_UNKNOWN ? "" : ble_kind_name(d->kind));
-        lv_obj_set_hidden(r->tag, false);
+        snprintf(buf, sizeof buf, "%s · %s", ble_kind_name(d->kind), dist);
     } else {
-        lv_obj_set_hidden(r->tag, true);
+        snprintf(buf, sizeof buf, "%s", dist);
     }
+    lv_label_set_text(r->tag, buf);
+    lv_obj_set_style_text_color(
+        r->tag, lv_color_hex(d->kind != BLE_KIND_UNKNOWN ? OS_C_LINK : OS_C_DIM), LV_PART_MAIN);
 
-    snprintf(buf, sizeof buf, "%d dBm", (int)(d->rssi.value - 0.5f));
-    lv_label_set_text(r->db, buf);
-    lv_obj_set_style_text_color(r->db, lv_color_hex(rssi_color(d->rssi.value)), LV_PART_MAIN);
-
-    fmt_distance(buf, sizeof buf, d);
-    lv_label_set_text(r->dist, buf);
+    os_signal_set(r->signal, OS_SIGNAL_BLE, d->rssi.value);
 }
 
 static void row_build(row_t *r, lv_obj_t *parent)
@@ -933,15 +828,16 @@ static void row_build(row_t *r, lv_obj_t *parent)
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(row, lv_color_hex(0x1b2028), LV_PART_MAIN);
+    lv_obj_set_style_border_color(row, lv_color_hex(OS_C_SHEET), LV_PART_MAIN);
     lv_obj_set_style_radius(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
     lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_scrollable(row, false);
     lv_obj_set_clickable(row, true);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
     lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *left = lv_obj_create(row);
@@ -957,35 +853,17 @@ static void row_build(row_t *r, lv_obj_t *parent)
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
 
     r->name = lv_label_create(left);
-    lv_obj_set_style_text_color(r->name, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_label_set_long_mode(r->name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_color(r->name, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
+    os_label_scroll(r->name);
     lv_obj_set_width(r->name, LV_PCT(100));
 
     r->tag = lv_label_create(left);
-    lv_obj_set_style_text_color(r->tag, lv_color_hex(0x8ab4f8), LV_PART_MAIN);
+    lv_obj_set_style_text_font(r->tag, &aether_font_20, LV_PART_MAIN);
+    os_label_cut(r->tag);
+    lv_obj_set_width(r->tag, LV_PCT(100));
     lv_obj_set_style_pad_top(r->tag, 3, LV_PART_MAIN);
 
-    lv_obj_t *right = lv_obj_create(row);
-    lv_obj_set_size(right, 116, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(right, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(right, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(right, false);
-    lv_obj_set_clickable(right, false);
-    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-
-    /* Full width plus a right text-align, rather than trusting the flex
-     * cross-axis placement: the numbers were sitting some 40 px short of the
-     * edge, left-aligned inside their own column. */
-    r->db = lv_label_create(right);
-    lv_obj_set_width(r->db, LV_PCT(100));
-    lv_obj_set_style_text_align(r->db, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-
-    r->dist = lv_label_create(right);
-    lv_obj_set_width(r->dist, LV_PCT(100));
-    lv_obj_set_style_text_align(r->dist, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_set_style_text_color(r->dist, lv_color_hex(0x6b7480), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(r->dist, 3, LV_PART_MAIN);
+    r->signal = os_signal_create(row);
 }
 
 static row_t *row_find(const uint8_t addr[6])
@@ -1030,7 +908,11 @@ static void empty_show(lv_obj_t *parent, bool show)
         if (filtered) {
             snprintf(fbuf, sizeof fbuf, T(T_EMPTY_FILT_HINT), heard);
         }
-        os_empty(s_empty, filtered ? T(T_EMPTY_FILT) : T(T_EMPTY), filtered ? fbuf : T(T_EMPTY_HINT));
+        if (filtered) {
+            os_empty(s_empty, T(T_EMPTY_FILT), fbuf);
+        } else {
+            os_loading_page(s_empty, T(T_EMPTY), T(T_EMPTY_HINT), OS_C_BLUE);
+        }
     } else if (!show && s_empty) {
         lv_obj_delete(s_empty);
         s_empty = NULL;
@@ -1218,43 +1100,26 @@ static void build_face(lv_obj_t *root)
     lv_obj_t *bar = lv_obj_create(root);
     lv_obj_set_width(bar, LV_PCT(100));
     lv_obj_set_height(bar, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(0x12161c), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(bar, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(bar, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(bar, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_scrollable(bar, false);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     s_count = lv_label_create(bar);
     lv_label_set_text(s_count, "");
-    lv_obj_set_style_text_color(s_count, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_count, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
-    s_filter_btn = lv_button_create(bar);
-    /* §2: a bar control. 53 x 32 was 4.2 x 2.6 mm. The floor applies to BOTH
-     * axes, and "Filtrar" is short enough that the width was still under it. */
-    lv_obj_set_height(s_filter_btn, OS_ROW_MIN);
-    lv_obj_set_style_min_width(s_filter_btn, OS_TOUCH_FLOOR, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_filter_btn, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_filter_btn, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(s_filter_btn, 6, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_filter_btn, filter_open, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *fl = lv_label_create(s_filter_btn);
-    lv_label_set_text(fl, T(T_FILTER));
-    lv_obj_center(fl);
-    filter_btn_paint();
-
-    lv_obj_t *sb = lv_button_create(bar);
-    lv_obj_set_height(sb, OS_ROW_MIN);   /* §2: a bar control */
-    lv_obj_set_style_bg_opa(sb, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(sb, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(sb, 6, LV_PART_MAIN);
-    lv_obj_add_event_cb(sb, sort_open, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *sl = lv_label_create(sb);
-    lv_label_set_text(sl, T(T_SORT));
-    lv_obj_set_style_text_color(sl, lv_color_hex(0x4c8dff), LV_PART_MAIN);
-    lv_obj_center(sl);
+    lv_obj_set_flex_grow(s_count, 1);
+    os_label_cut(s_count);
+    lv_obj_set_style_pad_column(bar, OS_CHIP_GAP, LV_PART_MAIN);
+    s_filter_btn = os_chip_filter(bar, NULL, OS_C_BLUE, filter_open, NULL);
+    s_sort_btn =
+        os_chip_sort(bar, s_sort == SCAN_SORT_SIGNAL ? NULL : sort_name(s_sort), OS_C_BLUE, sort_open, NULL);
+    filter_paint();
 
     s_list = lv_obj_create(root);
     lv_obj_set_width(s_list, LV_PCT(100));
@@ -1279,11 +1144,11 @@ static void on_resize(lv_event_t *ev)
         return;
     }
     s_was_wide = wide;
-    sheet_close();
+    os_modal_close();
     lv_obj_clean(s_root);
     s_list = NULL;
     s_count = NULL;
-    s_filter_btn = NULL;
+    s_filter_btn = s_sort_btn = NULL;
     rows_reset();
     build_face(s_root);
 }
@@ -1297,6 +1162,8 @@ static void on_create(lv_obj_t *root)
      * moment. */
     os_power_wake_lock();
     s_root = root;
+    s_filter = (scan_filter_t){0};
+    s_sort = (scan_sort_t)os_sort_load("ble", 3);
     s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
     build_face(root);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
@@ -1314,7 +1181,6 @@ static void on_destroy(void)
         lv_timer_delete(s_tick);
         s_tick = NULL;
     }
-    sheet_close();          /* the top layer outlives the app root */
     svc_gatt_discard();
     rows_reset();
     s_root = NULL;

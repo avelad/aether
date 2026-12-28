@@ -265,6 +265,17 @@ static uint8_t auth_of(wifi_auth_mode_t a)
     }
 }
 
+/* What the sniffer reads off the beacon's elements, from the driver's record:
+ * without the width, every network on the P4's channel graph is 20 MHz wide. */
+static void shape_of(const wifi_ap_record_t *a, rid_link_wifi_obs_t *w)
+{
+    static const uint8_t WIDTH_MHZ[] = {
+        [WIFI_BW20] = 20, [WIFI_BW40] = 40, [WIFI_BW80] = 80, [WIFI_BW160] = 160};
+    w->width_mhz = (size_t)a->bandwidth < sizeof WIDTH_MHZ ? WIDTH_MHZ[a->bandwidth] : 0;
+    w->sec = (uint8_t)a->second; /* the same numbers: none, above, below */
+    w->phy = (uint8_t)(a->phy_11b | a->phy_11g << 1 | a->phy_11n << 2 | a->phy_11ax << 3);
+}
+
 static void scan_publish(void)
 {
     uint16_t n = 0;
@@ -299,6 +310,7 @@ static void scan_publish(void)
             memcpy(w.ssid, a->ssid, w.ssid_len);
         }
         w.hidden = (w.ssid_len == 0);
+        shape_of(a, &w);
 
         uint8_t body[RID_LINK_WIFI_OBS_HDR + RID_LINK_SSID_MAX + 8];
         const size_t bn = rid_link_wifi_obs_encode(&w, body, sizeof body);

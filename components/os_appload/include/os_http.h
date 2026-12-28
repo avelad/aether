@@ -1,5 +1,5 @@
 /*
- * os_http — a small text from the internet, for an app from the card (API 1.7).
+ * os_http — a small text from the internet, for an app from the card.
  *
  * For an app whose manifest names "internet", in `requires` (Home dims it
  * while there is no connection) or in `uses` (it opens either way). The Store

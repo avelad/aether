@@ -21,7 +21,6 @@
   "A_CP_PINNED": "choisi à la main",
   "A_DONE_CP": "Coprocesseur installé : %s",
   "A_DOWNLOAD": "Télécharger et installer",
-  "A_DOWNLOADING": "Téléchargement · %s sur %s",
   "A_EMPTY": "Aucune mise à jour sur la carte",
   "A_EMPTY_HINT": "Copie-les dans /update. Elles se téléchargent depuis le flasheur web ou se génèrent avec npm run build.",
   "A_E_BUSY": "Une installation est déjà en cours.",

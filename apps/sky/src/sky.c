@@ -17,12 +17,17 @@
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "os_appdata.h"
+#include "os_chips.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_location.h"
 #include "os_metrics.h"
 #include "os_modal.h"
+#include "os_palette.h"
+#include "os_tabs.h"
 #include "os_time.h"
+#include "os_fmt.h"
+#include "os_label.h"
 #include "sky_local.h"
 #include "sky_sats.h"
 #include "sky_ui.h"
@@ -242,13 +247,7 @@ void fmt_length(double s, char *out, size_t cap)
 /* With `dec` decimals, one at most, and the language's mark. */
 const char *fmt_num(float v, int dec, char *out, size_t cap)
 {
-    const int x = (int)((v < 0 ? -v : v) * (dec ? 10.0f : 1.0f) + 0.5f);
-    const char *sign = v < 0 && x ? "\xE2\x88\x92" : "";
-    if (dec) {
-        snprintf(out, cap, "%s%d%c%d", sign, x / 10, os_i18n_lang() == OS_LANG_EN ? '.' : ',', x % 10);
-    } else {
-        snprintf(out, cap, "%s%d", sign, x);
-    }
+    os_fmt_num(out, cap, v, dec, dec);
     return out;
 }
 
@@ -277,20 +276,19 @@ static const char *fmt_bearing(float az, char *out, size_t cap)
 /* 356700 -> "357 000": the moon's distance needs no more. */
 static const char *fmt_thousands(float km, char *out, size_t cap)
 {
-    snprintf(out, cap, "%d%s000", (int)(km / 1000 + 0.5f), os_i18n_lang() == OS_LANG_EN ? "," : "\xC2\xA0");
+    snprintf(out, cap, "%d%s000", (int)(km / 1000 + 0.5f), os_fmt_mark() == '.' ? "," : "\xC2\xA0");
     return out;
 }
 
 static const char *fmt_place(const sky_place_t *p, int dec, char *out, size_t cap)
 {
-    const int scale = dec == 4 ? 10000 : 100;
-    const int y = (int)(fabsf(p->lat) * (float)scale + 0.5f);
-    const int x = (int)(fabsf(p->lon) * (float)scale + 0.5f);
-    const char mark = os_i18n_lang() == OS_LANG_EN ? '.' : ',';
+    char lat[16];
+    char lon[16];
     char ns[8];
     char ew[8];
-    snprintf(out, cap, "%d%c%0*d° %s · %d%c%0*d° %s", y / scale, mark, dec, y % scale,
-        nth(T(T_DIRS), p->lat < 0 ? 4 : 0, ns, sizeof ns), x / scale, mark, dec, x % scale,
+    os_fmt_num(lat, sizeof lat, fabsf(p->lat), dec, dec);
+    os_fmt_num(lon, sizeof lon, fabsf(p->lon), dec, dec);
+    snprintf(out, cap, "%s° %s · %s° %s", lat, nth(T(T_DIRS), p->lat < 0 ? 4 : 0, ns, sizeof ns), lon,
         nth(T(T_DIRS), p->lon < 0 ? 6 : 2, ew, sizeof ew));
     return out;
 }
@@ -381,7 +379,8 @@ lv_obj_t *box(lv_obj_t *parent, uint32_t bg, int radius)
 {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_set_style_bg_color(o, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
+    /* The ground is the shell's: it differs with the panel. */
+    lv_obj_set_style_bg_opa(o, bg == OS_C_BG ? LV_OPA_TRANSP : LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(o, radius, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
@@ -413,7 +412,7 @@ lv_obj_t *fit_text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint3
 {
     lv_obj_t *l = text(parent, s, font, colour);
     lv_obj_set_flex_grow(l, 1);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    os_label_cut(l);
     lv_obj_set_height(l, font->line_height);
     return l;
 }
@@ -465,7 +464,7 @@ lv_obj_t *card(lv_obj_t *parent, uint32_t bg, int pad_hor, int pad_ver, int gap)
 
 void rule_above(lv_obj_t *parent)
 {
-    lv_obj_t *l = box(parent, C_LINE, 0);
+    lv_obj_t *l = box(parent, OS_C_LINE, 0);
     lv_obj_set_size(l, lv_pct(100), 1);
 }
 
@@ -489,31 +488,30 @@ lv_obj_t *button(lv_obj_t *parent, int h, uint32_t bg, action_t a, int v)
 
 lv_obj_t *chip(lv_obj_t *parent, const char *sym, const char *s, const lv_font_t *font, bool on, action_t a, int v)
 {
-    lv_obj_t *b = button(parent, OS_CHIP_H, on ? C_SUN : C_BTN, a, v);
-    lv_obj_set_style_pad_hor(b, 18, LV_PART_MAIN);
+    lv_obj_t *c = os_chip(parent, s, on, C_SUN, act_cb, ACT(a, v));
+    if (font == F20) {
+        os_chip_tight(c);
+    }
     if (sym) {
-        text(b, sym, &aether_icons_28, on ? C_DARK : C_TEXT);
+        os_chip_icon(c, sym);
     }
-    if (s) {
-        text(b, s, font, on ? C_DARK : C_TEXT);
-    }
-    return b;
+    return c;
 }
 
 static lv_obj_t *round_button(lv_obj_t *parent, const char *sym, action_t a, int v)
 {
-    lv_obj_t *b = button(parent, OS_CHIP_H, C_BTN, a, v);
+    lv_obj_t *b = button(parent, OS_CHIP_H, OS_C_BTN, a, v);
     lv_obj_set_width(b, OS_CHIP_H);
     lv_obj_set_style_pad_hor(b, 0, LV_PART_MAIN);
-    text(b, sym, &aether_icons_28, C_TEXT);
+    text(b, sym, &aether_icons_28, OS_C_TEXT);
     return b;
 }
 
 lv_obj_t *wide_button(lv_obj_t *parent, const char *s, bool on, action_t a, int v)
 {
-    lv_obj_t *b = button(parent, s_wide ? OS_TOUCH_FLOOR : OS_ROW_MIN, on ? C_SUN : C_BTN, a, v);
+    lv_obj_t *b = button(parent, s_wide ? OS_TOUCH_FLOOR : OS_ROW_MIN, on ? C_SUN : OS_C_BTN, a, v);
     lv_obj_set_width(b, lv_pct(100));
-    text(b, s, F26, on ? C_DARK : C_TEXT);
+    text(b, s, F26, on ? OS_C_DARK : OS_C_TEXT);
     return b;
 }
 
@@ -521,8 +519,8 @@ static void pair(lv_obj_t *parent, const char *k, const char *v)
 {
     lv_obj_t *r = row(parent, 16);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    text(r, k, F20, C_DIM);
-    lv_obj_t *l = text(r, v, F26, C_TEXT);
+    text(r, k, F20, OS_C_DIM);
+    lv_obj_t *l = text(r, v, F26, OS_C_TEXT);
     lv_obj_set_flex_grow(l, 1);
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
@@ -531,13 +529,13 @@ static void pair(lv_obj_t *parent, const char *k, const char *v)
 /* One of three side by side: what, when, where. */
 lv_obj_t *fact(lv_obj_t *parent, const char *k, const char *v, const char *where, bool hot)
 {
-    lv_obj_t *c = card(parent, hot ? C_WARM : C_CARD, 14, s_wide ? 8 : 12, 2);
+    lv_obj_t *c = card(parent, hot ? OS_C_WARN_DIM : OS_C_CARD, 14, s_wide ? 8 : 12, 2);
     lv_obj_set_width(c, 1);
     lv_obj_set_flex_grow(c, 1);
-    fit_text(row(c, 0), k, F20, hot ? C_SUN : C_DIM);
-    lv_obj_t *l = text(c, v, strlen(v) > 5 ? F26 : F32, C_TEXT);
+    fit_text(row(c, 0), k, F20, hot ? C_SUN : OS_C_DIM);
+    lv_obj_t *l = text(c, v, strlen(v) > 5 ? F26 : F32, OS_C_TEXT);
     lv_obj_set_height(l, F32->line_height); /* so the three are as tall */
-    fit_text(row(c, 0), where, F20, C_DIM);
+    fit_text(row(c, 0), where, F20, OS_C_DIM);
     return c;
 }
 
@@ -572,9 +570,9 @@ lv_obj_t *heading(lv_obj_t *page, const char *title, const char *right)
 {
     lv_obj_t *r = row(page, 12);
     lv_obj_set_height(r, OS_CHIP_H);
-    fit_text(r, title, F32, C_TEXT);
+    fit_text(r, title, F32, OS_C_TEXT);
     if (right) {
-        text(r, right, F20, C_DIM);
+        text(r, right, F20, OS_C_DIM);
     }
     return r;
 }
@@ -612,7 +610,7 @@ static void bar(lv_obj_t *parent, int max, int value, scrub_t what)
     lv_obj_set_height(s, 8);
     lv_slider_set_range(s, 0, max);
     lv_slider_set_value(s, value, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(s, lv_color_hex(C_BTN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s, lv_color_hex(C_SUN), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s, lv_color_hex(C_SUN), LV_PART_KNOB);
@@ -646,7 +644,7 @@ static lv_obj_t *chart(lv_obj_t *parent, int w, int h, double a, double b, float
     s_live.hi = hi;
     s_live.w = w;
     s_live.h = h;
-    s_live.img = picture(o, w, h, C_BG, &s_live.pic);
+    s_live.img = picture(o, w, h, OS_C_BG, &s_live.pic);
     const sky_target_t sun = {SKY_SUN, 0, 0};
     enum { STEPS = 48 };
     float alt[STEPS + 1];
@@ -661,7 +659,7 @@ static lv_obj_t *chart(lv_obj_t *parent, int w, int h, double a, double b, float
         sky_fill(&s_live.pic, x, 0, 1, ground, c, 1);
         sky_fill(&s_live.pic, x, ground, 1, h - ground, sky_mix(c, 0x05080c, 0.5f), 1);
     }
-    sky_fill(&s_live.pic, 0, ground - 1, w, 2, 0xffffff, 0.55f);
+    sky_fill(&s_live.pic, 0, ground - 1, w, 2, OS_C_WHITE, 0.55f);
     return o;
 }
 
@@ -706,7 +704,7 @@ static lv_obj_t *chart_text(lv_obj_t *o, float x, float y, const char *s, uint32
 
 static void chart_hours(lv_obj_t *o, int every)
 {
-    sky_round(&s_live.pic, 16, C_BG);
+    sky_round(&s_live.pic, 16, OS_C_BG);
     const double first = ceil(to_local(s_live.a) / (every * HOUR)) * every * HOUR;
     const int marks = (int)ceil((to_local(s_live.b) - first) / (every * HOUR));
     for (int i = 0; i < marks; i++) {
@@ -721,7 +719,7 @@ static void chart_hours(lv_obj_t *o, int every)
         if (colon && strlen(colon) >= 3) {
             memmove(colon, colon + 3, strlen(colon + 3) + 1);
         }
-        chart_text(o, x, (float)s_live.h - 32, s, C_TEXT);
+        chart_text(o, x, (float)s_live.h - 32, s, OS_C_TEXT);
     }
 }
 
@@ -747,12 +745,12 @@ static void legend(lv_obj_t *parent, uint32_t c, const char *solid, const char *
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *l = box(r, c, 2);
     lv_obj_set_size(l, 24, 5);
-    text(r, solid, F20, C_DIM);
+    text(r, solid, F20, OS_C_DIM);
     for (int i = 0; i < 3; i++) {
         l = box(r, C_MOON, 2);
         lv_obj_set_size(l, 4, 4);
     }
-    text(r, dotted, F20, C_DIM);
+    text(r, dotted, F20, OS_C_DIM);
 }
 
 /* ------------------------------------------------------------ the tabs' head */
@@ -764,26 +762,12 @@ static void head(lv_obj_t *page)
 {
     static const int TAB_T[TABS] = {T_SUN, T_MOON, T_PLANETS, T_EVENTS, T_SATS};
     lv_obj_t *top = row(page, 12);
-    /* The tabs scroll sideways where a language's do not fit. */
-    lv_obj_t *tabs = row(top, 8);
+    lv_obj_t *tabs = os_tabs(top, C_SUN);
     lv_obj_set_width(tabs, s_wide ? s_cw - TABS_ROOM : s_cw);
-    lv_obj_set_scrollable(tabs, true);
-    lv_obj_set_scroll_dir(tabs, LV_DIR_HOR);
-    lv_obj_set_style_bg_opa(tabs, LV_OPA_TRANSP, LV_PART_SCROLLBAR);
-    lv_obj_t *on = NULL;
-    int used = 0;
     for (int i = 0; i < TABS; i++) {
-        lv_obj_t *c = chip(tabs, NULL, T(TAB_T[i]), F20, i == s_tab, A_TAB, i);
-        lv_obj_set_style_pad_hor(c, s_wide ? 16 : 14, LV_PART_MAIN);
-        lv_obj_update_layout(c);
-        used += lv_obj_get_width(c) + 8;
-        on = i == s_tab ? c : on;
+        os_tab(tabs, T(TAB_T[i]), i == s_tab, act_cb, ACT(A_TAB, i));
     }
-    if (used - 8 > lv_obj_get_width(tabs)) {
-        lv_obj_scroll_to_view(on, LV_ANIM_OFF);
-    } else if (!s_wide) {
-        lv_obj_set_flex_align(tabs, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    }
+    os_tabs_set(tabs, s_tab);
     lv_obj_t *r = top;
     if (s_wide) {
         lv_obj_t *gap = row(top, 0);
@@ -796,10 +780,11 @@ static void head(lv_obj_t *page)
         char y[8];
         snprintf(y, sizeof y, "%d", s_ev_shown);
         round_button(r, AETHER_SYM_CHEVRON_LEFT, A_LIST_YEAR_BY, -1);
-        text(r, y, F26, C_TEXT);
+        text(r, y, F26, OS_C_TEXT);
         round_button(r, AETHER_SYM_CHEVRON, A_LIST_YEAR_BY, 1);
         static const int SHOW_T[SHOW_COUNT] = {T_SHOW_MAIN, T_SHOW_ECLIPSES, T_SHOW_SHOWERS_SHORT, T_SHOW_PHASES_SHORT, T_SHOW_SEASONS};
-        lv_obj_t *f = chip(r, AETHER_SYM_SORT, T(SHOW_T[s_show]), F20, s_show != SHOW_MAIN, A_FILTER, 0);
+        lv_obj_t *f = os_chip_filter(
+            r, s_show == SHOW_MAIN ? NULL : T(SHOW_T[s_show]), C_SUN, act_cb, ACT(A_FILTER, 0));
         if (!s_wide) {
             lv_obj_set_flex_grow(f, 1);
         }
@@ -865,14 +850,14 @@ static void sun_row(lv_obj_t *c, const char *am, const char *name, const char *p
     const lv_font_t *f = hot ? F26 : F20;
     if (!pm) { /* one stretch around noon */
         lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        text(r, name, F20, C_DIM);
-        text(r, am, F20, C_TEXT);
+        text(r, name, F20, OS_C_DIM);
+        text(r, am, F20, OS_C_TEXT);
         return;
     }
-    lv_obj_t *l = text(r, am, f, hot ? C_SUN : C_TEXT);
+    lv_obj_t *l = text(r, am, f, hot ? C_SUN : OS_C_TEXT);
     lv_obj_set_flex_grow(l, 1);
-    text(r, name, F20, hot ? C_SUN : C_DIM);
-    l = text(r, pm, f, hot ? C_SUN : C_TEXT);
+    text(r, name, F20, hot ? C_SUN : OS_C_DIM);
+    l = text(r, pm, f, hot ? C_SUN : OS_C_TEXT);
     lv_obj_set_flex_grow(l, 1);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
 }
@@ -909,12 +894,12 @@ static void sun_table(lv_obj_t *parent, const sun_day_t *d)
     char am[48];
     char pm[48];
     char t[16];
-    lv_obj_t *c = card(parent, C_CARD, 20, 6, 0);
+    lv_obj_t *c = card(parent, OS_C_CARD, 20, 6, 0);
     lv_obj_t *h = row(c, 0);
     lv_obj_set_height(h, s_wide ? 30 : 34);
     lv_obj_set_flex_align(h, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    text(h, T(T_MORNING), F20, C_DIM);
-    text(h, T(T_EVENING), F20, C_DIM);
+    text(h, T(T_MORNING), F20, OS_C_DIM);
+    text(h, T(T_EVENING), F20, OS_C_DIM);
     if (d->up[L_NIGHT] > NEVER) {
         snprintf(am, sizeof am, T(T_UNTIL), fmt_clock(d->up[L_NIGHT], t, sizeof t));
         snprintf(pm, sizeof pm, T(T_FROM), fmt_clock(d->down[L_NIGHT], t, sizeof t));
@@ -962,10 +947,10 @@ static void sun_next(lv_obj_t *parent, const sun_day_t *d)
     if (os_i18n_lang() != OS_LANG_DE && name[0] >= 'A' && name[0] <= 'Z') { /* inside a sentence */
         name[0] = (char)(name[0] - 'A' + 'a');
     }
-    lv_obj_t *c = card(parent, C_WARM, 20, s_wide ? 10 : 14, 0);
+    lv_obj_t *c = card(parent, OS_C_WARN_DIM, 20, s_wide ? 10 : 14, 0);
     lv_obj_t *r = row(c, 16);
     sky_pic_t p;
-    picture(r, 40, 40, C_WARM, &p);
+    picture(r, 40, 40, OS_C_WARN_DIM, &p);
     sky_icon(&p, 20, 20, 40, SKY_IC_SUN, C_SUN, 0);
     lv_obj_t *l = grow_col(r, 2);
     const bool running = timed && W[k].a <= now;
@@ -976,14 +961,14 @@ static void sun_next(lv_obj_t *parent, const sun_day_t *d)
     }
     fit_text(row(l, 0), s, F20, C_SUN);
     fmt_range(W[k].a, W[k].b, v, sizeof v);
-    text(l, v, s_wide || strlen(v) > 16 ? F26 : F32, C_TEXT);
+    text(l, v, s_wide || strlen(v) > 16 ? F26 : F32, OS_C_TEXT);
     if (timed) {
         l = col(r, 2);
         lv_obj_set_width(l, LV_SIZE_CONTENT);
         lv_obj_set_flex_align(l, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START);
-        text(l, T(running ? T_LEFT : T_IN), F20, C_DIM);
+        text(l, T(running ? T_LEFT : T_IN), F20, OS_C_DIM);
         fmt_length((running ? W[k].b : W[k].a) - now, v, sizeof v);
-        text(l, v, F26, C_TEXT);
+        text(l, v, F26, OS_C_TEXT);
     }
 }
 
@@ -1008,8 +993,8 @@ static void sun_never(lv_obj_t *parent, const sun_day_t *d)
         }
     }
     lv_obj_t *c = card(parent, C_NOTE, 20, 14, 4);
-    wrap_text(c, T(down ? T_NO_SUN : T_NO_NIGHT), F26, C_TEXT);
-    wrap_text(c, s, F20, C_DIM);
+    wrap_text(c, T(down ? T_NO_SUN : T_NO_NIGHT), F26, OS_C_TEXT);
+    wrap_text(c, s, F20, OS_C_DIM);
 }
 
 static void day_label(double t)
@@ -1035,15 +1020,15 @@ static void day_length(lv_obj_t *parent, const sun_day_t *d)
     lv_obj_t *c = grow_col(parent, 2);
     if (d->up[L_RISE] <= NEVER) {
         char h[8];
-        text(c, T(T_NOON), s_wide ? F20 : F26, C_TEXT);
+        text(c, T(T_NOON), s_wide ? F20 : F26, OS_C_TEXT);
         snprintf(s, sizeof s, "%s · %s°", fmt_clock(d->noon, v, sizeof v), fmt_num(d->high, 1, h, sizeof h));
-        text(c, s, F20, C_DIM);
+        text(c, s, F20, OS_C_DIM);
         return;
     }
     const double length = d->down[L_RISE] - d->up[L_RISE];
     fmt_length(length, v, sizeof v);
     snprintf(s, sizeof s, T(T_DAY_OF), v);
-    text(c, s, s_wide ? F20 : F26, C_TEXT);
+    text(c, s, s_wide ? F20 : F26, OS_C_TEXT);
     sky_cross_t x[3];
     if (sky_alt_crossings(&SUN, SKY_RISE_SUN, d->noon - 1.5 * SKY_DAY, d->noon - 0.5 * SKY_DAY, &s_place, x, 3) == 2 && x[0].up) {
         const int more = (int)floor(length - (x[1].t - x[0].t) + 0.5);
@@ -1054,7 +1039,7 @@ static void day_length(lv_obj_t *parent, const sun_day_t *d)
             snprintf(v, sizeof v, "%d min %02d s", a / 60, a % 60);
         }
         snprintf(s, sizeof s, T(more < 0 ? T_LESS_THAN : T_MORE_THAN), v);
-        text(c, s, F20, C_DIM);
+        text(c, s, F20, OS_C_DIM);
     }
 }
 
@@ -1079,11 +1064,11 @@ static void build_sun(lv_obj_t *body)
     chart_hours(o, 6);
     char s[16];
     if (!never) {
-        chart_text(o, chart_x(d.up[L_RISE]) - 36, chart_y(0) - 28, fmt_clock(d.up[L_RISE], s, sizeof s), 0xffffff);
-        chart_text(o, chart_x(d.down[L_RISE]) + 36, chart_y(0) - 28, fmt_clock(d.down[L_RISE], s, sizeof s), 0xffffff);
+        chart_text(o, chart_x(d.up[L_RISE]) - 36, chart_y(0) - 28, fmt_clock(d.up[L_RISE], s, sizeof s), OS_C_WHITE);
+        chart_text(o, chart_x(d.down[L_RISE]) + 36, chart_y(0) - 28, fmt_clock(d.down[L_RISE], s, sizeof s), OS_C_WHITE);
     }
     s_live.dot = chart_dot(o, C_SUN);
-    s_live.text = text(o, "", F20, 0xffffff);
+    s_live.text = text(o, "", F20, OS_C_WHITE);
     const double now = now_utc();
     const bool on_it = s_follow && now > t0 && now < t0 + SKY_DAY;
     const double at = on_it ? now : d.noon;
@@ -1169,7 +1154,7 @@ static void build_year(lv_obj_t *page)
     lv_obj_t *r = heading(page, T(T_YEAR), NULL);
     round_button(r, AETHER_SYM_CHEVRON_LEFT, A_YEAR_BY, -1);
     snprintf(s, sizeof s, "%d", s_year);
-    text(r, s, F26, C_TEXT);
+    text(r, s, F26, OS_C_TEXT);
     round_button(r, AETHER_SYM_CHEVRON, A_YEAR_BY, 1);
     lv_obj_t *body = scroller(page, s_wide ? 12 : 16);
     lv_obj_t *a;
@@ -1177,24 +1162,24 @@ static void build_year(lv_obj_t *page)
     const int w = s_wide ? s_cw * 575 / 1000 : s_cw;
     const int h = s_wide ? s_ch - 126 : s_ch - 530;
     split(body, w, &a, &b);
-    lv_obj_t *o = box(a, C_BG, 0);
+    lv_obj_t *o = box(a, OS_C_BG, 0);
     lv_obj_set_size(o, w, h);
     s_live.w = w;
     s_live.h = h;
-    s_live.img = picture(o, w, h, C_BG, &s_live.pic);
+    s_live.img = picture(o, w, h, OS_C_BG, &s_live.pic);
     year_picture(&s_live.pic);
     for (int hour = 6; hour < 24; hour += 6) {
         const int y = h * hour / 24;
-        sky_fill(&s_live.pic, 0, y, w, 1, 0xffffff, 0.3f);
+        sky_fill(&s_live.pic, 0, y, w, 1, OS_C_WHITE, 0.3f);
         char c[16];
         fmt_clock(to_utc(sky_utc(s_year, 1, 15, hour)), c, sizeof c);
-        lv_obj_t *l = text(o, c, F20, 0xffffff);
+        lv_obj_t *l = text(o, c, F20, OS_C_WHITE);
         lv_obj_set_pos(l, 8, y - 28);
     }
-    sky_round(&s_live.pic, 16, C_BG);
+    sky_round(&s_live.pic, 16, OS_C_BG);
     for (int m = 0; m < 12; m++) {
         nth(T(T_MONTH_LETTERS), m, v, sizeof v);
-        chart_text(o, ((float)m + 0.5f) * (float)w / 12, (float)h - 32, v, C_TEXT);
+        chart_text(o, ((float)m + 0.5f) * (float)w / 12, (float)h - 32, v, OS_C_TEXT);
     }
     s_live.line = box(o, C_SUN, 0);
     lv_obj_set_size(s_live.line, 3, h);
@@ -1211,17 +1196,17 @@ static void build_year(lv_obj_t *page)
         lv_obj_t *q = box(e, KEY[i].c, 6);
         lv_obj_set_size(q, 20, 20);
         lv_obj_set_style_border_width(q, 1, LV_PART_MAIN);
-        lv_obj_set_style_border_color(q, lv_color_hex(0x55627a), LV_PART_MAIN);
-        text(e, T(KEY[i].name), F20, C_DIM);
+        lv_obj_set_style_border_color(q, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+        text(e, T(KEY[i].name), F20, OS_C_DIM);
     }
-    lv_obj_t *c = card(b, C_WARM, 20, 12, 2);
+    lv_obj_t *c = card(b, OS_C_WARN_DIM, 20, 12, 2);
     s_live.title = text(c, "", F26, C_SUN);
     r = row(c, 12);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_live.value = text(r, "", F26, C_TEXT);
-    s_live.text = text(r, "", F20, C_DIM);
+    s_live.value = text(r, "", F26, OS_C_TEXT);
+    s_live.text = text(r, "", F20, OS_C_DIM);
     year_day_texts();
-    c = card(b, C_CARD, 20, 4, 0);
+    c = card(b, OS_C_CARD, 20, 4, 0);
     static const int NAME[] = {T_SPRING_EQ, T_SUMMER_SOL, T_AUTUMN_EQ, T_WINTER_SOL};
     for (int i = 0; i < 4; i++) {
         const double t = sky_season(s_year, i);
@@ -1231,19 +1216,19 @@ static void build_year(lv_obj_t *page)
         r = row(c, 8);
         lv_obj_set_height(r, s_wide ? 56 : 66);
         lv_obj_t *l = grow_col(r, 0);
-        fit_text(row(l, 0), T(NAME[(i + (s_place.lat < 0 ? 2 : 0)) & 3]), s_wide ? F20 : F26, C_TEXT);
+        fit_text(row(l, 0), T(NAME[(i + (s_place.lat < 0 ? 2 : 0)) & 3]), s_wide ? F20 : F26, OS_C_TEXT);
         if (!s_wide) {
             sun_day_t d;
             sun_day(date_of(t), &d);
             if (d.up[L_RISE] > NEVER) {
                 fmt_length(d.down[L_RISE] - d.up[L_RISE], v, sizeof v);
                 snprintf(s, sizeof s, T(T_DAY_OF), v);
-                text(l, s, F20, C_DIM);
+                text(l, s, F20, OS_C_DIM);
             }
         }
         char day[24];
         snprintf(s, sizeof s, "%s, %s", fmt_day(T_FMT_SHORT, t, day, sizeof day), fmt_clock(t, v, sizeof v));
-        text(r, s, F20, C_TEXT);
+        text(r, s, F20, OS_C_TEXT);
     }
 }
 
@@ -1298,7 +1283,7 @@ static void cal_info(lv_obj_t *parent, const sky_event_t *ev, int n)
 {
     char s[128];
     char v[32];
-    lv_obj_t *c = card(parent, C_CARD, 20, 14, s_wide ? 6 : 8);
+    lv_obj_t *c = card(parent, OS_C_CARD, 20, 14, s_wide ? 6 : 8);
     fmt_date(T_FMT_LONG, s_day, s, sizeof s);
     capital(s);
     wrap_text(c, s, F26, C_SUN);
@@ -1351,13 +1336,13 @@ static void build_cal(lv_obj_t *page)
     const int most = s_wide ? 72 : 96;
     ch = ch > most ? most : ch;
     const int cw = w / 7;
-    lv_obj_t *g = box(a, C_BG, 0);
+    lv_obj_t *g = box(a, OS_C_BG, 0);
     lv_obj_set_size(g, w, 30 + rows * ch);
     sky_pic_t p;
-    picture(g, w, 30 + rows * ch, C_BG, &p);
+    picture(g, w, 30 + rows * ch, OS_C_BG, &p);
     for (int i = 0; i < 7; i++) {
         nth(T(T_WEEK_LETTERS), i, s, sizeof s);
-        lv_obj_t *l = text(g, s, F20, C_DIM);
+        lv_obj_t *l = text(g, s, F20, OS_C_DIM);
         lv_obj_set_width(l, cw);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_pos(l, i * cw, 0);
@@ -1370,7 +1355,7 @@ static void build_cal(lv_obj_t *page)
         const int x = (lead + i) % 7 * cw;
         const int y = 30 + (lead + i) / 7 * ch;
         const bool on = date == s_day;
-        lv_obj_t *cell = box(g, C_WARM, 14);
+        lv_obj_t *cell = box(g, OS_C_WARN_DIM, 14);
         lv_obj_set_pos(cell, x + 2, y + 1);
         lv_obj_set_size(cell, cw - 4, ch - 3);
         lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -1381,7 +1366,7 @@ static void build_cal(lv_obj_t *page)
         lv_obj_set_clickable(cell, true);
         lv_obj_add_event_cb(cell, act_cb, LV_EVENT_CLICKED, ACT(A_CAL_DAY, i));
         snprintf(s, sizeof s, "%d", i + 1);
-        lv_obj_t *l = text(cell, s, F26, on || (os_time_is_set() && date == now) ? C_SUN : C_TEXT);
+        lv_obj_t *l = text(cell, s, F26, on || (os_time_is_set() && date == now) ? C_SUN : OS_C_TEXT);
         const float e = sky_moon_elong(to_utc(date + 21 * HOUR));
         const float mx = (float)x + (s_wide ? (float)cw * 0.73f : (float)cw / 2);
         const float my = (float)y + (s_wide ? (float)ch / 2 : (float)ch * 0.68f);
@@ -1403,7 +1388,7 @@ static void build_cal(lv_obj_t *page)
     r = row(b, 10);
     lv_obj_t *dot = box(r, C_SUN, 5);
     lv_obj_set_size(dot, 10, 10);
-    text(r, T(T_HAS_EVENT), F20, C_DIM);
+    text(r, T(T_HAS_EVENT), F20, OS_C_DIM);
     if (!s_wide) {
         cal_info(b, ev, n);
     }
@@ -1422,7 +1407,7 @@ static void month_sheet(void)
     chip(r, NULL, "\xE2\x88\x92" "10", F20, false, A_PICK_YEAR_BY, -10);
     round_button(r, AETHER_SYM_CHEVRON_LEFT, A_PICK_YEAR_BY, -1);
     snprintf(s, sizeof s, "%d", s_pick_y);
-    text(r, s, F32, C_TEXT);
+    text(r, s, F32, OS_C_TEXT);
     round_button(r, AETHER_SYM_CHEVRON, A_PICK_YEAR_BY, 1);
     chip(r, NULL, "+10", F20, false, A_PICK_YEAR_BY, 10);
     for (int i = 0; i < 12; i += 4) {
@@ -1461,7 +1446,7 @@ static void moon_fact(lv_obj_t *r, const char *k, double t, bool *next_day)
 static void moon_phases(lv_obj_t *parent, double from)
 {
     char s[32];
-    lv_obj_t *r = row(card(parent, C_CARD, 12, s_wide ? 10 : 16, 0), 0);
+    lv_obj_t *r = row(card(parent, OS_C_CARD, 12, s_wide ? 10 : 16, 0), 0);
     double t[4];
     int k[4];
     for (int i = 0; i < 4; i++) {
@@ -1481,10 +1466,10 @@ static void moon_phases(lv_obj_t *parent, double from)
         lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         const int d = s_wide ? 50 : 58;
         sky_pic_t p;
-        picture(c, d, d, C_CARD, &p);
+        picture(c, d, d, OS_C_CARD, &p);
         sky_moon(&p, (float)d / 2, (float)d / 2, (float)d / 2 - 1, (float)k[i] * 90, s_place.lat < 0);
-        text(c, fmt_day(T_FMT_SHORT, t[i], s, sizeof s), F20, C_TEXT);
-        text(c, fmt_clock(t[i], s, sizeof s), F20, C_DIM);
+        text(c, fmt_day(T_FMT_SHORT, t[i], s, sizeof s), F20, OS_C_TEXT);
+        text(c, fmt_clock(t[i], s, sizeof s), F20, OS_C_DIM);
     }
 }
 
@@ -1524,23 +1509,23 @@ static void build_moon(lv_obj_t *body)
     const float r = s_wide ? 92 : 102;
     lv_obj_t *h = row(a, 20);
     sky_pic_t p;
-    picture(h, (int)r * 2, (int)r * 2, C_BG, &p);
+    picture(h, (int)r * 2, (int)r * 2, OS_C_BG, &p);
     const float e = sky_moon_elong(t);
     sky_moon(&p, r, r, r - 1, e, s_place.lat < 0);
     lv_obj_t *c = grow_col(h, 4);
-    wrap_text(c, moon_name(e), F32, C_TEXT);
+    wrap_text(c, moon_name(e), F32, OS_C_TEXT);
     snprintf(s, sizeof s, T(T_LIT), fmt_num(sky_moon_lit(t) * 100, 0, v, sizeof v));
     wrap_text(c, s, F26, C_MOON);
     sky_pos_t m;
     sky_pos(SKY_MOON, t, &m);
     const bool super = m.km < SKY_SUPERMOON_KM && e > 165 && e < 195;
     snprintf(s, sizeof s, T(super ? T_KM_SUPER : T_KM), fmt_thousands(m.km, v, sizeof v));
-    wrap_text(c, s, F20, C_DIM);
+    wrap_text(c, s, F20, OS_C_DIM);
 
     bool other_day = false;
     if (rise <= NEVER && set <= NEVER) {
         c = card(b, C_NOTE, 20, 14, 0);
-        wrap_text(c, T(sky_hz(&MOON, mid, &s_place).alt > 0 ? T_MOON_ALWAYS : T_MOON_NEVER), F26, C_TEXT);
+        wrap_text(c, T(sky_hz(&MOON, mid, &s_place).alt > 0 ? T_MOON_ALWAYS : T_MOON_NEVER), F26, OS_C_TEXT);
     } else {
         lv_obj_t *f = row(b, 12);
         moon_fact(f, T(T_RISES), rise, &other_day);
@@ -1556,17 +1541,17 @@ static void build_moon(lv_obj_t *body)
     chart_hours(o, 6);
     if (top > NEVER) {
         const float alt = sky_hz(&MOON, top, &s_place).alt;
-        dot_move(chart_dot(o, 0xffffff), top, alt);
+        dot_move(chart_dot(o, OS_C_WHITE), top, alt);
         char deg[8];
         snprintf(s, sizeof s, "%s°", fmt_num(alt, 0, deg, sizeof deg));
-        chart_text(o, chart_x(top), chart_y(alt) + 26, s, 0xffffff);
+        chart_text(o, chart_x(top), chart_y(alt) + 26, s, OS_C_WHITE);
     }
     if (!s_wide) {
-        text(a, T(T_NEXT_PHASES), F20, C_DIM);
+        text(a, T(T_NEXT_PHASES), F20, OS_C_DIM);
     }
     moon_phases(a, s_follow ? now : from);
     if (other_day) {
-        wrap_text(b, T(T_OTHER_DAY), F20, C_DIM);
+        wrap_text(b, T(T_OTHER_DAY), F20, OS_C_DIM);
     }
 }
 
@@ -1730,10 +1715,10 @@ void map_create(lv_obj_t *parent, int z)
 {
     lv_obj_t *r = row(parent, 0);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *o = box(r, C_BG, 0);
+    lv_obj_t *o = box(r, OS_C_BG, 0);
     lv_obj_set_size(o, z, z);
     s_live.w = s_live.h = z;
-    s_live.img = picture(o, z, z, C_BG, &s_live.pic);
+    s_live.img = picture(o, z, z, OS_C_BG, &s_live.pic);
     s_live.labels = box(o, 0, 0);
     lv_obj_set_style_bg_opa(s_live.labels, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_size(s_live.labels, z, z);
@@ -1744,7 +1729,7 @@ void map_ground(double t)
     const sky_pic_t *p = &s_live.pic;
     const float half = (float)s_live.w / 2;
     char v[24];
-    sky_fill(p, 0, 0, p->w, p->h, C_BG, 1);
+    sky_fill(p, 0, 0, p->w, p->h, OS_C_BG, 1);
     sky_disc(p, half, half, half - 28, sky_colour(sky_hz(&SUN, t, &s_place).alt), 1);
     sky_ring(p, half, half, half - 28, 3, 0, 0x4a5a85, 1);
     sky_ring(p, half, half, (half - 28) / 3, 1.5f, 5, 0x6d7ca8, 0.7f);
@@ -1753,7 +1738,7 @@ void map_ground(double t)
     s_taken_n = 0;
     static const float AT[4][2] = {{0.5f, 0}, {1, 0.5f}, {0.5f, 1}, {0, 0.5f}};
     for (int i = 0; i < 4; i++) {
-        lv_obj_t *l = text(s_live.labels, nth(T(T_DIRS), i * 2, v, sizeof v), F20, i ? C_DIM : C_NORTH);
+        lv_obj_t *l = text(s_live.labels, nth(T(T_DIRS), i * 2, v, sizeof v), F20, i ? OS_C_DIM : C_NORTH);
         lv_obj_set_width(l, 28);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         const int left = (int)(AT[i][0] * (float)(s_live.w - 28));
@@ -1801,7 +1786,7 @@ static void sky_paint(void)
         lv_obj_t *l = s_live.row[i];
         if (l) {
             set_text(l, up[i] ? fmt_where(h, v, sizeof v) : T(T_BELOW));
-            lv_obj_set_style_text_color(l, lv_color_hex(up[i] ? C_SUN : C_DIM), LV_PART_MAIN);
+            lv_obj_set_style_text_color(l, lv_color_hex(up[i] ? C_SUN : OS_C_DIM), LV_PART_MAIN);
         }
     }
     up[PLANETS] = map_spot(sky_hz(&MOON, t, &s_place), &px[PLANETS], &py[PLANETS]);
@@ -1811,13 +1796,13 @@ static void sky_paint(void)
     map_stars(t, false);
     if (up[PLANETS]) {
         sky_moon(p, px[PLANETS], py[PLANETS], 14, sky_moon_elong(t), s_place.lat < 0);
-        map_name(T(T_MOON), px[PLANETS], py[PLANETS], 15, 0xffffff, true);
+        map_name(T(T_MOON), px[PLANETS], py[PLANETS], 15, OS_C_WHITE, true);
     }
     for (int i = 0; i < PLANETS; i++) {
         if (up[i]) {
             sky_disc(p, px[i], py[i], 16, PLANET_C[i], 0.25f);
             sky_disc(p, px[i], py[i], 8, PLANET_C[i], 1);
-            map_name(T(PLANET_T[i]), px[i], py[i], 12, 0xffffff, true);
+            map_name(T(PLANET_T[i]), px[i], py[i], 12, OS_C_WHITE, true);
         }
     }
     map_stars(t, true);
@@ -1859,11 +1844,11 @@ static void build_planets(lv_obj_t *body)
     s_live.t = s_sky_t;
     lv_obj_t *r = row(b, 8);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    text(r, fmt_clock(n.dusk, s, sizeof s), F20, C_DIM);
+    text(r, fmt_clock(n.dusk, s, sizeof s), F20, OS_C_DIM);
     s_live.title = text(r, "", F26, C_SUN);
-    text(r, fmt_clock(n.dawn, s, sizeof s), F20, C_DIM);
+    text(r, fmt_clock(n.dawn, s, sizeof s), F20, OS_C_DIM);
     bar(b, 1000, (int)((s_sky_t - n.dusk) / (n.dawn - n.dusk) * 1000), SCRUB_SKY);
-    lv_obj_t *c = card(b, C_CARD, 20, 0, 0);
+    lv_obj_t *c = card(b, OS_C_CARD, 20, 0, 0);
     for (int i = 0; i < PLANETS; i++) {
         if (i) {
             rule_above(c);
@@ -1873,18 +1858,18 @@ static void build_planets(lv_obj_t *body)
         lv_obj_set_height(r, s_wide ? 62 : 70);
         lv_obj_set_clickable(r, true);
         lv_obj_add_event_cb(r, act_cb, LV_EVENT_CLICKED, ACT(A_PLANET, i));
-        lv_obj_t *d = box(r, seen ? PLANET_C[i] : C_CARD, 12);
+        lv_obj_t *d = box(r, seen ? PLANET_C[i] : OS_C_CARD, 12);
         lv_obj_set_size(d, 24, 24);
         lv_obj_set_style_border_width(d, 2, LV_PART_MAIN);
         lv_obj_set_style_border_color(d, lv_color_hex(seen ? PLANET_C[i] : 0x5b6673), LV_PART_MAIN);
-        fit_text(r, T(PLANET_T[i]), F26, seen ? C_TEXT : C_DIM);
+        fit_text(r, T(PLANET_T[i]), F26, seen ? OS_C_TEXT : OS_C_DIM);
         planet_when(&n, i, s, sizeof s);
-        text(r, s, F20, seen ? C_TEXT : C_DIM);
-        s_live.row[i] = text(r, "", F20, C_DIM);
+        text(r, s, F20, seen ? OS_C_TEXT : OS_C_DIM);
+        s_live.row[i] = text(r, "", F20, OS_C_DIM);
         lv_obj_set_width(s_live.row[i], 78);
         lv_label_set_long_mode(s_live.row[i], LV_LABEL_LONG_CLIP);
         lv_obj_set_style_text_align(s_live.row[i], LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-        text(r, AETHER_SYM_CHEVRON, &aether_icons_28, C_DIM);
+        text(r, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM);
     }
     sky_paint();
 }
@@ -1913,10 +1898,10 @@ static void build_planet(lv_obj_t *page)
     lv_obj_t *r = row(a, 24);
     const int z = s_wide ? 96 : 128;
     sky_pic_t pic;
-    picture(r, z, z, C_BG, &pic);
+    picture(r, z, z, OS_C_BG, &pic);
     sky_planet(&pic, (float)z / 2, (float)z / 2, (float)z / 2 - 1, PLANET_PIC[i]);
     lv_obj_t *c = grow_col(r, 4);
-    wrap_text(c, T(seen ? T_NAKED_EYE : T_NOT_TONIGHT), F26, C_TEXT);
+    wrap_text(c, T(seen ? T_NAKED_EYE : T_NOT_TONIGHT), F26, OS_C_TEXT);
     int how = T_LIKE_STAR;
     if (!seen) {
         how = p.elong < 20 ? T_TOO_NEAR_SUN : T_IN_DAYLIGHT;
@@ -1925,9 +1910,9 @@ static void build_planet(lv_obj_t *page)
     } else if (p.mag < 0.6f) {
         how = T_LIKE_BRIGHT;
     }
-    wrap_text(c, T(how), F20, C_DIM);
+    wrap_text(c, T(how), F20, OS_C_DIM);
     snprintf(s, sizeof s, T(T_MAGNITUDE), fmt_num(p.mag, 1, v, sizeof v));
-    wrap_text(c, s, F20, C_DIM);
+    wrap_text(c, s, F20, OS_C_DIM);
     if (seen) {
         lv_obj_t *f = row(b, 12);
         snprintf(s, sizeof s, T(T_BY), fmt_dir(sky_hz(&what, n.seen_a[i], &s_place).az, w, sizeof w));
@@ -1948,14 +1933,14 @@ static void build_planet(lv_obj_t *page)
          * coming up or going down. */
         const float x = chart_x(top);
         if (top - n.seen_a[i] < HOUR) {
-            chart_text(o, x + 120, chart_y(h.alt) - 34, s, 0xffffff);
+            chart_text(o, x + 120, chart_y(h.alt) - 34, s, OS_C_WHITE);
         } else if (n.seen_b[i] - top < HOUR) {
-            chart_text(o, x - 120, chart_y(h.alt) - 34, s, 0xffffff);
+            chart_text(o, x - 120, chart_y(h.alt) - 34, s, OS_C_WHITE);
         } else {
-            chart_text(o, x, chart_y(h.alt) + 26, s, 0xffffff);
+            chart_text(o, x, chart_y(h.alt) + 26, s, OS_C_WHITE);
         }
     }
-    c = card(b, C_CARD, 20, 16, 10);
+    c = card(b, OS_C_CARD, 20, 16, 10);
     snprintf(s, sizeof s, T(T_MILLION_KM), fmt_num(p.km / 1e6f, 0, v, sizeof v));
     pair(c, T(T_DISTANCE), s);
     snprintf(s, sizeof s, "%s min", fmt_num(p.km / 299792.458f / 60, p.km < 1.8e8f, v, sizeof v));
@@ -2039,14 +2024,14 @@ static void event_row(lv_obj_t *c, int i, bool first)
     lv_obj_t *d = col(r, 0);
     lv_obj_set_width(d, 60);
     lv_obj_set_flex_align(d, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    text(d, fmt_day(T_FMT_DAY, e->t, s, sizeof s), F32, past ? C_DIM : C_TEXT);
-    text(d, fmt_day(T_FMT_MON, e->t, s, sizeof s), F20, C_DIM);
-    event_icon(r, e, 40, C_CARD);
+    text(d, fmt_day(T_FMT_DAY, e->t, s, sizeof s), F32, past ? OS_C_DIM : OS_C_TEXT);
+    text(d, fmt_day(T_FMT_MON, e->t, s, sizeof s), F20, OS_C_DIM);
+    event_icon(r, e, 40, OS_C_CARD);
     lv_obj_t *k = grow_col(r, 2);
-    fit_text(row(k, 0), event_name(e), F26, past ? C_DIM : C_TEXT);
+    fit_text(row(k, 0), event_name(e), F26, past ? OS_C_DIM : OS_C_TEXT);
     event_line(e, s, sizeof s);
-    fit_text(row(k, 0), s, F20, C_DIM);
-    text(r, AETHER_SYM_CHEVRON, &aether_icons_28, C_DIM);
+    fit_text(row(k, 0), s, F20, OS_C_DIM);
+    text(r, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM);
 }
 
 static void next_card(lv_obj_t *parent, int i)
@@ -2068,11 +2053,11 @@ static void next_card(lv_obj_t *parent, int i)
         snprintf(s, sizeof s, T(days == 1 ? T_NEXT_IN_DAY : T_NEXT_IN_DAYS), days);
     }
     text(k, s, F20, C_SHOWER);
-    fit_text(row(k, 0), event_name(e), F32, C_TEXT);
+    fit_text(row(k, 0), event_name(e), F32, OS_C_TEXT);
     snprintf(s, sizeof s, "%s, %s", fmt_day(T_FMT_LONG, e->t, d, sizeof d), fmt_clock(e->t, v, sizeof v));
     capital(s);
-    fit_text(row(k, 0), s, F20, C_DIM);
-    text(r, AETHER_SYM_CHEVRON, &aether_icons_28, C_DIM);
+    fit_text(row(k, 0), s, F20, OS_C_DIM);
+    text(r, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM);
 }
 
 /* Without a year chosen: the one of what comes next. */
@@ -2113,51 +2098,42 @@ static void build_events(lv_obj_t *body)
     }
     if (n == 0) {
         if (!with_card) {
-            wrap_text(a, T(T_NO_EVENTS), F26, C_DIM);
+            wrap_text(a, T(T_NO_EVENTS), F26, OS_C_DIM);
         }
         return;
     }
     const int left = s_wide ? (n - (with_card ? 2 : 0) + 1) / 2 : n;
-    lv_obj_t *c = left > 0 ? card(a, C_CARD, 14, 0, 0) : NULL;
+    lv_obj_t *c = left > 0 ? card(a, OS_C_CARD, 14, 0, 0) : NULL;
     for (int i = 0; i < n; i++) {
         if (i == (left > 0 ? left : 0) && s_wide) {
-            c = card(b, C_CARD, 14, 0, 0);
+            c = card(b, OS_C_CARD, 14, 0, 0);
         }
         event_row(c, idx[i], i == 0 || i == left);
     }
 }
 
-lv_obj_t *radio_dot(lv_obj_t *parent, bool on)
+static void filter_cb(int group, int index, void *user_data)
 {
-    lv_obj_t *d = box(parent, C_SUN, 16);
-    lv_obj_set_size(d, 32, 32);
-    lv_obj_set_style_bg_opa(d, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(d, 3, LV_PART_MAIN);
-    lv_obj_set_style_border_color(d, lv_color_hex(on ? C_SUN : 0x6b7684), LV_PART_MAIN);
-    if (on) {
-        lv_obj_t *in = box(d, C_SUN, 8);
-        lv_obj_set_size(in, 16, 16);
-        lv_obj_center(in);
-    }
-    return d;
+    (void)group;
+    (void)user_data;
+    s_show = (show_t)index;
+    settings_save();
+    request_render();
 }
 
 static void filter_open(void)
 {
     static const int NAME[SHOW_COUNT] = {T_SHOW_MAIN, T_SHOW_ECLIPSES, T_SHOW_SHOWERS, T_SHOW_PHASES, T_SHOW_SEASONS};
-    static const int SUB[SHOW_COUNT] = {T_SUB_MAIN, T_SUB_ECLIPSES, T_SUB_SHOWERS, T_SUB_PHASES, T_SUB_SEASONS};
-    lv_obj_t *c = os_modal_open(OS_MODAL_SHEET);
-    text(c, T(T_SHOW), F32, C_TEXT);
-    for (int i = 0; i < SHOW_COUNT; i++) {
-        lv_obj_t *r = row(c, 16);
-        lv_obj_set_height(r, s_wide ? 72 : OS_ROW_MIN);
-        lv_obj_set_clickable(r, true);
-        lv_obj_add_event_cb(r, act_cb, LV_EVENT_CLICKED, ACT(A_SHOW, i));
-        radio_dot(r, i == (int)s_show);
-        lv_obj_t *k = grow_col(r, 2);
-        text(k, T(NAME[i]), F26, C_TEXT);
-        fit_text(row(k, 0), T(SUB[i]), F20, C_DIM);
+    const char *names[SHOW_COUNT];
+    int counts[SHOW_COUNT] = {0};
+    for (int k = 0; k < SHOW_COUNT; k++) {
+        names[k] = T(NAME[k]);
+        for (int i = 0; i < s_ev_n; i++) {
+            counts[k] += in_show(&s_ev[i], (show_t)k);
+        }
     }
+    const os_choice_group_t g = {.names = names, .counts = counts, .count = SHOW_COUNT, .chosen = (int)s_show};
+    os_choice_open(OS_CHOICE_FILTER, &g, 1, C_SUN, T(T_SUB_MAIN), filter_cb, NULL);
 }
 
 /* ------------------------------------------------------ an eclipse of the sun */
@@ -2189,7 +2165,7 @@ static void ecl_paint(void)
     char v[16];
     sky_fill(&s_live.pic, 0, 0, s_live.pic.w, s_live.pic.h, 0x05070a, 1);
     sun_disc(&s_live.pic, (float)s_live.w / 2, (float)s_live.h / 2 + 6, (float)s_live.h * 0.33f, s_live.t, 0x05070a);
-    sky_round(&s_live.pic, 16, C_BG);
+    sky_round(&s_live.pic, 16, OS_C_BG);
     lv_obj_invalidate(s_live.img);
     sky_sun_ecl_t e;
     sky_sun_eclipse_at(s_live.t, ecl_place(), &e);
@@ -2229,8 +2205,8 @@ static void build_sun_eclipse(lv_obj_t *page)
     const sky_sun_local_t *e = &s_sun_ecl;
     if (e->kind == SKY_ECL_NONE) {
         lv_obj_t *c = card(body, C_NOTE, 20, 16, 4);
-        wrap_text(c, T(s_has_else ? T_NOT_FROM_THERE : T_NOT_FROM_HERE), F26, C_TEXT);
-        wrap_text(c, T(T_ELSE_HINT), F20, C_DIM);
+        wrap_text(c, T(s_has_else ? T_NOT_FROM_THERE : T_NOT_FROM_HERE), F26, OS_C_TEXT);
+        wrap_text(c, T(T_ELSE_HINT), F20, OS_C_DIM);
         ecl_place_button(body);
         return;
     }
@@ -2247,8 +2223,8 @@ static void build_sun_eclipse(lv_obj_t *page)
     s_live.a = e->begin;
     s_live.b = e->end;
     s_live.t = e->best;
-    s_live.img = picture(o, w, h, C_BG, &s_live.pic);
-    s_live.title = text(o, "", F20, C_DIM);
+    s_live.img = picture(o, w, h, OS_C_BG, &s_live.pic);
+    s_live.title = text(o, "", F20, OS_C_DIM);
     lv_obj_set_pos(s_live.title, 16, 10);
     ecl_paint();
     bar(a, 1000, (int)((e->best - e->begin) / (e->end - e->begin) * 1000), SCRUB_ECLIPSE);
@@ -2259,15 +2235,15 @@ static void build_sun_eclipse(lv_obj_t *page)
         lv_obj_t *c = grow_col(r, 2);
         lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         sky_pic_t p;
-        picture(c, z, z, C_BG, &p);
-        sun_disc(&p, (float)z / 2, (float)z / 2, (float)z * 0.36f, at[i], C_BG);
-        text(c, fmt_clock(at[i], v, sizeof v), F20, i == 2 ? C_SUN : C_DIM);
+        picture(c, z, z, OS_C_BG, &p);
+        sun_disc(&p, (float)z / 2, (float)z / 2, (float)z * 0.36f, at[i], OS_C_BG);
+        text(c, fmt_clock(at[i], v, sizeof v), F20, i == 2 ? C_SUN : OS_C_DIM);
     }
     r = row(b, 12);
     ecl_fact(r, T_BEGINS, e->begin, false);
     ecl_fact(r, T_MAXIMUM, e->max, true);
     ecl_fact(r, T_ENDS, e->end, false);
-    lv_obj_t *c = card(b, C_CARD, 20, s_wide ? 8 : 14, s_wide ? 4 : 8);
+    lv_obj_t *c = card(b, OS_C_CARD, 20, s_wide ? 8 : 14, s_wide ? 4 : 8);
     if (e->kind == SKY_ECL_PARTIAL) {
         snprintf(s, sizeof s, "%d" "\xC2\xA0" "%%", percent_of(e->cover));
         pair(c, T(T_COVERED), s);
@@ -2278,9 +2254,9 @@ static void build_sun_eclipse(lv_obj_t *page)
     }
     fmt_length(e->end - e->begin, v, sizeof v);
     pair(c, T(T_LASTS_HERE), v);
-    c = card(b, 0x3a2608, 20, s_wide ? 10 : 14, 0);
+    c = card(b, OS_C_WARN_DIM, 20, s_wide ? 10 : 14, 0);
     r = row(c, 16);
-    text(r, AETHER_SYM_WARNING, &aether_icons_40, C_WARN);
+    text(r, AETHER_SYM_WARNING, &aether_icons_40, OS_C_WARN);
     wrap_text(grow_col(r, 0), T(e->kind == SKY_ECL_TOTAL ? T_GLASSES_TOTAL : T_GLASSES), F20, 0xffdca0);
     ecl_place_button(b);
 }
@@ -2328,9 +2304,9 @@ static void shadow_picture(lv_obj_t *parent, const sky_moon_ecl_t *e, int w, int
             }
         }
         char v[16];
-        chart_text(o, x, y - r - 30, fmt_clock(at[i], v, sizeof v), 0xffffff);
+        chart_text(o, x, y - r - 30, fmt_clock(at[i], v, sizeof v), OS_C_WHITE);
     }
-    sky_round(&p, 16, C_BG);
+    sky_round(&p, 16, OS_C_BG);
     chart_text(o, cx, cy - turn * (s.y > 0 ? -1.0f : 1.0f) * s.umbra * u * 0.35f - 12, T(T_SHADOW), 0xf0b8a8);
 }
 
@@ -2346,10 +2322,10 @@ static void moon_ecl_row(lv_obj_t *c, int name, double t, bool hot, bool first)
     }
     lv_obj_t *r = row(c, 8);
     lv_obj_set_height(r, s_wide ? 44 : 50);
-    fit_text(r, T(name), F20, hot ? C_TEXT : C_DIM);
+    fit_text(r, T(name), F20, hot ? OS_C_TEXT : OS_C_DIM);
     const sky_hz_t h = sky_hz(&MOON, t, &s_place);
-    text(r, h.alt > SKY_RISE_MOON ? fmt_where(h, w, sizeof w) : T(T_MOON_DOWN), F20, C_DIM);
-    lv_obj_t *l = text(r, fmt_clock(t, v, sizeof v), F26, hot ? C_SUN : C_TEXT);
+    text(r, h.alt > SKY_RISE_MOON ? fmt_where(h, w, sizeof w) : T(T_MOON_DOWN), F20, OS_C_DIM);
+    lv_obj_t *l = text(r, fmt_clock(t, v, sizeof v), F26, hot ? C_SUN : OS_C_TEXT);
     lv_obj_set_width(l, strlen(v) > 5 ? 116 : 80);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
 }
@@ -2371,12 +2347,12 @@ static void build_moon_eclipse(lv_obj_t *page)
         fmt_length(e.tot[1] - e.tot[0], s, sizeof s);
         char l[96];
         snprintf(l, sizeof l, T(T_MOON_TOTAL), s);
-        wrap_text(c, l, F26, C_TEXT);
+        wrap_text(c, l, F26, OS_C_TEXT);
     } else if (e.umbral > 0) {
         snprintf(s, sizeof s, T(T_MOON_PARTIAL), percent_of(e.umbral));
-        wrap_text(c, s, F26, C_TEXT);
+        wrap_text(c, s, F26, OS_C_TEXT);
     } else {
-        wrap_text(c, T(T_MOON_PENUMBRAL), F26, C_TEXT);
+        wrap_text(c, T(T_MOON_PENUMBRAL), F26, OS_C_TEXT);
     }
     int seen = T_MOON_SEEN_PART;
     if (!e.any) {
@@ -2384,8 +2360,8 @@ static void build_moon_eclipse(lv_obj_t *page)
     } else if (e.whole) {
         seen = T_MOON_SEEN_ALL;
     }
-    wrap_text(c, T(seen), F20, C_DIM);
-    c = card(b, C_CARD, 20, 4, 0);
+    wrap_text(c, T(seen), F20, OS_C_DIM);
+    c = card(b, OS_C_CARD, 20, 4, 0);
     moon_ecl_row(c, T_PEN_IN, e.pen[0], false, true);
     moon_ecl_row(c, T_PAR_IN, e.par[0], false, false);
     moon_ecl_row(c, T_TOT_IN, e.tot[0], false, false);
@@ -2453,13 +2429,13 @@ static void build_shower(lv_obj_t *page)
     if (seen) {
         text(c, T(T_BEST), F20, C_SHOWER);
         fmt_range(t0, t1, v, sizeof v);
-        text(c, v, s_wide || strlen(v) > 16 ? F32 : &aether_display_48, C_TEXT);
+        text(c, v, s_wide || strlen(v) > 16 ? F32 : &aether_display_48, OS_C_TEXT);
         fmt_date(T_FMT_LONG, date, d, sizeof d);
         snprintf(s, sizeof s, T(T_NIGHT_OF), d);
-        wrap_text(c, s, F20, C_DIM);
+        wrap_text(c, s, F20, OS_C_DIM);
     } else {
-        wrap_text(c, T(T_NOT_FROM_HERE), F26, C_TEXT);
-        wrap_text(c, T(T_RADIANT_LOW), F20, C_DIM);
+        wrap_text(c, T(T_NOT_FROM_HERE), F26, OS_C_TEXT);
+        wrap_text(c, T(T_RADIANT_LOW), F20, OS_C_DIM);
     }
     night_t n;
     night_of(date, &n);
@@ -2474,7 +2450,7 @@ static void build_shower(lv_obj_t *page)
         dot_move(chart_dot(o, C_SHOWER), mid, alt);
     }
     legend(a, C_SHOWER, T(T_RADIANT), T(T_MOON));
-    c = card(b, C_CARD, 20, 16, 10);
+    c = card(b, OS_C_CARD, 20, 16, 10);
     snprintf(s, sizeof s, "%s, %s", fmt_day(T_FMT_SHORT, s_event.t, d, sizeof d), fmt_clock(s_event.t, v, sizeof v));
     pair(c, T(T_MAXIMUM), s);
     snprintf(s, sizeof s, T(T_UP_TO), k->zhr);
@@ -2490,7 +2466,7 @@ static void build_shower(lv_obj_t *page)
         snprintf(s + q, sizeof s - q, T(x[0].up ? T_MOON_RISES_AT : T_MOON_SETS_AT), fmt_clock(x[0].t, v, sizeof v));
     }
     pair(c, T(T_MOON), s);
-    wrap_text(s_wide ? a : b, T(T_RATE_NOTE), F20, C_DIM);
+    wrap_text(s_wide ? a : b, T(T_RATE_NOTE), F20, OS_C_DIM);
 }
 
 /* ------------------------------------------------------- position, settings */
@@ -2508,16 +2484,16 @@ lv_obj_t *notice(lv_obj_t *page, const char *sym, uint32_t c, const char *title,
 {
     lv_obj_t *o = scroller(page, s_wide ? 20 : 24);
     lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *t = box(o, C_CARD, 48);
+    lv_obj_t *t = box(o, OS_C_CARD, 48);
     lv_obj_set_size(t, 96, 96);
     if (sym) {
         lv_obj_center(text(t, sym, &aether_icons_40, c));
     } else {
         *disc = t;
     }
-    lv_obj_t *l = wrap_text(o, title, F32, C_TEXT);
+    lv_obj_t *l = wrap_text(o, title, F32, OS_C_TEXT);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    l = wrap_text(o, body, s_wide ? F20 : F26, C_DIM);
+    l = wrap_text(o, body, s_wide ? F20 : F26, OS_C_DIM);
     lv_obj_set_style_max_width(l, 700, LV_PART_MAIN);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     return o;
@@ -2541,14 +2517,14 @@ static bool build_gate(lv_obj_t *page)
     char s[96];
     char v[64];
     if (s_gate == G_SEARCH) {
-        empty(page, AETHER_SYM_GPS, C_GOOD, T_SEARCHING, T_SEARCHING_SUB, T(T_TYPE_IT), A_TYPE, T(T_CANCEL), A_CANCEL);
+        empty(page, AETHER_SYM_GPS, OS_C_GOOD, T_SEARCHING, T_SEARCHING_SUB, T(T_TYPE_IT), A_TYPE, T(T_CANCEL), A_CANCEL);
     } else if (s_gate == G_OFF) {
         if (s_has_place) {
             snprintf(s, sizeof s, T(T_USE_LAST), fmt_place(&s_place, 2, v, sizeof v));
         }
-        empty(page, AETHER_SYM_PIN, C_WARN, T_GPS_OFF, T_GPS_OFF_SUB, T(T_TYPE_IT), A_TYPE, s_has_place ? s : NULL, A_LAST);
+        empty(page, AETHER_SYM_PIN, OS_C_WARN, T_GPS_OFF, T_GPS_OFF_SUB, T(T_TYPE_IT), A_TYPE, s_has_place ? s : NULL, A_LAST);
     } else if (!os_time_is_set() && !s_picked) {
-        empty(page, AETHER_SYM_CLOCK, C_WARN, T_NO_CLOCK, T_NO_CLOCK_SUB, T(T_USE_GPS), A_GPS, T(T_PICK_DATE), A_CAL);
+        empty(page, AETHER_SYM_CLOCK, OS_C_WARN, T_NO_CLOCK, T_NO_CLOCK_SUB, T(T_USE_GPS), A_GPS, T(T_PICK_DATE), A_CAL);
     } else if (!s_has_place) {
         empty(page, AETHER_SYM_PIN, C_SUN, T_WHERE, T_WHERE_SUB, T(T_USE_GPS), A_GPS, T(T_TYPE_IT), A_TYPE);
     } else {
@@ -2578,17 +2554,17 @@ static void build_settings(lv_obj_t *page)
     lv_obj_t *a;
     lv_obj_t *b;
     split(body, (s_cw - 20) / 2, &a, &b);
-    lv_obj_t *c = card(a, C_CARD, 20, 16, 14);
-    text(c, T(T_POSITION), F26, C_TEXT);
+    lv_obj_t *c = card(a, OS_C_CARD, 20, 16, 14);
+    text(c, T(T_POSITION), F26, OS_C_TEXT);
     lv_obj_t *r = row(c, 12);
     lv_obj_t *k = chip(r, NULL, "GPS", F20, !s_manual, A_MODE_GPS, 0);
     lv_obj_set_flex_grow(k, 1);
     k = chip(r, NULL, T(T_BY_HAND), F20, s_manual, A_TYPE, 0);
     lv_obj_set_flex_grow(k, 1);
     r = row(c, 16);
-    text(r, AETHER_SYM_PIN, &aether_icons_28, s_manual ? C_SUN : C_GOOD);
+    text(r, AETHER_SYM_PIN, &aether_icons_28, s_manual ? C_SUN : OS_C_GOOD);
     k = grow_col(r, 2);
-    wrap_text(k, fmt_place(&s_place, 4, s, sizeof s), F26, C_TEXT);
+    wrap_text(k, fmt_place(&s_place, 4, s, sizeof s), F26, OS_C_TEXT);
     if (s_manual) {
         snprintf(s, sizeof s, "%s", T(T_TYPED));
     } else {
@@ -2603,23 +2579,23 @@ static void build_settings(lv_obj_t *page)
         }
         snprintf(s, sizeof s, T(T_FROM_GPS), v);
     }
-    wrap_text(k, s, F20, C_DIM);
+    wrap_text(k, s, F20, OS_C_DIM);
     if (!s_manual) {
-        k = button(c, 72, C_BTN, A_GPS, 0);
+        k = button(c, 72, OS_C_BTN, A_GPS, 0);
         lv_obj_set_width(k, lv_pct(100));
-        text(k, T(T_UPDATE), F20, C_TEXT);
+        text(k, T(T_UPDATE), F20, OS_C_TEXT);
     }
-    c = card(b, C_CARD, 20, 4, 0);
+    c = card(b, OS_C_CARD, 20, 4, 0);
     r = row(c, 16);
     lv_obj_set_height(r, OS_ROW_MIN);
     k = grow_col(r, 2);
-    wrap_text(k, T(T_STARS), F26, C_TEXT);
-    wrap_text(k, T(T_STARS_SUB), F20, C_DIM);
+    wrap_text(k, T(T_STARS), F26, OS_C_TEXT);
+    wrap_text(k, T(T_STARS_SUB), F20, OS_C_DIM);
     toggle(r, s_stars, A_STARS, 0);
     sats_settings(b);
-    c = card(b, C_CARD, 20, 16, 8);
-    text(c, T(T_HOW), F26, C_TEXT);
-    wrap_text(c, T(T_HOW_SUB), F20, C_DIM);
+    c = card(b, OS_C_CARD, 20, 16, 8);
+    text(c, T(T_HOW), F26, OS_C_TEXT);
+    wrap_text(c, T(T_HOW_SUB), F20, OS_C_DIM);
 }
 
 /* A number with a point or a comma; false unless it is all of the text. */
@@ -2670,8 +2646,6 @@ static void typed_cb(lv_event_t *e)
     typed_show();
 }
 
-static char decimal_mark(void) { return os_i18n_lang() == OS_LANG_EN ? '.' : ','; }
-
 /* The number keyboard has digits only: the mark comes from here. */
 static void type_point(int which)
 {
@@ -2681,7 +2655,7 @@ static void type_point(int which)
         return;
     }
     char s[24];
-    snprintf(s, sizeof s, "%s%c", old[0] ? old : "0", decimal_mark());
+    snprintf(s, sizeof s, "%s%c", old[0] ? old : "0", os_fmt_mark());
     lv_textarea_set_text(t, s);
     os_input_focus(t);
 }
@@ -2695,7 +2669,7 @@ static void half_show(int which)
 static lv_obj_t *field(lv_obj_t *parent, int which, bool filled, float v)
 {
     lv_obj_t *c = s_wide ? grow_col(parent, 6) : col(parent, 6);
-    text(c, T(which ? T_LONGITUDE : T_LATITUDE), F20, C_DIM);
+    text(c, T(which ? T_LONGITUDE : T_LATITUDE), F20, OS_C_DIM);
     lv_obj_t *r = row(c, OS_TOUCH_GAP);
     lv_obj_t *t = lv_textarea_create(r);
     lv_textarea_set_one_line(t, true);
@@ -2703,7 +2677,7 @@ static lv_obj_t *field(lv_obj_t *parent, int which, bool filled, float v)
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_style_text_font(t, F32, LV_PART_MAIN);
     char s[24];
-    const char mark[2] = {decimal_mark(), '\0'};
+    const char mark[2] = {os_fmt_mark(), '\0'};
     snprintf(s, sizeof s, which ? "3%s7038" : "40%s4168", mark);
     lv_textarea_set_placeholder_text(t, s);
     if (filled) {
@@ -2715,10 +2689,10 @@ static lv_obj_t *field(lv_obj_t *parent, int which, bool filled, float v)
     os_input_bind_number(t);
     lv_obj_add_event_cb(t, typed_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(t, typed_cb, LV_EVENT_READY, NULL);
-    lv_obj_t *b = button(r, OS_CHIP_H, C_BTN, A_POINT, which);
+    lv_obj_t *b = button(r, OS_CHIP_H, OS_C_BTN, A_POINT, which);
     lv_obj_set_width(b, OS_CHIP_H);
-    text(b, mark, F32, C_TEXT);
-    b = button(r, OS_CHIP_H, C_BTN, A_HALF, which);
+    text(b, mark, F32, OS_C_TEXT);
+    b = button(r, OS_CHIP_H, OS_C_BTN, A_HALF, which);
     lv_obj_set_width(b, OS_CHIP_H);
     s_half[which] = text(b, "", F32, C_SUN);
     half_show(which);
@@ -2735,8 +2709,8 @@ static void build_manual(lv_obj_t *page)
     const sky_place_t *p = s_for_else ? &s_else : &s_place;
     s_lat = field(f, 0, filled, p->lat);
     s_lon = field(f, 1, filled, p->lon);
-    lv_obj_t *c = card(body, C_CARD, 20, 14, 4);
-    s_typed = wrap_text(c, "", F26, C_TEXT);
+    lv_obj_t *c = card(body, OS_C_CARD, 20, 14, 4);
+    s_typed = wrap_text(c, "", F26, OS_C_TEXT);
     typed_show();
     char s[96];
     char d[4][8];
@@ -2744,7 +2718,7 @@ static void build_manual(lv_obj_t *page)
         nth(T(T_DIRS), i * 2, d[i], sizeof d[i]);
     }
     snprintf(s, sizeof s, T(T_LETTERS), d[0], d[2], d[1], d[3]);
-    wrap_text(c, s, F20, C_DIM);
+    wrap_text(c, s, F20, OS_C_DIM);
 }
 
 /* ------------------------------------------------------------------ render */
@@ -2797,7 +2771,7 @@ static void render(void)
     if (s_follow) {
         set_day(today());
     }
-    lv_obj_t *page = box(s_root, C_BG, 0);
+    lv_obj_t *page = box(s_root, OS_C_BG, 0);
     lv_obj_set_size(page, lv_pct(100), lv_pct(100));
     lv_obj_set_style_pad_hor(page, 32, LV_PART_MAIN);
     lv_obj_set_style_pad_top(page, s_wide ? 4 : 8, LV_PART_MAIN);
@@ -2825,7 +2799,6 @@ static void render(void)
     case V_SETTINGS: build_settings(page); break;
     case V_PASS: sats_pass(page); break;
     case V_SAT: sats_one(page); break;
-    case V_SAT_SHOW: sats_show(page); break;
     default: build_tabs(page); break;
     }
 }
@@ -3121,11 +3094,6 @@ void act_cb(lv_event_t *e)
         half_show(v);
         typed_show();
         return;
-    case A_SHOW:
-        s_show = (show_t)v;
-        settings_save();
-        os_modal_close();
-        break;
     case A_EVENT: show_event(v); break;
     case A_SAT: sats_act(v); return;
     case A_STARS:
@@ -3183,9 +3151,6 @@ static void on_destroy(void)
     if (s_pending) {
         lv_async_call_cancel(render_async, NULL);
         s_pending = false;
-    }
-    if (os_modal_is_open()) {
-        os_modal_close();
     }
     gps_stop();
     sats_close();

@@ -89,6 +89,14 @@ bool os_radio_on(os_radio_t r);
  * airplane mode is set is allowed and remembered, as on a phone. */
 void os_radio_set(os_radio_t r, bool on);
 
+/* A radio lent to the app on screen: os_radio_on() says off and the hardware
+ * follows, while the person's choice stays in NVS, so a reset brings it back.
+ * os_radio_resume() ends every loan; the shell calls it when a card app closes.
+ * os_radio_set() on the same radio, or airplane mode, ends the loan too: what
+ * the person chooses wins. */
+void os_radio_pause(os_radio_t r);
+void os_radio_resume(void);
+
 /* True if any of the bits is on. Apps that work off more than one radio ask
  * with a mask: the Wi-Fi scanner lists networks from the sniffer OR from a
  * station scan, so either will do. */

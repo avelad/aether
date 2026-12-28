@@ -1,7 +1,7 @@
 {
   "id": "fetch",
   "version": "1.0.0",
-  "api": "1.7",
+  "api": "2.0",
   "name": {"en": "Fetch", "es": "Descarga"},
   "description": {"en": "Tests downloading a text."},
   "color": "#4cc2ff",

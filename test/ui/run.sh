@@ -66,6 +66,20 @@ run_sim() {                                  # prints output, returns 124 if hun
   return $rc
 }
 
+# The same, in a folder of its own: a copy of the sample card, an empty store
+# and fixed settings, so that no test reads or writes a developer's sim_nvs.txt.
+run_apart() {
+  local dir rc
+  dir=$(mktemp -d)
+  mkdir -p "$dir/store"
+  cp -R "$ROOT/sim/sdcard" "$dir/sdcard"
+  cp "$ROOT/test/ui/maps-nvs.txt" "$dir/sim_nvs.txt"
+  ( cd "$dir" && AETHER_SIM_SD="$dir/sdcard" AETHER_SIM_STORE="$dir/store" run_sim "$SIM" "$@" )
+  rc=$?
+  rm -rf "$dir"
+  return $rc
+}
+
 pass=0 fail=0 new=0 hung=0
 while IFS='|' read -r name feed app flags expect; do
   # Comments first: xargs trims, and an apostrophe in a comment's prose is an
@@ -127,44 +141,44 @@ rm -rf "$OUT"
 # Run once, retain its exit code, and use the same watchdog as the scenarios.
 echo
 echo "calculator and simulator typography:"
-calc_log=$(cd "$ROOT/sim" && run_sim "$SIM" --test-calculator)
+calc_log=$(run_apart --test-calculator)
 calc_rc=$?
-echo "$calc_log" | grep -E '^  |^calculator:'
+echo "$calc_log" | grep -E '^  |^E harness:|^calculator:'
 [ "$calc_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
 echo "virtual list bounds and direct jumps:"
-list_log=$(cd "$ROOT/sim" && run_sim "$SIM" --test-os-list)
+list_log=$(run_apart --test-os-list)
 list_rc=$?
-echo "$list_log" | grep -E '^I os-list:|^E os-list:'
+echo "$list_log" | grep -E '^I os-list:|^E os-list:|^E harness:'
 [ "$list_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
 echo "Gallery and shared image workers on both panels:"
 gallery_log=$(python3 "$ROOT/test/host/run_gallery.py")
 gallery_rc=$?
-echo "$gallery_log" | grep -E '^  |^gallery:|^images:'
+echo "$gallery_log" | grep -E '^  |^E harness:|^gallery:|^images:'
 [ "$gallery_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
 echo "Music catalog, player and native Back on both panels:"
 music_log=$(python3 "$ROOT/test/host/run_music.py")
 music_rc=$?
-echo "$music_log" | grep -E '^  |^Music:'
+echo "$music_log" | grep -E '^  |^E harness:|^Music:'
 [ "$music_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
 echo "Now-playing touch seeks on both panels:"
 seek_log=$(python3 "$ROOT/test/host/run_nowplaying_seek.py")
 seek_rc=$?
-echo "$seek_log" | grep -E '^  |^Now-playing seek:'
+echo "$seek_log" | grep -E '^  |^E harness:|^Now-playing seek:'
 [ "$seek_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
 echo "Files navigation, mutations and media handoffs on both panels:"
 files_log=$(python3 "$ROOT/test/host/run_files.py")
 files_rc=$?
-echo "$files_log" | grep -E '^  |^Files:'
+echo "$files_log" | grep -E '^  |^E harness:|^Files:'
 [ "$files_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
@@ -196,9 +210,10 @@ rm -rf "$FILES_SCROLL_OUT"
 
 echo
 echo "Remote ID:"
-rid_log=$(cd "$ROOT/sim" && AETHER_SCAN_FEED=/nonexistent-remoteid-test run_sim "$SIM" --test-remoteid)
+rid_log=$(AETHER_SCAN_FEED=/nonexistent-remoteid-test \
+  AETHER_REMOTEID_TEST_FEED="$ROOT/test/ui/feeds/two.txt" run_apart --test-remoteid)
 rid_rc=$?
-echo "$rid_log" | grep -E '^  |^remoteid:'
+echo "$rid_log" | grep -E '^  |^E harness:|^remoteid:'
 [ "$rid_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
@@ -211,16 +226,16 @@ for panel in amoled tft; do
     AETHER_SIM_SD="$TRAFFIC_OUT/sdcard" AETHER_SIM_STORE="$TRAFFIC_OUT/store" \
     AETHER_SCAN_FEED=/nonexistent-traffic-test run_sim "$SIM" --test-traffic)
   traffic_rc=$?
-  echo "$traffic_log" | grep -E '^  |^traffic:'
+  echo "$traffic_log" | grep -E '^  |^E harness:|^traffic:'
   [ "$traffic_rc" -eq 0 ] || fail=$((fail+1))
   rm -rf "$TRAFFIC_OUT"
 done
 
 echo
 echo "lock and optional keyboard:"
-lock_log=$(cd "$ROOT/sim" && AETHER_SCAN_FEED=/nonexistent-lock-test run_sim "$SIM" --test-lock)
+lock_log=$(AETHER_SCAN_FEED=/nonexistent-lock-test run_apart --test-lock)
 lock_rc=$?
-echo "$lock_log" | grep -E '^  |^lock:'
+echo "$lock_log" | grep -E '^  |^E harness:|^lock:'
 [ "$lock_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
@@ -228,7 +243,7 @@ echo "the radio API (os_rf.h) on the simulator's radios:"
 RF_OUT=$(mktemp -d)
 rf_log=$(cd "$RF_OUT" && AETHER_SCAN_FEED=/nonexistent-rf-test run_sim "$SIM" --test-rf)
 rf_rc=$?
-echo "$rf_log" | grep -E '^  |^rf:'
+echo "$rf_log" | grep -E '^  |^E harness:|^rf:'
 [ "$rf_rc" -eq 0 ] || fail=$((fail+1))
 rm -rf "$RF_OUT"
 
@@ -242,7 +257,7 @@ for settings_panel in tft amoled; do
     AETHER_SIM_SD="$SETTINGS_OUT/sdcard" AETHER_SCAN_FEED=/nonexistent-settings-test \
     SIM_TIMEOUT=240 run_sim "$SIM" --test-settings)
   settings_rc=$?
-  echo "$settings_log" | grep -E '^  |^settings:'
+  echo "$settings_log" | grep -E '^  |^E harness:|^settings:'
   [ "$settings_rc" -eq 0 ] || fail=$((fail+1))
 done
 case "$SETTINGS_OUT" in /tmp/aether-ui-settings.*) rm -rf -- "$SETTINGS_OUT";; esac
@@ -260,7 +275,7 @@ echo
 echo "compact home, both panels, full names and pointer interactions:"
 home_log=$(python3 "$ROOT/test/host/run_launcher.py")
 home_rc=$?
-echo "$home_log" | grep -E '^  |^launcher:|^E launcher:|^E overlay:'
+echo "$home_log" | grep -E '^  |^E harness:|^launcher:|^E launcher:|^E overlay:'
 [ "$home_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
@@ -274,7 +289,7 @@ for clock_panel in tft amoled; do
     AETHER_SIM_STORE="$CLOCK_OUT/$clock_panel/store" AETHER_SCAN_FEED=/nonexistent-clocks-test \
     SIM_TIMEOUT=240 run_sim "$SIM" --test-clocks)
   clock_rc=$?
-  echo "$clock_log" | grep -E '^  |^clocks:|^E (touch|clip|offscreen|audit):'
+  echo "$clock_log" | grep -E '^  |^E harness:|^clocks:|^E (touch|clip|offscreen|audit):'
   [ "$clock_rc" -eq 0 ] || fail=$((fail+1))
 done
 case "$CLOCK_OUT" in /tmp/aether-ui-clocks.*) rm -rf -- "$CLOCK_OUT";; esac
@@ -290,7 +305,7 @@ fi
 maps_log=$(cd "$MAP_OUT" && AETHER_SIM_SD="$MAP_OUT/sdcard" \
   AETHER_SCAN_FEED=/nonexistent-maps-test SIM_TIMEOUT=240 run_sim "$SIM" --test-maps)
 maps_rc=$?
-echo "$maps_log" | grep -E '^  |^maps:'
+echo "$maps_log" | grep -E '^  |^E harness:|^maps:'
 [ "$maps_rc" -eq 0 ] || fail=$((fail+1))
 case "$MAP_OUT" in /tmp/aether-ui-maps.*) rm -rf -- "$MAP_OUT";; esac
 
@@ -316,7 +331,7 @@ for sg_panel in amoled tft; do
   sg_log=$(cd "$SG_OUT" && AETHER_PANEL="$sg_panel" AETHER_SIM_SD="$SG_OUT/sdcard" \
     run_sim "$SIM" --test-subghz)
   sg_rc=$?
-  echo "$sg_log" | grep -E '^  |^subghz UI:'
+  echo "$sg_log" | grep -E '^  |^E harness:|^subghz UI:'
   [ "$sg_rc" -eq 0 ] || fail=$((fail+1))
   case "$SG_OUT" in /tmp/aether-ui-subghz.*) rm -rf -- "$SG_OUT";; esac
 done

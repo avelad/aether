@@ -1,7 +1,4 @@
 {
-  "T_AGO_H": "%d h fa",
-  "T_AGO_M": "%d min fa",
-  "T_AGO_S": "%d s fa",
   "T_ALL_OFF": "Tutte le radio sono spente",
   "T_ALTERNATE": "Alterna",
   "T_ALTERNATING": "%s · alterna %s e %s",
@@ -35,7 +32,7 @@
   "T_OFF": "Spenta",
   "T_ONLY_OOK": "Il %s dà solo OOK: stazioni e pneumatici OOK.",
   "T_ON_KEYBOARD": "%s · tastiera",
-  "T_PAUSES_MESH": "Meshtastic si mette in pausa mentre ascolta.",
+  "T_PAUSES_MESH": "Meshtastic è in pausa durante l'ascolto.",
   "T_PIN": "Fissa",
   "T_PIN_HELP": "Un sensore fissato resta nell'elenco la prossima volta.",
   "T_PRESSED": "Premuto",

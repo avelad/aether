@@ -241,9 +241,9 @@ void svc_net_wifi_autojoin(void);
  * keep listing what else is around. Results arrive through the ordinary
  * observation path and land in svc_scan's tables.
  *
- * Cheap to call and safe to call often -- it is ignored while one is already
- * running -- but it does take the radio off its working channel for a moment,
- * so ask when somebody is looking at a list, not on a timer nobody asked for. */
+ * Call it on every tick of a screen that shows the list, and only from there:
+ * a survey takes the radio off its working channel for a moment, so it runs at
+ * most once every 8 s and does nothing off a network. */
 void svc_net_wifi_scan(void);
 
 /* True while svc_net_wifi_autojoin() is still working through the list. The

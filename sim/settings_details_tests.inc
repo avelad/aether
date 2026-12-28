@@ -130,10 +130,7 @@ static bool detail_saved_string(const char *ns, const char *key, const char *exp
 }
 static int run_settings_details_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -250,13 +247,13 @@ static int run_settings_details_test(void)
                     detail_saved_string("tiles", "key", "Exact-case-Key"));
             personal_wait_ms(3200);
             step("provider success expires", !wifi_test_visible("Changes saved"));
-            step("cache delete arms by real pointer",
-                personal_press(view, "Delete cached tiles") && wifi_test_visible("Tap again to delete"));
-            personal_wait_ms(5300);
-            step("unattended cache delete disarms",
-                !wifi_test_visible("Tap again to delete") && wifi_test_visible("Delete cached tiles"));
+            step("cache delete asks by real pointer",
+                personal_press(view, "Delete cached tiles") && find_by_text(lv_layer_top(), "Delete the saved tiles?") != NULL);
+            step("cancelling the cache delete closes the question",
+                personal_press(lv_layer_top(), "Cancel") && !os_modal_is_open() &&
+                    !wifi_test_visible("Deleted"));
             personal_press(view, "Delete cached tiles");
-            personal_press(view, "Tap again to delete");
+            personal_press(lv_layer_top(), "Delete");
             step("cache delete keeps its detail open", os_view_depth() == 2 && wifi_test_visible("Deleted"));
             personal_wait_ms(3200);
             step("delete success expires", !wifi_test_visible("Deleted"));

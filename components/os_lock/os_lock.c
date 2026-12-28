@@ -9,6 +9,7 @@
 #include "lvgl.h"
 #include "nvs.h"
 #include "os_i18n.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_setup.h"
 #include "os_notify.h"
@@ -21,6 +22,8 @@
 #define PIN_MAX 8
 
 #include "os_lock_i18n_L.inc"
+
+#define C_LOCK 0x101826 /* the lock screen without a wallpaper */
 
 static const char *L(int id)
 {
@@ -75,7 +78,7 @@ static void refresh_dots(void)
 {
     for (int i = 0; i < s_dot_count; i++) {
         lv_obj_set_style_bg_color(
-            s_dots[i], lv_color_hex(i < s_entry_len ? 0xffffff : 0x30363d), LV_PART_MAIN);
+            s_dots[i], lv_color_hex(i < s_entry_len ? OS_C_WHITE : OS_C_LINE), LV_PART_MAIN);
     }
 }
 
@@ -95,7 +98,7 @@ static void take_digit(char d)
     if (s_entry_len == 0 && s_pin_hint) {
         s_pin_error = false;
         lv_label_set_text(s_pin_hint, L(L_ENTER_PIN));
-        lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         pin_feedback_layout();
     }
     s_entry[s_entry_len++] = d;
@@ -113,7 +116,7 @@ static void take_digit(char d)
         if (s_pin_hint) {
             s_pin_error = true;
             lv_label_set_text(s_pin_hint, L(L_PIN_BAD));
-            lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0xff7b72), LV_PART_MAIN);
+            lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
             pin_feedback_layout();
         }
     }
@@ -370,13 +373,13 @@ static lv_obj_t *note_card(lv_obj_t *parent, const char *app_id)
     lv_obj_set_width(card, LV_PCT(100));       /* of the box, which has one */
     lv_obj_set_height(card, LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(card, s_pin[0] ? 64 : OS_TOUCH_FLOOR + 8, LV_PART_MAIN);
-    /* A WASH, NOT A COLOUR. 0x161b22 was invisible here: this overlay's
-     * background is 0x101826, a blue-tinted dark of almost the same
+    /* A WASH, NOT A COLOUR. OS_C_CARD was invisible here: this overlay's
+     * background is C_LOCK, a blue-tinted dark of almost the same
      * luminance, so the card and the screen behind it measured the same and
      * the panel simply did not appear -- the cards read as loose text. White
      * at low opacity lightens whatever is under it, which is the property
      * wanted, and it survives a change to the backdrop. */
-    lv_obj_set_style_bg_color(card, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(card, LV_OPA_10, LV_PART_MAIN);
     lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
@@ -471,7 +474,7 @@ static void note_place(lock_note_t *note, bool has_pin, const char *text)
         }
     }
     note->card = note_card(s_notes_box, note->app);
-    note->label = card_text(note->card, text, has_pin ? 0xb9c1cb : 0xe6edf3);
+    note->label = card_text(note->card, text, has_pin ? OS_C_DIM : OS_C_TEXT);
     if (has_pin) {
         lv_obj_set_clickable(note->card, false);
     } else {
@@ -536,7 +539,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
         lv_obj_t *d = lv_obj_create(dots);
         lv_obj_set_size(d, 16, 16);   /* in proportion to a 112 px key */
         lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(d, lv_color_hex(0x30363d), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(d, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
         lv_obj_set_style_border_width(d, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(d, 0, LV_PART_MAIN);
         lv_obj_set_clickable(d, false);
@@ -564,7 +567,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
         lv_obj_t *b = lv_button_create(grid);
         lv_obj_set_size(b, PIN_KEY, PIN_KEY);
         lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_t *l = lv_label_create(b);
         /* §7's `title`. A 16 px digit in a 112 px circle reads as a mistake —
@@ -593,7 +596,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
     lv_obj_t *del = lv_button_create(grid);
     lv_obj_set_size(del, PIN_KEY, PIN_KEY);
     lv_obj_set_style_radius(del, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(del, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(del, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(del, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(del, del_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *dl = lv_label_create(del);
@@ -613,7 +616,7 @@ static void build_pin_page(void)
     s_pin_page = lv_obj_create(lv_layer_top());
     lv_obj_set_style_text_font(s_pin_page, &aether_font_26, 0);
     lv_obj_set_size(s_pin_page, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_pin_page, lv_color_hex(0x101826), 0);
+    lv_obj_set_style_bg_color(s_pin_page, lv_color_hex(C_LOCK), 0);
     lv_obj_set_style_bg_opa(s_pin_page, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_pin_page, 0, 0);
     lv_obj_set_style_radius(s_pin_page, 0, 0);
@@ -641,7 +644,7 @@ static void build_pin_page(void)
     lv_obj_set_pos(s_pin_back, OS_CORNER_INSET, OS_CORNER_INSET);
     lv_obj_set_size(s_pin_back, OS_ROW_MIN, OS_ROW_MIN);
     lv_obj_set_style_radius(s_pin_back, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(s_pin_back, lv_color_hex(0x21262d), 0);
+    lv_obj_set_style_bg_color(s_pin_back, lv_color_hex(OS_C_BTN), 0);
     lv_obj_set_style_shadow_width(s_pin_back, 0, 0);
     lv_obj_add_event_cb(s_pin_back, back_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *label = lv_label_create(s_pin_back);
@@ -660,7 +663,7 @@ static void reset_entry(void)
     refresh_dots();
     if (s_pin_hint) {
         lv_label_set_text(s_pin_hint, L(L_ENTER_PIN));
-        lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(0x9aa4b2), 0);
+        lv_obj_set_style_text_color(s_pin_hint, lv_color_hex(OS_C_DIM), 0);
         pin_feedback_layout();
     }
 }
@@ -725,7 +728,7 @@ static void show(void)
      * it. */
     lv_obj_set_style_text_font(s_overlay, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_size(s_overlay, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_overlay, lv_color_hex(0x101826), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_overlay, lv_color_hex(C_LOCK), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_overlay, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_overlay, 0, LV_PART_MAIN);
@@ -757,10 +760,10 @@ static void show(void)
     lv_obj_set_clickable(s_clock_row, false);
     lv_obj_set_scrollable(s_clock_row, false);
     s_clock = lv_label_create(s_clock_row);
-    lv_obj_set_style_text_color(s_clock, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_clock, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_clock, &aether_display_48, LV_PART_MAIN);
     s_date = lv_label_create(s_clock_row);
-    lv_obj_set_style_text_color(s_date, lv_color_hex(0x9aa4b2), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_date, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     /* Localized: the date carries weekday and month names. */
     lv_obj_set_style_text_font(s_date, &aether_font_20, LV_PART_MAIN);
 
@@ -797,7 +800,7 @@ static void show(void)
     lv_obj_set_flex_flow(s_footer, LV_FLEX_FLOW_COLUMN);
     s_hint = lv_label_create(s_footer);
     lv_label_set_text_fmt(s_hint, LV_SYMBOL_UP "  %s", L(L_SWIPE));
-    lv_obj_set_style_text_color(s_hint, lv_color_hex(0x8a949e), 0);
+    lv_obj_set_style_text_color(s_hint, lv_color_hex(OS_C_DIM), 0);
     lv_obj_add_event_cb(s_overlay, overlay_reflow_cb, LV_EVENT_SIZE_CHANGED, NULL);
     if (s_np_bar) {
         lv_obj_add_event_cb(s_np_bar, overlay_reflow_cb, LV_EVENT_VALUE_CHANGED, NULL);

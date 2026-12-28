@@ -1,8 +1,6 @@
 {
   "T_AGAIN": "Repetir a procura",
   "T_AGAIN_SUB": "Mais vezes avisa mais cedo, mas demora mais a identificar.",
-  "T_AGO_MIN": "há %d min",
-  "T_AGO_S": "há %d s",
   "T_ALL_KINDS": "O2, O3, O4 e O4+ · recomendado",
   "T_BEFORE": "Vistos antes · últimos 30 min",
   "T_BETWEEN": "Do drone ao piloto",
@@ -32,8 +30,8 @@
   "T_LINK_NEAR": "Possível drone por perto",
   "T_LINK_SUB": "É o sinal entre o drone e o seu comando. Não diz qual é, onde está nem quantos há.",
   "T_LINK_UNNAMED": "Por identificar",
-  "T_LISTEN": "Escutar",
-  "T_LISTENING": "A escutar",
+  "T_LISTEN": "Ouvir",
+  "T_LISTENING": "A ouvir",
   "T_LOCKED": "O modelo, a posição, a altura e o número de série vão cifrados. O identificador pode mudar noutro voo.",
   "T_NEVER": "Não",
   "T_NEWER_KINDS": "O4 e O4+",
@@ -74,6 +72,6 @@
   "T_VIDEO_LINK": "Ligação de vídeo",
   "T_WARN_LINKS": "Avisar de possíveis drones",
   "T_WARN_LINKS_SUB": "Pela ligação de vídeo, sem identificar.",
-  "T_WIFI_ON": "O Wi-Fi está a usar o rádio. Desligue-o para procurar drones.",
+  "T_WIFI_ON": "O Wi-Fi está a usar o rádio. Desligue-o para procurar drones. Volta quando sair.",
   "T_WIFI_TURN_OFF": "Desligar Wi-Fi"
 }

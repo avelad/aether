@@ -1,7 +1,7 @@
 {
   "id": "dect",
   "version": "0.1.0",
-  "api": "1.6",
+  "api": "2.0",
   "name": {
     "en": "DECT Scanner",
     "es": "Escáner DECT",

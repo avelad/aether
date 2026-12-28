@@ -17,9 +17,12 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_confirm.h"
 #include "os_core.h"
+#include "os_palette.h"
 #include "os_svc.h"
 #include "os_filesvc.h"
+#include "os_loading.h"
 #include "os_power.h"
 #include "settings_internal.h"
 #include "svc_periph.h"
@@ -30,10 +33,6 @@
  * stack is up; for this long a refusal is asked again, not shown. */
 #define SETTLE_MS 6000
 
-#define C_TEXT  0xe6edf3
-#define C_MUTED 0x7d8590
-#define C_LINK  0x4c8dff
-#define C_RED   0xff9d9d
 
 /* --- the connection screen --------------------------------------------- */
 
@@ -75,18 +74,18 @@ static void draw(void)
     char foot[160] = "";
     char title[96];
     const char *body = NULL;
-    uint32_t icon_colour = C_LINK;
+    uint32_t icon_colour = OS_C_LINK;
     bool again = false;
     int pct = -1;
 
     if (!s_bt_on) {
         snprintf(title, sizeof title, "%s", settings_d(D_BLE_OFF));
         body = settings_d(D_BLE_OFF_BODY);
-        icon_colour = C_MUTED;
+        icon_colour = OS_C_DIM;
     } else if (st.unsupported) {
         snprintf(title, sizeof title, "%s", settings_d(D_BLE_NOREPLY));
         body = settings_d(D_BLE_NOREPLY_BODY);
-        icon_colour = C_MUTED;
+        icon_colour = OS_C_DIM;
         again = true;
     } else {
         switch (p->state) {
@@ -124,17 +123,17 @@ static void draw(void)
             if (p->why == RID_LINK_PERIPH_WHY_TIMEOUT) {
                 snprintf(title, sizeof title, "%s", settings_d(D_BLE_EXPIRED));
                 body = settings_d(D_BLE_EXPIRED_BODY);
-                icon_colour = C_MUTED;
+                icon_colour = OS_C_DIM;
                 again = true;
             } else if (p->why == RID_LINK_PERIPH_WHY_PAIRING) {
                 snprintf(title, sizeof title, "%s", settings_d(D_BLE_FAILED));
                 body = settings_d(D_BLE_FAILED_BODY);
-                icon_colour = C_RED;
+                icon_colour = OS_C_BAD;
                 again = true;
             } else if (p->why == RID_LINK_PERIPH_WHY_RADIO && !settling()) {
                 snprintf(title, sizeof title, "%s", settings_d(D_BLE_BUSY));
                 body = settings_d(D_BLE_BUSY_BODY);
-                icon_colour = C_MUTED;
+                icon_colour = OS_C_DIM;
                 again = true;
             } else {
                 snprintf(title, sizeof title, "%s", settings_d(D_BLE_CONNECTING));
@@ -205,15 +204,15 @@ static void connect_create(lv_obj_t *root)
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_ver(c, 32, LV_PART_MAIN);
     lv_obj_set_style_pad_row(c, 16, LV_PART_MAIN);
-    s_icon = centred(c, &aether_icons_40, C_LINK);
+    s_icon = centred(c, &aether_icons_40, OS_C_LINK);
     lv_label_set_text(s_icon, AETHER_SYM_BT_ON);
-    s_title = centred(c, &aether_font_32, C_TEXT);
-    s_big = centred(c, &aether_display_64, C_LINK); /* digits, space and colon */
-    s_body = centred(c, &aether_font_26, C_MUTED);
+    s_title = centred(c, &aether_font_32, OS_C_TEXT);
+    s_big = centred(c, &aether_display_64, OS_C_LINK); /* digits, space and colon */
+    s_body = centred(c, &aether_font_26, OS_C_DIM);
     s_bar = lv_bar_create(c);
     lv_obj_set_size(s_bar, LV_PCT(100), 12);
     lv_bar_set_range(s_bar, 0, 100);
-    s_foot = centred(c, &aether_font_20, C_MUTED);
+    s_foot = centred(c, &aether_font_20, OS_C_DIM);
     s_again = lv_button_create(c);
     lv_obj_add_event_cb(s_again, again_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *al = lv_label_create(s_again);
@@ -264,32 +263,42 @@ static void fmt_addr(char *out, size_t cap, const rid_link_bond_t *b)
         b->addr[4], b->addr[5]);
 }
 
+static void forget_yes(void *arg)
+{
+    svc_periph_forget(arg);
+}
+
 static void forget_cb(lv_event_t *e)
 {
-    lv_obj_t *btn = lv_event_get_target(e);
-    const int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (!settings_confirm_action(btn, settings_d(D_BLE_FORGET), settings_d(D_BLE_FORGET_OK))) {
-        return;
-    }
-    svc_periph_forget(&s_shown[i].b);
+    /* A copy: the rows are drawn again whenever a device comes or goes. */
+    static svc_periph_bond_t asked;
+    asked = s_shown[(intptr_t)lv_event_get_user_data(e)];
+    os_confirm(&(os_confirm_t){.question = settings_d(D_BLE_FORGET_ASK),
+        .name = asked.name[0] ? asked.name : settings_d(D_BLE_UNNAMED),
+        .detail = settings_d(D_BLE_FORGET_SUB),
+        .verb = OS_CONFIRM_FORGET,
+        .yes = forget_yes,
+        .arg = &asked.b});
 }
 
 static void forget_all_cb(lv_event_t *e)
 {
-    lv_obj_t *btn = lv_event_get_target(e);
-    if (!settings_confirm_action(btn, settings_d(D_BLE_FORGET_ALL), settings_d(D_BLE_FORGET_ALL_OK))) {
-        return;
-    }
-    svc_periph_forget(NULL);
+    (void)e;
+    os_confirm(&(os_confirm_t){.question = settings_d(D_BLE_FORGET_ALL_ASK),
+        .detail = settings_d(D_BLE_FORGET_SUB),
+        .verb = OS_CONFIRM_FORGET,
+        .yes = forget_yes});
 }
 
 static void list_draw(void)
 {
     const int n = svc_periph_bonds(s_shown, RID_LINK_BOND_MAX);
     lv_obj_clean(s_list);
-    if (n <= 0) {
-        lv_obj_t *r = settings_row(s_list, settings_d(n < 0 ? D_BLE_LOADING : D_BLE_NONE));
-        lv_obj_set_style_text_color(lv_obj_get_child(r, 0), lv_color_hex(C_MUTED), LV_PART_MAIN);
+    if (n < 0) {
+        os_loading_row(s_list, settings_d(D_BLE_LOADING), NULL, OS_C_BLUE);
+    } else if (!n) {
+        lv_obj_t *r = settings_row(s_list, settings_d(D_BLE_NONE));
+        lv_obj_set_style_text_color(lv_obj_get_child(r, 0), lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     }
     for (int i = 0; i < n; i++) {
         char addr[24];
@@ -298,14 +307,14 @@ static void list_draw(void)
          * a device that gave none is "Unnamed device" over its address. */
         lv_obj_t *r = settings_stacked(s_list, s_shown[i].name[0] ? s_shown[i].name : settings_d(D_BLE_UNNAMED));
         lv_obj_t *a = lv_label_create(r);
-        lv_obj_set_style_text_color(a, lv_color_hex(C_MUTED), LV_PART_MAIN);
+        lv_obj_set_style_text_color(a, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         lv_obj_set_style_text_font(a, &aether_font_20, LV_PART_MAIN);
         lv_label_set_text(a, addr);
         lv_obj_t *b = lv_button_create(r);
         lv_obj_set_ignore_layout(b, true);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
         lv_obj_set_style_border_width(b, 2, LV_PART_MAIN);
-        lv_obj_set_style_border_color(b, lv_color_hex(0x3a4356), LV_PART_MAIN);
+        lv_obj_set_style_border_color(b, lv_color_hex(OS_C_OFF), LV_PART_MAIN);
         lv_obj_add_event_cb(b, forget_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *bl = lv_label_create(b);
         lv_label_set_text(bl, settings_d(D_BLE_FORGET));
@@ -349,7 +358,7 @@ void settings_ble_section(lv_obj_t *root)
     lv_obj_add_event_cb(r, open_connect, LV_EVENT_CLICKED, NULL);
     lv_obj_t *ch = lv_label_create(r);
     lv_label_set_text(ch, LV_SYMBOL_RIGHT);
-    lv_obj_set_style_text_color(ch, lv_color_hex(0x484f58), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ch, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
     lv_obj_set_ignore_layout(ch, true);
     lv_obj_align(ch, LV_ALIGN_RIGHT_MID, 0, 0);
     settings_hint(root, settings_d(D_BLE_CONNECT_NOTE));
@@ -363,7 +372,7 @@ void settings_ble_section(lv_obj_t *root)
     lv_obj_add_event_cb(s_all, forget_all_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *al = lv_label_create(s_all);
     lv_label_set_text(al, settings_d(D_BLE_FORGET_ALL));
-    lv_obj_set_style_text_color(al, lv_color_hex(C_RED), LV_PART_MAIN);
+    lv_obj_set_style_text_color(al, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
     lv_obj_center(al);
     settings_hint(root, settings_d(D_BLE_FORGET_NOTE));
 

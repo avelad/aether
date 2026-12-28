@@ -439,17 +439,17 @@ bool scan_net_edges_mhz(
     return true;
 }
 
-const char *scan_band_label(scan_band_t b)
+double scan_band_ghz(scan_band_t b)
 {
     switch (b) {
     case SCAN_BAND_2G4:
-        return "2,4 GHz";
+        return 2.4;
     case SCAN_BAND_5G:
-        return "5 GHz";
+        return 5;
     case SCAN_BAND_6G:
-        return "6 GHz";
+        return 6;
     default:
-        return NULL;
+        return 0;
     }
 }
 

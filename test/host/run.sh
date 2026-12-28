@@ -372,6 +372,14 @@ for t in frames noise messages track book search follow closer session; do
 done
 for p in $dect_pids; do wait "$p"; done
 
+mkdir -p /tmp/aether-fmt-i18n
+python3 tools/gen-i18n.py components/os_fmt/i18n/T T /tmp/aether-fmt-i18n/os_fmt_i18n_T.inc
+cc -std=gnu11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
+   -I components/os_fmt/include -I components/os_i18n/include -I /tmp/aether-fmt-i18n \
+   test/host/test_os_fmt.c components/os_fmt/os_fmt.c \
+   -o /tmp/aether_osfmt_test -lm
+/tmp/aether_osfmt_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/os_text/include \
    test/host/test_os_text.c components/os_text/os_text.c \

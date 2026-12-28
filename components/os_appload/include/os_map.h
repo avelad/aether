@@ -1,5 +1,5 @@
 /*
- * os_map — an app's points on Maps (API 1.5).
+ * os_map — an app's points on Maps.
  *
  * An app from the card hands Maps the places it knows; Maps draws them as a
  * layer of its own, with the app's name and colour in the Layers sheet, and a

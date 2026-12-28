@@ -157,7 +157,6 @@ static void espectro_lr2021_occupancy(int wide)
     nvs_handle_t h;
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "band", 0);
-        nvs_set_i32(h, "view", 0);
         nvs_set_i32(h, "nets", 1);
         nvs_commit(h);
         nvs_close(h);
@@ -294,6 +293,24 @@ static void espectro_lr2021_occupancy(int wide)
     settle(20);
 }
 
+/* The active tab is the one whose word is in the full text colour. */
+static bool espectro_tab_is(const char *text)
+{
+    lv_obj_t *l = find_by_text(lv_screen_active(), text);
+    return l && lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), lv_color_hex(OS_C_TEXT));
+}
+
+/* Leaves the view on screen and comes back: the app always opens on Bars. */
+static void espectro_reopens_on_bars(const char *from)
+{
+    step("the view to leave is the active tab", espectro_tab_is(from) && !espectro_tab_is("Barras"));
+    os_app_open("launcher");
+    settle(40);
+    os_app_open("espectro");
+    settle(80);
+    step("reopened, it is on Bars", espectro_tab_is("Barras") && !espectro_tab_is(from));
+}
+
 /* V1's SX1262 alone: no 2.4 GHz, no zoom, its own 100-1100 MHz and every
  * sub-GHz band under its own filters. */
 static void espectro_sx1262_story(void)
@@ -311,7 +328,6 @@ static void espectro_sx1262_story(void)
     nvs_handle_t h;
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "band", 0); /* 2.4 GHz, which nothing here measures */
-        nvs_set_i32(h, "view", 0);
         nvs_commit(h);
         nvs_close(h);
     }
@@ -355,7 +371,7 @@ static void espectro_sx1262_story(void)
     step("open the band sheet", click_text("433 MHz"));
     settle(20);
     step("with the keyboard the SX1262's sweep stands beside its panorama",
-        says("100–1100 MHz") && says("Panorama") && !says("87.5–1500 MHz"));
+        says("100–1100 MHz") && says("Panorama") && !says("87,5–1500 MHz"));
     espectro_shot(1, "sx1262-both-bands");
     os_modal_close();
     os_app_open("launcher");
@@ -382,7 +398,6 @@ static void espectro_lr2021_story(void)
     nvs_handle_t h;
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "band", 0);
-        nvs_set_i32(h, "view", 0);
         nvs_set_i32(h, "zspan", 0);
         nvs_commit(h);
         nvs_close(h);
@@ -409,7 +424,6 @@ static void espectro_lr2021_story(void)
     settle(80);
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "band", 0);
-        nvs_set_i32(h, "view", 0);
         nvs_set_i32(h, "zspan", 0);
         nvs_commit(h);
         nvs_close(h);
@@ -421,7 +435,7 @@ static void espectro_lr2021_story(void)
             espectro_sweep_is(2400000000u, 2525000000u, 126));
     step("open the band sheet", click_text("2,4 GHz"));
     settle(20);
-    step("no keyboard: its panorama is not offered", !says("87.5–1500 MHz") && says("1,5–2,74 GHz"));
+    step("no keyboard: its panorama is not offered", !says("87,5–1500 MHz") && says("1,5–2,74 GHz"));
     step("select the LR2021 panorama", click_text("Panorama"));
     settle(80);
     step("87.5-1500 MHz in one run of 2.5 MHz", espectro_sweep_is(87500000u, 1500000000u, 566));
@@ -466,7 +480,7 @@ static void espectro_lr2021_story(void)
         abs(espectro_mid_y("Zoom") - espectro_mid_y(LV_SYMBOL_SETTINGS)) <= 2 &&
             espectro_mid_y(LV_SYMBOL_RIGHT) > espectro_mid_y(LV_SYMBOL_SETTINGS) + 60);
     step("narrow the span in Options",
-        click_text(espectro_options()) && (settle(20), 1) && click_text("±62.5 kHz"));
+        click_text(espectro_options()) && (settle(20), 1) && click_text("±62,5 kHz"));
     settle(30);
     os_modal_close();
     settle(20);
@@ -522,6 +536,10 @@ static void espectro_lr2021_story(void)
     }
     os_ui_set_rotation_mode(90);
     settle(80);
+    espectro_reopens_on_bars("Zoom");
+    step("reopening leaves the zoom's FFT", !board_lora_fft_running() && board_lora_spectrum_running());
+    step("open the zoom again", click_text("Zoom"));
+    settle(80);
     step("back to the waterfall", click_text("Cascada"));
     settle(80);
     step("leaving the zoom gives the LR2021 back to the sweep",
@@ -534,7 +552,7 @@ static void espectro_lr2021_story(void)
     step("open the band sheet", click_text("433 MHz"));
     settle(20);
     step("both: the LR2021's views stand beside the keyboard's",
-        says("2,4 GHz · dBm") && says("87.5–1500 MHz") && says("Panorama"));
+        says("2,4 GHz · dBm") && says("87,5–1500 MHz") && says("Panorama"));
     espectro_shot(1, "both-bands");
     step("select the nRF24's 2.4 GHz", click_text("2,4 GHz"));
     settle(80);
@@ -573,7 +591,6 @@ static void espectro_sdr_story(int wide)
     nvs_handle_t h;
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "band", 10); /* ESP_BAND_SDR */
-        nvs_set_i32(h, "view", 0);
         nvs_set_i32(h, "sdrw", 0);
         nvs_set_i32(h, "sdrr", 0);
         nvs_commit(h);
@@ -592,12 +609,12 @@ static void espectro_sdr_story(int wide)
     step("waterfall", click_text("Cascada"));
     settle(120);
     espectro_shot(wide, "sdr-waterfall");
-    step("bars", click_text("Barras"));
+    espectro_reopens_on_bars("Cascada");
     step("open Options", click_text(espectro_options()));
     settle(20);
     step("the sheet offers the capture width", says("Ancho de captura") && says("40 MHz") && says("10 MHz"));
     espectro_shot(wide, "sdr-options");
-    step("limit it to the ISM band", click_text("ISM 2.4"));
+    step("limit it to the ISM band", click_text("ISM 2,4"));
     settle(60);
     step("the sweep restarts on 2400-2483.5 MHz", svc_sdr_running() && espectro_sdr_steps() == 335);
     settle(80);
@@ -616,10 +633,7 @@ static void espectro_sdr_story(int wide)
 static int run_espectro_test(void)
 {
     s_story_fail = 0;
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -636,7 +650,6 @@ static int run_espectro_test(void)
         nvs_handle_t h;
         if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
             nvs_set_i32(h, "band", 0);
-            nvs_set_i32(h, "view", 0);
             nvs_commit(h);
             nvs_close(h);
         }
@@ -673,7 +686,7 @@ static int run_espectro_test(void)
             board_sim_spectrum_carrier(carriers[i]);
             settle(80);
             char label[32];
-            snprintf(label, sizeof label, "%u.000 MHz", carriers[i] / 1000000u);
+            snprintf(label, sizeof label, "%u,000 MHz", carriers[i] / 1000000u);
             step("carrier in the added range remains the visible peak", says(label));
             step("show waterfall", click_text("Cascada"));
             settle(80);
@@ -723,9 +736,9 @@ static int run_espectro_test(void)
             const int scale = lv_obj_get_width(gap_canvas) / gap_image->header.w;
             for (uint32_t x = 0; x < gap_image->header.w && gaps < 2; x++) {
                 const lv_color32_t c = lv_canvas_get_px(gap_canvas, x, 0);
-                /* RGB565's quantisation of the hatch background #11151b.
+                /* RGB565's quantisation of the hatch background #161b22.
                  * Locate the drawn gap, rather than repeating plot geometry. */
-                if (c.red != 16 || c.green != 20 || c.blue != 24 || (int)x - last_gap < 80) {
+                if (c.red != 16 || c.green != 24 || c.blue != 32 || (int)x - last_gap < 80) {
                     continue;
                 }
                 last_gap = (int)x;
@@ -753,8 +766,8 @@ static int run_espectro_test(void)
         const lv_image_dsc_t *image = canvas ? lv_canvas_get_image(canvas) : NULL;
         step("rotated plot has pixels", image && image->header.w && image->header.h);
         {
-            /* A real finger in the segment's invisible margin, above the bar's
-             * pill: the reach a chip has must survive the segmented track. */
+            /* A real finger at the very edges of a tab: all of its 88 px
+             * answer, not only the word. */
             lv_obj_t *wl = find_by_text(lv_screen_active(), "Cascada");
             lv_obj_t *bl = find_by_text(lv_screen_active(), "Barras");
             lv_area_t wa = {0}, ba = {0};
@@ -764,14 +777,14 @@ static int run_espectro_test(void)
             if (bl) {
                 lv_obj_get_coords(lv_obj_get_parent(bl), &ba);
             }
-            tap((wa.x1 + wa.x2) / 2, wa.y1 - 8, 35);
+            tap((wa.x1 + wa.x2) / 2, wa.y1 + 4, 35);
             settle(20);
             lv_obj_t *cv = espectro_canvas(lv_screen_active());
-            step("a tap just above the waterfall segment selects it", wl && cv && !lv_obj_is_hidden(cv));
-            tap((ba.x1 + ba.x2) / 2, ba.y2 + 8, 35);
+            step("a tap at the top edge of the waterfall tab selects it", wl && cv && !lv_obj_is_hidden(cv));
+            tap((ba.x1 + ba.x2) / 2, ba.y2 - 4, 35);
             settle(20);
             cv = espectro_canvas(lv_screen_active());
-            step("a tap just below the bars segment selects it", bl && cv && lv_obj_is_hidden(cv));
+            step("a tap at the bottom edge of the bars tab selects it", bl && cv && lv_obj_is_hidden(cv));
             lv_obj_t *pl = find_by_text(lv_screen_active(), LV_SYMBOL_PAUSE);
             lv_area_t pa = {0};
             if (pl) {

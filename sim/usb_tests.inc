@@ -20,10 +20,7 @@ static lv_obj_t *usb_test_switch(const char *label)
 }
 static int run_usb_test(void)
 {
-    for (int i = 0; i < 3000 && !os_app_count(); ++i) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();

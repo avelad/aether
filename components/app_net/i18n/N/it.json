@@ -9,7 +9,7 @@
   "N_ERR_INTERFACE": "Nessuna interfaccia IPv4 attiva.",
   "N_ERR_MDNS": "mDNS non disponibile.",
   "N_ERR_RESOLVE": "Impossibile risolvere il nome.",
-  "N_ERR_RESOURCE": "Memoria insufficiente per avviare l’operazione.",
+  "N_ERR_RESOURCE": "Memoria insufficiente per avviare l'operazione.",
   "N_FRIENDLY": "Nome descrittivo",
   "N_GATEWAY": "Gateway",
   "N_HOSTS": "dispositivi",

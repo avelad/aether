@@ -1,6 +1,4 @@
 {
-  "T_AGO_MIN": "Hace %d min",
-  "T_AGO_S": "Hace %d s",
   "T_ALL": "Todas",
   "T_ANNOUNCES": "Lo que anuncia",
   "T_ANNOUNCES_SUB": "Se lo dice a todos los teléfonos de alrededor, por partes.",
@@ -21,7 +19,7 @@
   "T_GAP": "Compatible GAP",
   "T_HOME": "Doméstica",
   "T_IDENTITY": "Identidad",
-  "T_INFO": "Ficha",
+  "T_INFO": "Detalles",
   "T_LAST_MINUTE": "Último minuto",
   "T_LAST_SEEN": "Última vez",
   "T_LISTEN": "Escuchar",
@@ -67,7 +65,7 @@
   "T_TYPE_ANTENNA": "%s, antena %d",
   "T_UNKNOWN": "Sin dato",
   "T_WAITING": "Esperando dato",
-  "T_WIFI_ON": "El Wi-Fi está usando la radio. Apágalo para buscar bases DECT.",
+  "T_WIFI_ON": "El Wi-Fi está usando la radio. Apágalo para buscar bases DECT. Vuelve al salir.",
   "T_WIFI_TURN_OFF": "Apagar Wi-Fi",
   "T_YES": "Sí"
 }

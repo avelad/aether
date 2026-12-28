@@ -119,10 +119,7 @@ static void traffic_test_gnss(void)
 
 static int run_traffic_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();

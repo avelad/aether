@@ -20,10 +20,15 @@
 #include "os_empty.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_swipe.h"
+#include "os_fmt.h"
+#include "os_label.h"
+#include "os_signal.h"
+#include "os_tabs.h"
 
 #define SUBGHZ_DIR "/sdcard/subghz"
 /* One recording's worth of runs. Matches board_subghz's own ceiling; a signal
@@ -84,14 +89,6 @@ static const freq_t FREQS[] = {
 /* Where the datasheet's specified band begins; below it the app warns. */
 #define FREQ_IN_BAND_MIN 300000000u
 
-/* Megahertz with two decimals, from Hz. Generated rather than tabulated so an
- * ad-hoc frequency picked out of the analyser prints like every other one. */
-static void freq_label(uint32_t hz, char *out, size_t cap)
-{
-    snprintf(
-        out, cap, "%lu.%02lu", (unsigned long)(hz / 1000000u), (unsigned long)((hz % 1000000u) / 10000u));
-}
-
 /* 433.92 found by value, not by counting rows: the list grows from both ends
  * and a magic index is a silent way to boot on the wrong band. */
 #define FREQ_DEFAULT_HZ 433920000u
@@ -116,7 +113,7 @@ static lv_obj_t *s_root;
 static lv_obj_t *s_body;
 static lv_obj_t *s_bar, *s_segments, *s_tuning_row;
 static bool s_relayout_pending;
-static lv_obj_t *s_seg[MODE_COUNT];
+static lv_obj_t *s_tabs;
 static lv_obj_t *s_freq_chip;
 static lv_timer_t *s_tick;
 static subghz_mode_t s_mode;
@@ -198,16 +195,11 @@ static size_t s_focus_pulse_count;
 static void build_body(void);
 static void header_layout(void);
 static void build_analyse(lv_obj_t *left, lv_obj_t *right);
-static void seg_paint(void);
 static void workbench_chrome(lv_obj_t *root, int active);
 static void mode_clicked(lv_event_t *e);
 static void capture_stop(lv_event_t *e);
 
-/* THE MODE, THE SEGMENT BAR AND THE BODY MUST AGREE, so one function moves all
- * three. They drifted apart once already: on_create painted the bar before it
- * reset the mode, so reopening the app highlighted the segment you left from
- * while showing the contents of Escuchar. Setting the mode anywhere else is
- * how that comes back. */
+/* THE MODE, THE TABS AND THE BODY MUST AGREE, so one function moves all three. */
 static void set_mode(subghz_mode_t m)
 {
     board_subghz_record_stop();
@@ -298,7 +290,7 @@ static void copy_str(char *dst, size_t cap, const char *src)
 
 static lv_obj_t *muted(lv_obj_t *parent, const char *text)
 {
-    return sg_prose(parent, text, &aether_font_20, SG_MUTED);
+    return sg_prose(parent, text, &aether_font_20, OS_C_DIM);
 }
 
 static lv_obj_t *action(lv_obj_t *parent, const char *text, lv_event_cb_t cb, uint32_t colour)
@@ -307,20 +299,8 @@ static lv_obj_t *action(lv_obj_t *parent, const char *text, lv_event_cb_t cb, ui
     sg_grow(b);
     lv_obj_t *l = lv_obj_get_child(b, 0);
     lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(l);
     return b;
-}
-
-/* "hace 2 s" / "hace 4 min": a relative time, because an absolute one would
- * make a person do the subtraction. */
-static void ago_text(uint32_t age_ms, char *out, size_t cap)
-{
-    const uint32_t d = age_ms / 1000u;
-    if (d < 60u) {
-        snprintf(out, cap, T(T_AGO_S), (unsigned long)d);
-    } else {
-        snprintf(out, cap, T(T_AGO_M), (unsigned long)(d / 60u));
-    }
 }
 
 /* THE TRACE. A square wave drawn from the timing list, which is the one picture
@@ -575,9 +555,10 @@ static void store_list(void)
                 }
             }
             fclose(f);
-            snprintf(s_saved_meta[s_saved_count], sizeof(s_saved_meta[0]), "%s · %lu.%02lu",
-                proto[0] ? proto : T(T_RAW), (unsigned long)(hz / 1000000u),
-                (unsigned long)((hz % 1000000u) / 10000u));
+            char mhz[24];
+            os_fmt_mhz(mhz, sizeof(mhz), (uint32_t)hz, 2, 3);
+            snprintf(s_saved_meta[s_saved_count], sizeof(s_saved_meta[0]), "%s · %s",
+                proto[0] ? proto : T(T_RAW), mhz);
         }
         s_saved_count++;
     }
@@ -617,7 +598,7 @@ static void tx_send(lv_event_t *e)
     const bool ok = transmit_signal(&s_focus, s_focus_pulses, s_focus_pulse_count);
     if (s_status_lbl) {
         lv_label_set_text(s_status_lbl, T(ok ? T_TX_DONE : T_TX_FAIL));
-        lv_obj_set_style_text_color(s_status_lbl, lv_color_hex(ok ? SG_GREEN : 0xf85149), 0);
+        lv_obj_set_style_text_color(s_status_lbl, lv_color_hex(ok ? OS_C_GOOD : OS_C_BAD), 0);
     }
 }
 
@@ -718,31 +699,32 @@ static void detail_build(lv_obj_t *root)
     lv_obj_t *info = sg_scroll(left);
     lv_obj_t *head = card(info);
     char sub[80];
-    snprintf(sub, sizeof(sub), "%lu.%02lu MHz · %s", (unsigned long)(s_focus.frequency / 1000000u),
-        (unsigned long)((s_focus.frequency % 1000000u) / 10000u), PRESETS[s_focus.preset % PRESET_COUNT]);
+    char mhz[24];
+    os_fmt_mhz(mhz, sizeof(mhz), s_focus.frequency, 2, 3);
+    snprintf(sub, sizeof(sub), "%s · %s", mhz, PRESETS[s_focus.preset % PRESET_COUNT]);
     if (s_focus.sub[0] && s_focus.protocol[0] && strcmp(s_focus.protocol, "RAW") != 0) {
         subghz_workbench_result_info(head, &s_focus);
     } else {
         sg_heading(head, s_focus.protocol[0] ? s_focus.protocol : T(T_RAW), sub);
         if (s_focus.text[0]) {
-            sg_prose(head, s_focus.text, &aether_font_20, SG_MUTED);
+            sg_prose(head, s_focus.text, &aether_font_20, OS_C_DIM);
         }
     }
     if (s_focus.rolling) {
-        sg_prose(head, T(T_ROLLING_WHY), &aether_font_20, 0xf0b429);
+        sg_prose(head, T(T_ROLLING_WHY), &aether_font_20, OS_C_WARN);
     }
     pulse_trace(head, s_focus_pulses, s_focus_pulse_count, 64, SG_LILAC);
-    s_status_lbl = sg_prose(head, "", &aether_font_20, SG_GREEN);
+    s_status_lbl = sg_prose(head, "", &aether_font_20, OS_C_GOOD);
     lv_obj_t *choices = sg_box(right, LV_FLEX_FLOW_COLUMN, false);
     lv_obj_set_height(choices, 0);
     lv_obj_set_flex_grow(choices, 1);
     subghz_workbench_save_choices(choices, &s_focus, s_focus_pulses, s_focus_pulse_count);
     lv_obj_t *row = sg_row(right, OS_ROW_MIN);
-    lv_obj_t *back = action(row, T(T_RETURN_CAPTURE), capture_stop, SG_INSET);
+    lv_obj_t *back = action(row, T(T_RETURN_CAPTURE), capture_stop, OS_C_WELL);
     lv_obj_t *caption = lv_obj_get_child(back, 0);
     lv_obj_set_style_text_font(caption, &aether_font_20, 0);
     lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *send = action(row, T(T_SEND), tx_send, SG_INSET);
+    lv_obj_t *send = action(row, T(T_SEND), tx_send, OS_C_WELL);
     if (s_focus.rolling || s_focus_pulse_count < 2) {
         lv_obj_add_state(send, LV_STATE_DISABLED);
     }
@@ -787,8 +769,8 @@ static void list_row(lv_obj_t *parent, const board_subghz_signal_t *sig, int idx
     lv_obj_set_clickable(c, true);
     lv_obj_set_height(c, 112);
     lv_obj_add_event_cb(c, signal_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
-    lv_obj_t *name = sg_prose(c, sig->protocol[0] ? sig->protocol : T(T_RAW), &aether_font_26, SG_TEXT);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_t *name = sg_prose(c, sig->protocol[0] ? sig->protocol : T(T_RAW), &aether_font_26, OS_C_TEXT);
+    os_label_scroll(name);
     char summary[96];
     char repeats[24];
     first_line(sig->text, summary, sizeof(summary));
@@ -796,9 +778,9 @@ static void list_row(lv_obj_t *parent, const board_subghz_signal_t *sig, int idx
     char meta[128];
     snprintf(meta, sizeof(meta), "%s · %s", summary, repeats);
     lv_obj_t *l = muted(c, sig->rolling ? T(T_ROLLING) : meta);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(l);
     if (sig->rolling) {
-        lv_obj_set_style_text_color(l, lv_color_hex(0xf0b429), 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(OS_C_WARN), 0);
     }
 }
 
@@ -877,13 +859,13 @@ static void build_listen(lv_obj_t *left, lv_obj_t *right)
     EXT_RAM_BSS_ATTR static int32_t preview[256];
     size_t n = board_subghz_last_pulses(preview, 256);
     s_live_trace = pulse_trace(live, preview, n, 72, SG_LILAC);
-    s_rssi_lbl = sg_prose(live, "—", &aether_font_26, SG_GREEN);
+    s_rssi_lbl = sg_prose(live, "—", &aether_font_26, OS_C_GOOD);
     lv_obj_t *row = sg_row(right, OS_ROW_MIN);
     s_review_btn = action(row, T(T_REVIEW), review_signal, SG_ACCENT);
     if (!s_signal_count) {
         lv_obj_add_state(s_review_btn, LV_STATE_DISABLED);
     }
-    action(row, T(T_REC_STOP), capture_stop, SG_INSET);
+    action(row, T(T_REC_STOP), capture_stop, OS_C_WELL);
 }
 
 /* --- RECORD --------------------------------------------------------------- */
@@ -928,14 +910,14 @@ static void build_record(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_height(live, 0);
     lv_obj_set_flex_grow(live, 1);
     lv_obj_set_style_pad_row(live, 8, 0);
-    sg_prose(live, T(s_recording ? T_RECORDING_RAW : T_RECORD_RAW), &aether_font_32, SG_TEXT);
+    sg_prose(live, T(s_recording ? T_RECORDING_RAW : T_RECORD_RAW), &aether_font_32, OS_C_TEXT);
     s_rec_pulses = muted(live, "");
-    s_rec_time = sg_prose(live, "00:00", &aether_font_32, SG_TEXT);
-    s_rssi_lbl = sg_prose(live, "—", &aether_font_26, SG_GREEN);
+    s_rec_time = sg_prose(live, "00:00", &aether_font_32, OS_C_TEXT);
+    s_rssi_lbl = sg_prose(live, "—", &aether_font_26, OS_C_GOOD);
     lv_obj_t *row = sg_row(right, OS_ROW_MIN);
     lv_obj_t *b = action(row, T(s_recording ? T_REC_STOP : T_REC_START), record_toggle, SG_ACCENT);
     s_rec_btn_lbl = lv_obj_get_child(b, 0);
-    action(row, T(T_DISCARD), capture_stop, SG_INSET);
+    action(row, T(T_DISCARD), capture_stop, OS_C_WELL);
 }
 
 /* --- SAVED ---------------------------------------------------------------- */
@@ -995,14 +977,15 @@ static void saved_detail(void)
     lv_obj_set_height(c, 0);
     lv_obj_set_flex_grow(c, 1);
     lv_obj_set_style_pad_row(c, 8, 0);
-    lv_obj_t *nm = sg_prose(c, s_saved_names[s_saved_sel], &aether_font_32, SG_TEXT);
-    lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_t *nm = sg_prose(c, s_saved_names[s_saved_sel], &aether_font_32, OS_C_TEXT);
+    os_label_scroll(nm);
     char sub[96];
-    snprintf(sub, sizeof(sub), "%s · %lu.%02lu MHz · %s", s_focus.protocol[0] ? s_focus.protocol : T(T_RAW),
-        (unsigned long)(s_focus.frequency / 1000000u),
-        (unsigned long)((s_focus.frequency % 1000000u) / 10000u), PRESETS[s_focus.preset % PRESET_COUNT]);
+    char mhz[24];
+    os_fmt_mhz(mhz, sizeof(mhz), s_focus.frequency, 2, 3);
+    snprintf(sub, sizeof(sub), "%s · %s · %s", s_focus.protocol[0] ? s_focus.protocol : T(T_RAW), mhz,
+        PRESETS[s_focus.preset % PRESET_COUNT]);
     lv_obj_t *meta = muted(c, sub);
-    lv_label_set_long_mode(meta, LV_LABEL_LONG_MODE_DOTS);
+    os_label_cut(meta);
     pulse_trace(c, s_focus_pulses, s_focus_pulse_count, 64, SG_LILAC);
     const char *status;
     if (ok) {
@@ -1021,9 +1004,9 @@ static void saved_detail(void)
         lv_obj_add_state(send, LV_STATE_DISABLED);
     }
     if (!s_focus.protocol[0] || !strcmp(s_focus.protocol, "RAW")) {
-        action(row, T(T_RAW_LAB), saved_raw, SG_INSET);
+        action(row, T(T_RAW_LAB), saved_raw, OS_C_WELL);
     } else {
-        action(row, T(T_GROUP), saved_group, SG_INSET);
+        action(row, T(T_GROUP), saved_group, OS_C_WELL);
     }
 }
 
@@ -1050,7 +1033,7 @@ static void build_saved(lv_obj_t *left, lv_obj_t *right)
             /* os_swipe owns swipe-to-delete: the gesture only OFFERS, a second
              * deliberate tap deletes. See APP-PATTERN §4. */
             lv_obj_t *front = os_swipe_row_create(list, saved_delete, saved_clicked, (void *)(intptr_t)i);
-            lv_obj_set_style_bg_color(front, lv_color_hex(SG_CARD), LV_PART_MAIN);
+            lv_obj_set_style_bg_color(front, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
             lv_obj_set_style_pad_all(front, 20, LV_PART_MAIN);
             lv_obj_set_height(front, 112);
             lv_obj_set_style_pad_row(front, 8, 0);
@@ -1060,11 +1043,11 @@ static void build_saved(lv_obj_t *left, lv_obj_t *right)
 
             lv_obj_t *nm = lv_label_create(front);
             lv_label_set_text(nm, s_saved_names[i]);
-            lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+            os_label_scroll(nm);
             lv_obj_set_width(nm, LV_PCT(100));
             lv_obj_set_style_text_font(nm, &aether_font_26, LV_PART_MAIN);
             lv_obj_t *meta = muted(front, s_saved_meta[i]);
-            lv_label_set_long_mode(meta, LV_LABEL_LONG_MODE_DOTS);
+            os_label_cut(meta);
         }
     }
 
@@ -1087,13 +1070,13 @@ static void freq_chip_paint(void)
     }
     char t[96];
     char mhz[16];
-    freq_label(s_freq_hz, mhz, sizeof(mhz));
+    os_fmt_mhz(mhz, sizeof(mhz), s_freq_hz, 2, 3);
     const board_subghz_radio_t radio = board_subghz_radio();
     if (radio == BOARD_SUBGHZ_RADIO_LR2021 || radio == BOARD_SUBGHZ_RADIO_SX1262) {
-        snprintf(t, sizeof(t), "%s MHz · %s · %s", mhz, PRESETS[s_preset],
+        snprintf(t, sizeof(t), "%s · %s · %s", mhz, PRESETS[s_preset],
             radio == BOARD_SUBGHZ_RADIO_LR2021 ? "LR2021" : "SX1262");
     } else {
-        snprintf(t, sizeof(t), "%s MHz · %s", mhz, PRESETS[s_preset]);
+        snprintf(t, sizeof(t), "%s · %s", mhz, PRESETS[s_preset]);
     }
     lv_label_set_text(lv_obj_get_child(s_freq_chip, 0), t);
 }
@@ -1160,17 +1143,17 @@ static void freq_sheet(lv_event_t *e)
         lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
         lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(i == s_freq_idx ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(i == s_freq_idx ? OS_C_BLUE : OS_C_BTN), LV_PART_MAIN);
         lv_obj_add_event_cb(b, freq_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = lv_label_create(b);
         char mhz[16];
-        freq_label(FREQS[i].hz, mhz, sizeof(mhz));
+        os_fmt_mhz(mhz, sizeof(mhz), FREQS[i].hz, 2, 3);
         lv_label_set_text(l, mhz);
         lv_obj_set_style_text_font(l, &aether_font_16, LV_PART_MAIN);
         /* Outside the datasheet's band: reachable, just deafer. Saying so is
          * the difference between "worth trying" and "this thing is broken". */
         if (FREQS[i].hz < FREQ_IN_BAND_MIN) {
-            lv_obj_set_style_text_color(l, lv_color_hex(0xd29922), LV_PART_MAIN);
+            lv_obj_set_style_text_color(l, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
         }
         lv_obj_center(l);
     }
@@ -1195,7 +1178,7 @@ static void freq_sheet(lv_event_t *e)
         lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
         lv_obj_set_style_radius(b, 8, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(i == s_preset ? 0x1f6feb : 0x21262d), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(i == s_preset ? OS_C_BLUE : OS_C_BTN), LV_PART_MAIN);
         lv_obj_add_event_cb(b, preset_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text(l, PRESETS[i]);
@@ -1217,14 +1200,10 @@ static int section(void)
     return SG_CAPTURE;
 }
 
-static void seg_paint(void)
+static void tabs_paint(void)
 {
-    for (int i = 0; i < MODE_COUNT; i++) {
-        if (s_seg[i]) {
-            lv_obj_set_style_bg_color(s_seg[i], lv_color_hex(section() == i ? SG_TINT : SG_INSET), 0);
-            lv_obj_set_style_text_color(
-                lv_obj_get_child(s_seg[i], 0), lv_color_hex(section() == i ? SG_LILAC : SG_TEXT), 0);
-        }
+    if (s_tabs) {
+        os_tabs_set(s_tabs, section());
     }
 }
 
@@ -1249,7 +1228,7 @@ static lv_obj_t *s_an_list, *s_an_freq, *s_an_bar, *s_an_rssi, *s_an_pos, *s_an_
  * a remote is pressed, not on a timer.) */
 #define AN_ROWS_MAX 8
 static uint32_t s_an_row_hz[AN_ROWS_MAX];
-static lv_obj_t *s_an_row_dbm[AN_ROWS_MAX], *s_an_row_bar[AN_ROWS_MAX], *s_an_row_meta[AN_ROWS_MAX];
+static lv_obj_t *s_an_row_signal[AN_ROWS_MAX], *s_an_row_meta[AN_ROWS_MAX];
 static uint8_t s_an_rows;
 static uint32_t s_an_selected_hz;
 
@@ -1268,16 +1247,13 @@ static void analyse_pick(lv_event_t *e)
     s_next_mode = MODE_LISTEN;
 }
 
-/* The colour a reading earns. Three tiers, because two lie. */
-static uint32_t peak_tier(float dbm)
+static void peak_meta(const board_subghz_peak_t *p, char *out, size_t cap)
 {
-    if (dbm > -60.0f) {
-        return 0x3fb950;
-    }
-    if (dbm > -80.0f) {
-        return 0xd29922;
-    }
-    return 0x6e7681;
+    char ago[32];
+    char times[24];
+    os_fmt_ago(ago, sizeof(ago), p->age_ms / 1000u);
+    snprintf(times, sizeof(times), T(T_REPEATS), (unsigned)p->hits);
+    snprintf(out, cap, "%s · %s", ago, times);
 }
 
 static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
@@ -1289,62 +1265,40 @@ static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
     if (idx == 0) {
         lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
         lv_obj_set_style_border_width(c, 3, LV_PART_MAIN);
-        lv_obj_set_style_border_color(c, lv_color_hex(0x1f6feb), LV_PART_MAIN);
+        lv_obj_set_style_border_color(c, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
     }
 
-    lv_obj_t *top = lv_obj_create(c);
-    lv_obj_set_width(top, LV_PCT(100));
-    lv_obj_set_height(top, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(top, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(top, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(top, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(top, false);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(c, 12, LV_PART_MAIN);
+
+    lv_obj_t *left = lv_obj_create(c);
+    lv_obj_set_height(left, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(left, 1);
+    lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(left, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(left, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(left, 4, LV_PART_MAIN);
+    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollable(left, false);
     /* Not clickable: an inner container swallows the tap otherwise. */
-    lv_obj_set_clickable(top, false);
+    lv_obj_set_clickable(left, false);
 
     char hz[24];
-    snprintf(hz, sizeof(hz), "%lu.%02lu MHz", (unsigned long)(p->frequency / 1000000u),
-        (unsigned long)((p->frequency % 1000000u) / 10000u));
-    lv_obj_t *l = lv_label_create(top);
+    os_fmt_mhz(hz, sizeof(hz), p->frequency, 2, 3);
+    lv_obj_t *l = lv_label_create(left);
     lv_label_set_text(l, hz);
-    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
-
-    /* Green is unmistakable, amber is worth trying, and grey is "heard, but
-     * barely" -- which is most of what a band offers and should not look like
-     * a result. */
-    const uint32_t tier = peak_tier(p->peak_dbm);
-    char dbm[16];
-    snprintf(dbm, sizeof(dbm), "%d dBm", (int)p->peak_dbm);
-    lv_obj_t *r = lv_label_create(top);
-    lv_label_set_text(r, dbm);
-    lv_obj_set_style_text_font(r, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(r, lv_color_hex(tier), LV_PART_MAIN);
-    if (keep) {
-        s_an_row_dbm[idx] = r;
-    }
-
-    lv_obj_t *bar = lv_bar_create(c);
-    lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, 6);
-    lv_bar_set_range(bar, -110, -30);
-    lv_bar_set_value(bar, (int32_t)p->peak_dbm, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(0x21262d), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(tier), LV_PART_INDICATOR);
-    if (keep) {
-        s_an_row_bar[idx] = bar;
-    }
+    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
 
     char meta[64];
-    char ago[24];
-    char times[16];
-    ago_text(p->age_ms, ago, sizeof(ago));
-    snprintf(times, sizeof(times), T(T_REPEATS), (unsigned)p->hits);
-    snprintf(meta, sizeof(meta), "%s · %s", ago, times);
-    lv_obj_t *m = muted(c, meta);
+    peak_meta(p, meta, sizeof(meta));
+    lv_obj_t *m = muted(left, meta);
     lv_obj_set_width(m, LV_PCT(100));
+
+    lv_obj_t *signal = os_signal_create(c);
+    os_signal_set(signal, OS_SIGNAL_OOK, p->peak_dbm);
     if (keep) {
+        s_an_row_signal[idx] = signal;
         s_an_row_meta[idx] = m;
     }
 }
@@ -1361,15 +1315,14 @@ static void analyse_refresh(void)
     if (s_an_freq) {
         char hz[24] = "—";
         if (n) {
-            snprintf(hz, sizeof(hz), "%lu.%02lu MHz", (unsigned long)(peaks[0].frequency / 1000000u),
-                (unsigned long)(peaks[0].frequency % 1000000u / 10000u));
+            os_fmt_mhz(hz, sizeof(hz), peaks[0].frequency, 2, 3);
         }
         lv_label_set_text(s_an_freq, hz);
     }
     if (s_an_rssi) {
         char rssi[24] = "—";
         if (n) {
-            snprintf(rssi, sizeof(rssi), "%d dBm", (int)peaks[0].peak_dbm);
+            os_fmt_dbm(rssi, sizeof(rssi), peaks[0].peak_dbm);
         }
         lv_label_set_text(s_an_rssi, rssi);
     }
@@ -1380,27 +1333,15 @@ static void analyse_refresh(void)
     }
 
     if (same_set && n > 0) {
-        /* Same frequencies in the same order: touch the three things that move
+        /* Same frequencies in the same order: touch the two things that move
          * and leave every object -- and the scroll position -- alone. */
         for (uint8_t i = 0; i < n; i++) {
-            const uint32_t tier = peak_tier(peaks[i].peak_dbm);
-            char dbm[16];
-            snprintf(dbm, sizeof(dbm), "%d dBm", (int)peaks[i].peak_dbm);
-            if (s_an_row_dbm[i]) {
-                lv_label_set_text(s_an_row_dbm[i], dbm);
-                lv_obj_set_style_text_color(s_an_row_dbm[i], lv_color_hex(tier), LV_PART_MAIN);
-            }
-            if (s_an_row_bar[i]) {
-                lv_bar_set_value(s_an_row_bar[i], (int32_t)peaks[i].peak_dbm, LV_ANIM_OFF);
-                lv_obj_set_style_bg_color(s_an_row_bar[i], lv_color_hex(tier), LV_PART_INDICATOR);
+            if (s_an_row_signal[i]) {
+                os_signal_set(s_an_row_signal[i], OS_SIGNAL_OOK, peaks[i].peak_dbm);
             }
             if (s_an_row_meta[i]) {
                 char meta[64];
-                char ago[24];
-                char times[16];
-                ago_text(peaks[i].age_ms, ago, sizeof(ago));
-                snprintf(times, sizeof(times), T(T_REPEATS), (unsigned)peaks[i].hits);
-                snprintf(meta, sizeof(meta), "%s · %s", ago, times);
+                peak_meta(&peaks[i], meta, sizeof(meta));
                 lv_label_set_text(s_an_row_meta[i], meta);
             }
         }
@@ -1412,7 +1353,7 @@ static void analyse_refresh(void)
     const int32_t scroll = lv_obj_get_scroll_y(s_an_list);
     lv_obj_clean(s_an_list);
     for (uint8_t i = 0; i < AN_ROWS_MAX; i++) {
-        s_an_row_dbm[i] = s_an_row_bar[i] = s_an_row_meta[i] = NULL;
+        s_an_row_signal[i] = s_an_row_meta[i] = NULL;
     }
 
     if (n == 0) {
@@ -1462,15 +1403,15 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_flex_grow(live, 1);
     lv_obj_set_style_pad_row(live, 8, 0);
     muted(live, T(T_STRONGEST_SIGNAL));
-    s_an_freq = sg_prose(live, "—", &aether_font_32, SG_TEXT);
-    s_an_rssi = sg_prose(live, "—", &aether_font_26, SG_GREEN);
+    s_an_freq = sg_prose(live, "—", &aether_font_32, OS_C_TEXT);
+    s_an_rssi = sg_prose(live, "—", &aether_font_26, OS_C_GOOD);
     s_an_pos = muted(live, "");
     lv_obj_t *actions = sg_row(right, OS_ROW_MIN);
     action(actions, T(T_LISTEN_HERE), analyse_listen_clicked, SG_ACCENT);
-    action(actions, T(T_REC_STOP), analyse_stop_clicked, SG_INSET);
+    action(actions, T(T_REC_STOP), analyse_stop_clicked, OS_C_WELL);
     s_an_rows = 0;
     for (uint8_t i = 0; i < AN_ROWS_MAX; i++) {
-        s_an_row_dbm[i] = s_an_row_bar[i] = s_an_row_meta[i] = NULL;
+        s_an_row_signal[i] = s_an_row_meta[i] = NULL;
     }
     analyse_refresh();
 }
@@ -1490,13 +1431,13 @@ static void build_capture(lv_obj_t *left, lv_obj_t *right)
     sg_full(c, T(T_START_DETECTION), SG_ACCENT, detect_clicked, 0);
     sg_heading(right, T(T_MANUAL_CAPTURE), T(T_MANUAL_HINT));
     lv_obj_t *r = wide() ? sg_row(right, OS_ROW_MIN) : right;
-    lv_obj_t *listen = sg_full(r, T(T_LISTEN), SG_CARD, mode_clicked, MODE_LISTEN);
-    lv_obj_t *record = sg_full(r, T(T_RECORD_RAW), SG_CARD, mode_clicked, MODE_RECORD);
+    lv_obj_t *listen = sg_full(r, T(T_LISTEN), OS_C_CARD, mode_clicked, MODE_LISTEN);
+    lv_obj_t *record = sg_full(r, T(T_RECORD_RAW), OS_C_CARD, mode_clicked, MODE_RECORD);
     if (wide()) {
         sg_grow(listen);
         sg_grow(record);
     }
-    sg_full(right, T(T_SEARCH_FREQUENCY), SG_CARD, mode_clicked, MODE_ANALYSE);
+    sg_full(right, T(T_SEARCH_FREQUENCY), OS_C_CARD, mode_clicked, MODE_ANALYSE);
 }
 
 static void build_body(void)
@@ -1561,7 +1502,7 @@ static void mode_clicked(lv_event_t *e)
     s_next_mode = (int)(intptr_t)lv_event_get_user_data(e);
 }
 
-static void seg_clicked(lv_event_t *e)
+static void tab_clicked(lv_event_t *e)
 {
     static const subghz_mode_t modes[] = {MODE_REMOTES, MODE_CAPTURE, MODE_SAVED};
     s_next_mode = modes[(int)(intptr_t)lv_event_get_user_data(e)];
@@ -1629,7 +1570,7 @@ static void listen_tick(void)
             lv_bar_set_value(s_rssi_bar, (int32_t)rssi, LV_ANIM_OFF);
         }
         char r[24];
-        snprintf(r, sizeof(r), "%d dBm", (int)rssi);
+        os_fmt_dbm(r, sizeof(r), rssi);
         lv_label_set_text(s_rssi_lbl, r);
     }
 }
@@ -1664,7 +1605,7 @@ static void record_tick(void)
     trace_update(s_live_trace, preview, count);
     if (s_rssi_lbl) {
         char r[24];
-        snprintf(r, sizeof(r), "%d dBm", (int)board_subghz_rssi());
+        os_fmt_dbm(r, sizeof(r), board_subghz_rssi());
         lv_label_set_text(s_rssi_lbl, r);
     }
     if (s_rec_pulses) {
@@ -1734,30 +1675,20 @@ static lv_obj_t *chrome(lv_obj_t *root, int active, bool main)
 {
     lv_obj_t *nav = sg_row(root, 96);
     lv_obj_set_style_pad_column(nav, 32, 0);
-    lv_obj_t *tabs = sg_row(nav, OS_CHIP_H);
+    lv_obj_t *tabs = os_tabs(nav, SG_ACCENT);
     lv_obj_set_width(tabs, wide() ? LV_PCT(60) : LV_PCT(100));
-    lv_obj_set_style_pad_column(tabs, 32, 0);
-    const int ids[] = {T_LIBRARY, T_CAPTURE, T_FILES};
+    static const int ids[] = {T_LIBRARY, T_CAPTURE, T_FILES};
     for (int i = 0; i < 3; i++) {
-        lv_obj_t *b = sg_button(tabs, T(ids[i]), OS_CHIP_H, active == i ? SG_TINT : SG_INSET, seg_clicked, i);
-        sg_grow(b);
-        lv_obj_t *caption = lv_obj_get_child(b, 0);
-        lv_obj_set_width(caption, LV_PCT(100));
-        lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_WRAP);
-        if (os_i18n_lang() != OS_LANG_EN && os_i18n_lang() != OS_LANG_ES) {
-            lv_obj_set_style_text_font(caption, &aether_font_20, 0);
-        }
-        lv_obj_set_style_text_color(
-            lv_obj_get_child(b, 0), lv_color_hex(active == i ? SG_LILAC : SG_TEXT), 0);
-        if (main) {
-            s_seg[i] = b;
-        }
+        os_tab(tabs, T(ids[i]), active == i, tab_clicked, (void *)(intptr_t)i);
+    }
+    if (main) {
+        s_tabs = tabs;
     }
     if (wide() && main) {
         lv_obj_t *gap = sg_box(nav, LV_FLEX_FLOW_COLUMN, false);
         sg_grow(gap);
         if (s_mode == MODE_LISTEN || s_mode == MODE_RECORD) {
-            s_freq_chip = sg_button(nav, "", OS_CHIP_H, SG_CARD, freq_sheet, 0);
+            s_freq_chip = sg_button(nav, "", OS_CHIP_H, OS_C_CARD, freq_sheet, 0);
             freq_chip_paint();
         } else {
             sg_button(nav, T(T_ADD_REMOTE), OS_CHIP_H, SG_ACCENT, detect_clicked, 0);
@@ -1781,11 +1712,11 @@ static void header_layout(void)
     chrome(s_bar, section(), true);
     if (!wide() && (s_mode == MODE_LISTEN || s_mode == MODE_RECORD)) {
         lv_obj_t *row = sg_row(s_bar, 96);
-        s_freq_chip = sg_button(row, "", OS_CHIP_H, SG_CARD, freq_sheet, 0);
+        s_freq_chip = sg_button(row, "", OS_CHIP_H, OS_C_CARD, freq_sheet, 0);
         sg_grow(s_freq_chip);
         freq_chip_paint();
     }
-    seg_paint();
+    tabs_paint();
 }
 
 static void saved_to_remote(void)
@@ -1878,7 +1809,7 @@ static void on_destroy(void)
     s_root = s_body = s_bar = s_segments = s_tuning_row = NULL;
     s_list = s_detail_pane = NULL;
     s_freq_chip = NULL;
-    s_seg[0] = s_seg[1] = s_seg[2] = NULL;
+    s_tabs = NULL;
     s_rssi_bar = s_rssi_lbl = s_status_lbl = s_count_lbl = NULL;
     s_rec_btn_lbl = s_rec_time = s_rec_pulses = s_live_trace = NULL;
 }

@@ -40,6 +40,7 @@
 #include "esp_timer.h"
 #include "nvs.h"
 #include "os_core.h"
+#include "os_palette.h"
 #include "os_ui.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -80,8 +81,8 @@ static const char *level_name(void)
 
 /* Palette. The green is iOS's, because this is the one screen where the colour
  * *is* the readout and a muddy green reads as "nearly". */
-#define COL_BG      0x0d1117
-#define COL_FILL    0x1c2128
+#define COL_BG      OS_C_BG
+#define COL_FILL    OS_C_SHEET
 #define COL_EDGE    0x8b949e
 #define COL_GREEN   0x30d158
 #define COL_GREEN_F 0x26bd4b
@@ -394,7 +395,7 @@ static void build_face(lv_obj_t *root)
     for (int i = 0; i < 2; i++) {
         lv_obj_t *m = lv_obj_create(root);
         lv_obj_set_size(m, w / 7, 9);
-        lv_obj_set_style_bg_color(m, lv_color_hex(0xffffff), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(m, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
         lv_obj_set_style_border_width(m, 0, LV_PART_MAIN);
         lv_obj_set_style_radius(m, 4, LV_PART_MAIN);
         lv_obj_set_scrollable(m, false);
@@ -414,7 +415,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_center(s_ring);
     lv_obj_set_style_radius(s_ring, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_ring, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_ring, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_ring, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_ring, 6, LV_PART_MAIN);
     lv_obj_set_scrollable(s_ring, false);
     lv_obj_set_clickable(s_ring, false);
@@ -425,20 +426,20 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_radius(s_bubble, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_bubble, lv_color_hex(COL_FILL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_bubble, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_bubble, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_bubble, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_bubble, 5, LV_PART_MAIN);
     lv_obj_set_scrollable(s_bubble, false);
     lv_obj_set_clickable(s_bubble, false);
 
     /* --- the readout, over everything ----------------------------------- */
     s_deg = lv_label_create(root);
-    lv_obj_set_style_text_color(s_deg, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_deg, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_text_font(s_deg, &aether_display_48, LV_PART_MAIN);
     lv_label_set_text(s_deg, "\xE2\x80\xA6");
     lv_obj_center(s_deg);
 
     s_hint = lv_label_create(root);
-    lv_obj_set_style_text_color(s_hint, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_hint, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_set_style_text_opa(s_hint, LV_OPA_70, LV_PART_MAIN);
     lv_obj_align(s_hint, LV_ALIGN_BOTTOM_MID, 0, -24);
     lv_label_set_text(s_hint, T(s_zeroed ? T_ZEROED : T_TAP_ZERO));

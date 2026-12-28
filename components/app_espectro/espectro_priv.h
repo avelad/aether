@@ -14,25 +14,17 @@
 #include <stdint.h>
 
 #include "lvgl.h"
+#include "os_palette.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* The palette both halves draw with. */
-#define C_CARD    0x161b22
-#define C_BORDER  0x262d37
-#define C_TEXT    0xe6edf3
-#define C_MUTED   0x8a949e
-#define C_DIM     0x6b7480
 #define C_GRID    0x1f252e
-#define C_AXIS    0x384150
-#define C_ACCENT  0x4c8dff
-#define C_CHIP_ON 0x1f6feb
-#define C_GREEN   0x30d158
+#define C_ACCENT  OS_C_LINK
+#define C_CHIP_ON OS_C_BLUE
 #define C_YELLOW  0xffd60a
-#define C_RED     0xff453a
-#define C_WHITE   0xffffff
 
 /* How tall one waterfall row is drawn, and the tallest canvas we will need.
  *

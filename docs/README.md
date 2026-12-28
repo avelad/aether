@@ -33,6 +33,7 @@ history or dates its tests: what changed and when is in the git log.
 ## Building apps and screens
 
 - [App pattern](APP-PATTERN.md) — how to build an app, and the reason behind each rule.
+- [Components](COMPONENTS.md) — which shared component answers which need, with examples, and the checker that holds apps to it.
 - [UI design](UI-DESIGN.md) — how a screen is laid out: millimetres, touch, spacing, type, shared components.
 - [Shared image decoding](IMAGE-DECODE.md) — PNG pixels, bounded file jobs, alpha and PPA fitting across apps.
 

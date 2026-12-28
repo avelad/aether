@@ -183,6 +183,7 @@ async function loadCatalog() {
 function verdict(app) {
   if (dev?.info?.access !== ACCESS.GRANTED) return { note: t("card.connectFirst") };
   const fit = aeapp.fits(app, dev.info);
+  if (fit === "old") return { note: t("card.oldApi"), warn: true };
   if (fit === "api") return { note: t("card.needsApi", app.api), warn: true };
   if (fit === "caps") return { note: t("card.needsCaps"), warn: true };
   const have = dev.installed.get(app.id);

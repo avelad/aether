@@ -1,7 +1,7 @@
 {
   "id": "cells",
   "version": "0.3.0",
-  "api": "1.7",
+  "api": "2.0",
   "name": {
     "en": "Cell Scanner",
     "es": "Celdas",

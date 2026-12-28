@@ -25,12 +25,15 @@
 #include "aether_icons.h"
 #include "cal_dates.h"
 #include "ical.h"
+#include "os_confirm.h"
 #include "os_input.h"
 #include "svc_calendar.h"
 #include "board.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_label.h"
+#include "os_palette.h"
 #include "os_ui.h"
 #include "os_time.h"
 #include "esp_attr.h"
@@ -243,12 +246,12 @@ static void build_years(void)
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
         bool now = (y == s_today_y);
-        lv_obj_set_style_bg_color(b, lv_color_hex(now ? 0xe5484d : 0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(now ? OS_C_BAD_FILL : OS_C_CARD), LV_PART_MAIN);
         lv_obj_add_event_cb(b, pick_year, LV_EVENT_CLICKED, (void *)(intptr_t)y);
 
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text_fmt(l, "%d", y);
-        lv_obj_set_style_text_color(l, lv_color_hex(now ? 0xffffff : 0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(now ? OS_C_WHITE : OS_C_TEXT), LV_PART_MAIN);
         lv_obj_center(l);
         if (y == s_year) {
             current = b;
@@ -287,7 +290,7 @@ static void mini_month(lv_obj_t *parent, int y, int m, int week_start)
 
     lv_obj_t *name = lv_label_create(box);
     lv_label_set_text(name, os_time_month_name(m));
-    lv_obj_set_style_text_color(name, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(name, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_set_style_text_font(name, &aether_font_20, LV_PART_MAIN);
 
     /* THE CELL IS 25 PX WIDE AND THE BODY FONT IS NOT.
@@ -329,10 +332,10 @@ static void mini_month(lv_obj_t *parent, int y, int m, int week_start)
         char t[12];
         snprintf(t, sizeof t, "%d", d);
         lv_obj_t *c = day_cell(g, idx % 7, idx / 7, t);
-        lv_obj_set_style_text_color(c, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+        lv_obj_set_style_text_color(c, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
         lv_obj_set_style_text_font(c, &aether_font_16, LV_PART_MAIN);
         if (y == s_today_y && m == s_today_m && d == s_today_d) {
-            mark_cell(c, 0xe5484d, 0xffffff, 2);
+            mark_cell(c, OS_C_BAD_FILL, OS_C_WHITE, 2);
         }
     }
 }
@@ -389,7 +392,7 @@ static lv_obj_t *month_block(lv_obj_t *parent, int y, int m, uint32_t index)
 
     lv_obj_t *hdr = lv_label_create(blk);
     lv_label_set_text_fmt(hdr, "%s %d", os_time_month_name(m), y);
-    lv_obj_set_style_text_color(hdr, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(hdr, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(hdr, 4, LV_PART_MAIN);
 
     lv_obj_t *g = plain(blk);
@@ -423,11 +426,11 @@ static lv_obj_t *month_block(lv_obj_t *parent, int y, int m, uint32_t index)
         char t[12];
         snprintf(t, sizeof t, "%d", d);
         lv_obj_t *c = day_hit(g, idx % 7, idx / 7, t, pick_day, (void *)(intptr_t)(y * 10000 + m * 100 + d));
-        lv_obj_set_style_text_color(c, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_color(c, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
         if (y == s_today_y && m == s_today_m && d == s_today_d) {
-            mark_cell(c, 0xe5484d, 0xffffff, 6);
+            mark_cell(c, OS_C_BAD_FILL, OS_C_WHITE, 6);
         } else if (y == s_sel_y && m == s_sel_m && d == s_sel_d) {
-            mark_cell(c, 0x1f3050, 0xffffff, 6);
+            mark_cell(c, OS_C_BLUE_DIM, OS_C_WHITE, 6);
         }
         day_dot(c, y, m, d);
     }
@@ -576,7 +579,7 @@ static void build_month(void)
     lv_obj_set_layout(wk, LV_LAYOUT_GRID);
     for (int i = 0; i < 7; i++) {
         lv_obj_t *l = day_cell(wk, i, 0, os_time_weekday_short((i + week_start) % 7));
-        lv_obj_set_style_text_color(l, lv_color_hex(0x8a949e), LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     }
 
     s_scroller = lv_obj_create(calendar);
@@ -621,7 +624,7 @@ static void build_month(void)
     lv_obj_set_style_pad_top(s_panel, wide ? 0 : 6, LV_PART_MAIN);
     lv_obj_set_style_pad_left(s_panel, wide ? 16 : 0, LV_PART_MAIN);
     lv_obj_set_style_border_side(s_panel, wide ? LV_BORDER_SIDE_LEFT : LV_BORDER_SIDE_TOP, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_panel, lv_color_hex(0x21262d), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_panel, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_panel, 1, LV_PART_MAIN);
     if (wide) {
         lv_obj_set_scrollable(s_panel, true);
@@ -648,7 +651,7 @@ static void day_dot(lv_obj_t *cell, int y, int m, int d)
     lv_obj_t *dot = lv_obj_create(lv_obj_get_parent(cell));
     lv_obj_set_size(dot, 5, 5);
     lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(dot, lv_color_hex(ev ? 0x4c8dff : 0x2f9e44), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(ev ? OS_C_BLUE : OS_C_GOOD_FILL), LV_PART_MAIN);
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(dot, false);
     lv_obj_set_clickable(dot, false);
@@ -727,14 +730,14 @@ static void event_line(
     lv_obj_t *w = lv_label_create(r);
     lv_label_set_text(w, when);
     lv_obj_set_width(w, 62);
-    lv_obj_set_style_text_color(w, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(w, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     lv_obj_t *t = lv_label_create(r);
     lv_label_set_text(t, title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    os_label_scroll(t);
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_width(t, 0);
-    lv_obj_set_style_text_color(t, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_set_style_border_side(t, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
     lv_obj_set_style_border_color(t, lv_color_hex(bar), LV_PART_MAIN);
     lv_obj_set_style_border_width(t, 2, LV_PART_MAIN);
@@ -764,9 +767,12 @@ static void refresh_panel(void)
         os_time_weekday_name(wd), s_sel_d, os_time_month_abbr(s_sel_m), T(T_WEEK),
         cal_iso_week(s_sel_y, s_sel_m, s_sel_d), T(T_DAYOFYEAR), doy, T(T_LEFT),
         cal_days_in_year(s_sel_y) - doy);
-    lv_label_set_long_mode(head, landscape() ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_long_mode(head, LV_LABEL_LONG_MODE_WRAP);
+    if (!landscape()) {
+        os_label_cut(head);
+    }
     lv_obj_set_width(head, LV_PCT(100));
-    lv_obj_set_style_text_color(head, lv_color_hex(0x8a949e), LV_PART_MAIN);
+    lv_obj_set_style_text_color(head, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     s_nday = svc_calendar_on_day(s_sel_y, s_sel_m, s_sel_d, s_day, DAY_MAX);
     char bnames[4][64];
@@ -774,19 +780,19 @@ static void refresh_panel(void)
 
     int shown = 0;
     for (int i = 0; i < nb && shown < PANEL_ROWS; i++, shown++) {
-        event_line(s_panel, T(T_ALLDAY), bnames[i], 0x2f9e44, NULL, 0);
+        event_line(s_panel, T(T_ALLDAY), bnames[i], OS_C_GOOD, NULL, 0);
     }
     for (int i = 0; i < s_nday && shown < PANEL_ROWS; i++, shown++) {
         char when[24];
         when_text(&s_day[i], when, sizeof when);
-        event_line(s_panel, when, s_day[i].summary, 0x4c8dff, panel_row_cb, i);
+        event_line(s_panel, when, s_day[i].summary, OS_C_LINK, panel_row_cb, i);
     }
 
     int total = nb + s_nday;
     if (total > shown) {
         lv_obj_t *more = lv_label_create(s_panel);
         lv_label_set_text_fmt(more, T(T_MORE), total - shown);
-        lv_obj_set_style_text_color(more, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+        lv_obj_set_style_text_color(more, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
         lv_obj_set_clickable(more, true);
         lv_obj_add_event_cb(more, panel_more_cb, LV_EVENT_CLICKED, NULL);
     }
@@ -794,17 +800,17 @@ static void refresh_panel(void)
     /* Whatever the last write had to say. Shown here because every path out of
      * the editor lands back on this screen. */
     if (svc_calendar_unreadable()) {
-        cap(s_panel, T(T_UNREADABLE), 0xe5484d);
+        cap(s_panel, T(T_UNREADABLE), OS_C_BAD);
     } else {
         switch (s_err) {
         case SVC_CAL_NO_SPACE:
-            cap(s_panel, T(T_NOSPACE), 0xe5484d);
+            cap(s_panel, T(T_NOSPACE), OS_C_BAD);
             break;
         case SVC_CAL_FULL:
             cap(s_panel, T(T_FULL), 0xe8590c);
             break;
         case SVC_CAL_FAILED:
-            cap(s_panel, T(T_SAVEFAIL), 0xe5484d);
+            cap(s_panel, T(T_SAVEFAIL), OS_C_BAD);
             break;
         default:
             break;
@@ -818,7 +824,7 @@ static void refresh_panel(void)
     lv_obj_set_style_text_align(add, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
     lv_obj_set_ext_click_area(add, OS_CHIP_EXT);
     lv_label_set_text_fmt(add, "%s  %s", LV_SYMBOL_PLUS, T(T_ADD));
-    lv_obj_set_style_text_color(add, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+    lv_obj_set_style_text_color(add, lv_color_hex(OS_C_GOOD), LV_PART_MAIN);
     lv_obj_set_style_pad_top(add, 2, LV_PART_MAIN);
     lv_obj_set_clickable(add, true);
     lv_obj_add_event_cb(add, panel_add_cb, LV_EVENT_CLICKED, NULL);
@@ -858,7 +864,7 @@ static lv_obj_t *cap(lv_obj_t *p, const char *t, uint32_t c)
 static lv_obj_t *ev_field(lv_obj_t *p, const char *label, const char *val, int w)
 {
     if (label) {
-        cap(p, label, 0x8a949e);
+        cap(p, label, OS_C_DIM);
     }
     lv_obj_t *ta = lv_textarea_create(p);
     lv_textarea_set_one_line(ta, true);
@@ -868,10 +874,10 @@ static lv_obj_t *ev_field(lv_obj_t *p, const char *label, const char *val, int w
     } else {
         lv_obj_set_width(ta, LV_PCT(100));
     }
-    lv_obj_set_style_bg_color(ta, lv_color_hex(0x161b22), LV_PART_MAIN);
-    lv_obj_set_style_border_color(ta, lv_color_hex(0x30363d), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(ta, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_border_color(ta, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_border_width(ta, 1, LV_PART_MAIN);
-    lv_obj_set_style_text_color(ta, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ta, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     os_input_bind(ta);
     os_input_set_autocap(ta, true);
     return ta;
@@ -914,7 +920,7 @@ static lv_obj_t *row(lv_obj_t *p)
 
 static void view_root(lv_obj_t *r)
 {
-    lv_obj_set_style_bg_color(r, lv_color_hex(0x0d1117), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(r, lv_color_hex(os_ui_color_bg()), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(r, 10, LV_PART_MAIN);
@@ -1025,7 +1031,7 @@ static void build_editor(lv_obj_t *r)
      * a form into a ladder. This one carries a switch, so it is a target. */
     lv_obj_set_height(ar, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
     lv_obj_set_flex_align(ar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    cap(ar, T(T_ALLDAY), 0xe6edf3);
+    cap(ar, T(T_ALLDAY), OS_C_TEXT);
     ev_allday = lv_switch_create(ar);
     lv_obj_set_width(lv_obj_get_child(ar, 0), LV_SIZE_CONTENT);
     if (s_ev.all_day) {
@@ -1035,8 +1041,8 @@ static void build_editor(lv_obj_t *r)
     /* Five bare boxes make you guess the order, so the order is written down.
      * Separate fields rather than one "05/08/2026" string because the numeric
      * keypad has no slash on it. */
-    cap(r, T(T_STARTS), 0x8a949e);
-    cap(r, T(T_DMYHM), 0x484f58);
+    cap(r, T(T_STARTS), OS_C_DIM);
+    cap(r, T(T_DMYHM), OS_C_FAINT);
     lv_obj_t *sr = row(r);
     ev_sd = num_field(sr, s_ev.start.day, 0);
     lv_obj_set_flex_grow(ev_sd, 1);
@@ -1049,8 +1055,8 @@ static void build_editor(lv_obj_t *r)
     ev_smin = num_field(sr, s_ev.start.minute, 0);
     lv_obj_set_flex_grow(ev_smin, 1);
 
-    cap(r, T(T_ENDS), 0x8a949e);
-    cap(r, T(T_HM), 0x484f58);
+    cap(r, T(T_ENDS), OS_C_DIM);
+    cap(r, T(T_HM), OS_C_FAINT);
     lv_obj_t *er = row(r);
     ev_eh = num_field(er, s_ev.end.year ? s_ev.end.hour : s_ev.start.hour, 0);
     lv_obj_set_flex_grow(ev_eh, 1);
@@ -1060,7 +1066,7 @@ static void build_editor(lv_obj_t *r)
     lv_obj_set_flex_grow(pad, 3);
     lv_obj_set_height(pad, 1);
 
-    cap(r, T(T_REPEAT), 0x8a949e);
+    cap(r, T(T_REPEAT), OS_C_DIM);
     if (s_ev.rrule.opaque) {
         /* Carried, not offered. Showing a picker here would let a tap turn a
          * rule we never understood into one we invented. */
@@ -1084,7 +1090,7 @@ static void build_editor(lv_obj_t *r)
         }
     }
 
-    cap(r, T(T_ALERT), 0x8a949e);
+    cap(r, T(T_ALERT), OS_C_DIM);
     char aopts[192] = "";
     for (unsigned i = 0; i < sizeof ALERTS / sizeof ALERTS[0]; i++) {
         if (i) {
@@ -1106,8 +1112,8 @@ static void build_editor(lv_obj_t *r)
 
     lv_obj_t *br = row(r);
     lv_obj_set_style_pad_top(br, 6, LV_PART_MAIN);
-    btn(br, T(T_CANCEL), 0x30363d, editor_cancel);
-    btn(br, T(T_SAVE), 0x2f9e44, editor_save);
+    btn(br, T(T_CANCEL), OS_C_BTN, editor_cancel);
+    btn(br, T(T_SAVE), OS_C_GOOD_FILL, editor_save);
 }
 
 static void open_editor_new(int y, int m, int d)
@@ -1140,12 +1146,18 @@ static void edit_cb(lv_event_t *e)
 
 /* --- one event ------------------------------------------------------------ */
 
+static void delete_yes(void *arg)
+{
+    (void)arg;
+    s_err = svc_calendar_remove(s_ev.uid);
+    os_view_pop();
+}
+
 static void delete_cb(lv_event_t *e)
 {
     (void)e;
     os_haptic_click();
-    s_err = svc_calendar_remove(s_ev.uid);
-    os_view_pop();
+    os_confirm(&(os_confirm_t){.question = T(T_DELETE_ASK), .name = s_ev.summary, .yes = delete_yes});
 }
 
 static void line(lv_obj_t *r, const char *label, const char *value)
@@ -1153,14 +1165,14 @@ static void line(lv_obj_t *r, const char *label, const char *value)
     if (!value || !value[0]) {
         return;
     }
-    cap(r, label, 0x6e7681);
-    cap(r, value, 0xe6edf3);
+    cap(r, label, OS_C_FAINT);
+    cap(r, value, OS_C_TEXT);
 }
 
 static void build_event(lv_obj_t *r)
 {
     view_root(r);
-    cap(r, s_ev.summary, 0xe6edf3);
+    cap(r, s_ev.summary, OS_C_TEXT);
 
     char when[64];
     if (s_ev.all_day) {
@@ -1191,8 +1203,8 @@ static void build_event(lv_obj_t *r)
 
     lv_obj_t *br = row(r);
     lv_obj_set_style_pad_top(br, 10, LV_PART_MAIN);
-    btn(br, T(T_EDIT), 0x1f6feb, edit_cb);
-    btn(br, T(T_DELETE), 0xda3633, delete_cb);
+    btn(br, T(T_EDIT), OS_C_BLUE, edit_cb);
+    btn(br, T(T_DELETE), OS_C_BAD_FILL, delete_cb);
 }
 
 static void open_event(const ical_event_t *e, int y, int m, int d)
@@ -1238,19 +1250,19 @@ static void build_day(lv_obj_t *r)
         lv_obj_set_width(c, LV_PCT(100));
         lv_obj_set_height(c, LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-        event_line(c, T(T_ALLDAY), bnames[i], 0x2f9e44, NULL, 0);
+        event_line(c, T(T_ALLDAY), bnames[i], OS_C_GOOD, NULL, 0);
         /* Read-only, and it says where it came from: editing a birthday means
          * editing the contact, and pretending otherwise here would be a button
          * that cannot keep its promise. */
-        cap(c, T(T_FROM_CONTACTS), 0x6e7681);
+        cap(c, T(T_FROM_CONTACTS), OS_C_FAINT);
     }
     for (int i = 0; i < s_nday; i++) {
         char when[24];
         when_text(&s_day[i], when, sizeof when);
-        event_line(r, when, s_day[i].summary, 0x4c8dff, day_row_cb, i);
+        event_line(r, when, s_day[i].summary, OS_C_LINK, day_row_cb, i);
     }
     if (!nb && !s_nday) {
-        cap(r, T(T_NOEVENTS), 0x8a949e);
+        cap(r, T(T_NOEVENTS), OS_C_DIM);
     }
 
     lv_obj_t *a = lv_label_create(r);
@@ -1260,7 +1272,7 @@ static void build_day(lv_obj_t *r)
     lv_obj_set_style_text_align(a, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
     lv_obj_set_ext_click_area(a, OS_CHIP_EXT);
     lv_label_set_text_fmt(a, "%s  %s", LV_SYMBOL_PLUS, T(T_ADD));
-    lv_obj_set_style_text_color(a, lv_color_hex(0x2f9e44), LV_PART_MAIN);
+    lv_obj_set_style_text_color(a, lv_color_hex(OS_C_GOOD), LV_PART_MAIN);
     lv_obj_set_style_pad_top(a, 8, LV_PART_MAIN);
     lv_obj_set_clickable(a, true);
     lv_obj_add_event_cb(a, day_add_cb, LV_EVENT_CLICKED, NULL);
@@ -1350,15 +1362,15 @@ static void import_commit_cb(lv_event_t *e)
         break;
     case SVC_CAL_NO_SPACE:
         snprintf(s_flash, sizeof s_flash, "%s", T(T_NOSPACE));
-        s_flash_colour = 0xf85149;
+        s_flash_colour = OS_C_BAD;
         break;
     case SVC_CAL_UNREADABLE:
         snprintf(s_flash, sizeof s_flash, "%s", T(T_UNREADABLE));
-        s_flash_colour = 0xf85149;
+        s_flash_colour = OS_C_BAD;
         break;
     default:
         snprintf(s_flash, sizeof s_flash, "%s", T(T_SAVEFAIL));
-        s_flash_colour = 0xf85149;
+        s_flash_colour = OS_C_BAD;
         break;
     }
     os_view_pop();                 /* the summary */
@@ -1380,20 +1392,20 @@ static void import_cancel_cb(lv_event_t *e)
 static void build_import_summary(lv_obj_t *r)
 {
     view_root(r);
-    lv_obj_t *h = cap(r, s_ics_picked, 0xe6edf3);
+    lv_obj_t *h = cap(r, s_ics_picked, OS_C_TEXT);
     lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
 
     if (svc_calendar_unreadable()) {
-        cap(r, T(T_UNREADABLE), 0xf85149);
+        cap(r, T(T_UNREADABLE), OS_C_BAD);
     } else if (s_scan_total == 0 && s_scan.skipped == 0) {
-        cap(r, T(T_SUM_NONE), 0x8a949e);
+        cap(r, T(T_SUM_NONE), OS_C_DIM);
     } else {
         char line[112];
         snprintf(line, sizeof line, T(T_SUM_NEW), s_scan.fresh);
         cap(r, line, 0x56d364);
         if (s_scan.dup) {
             snprintf(line, sizeof line, T(T_SUM_DUP), s_scan.dup);
-            cap(r, line, 0x8a949e);
+            cap(r, line, OS_C_DIM);
         }
         if (s_scan.opaque) {
             snprintf(line, sizeof line, T(T_SUM_OPAQUE), s_scan.opaque);
@@ -1401,20 +1413,20 @@ static void build_import_summary(lv_obj_t *r)
         }
         if (s_scan.skipped) {
             snprintf(line, sizeof line, T(T_SUM_SKIP), s_scan.skipped);
-            cap(r, line, 0x8a949e);
+            cap(r, line, OS_C_DIM);
         }
         /* Said plainly, because this screen exists so the answer can still be no. */
-        lv_obj_t *ask = cap(r, T(T_SUM_ASK), 0x8a949e);
+        lv_obj_t *ask = cap(r, T(T_SUM_ASK), OS_C_DIM);
         lv_obj_set_style_pad_top(ask, 8, LV_PART_MAIN);
     }
 
     lv_obj_t *rw = row(r);
     lv_obj_set_style_pad_column(rw, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_top(rw, 12, LV_PART_MAIN);
-    lv_obj_t *c = btn(rw, T(T_CANCEL), 0x30363d, import_cancel_cb);
+    lv_obj_t *c = btn(rw, T(T_CANCEL), OS_C_BTN, import_cancel_cb);
     lv_obj_set_height(c, OS_ROW_MIN);
     if (s_scan.fresh > 0 && !svc_calendar_unreadable()) {
-        lv_obj_t *g = btn(rw, T(T_IMPORT), 0x2f9e44, import_commit_cb);
+        lv_obj_t *g = btn(rw, T(T_IMPORT), OS_C_GOOD_FILL, import_commit_cb);
         lv_obj_set_height(g, OS_ROW_MIN);
     }
 }
@@ -1452,7 +1464,7 @@ static void export_cb(lv_event_t *e)
         s_export_colour = 0x8ddb9c;
     } else {
         snprintf(s_export_msg, sizeof s_export_msg, "%s", T(T_EXPORT_FAIL));
-        s_export_colour = 0xf85149;
+        s_export_colour = OS_C_BAD;
     }
     if (s_card_root) {
         lv_obj_clean(s_card_root);
@@ -1466,14 +1478,14 @@ static void build_import_list(lv_obj_t *r)
 {
     s_card_root = r;
     view_root(r);
-    lv_obj_t *h = cap(r, T(T_CARD_TITLE), 0xe6edf3);
+    lv_obj_t *h = cap(r, T(T_CARD_TITLE), OS_C_TEXT);
     lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
     if (!board_sd_mounted()) {
-        cap(r, T(T_NO_CARD), 0x8a949e);
+        cap(r, T(T_NO_CARD), OS_C_DIM);
         return;
     }
 
-    cap(r, T(T_TO_CARD), 0x8a949e);
+    cap(r, T(T_TO_CARD), OS_C_DIM);
     int n = svc_calendar_count();
     char label[64];
     if (n == 1) {
@@ -1482,7 +1494,7 @@ static void build_import_list(lv_obj_t *r)
         snprintf(label, sizeof label, T(T_EXPORT_N), n);
     }
     lv_obj_t *er = row(r);
-    lv_obj_t *eb = btn(er, label, 0x1f6feb, export_cb);
+    lv_obj_t *eb = btn(er, label, OS_C_BLUE, export_cb);
     lv_obj_set_height(eb, OS_ROW_MIN);
     /* Nothing honest to write: the button stays, off, rather than creating an
      * empty file or exporting a calendar that could not be read. */
@@ -1495,36 +1507,36 @@ static void build_import_list(lv_obj_t *r)
         lv_obj_set_width(f, LV_PCT(100));
         lv_obj_set_height(f, LV_SIZE_CONTENT);
         lv_obj_set_style_bg_opa(f, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(f, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(f, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
         lv_obj_set_style_radius(f, 14, LV_PART_MAIN);
         lv_obj_set_style_pad_all(f, 14, LV_PART_MAIN);
         cap(f, s_export_msg, s_export_colour);
         s_export_msg[0] = '\0';
     } else {
-        cap(r, T(T_EXPORT_NOTE), 0x8a949e);
+        cap(r, T(T_EXPORT_NOTE), OS_C_DIM);
     }
 
-    lv_obj_t *from = cap(r, T(T_FROM_CARD), 0x8a949e);
+    lv_obj_t *from = cap(r, T(T_FROM_CARD), OS_C_DIM);
     lv_obj_set_style_pad_top(from, 16, LV_PART_MAIN);
     ics_scan_card();
     if (s_nics == 0) {
-        cap(r, T(T_NO_ICS), 0x8a949e);
+        cap(r, T(T_NO_ICS), OS_C_DIM);
         return;
     }
     for (int i = 0; i < s_nics; i++) {
         lv_obj_t *b = lv_button_create(r);
         lv_obj_set_width(b, LV_PCT(100));
         lv_obj_set_height(b, OS_ROW_MIN);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
         lv_obj_set_style_radius(b, 10, LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(b, 18, LV_PART_MAIN);
         lv_obj_add_event_cb(b, ics_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text(l, s_ics[i].name);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        os_label_scroll(l);
         lv_obj_set_width(l, LV_PCT(100));
-        lv_obj_set_style_text_color(l, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+        lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
     }
 }
@@ -1654,14 +1666,14 @@ static lv_obj_t *icon_button(lv_obj_t *parent, const char *sym, lv_event_cb_t cb
     lv_obj_set_size(b, OS_CHIP_H, OS_CHIP_H);
     lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
     lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, sym);
     lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_center(l);
     return b;
 }
@@ -1698,7 +1710,7 @@ static void build(void)
     lv_obj_set_ext_click_area(left, OS_CHIP_EXT);
 
     s_title = lv_label_create(left);
-    lv_obj_set_style_text_color(s_title, lv_color_hex(0xe6edf3), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_title, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     switch (s_level) {
     case LV_YEARS:
         lv_label_set_text(s_title, T(T_YEARS));
@@ -1712,7 +1724,7 @@ static void build(void)
     }
 
     s_up = lv_label_create(left);
-    lv_obj_set_style_text_color(s_up, lv_color_hex(0x4c8dff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_up, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
     if (s_level == LV_YEARS) {
         lv_label_set_text(s_up, "");
     } else if (s_level == LV_YEAR) {
@@ -1734,13 +1746,13 @@ static void build(void)
         lv_obj_set_ext_click_area(imp, OS_CHIP_EXT);
         lv_obj_set_style_pad_hor(imp, 18, LV_PART_MAIN);
         lv_obj_set_style_radius(imp, 16, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(imp, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(imp, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(imp, 0, LV_PART_MAIN);
         lv_obj_add_event_cb(imp, import_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_t *il = lv_label_create(imp);
         lv_label_set_text(il, T(T_CARD));
         lv_obj_set_style_text_font(il, &aether_font_20, LV_PART_MAIN);   /* §7 */
-        lv_obj_set_style_text_color(il, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+        lv_obj_set_style_text_color(il, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
         lv_obj_center(il);
     }
 
@@ -1749,13 +1761,13 @@ static void build(void)
     lv_obj_set_ext_click_area(today, OS_CHIP_EXT);
     lv_obj_set_style_pad_hor(today, 18, LV_PART_MAIN);
     lv_obj_set_style_radius(today, 16, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(today, lv_color_hex(0x161b22), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(today, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_shadow_width(today, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(today, today_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *tl = lv_label_create(today);
     lv_label_set_text(tl, T(T_TODAY));
     lv_obj_set_style_text_font(tl, &aether_font_20, LV_PART_MAIN);   /* §7 */
-    lv_obj_set_style_text_color(tl, lv_color_hex(0xc9d1d9), LV_PART_MAIN);
+    lv_obj_set_style_text_color(tl, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_center(tl);
 
     if (s_level != LV_YEARS) {
@@ -1770,7 +1782,7 @@ static void build(void)
         lv_obj_set_width(f, LV_PCT(100));
         lv_obj_set_height(f, LV_SIZE_CONTENT);
         lv_obj_set_style_bg_opa(f, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(f, lv_color_hex(0x161b22), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(f, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
         lv_obj_set_style_radius(f, 14, LV_PART_MAIN);
         lv_obj_set_style_pad_all(f, 14, LV_PART_MAIN);
         lv_obj_set_style_margin_bottom(f, 8, LV_PART_MAIN);
@@ -1855,8 +1867,6 @@ static void on_create(lv_obj_t *root)
     s_was_landscape = landscape();
     s_busy = false;
 
-    lv_obj_set_style_bg_color(root, lv_color_hex(0x0d1117), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 10, LV_PART_MAIN);
     lv_obj_set_scrollable(root, false);

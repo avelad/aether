@@ -111,6 +111,9 @@ bool os_appload_remove_data(const char *id);
 /* True when this firmware runs apps built against `api` ((major << 16) |
  * minor): the same major, a minor no newer than its own. */
 bool os_appload_api_ok(uint32_t api);
+/* `api` is of an older major than this system: the app needs a version of its
+ * own, not a newer system. */
+bool os_appload_api_old(uint32_t api);
 
 /* True when capability `cap` (os_caps, EXTERNAL-APPS.md §6) is known and
  * present on this board. */

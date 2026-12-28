@@ -3,7 +3,7 @@
 
 A scratch card gets development directories -- probe (leaks a timer, a task,
 a block, a file and a top-layer object, and checks its data file and NVS),
-missing (imports a name outside the API), newer (asks for API 1.9), older,
+missing (imports a name outside the API), newer (asks for API 2.9), older,
 crasher, 2048 (played by swipes), the cheat sheets, Walkie (its NVS settings
 moved to the card), wM-Bus (the simulated meters, on the LR2021), FM radio (a
 made-up band) and Sky (its clock set by the test), built
@@ -94,8 +94,8 @@ subprocess.run(['cmake', '-S', 'sim', '-B', 'sim/build', '-DCMAKE_BUILD_TYPE=Deb
 subprocess.run(['cmake', '--build', 'sim/build', '-j', '4'], cwd=root, check=True)
 probe = root / 'test/apps/probe'
 manifest = json.loads((probe / 'manifest.json').read_text())
-apps = {'probe': ([], 'Probe', '1.4'), 'missing': (['-D', 'PROBE_MISSING'], 'Missing', '1.4'),
-        'newer': ([], 'Newer', '1.9'), 'older': ([], 'Older', '0.9'), 'crasher': ([], 'Crasher', '1.4')}
+apps = {'probe': ([], 'Probe', '2.0'), 'missing': (['-D', 'PROBE_MISSING'], 'Missing', '2.0'),
+        'newer': ([], 'Newer', '2.9'), 'older': ([], 'Older', '1.9'), 'crasher': ([], 'Crasher', '2.0')}
 
 printing = threading.Lock()
 
@@ -113,7 +113,7 @@ def run(panel):
             m = dict(manifest, id=app, api=api, name={'en': name, 'es': 'Sonda' if app == 'probe' else name})
             (d / 'manifest.json').write_text(json.dumps(m))
             shutil.copy(probe / 'icon.png', d / 'icon.png')
-        # API 1.5's test app: position, points on Maps, LoRa.
+        # The test app of position, points on Maps, LoRa.
         points = root / 'test/apps/points'
         d = card / 'apps/points'
         d.mkdir(parents=True)
@@ -121,7 +121,7 @@ def run(panel):
                         str(points / 'points.c')], cwd=root, check=True)
         for f in ('manifest.json', 'icon.png'):
             shutil.copy(points / f, d / f)
-        # API 1.7's: a text from the internet; and the same app not naming it.
+        # A text from the internet; and the same app not naming it.
         fetch = root / 'test/apps/fetch'
         for app, name, uses in (('fetch', 'Fetch', ['internet']), ('nofetch', 'Nofetch', ['gps'])):
             d = card / 'apps' / app

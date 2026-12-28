@@ -281,10 +281,7 @@ static void nfc_capture(const char *name, int wide)
 /* Board-specific NFC visibility, real label taps and accessory removal. */
 static int run_nfc_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -2445,10 +2442,16 @@ static int run_nfc_test(void)
                 access("/sdcard/nfc/04A22B5C318000.nfc.name", F_OK) != 0);
         step("read again after deletion", click_text("Read"));
         settle(100);
-        mkdir("/sdcard/nfc", 0777);
-        mkdir("/sdcard/nfc/04A22B5C318000.nfc", 0777);
+        /* A file where the folder goes: an occupied name alone is no failure,
+         * because the capture takes the next free one. */
+        rename("/sdcard/nfc", "/sdcard/nfc.away");
+        FILE *in_the_way = fopen("/sdcard/nfc", "w");
+        if (in_the_way) {
+            fclose(in_the_way);
+        }
         step("save failure is reported", nfc_save_as("Test") && says("Could not save"));
-        rmdir("/sdcard/nfc/04A22B5C318000.nfc");
+        remove("/sdcard/nfc");
+        rename("/sdcard/nfc.away", "/sdcard/nfc");
         os_app_home();
         setenv("AETHER_NFC_CLASSIC", "1", 1);
         os_app_open("nfc");

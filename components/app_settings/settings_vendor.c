@@ -21,12 +21,16 @@
 #include <time.h>
 
 #include "settings_internal.h"
+#include "os_confirm.h"
+#include "os_fmt.h"
+#include "os_loading.h"
+#include "os_palette.h"
 #include "aether_font.h"
 #include "svc_net.h"
 #include "svc_vendor.h"
 
 static lv_obj_t *s_state_val, *s_when_val, *s_oui_val, *s_sig_val, *s_size_val;
-static lv_obj_t *s_bar, *s_bar_pct, *s_bar_bytes;
+static lv_obj_t *s_wait; /* the download */
 static lv_obj_t *s_update, *s_update_lbl, *s_del, *s_del_lbl, *s_warn;
 static lv_timer_t *s_tick;
 static int s_previous_state = -1;
@@ -71,15 +75,15 @@ static const char *state_text(const vendor_job_t *j, const vendor_installed_t *i
 static uint32_t state_colour(const vendor_job_t *j, const vendor_installed_t *inst)
 {
     if (j->state == VENDOR_FAILED) {
-        return 0xe5484d;
+        return OS_C_BAD;
     }
     if (j->state == VENDOR_DONE) {
-        return 0x2f9e44;
+        return OS_C_GOOD;
     }
     if (svc_vendor_busy()) {
-        return 0x1f6feb;
+        return OS_C_BLUE;
     }
-    return inst->present ? 0x2f9e44 : 0x8a949e;
+    return inst->present ? OS_C_GOOD : OS_C_DIM;
 }
 
 static void update_cb(lv_event_t *e)
@@ -92,20 +96,20 @@ static void update_cb(lv_event_t *e)
     svc_vendor_update();          /* its own error is what the row will say */
 }
 
+static void delete_yes(void *arg)
+{
+    (void)arg;
+    const bool ok = svc_vendor_delete();
+    settings_feedback(s_del, settings_q(ok ? Q_DELETED : Q_ERROR), !ok);
+}
+
 static void delete_cb(lv_event_t *e)
 {
-    lv_obj_t *btn = lv_event_get_target(e);
-    if (svc_vendor_busy()) {
-        return;
+    LV_UNUSED(e);
+    if (!svc_vendor_busy()) {
+        os_confirm(&(os_confirm_t){
+            .question = settings_d(D_VDB_DELETE_ASK), .detail = settings_d(D_VDB_DELETE_SUB), .yes = delete_yes});
     }
-    /* ARMED, THEN DONE — the same second tap every other destructive button in
-     * Settings asks for (UI-DESIGN §14). Deleting these is not dangerous, but
-     * it is a megabyte of download to undo. */
-    if (!settings_confirm_action(btn, settings_d(D_VDB_DELETE), settings_d(D_VDB_DELETE_OK))) {
-        return;
-    }
-    bool ok = svc_vendor_delete();
-    settings_feedback(btn, settings_q(ok ? Q_DELETED : Q_ERROR), !ok);
 }
 
 /* "4 sep 2026, 12:03", or what to say instead. */
@@ -156,45 +160,23 @@ static void tick_cb(lv_timer_t *t)
         lv_label_set_text_fmt(s_oui_val, "%lu", (unsigned long)inst.oui_entries);
         lv_label_set_text_fmt(s_sig_val, "%lu", (unsigned long)inst.company_entries);
     } else {
-        lv_label_set_text(s_oui_val, "-");
-        lv_label_set_text(s_sig_val, "-");
+        lv_label_set_text(s_oui_val, "\xE2\x80\x94");
+        lv_label_set_text(s_sig_val, "\xE2\x80\x94");
     }
     if (inst.present) {
-        lv_label_set_text_fmt(s_size_val, "%lu KB", (unsigned long)(inst.bytes / 1024));
+        char size[24];
+        os_fmt_bytes(size, sizeof size, inst.bytes);
+        lv_label_set_text(s_size_val, size);
     } else {
-        lv_label_set_text(s_size_val, "-");
+        lv_label_set_text(s_size_val, "\xE2\x80\x94");
     }
 
     if (busy) {
-        lv_obj_set_hidden(s_bar, false);
-        lv_obj_set_hidden(s_bar_pct, false);
-        lv_obj_set_hidden(s_bar_bytes, false);
-        lv_bar_set_value(s_bar, j.pct, LV_ANIM_OFF);
-        lv_label_set_text_fmt(s_bar_pct, "%d%%", j.pct);
-        /* BYTES, RATE AND WHAT IS LEFT -- the three a person waiting actually
-         * wants. A percentage alone cannot tell "slow" from "stopped", which is
-         * the only question anybody has while a four-megabyte download runs
-         * over a link that may be the co-processor's. The rate is measured over
-         * the last second, not since the start, so a stall shows as a stall
-         * instead of being averaged away. */
         char line[80];
-        int n = snprintf(line, sizeof line, "%lu", (unsigned long)(j.bytes / 1024));
-        if (j.total) {
-            n += snprintf(line + n, sizeof line - n, "/%lu", (unsigned long)(j.total / 1024));
-        }
-        n += snprintf(line + n, sizeof line - n, " KB");
-        if (j.rate_bps) {
-            n += snprintf(line + n, sizeof line - n, " · %lu kB/s", (unsigned long)(j.rate_bps / 1024));
-        }
-        if (j.eta_s >= 0) {
-            snprintf(line + n, sizeof line - n, " · %lds", (long)j.eta_s);
-        }
-        lv_label_set_text(s_bar_bytes, line);
-    } else {
-        lv_obj_set_hidden(s_bar, true);
-        lv_obj_set_hidden(s_bar_pct, true);
-        lv_obj_set_hidden(s_bar_bytes, true);
+        os_fmt_transfer(line, sizeof line, j.bytes, j.total, j.rate_bps);
+        os_loading_update(s_wait, j.pct, NULL, line);
     }
+    lv_obj_set_hidden(s_wait, !busy);
 
     /* THE NETWORK IS CHECKED HERE TOO, not only when the button is pressed:
      * a button that looks ready and then refuses is worse than one that says
@@ -215,9 +197,9 @@ static void tick_cb(lv_timer_t *t)
     } else {
         lv_obj_add_state(s_update, LV_STATE_DISABLED);
     }
-    const uint32_t color = armed && !busy ? 0x1f6feb : 0x21262d;
+    const uint32_t color = armed && !busy ? OS_C_BLUE : OS_C_BTN;
     lv_obj_set_style_bg_color(s_update, lv_color_hex(color), LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_update_lbl, lv_color_hex(armed ? 0xffffff : 0x6e7681), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_update_lbl, lv_color_hex(armed ? OS_C_WHITE : OS_C_FAINT), LV_PART_MAIN);
 
     /* The delete button disarms itself whenever it stops being the thing that
      * was tapped — a screen left on a loaded button is a screen that deletes
@@ -228,13 +210,8 @@ static void tick_cb(lv_timer_t *t)
     } else {
         lv_obj_add_state(s_del, LV_STATE_DISABLED);
     }
-    if (!can_delete && lv_obj_has_state(s_del, LV_STATE_USER_1)) {
-        lv_obj_remove_state(s_del, LV_STATE_USER_1);
-    }
-    if (!lv_obj_has_state(s_del, LV_STATE_USER_1)) {
-        lv_label_set_text(s_del_lbl, settings_d(D_VDB_DELETE));
-    }
-    lv_obj_set_style_text_color(s_del_lbl, lv_color_hex(can_delete ? 0xf0645f : 0x6e7681), LV_PART_MAIN);
+    lv_label_set_text(s_del_lbl, settings_d(D_VDB_DELETE));
+    lv_obj_set_style_text_color(s_del_lbl, lv_color_hex(can_delete ? OS_C_BAD : OS_C_FAINT), LV_PART_MAIN);
 }
 
 static void destroy_cb(lv_event_t *e)
@@ -245,7 +222,7 @@ static void destroy_cb(lv_event_t *e)
         s_tick = NULL;
     }
     s_state_val = s_when_val = s_oui_val = s_sig_val = s_size_val = NULL;
-    s_bar = s_bar_pct = s_bar_bytes = NULL;
+    s_wait = NULL;
     s_update = s_update_lbl = s_del = s_del_lbl = s_warn = NULL;
     /* The download is NOT cancelled: it is four megabytes and leaving the
      * screen is not a decision to abandon it. It publishes to svc_vendor, which
@@ -278,41 +255,23 @@ void settings_vendor_detail(lv_obj_t *root)
 
     r = settings_row(c, settings_d(D_VDB_WHEN));
     s_when_val = lv_label_create(r);
-    lv_obj_set_style_text_color(s_when_val, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_when_val, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     r = settings_row(c, settings_d(D_VDB_OUI));
     s_oui_val = lv_label_create(r);
-    lv_obj_set_style_text_color(s_oui_val, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_oui_val, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     r = settings_row(c, settings_d(D_VDB_SIG));
     s_sig_val = lv_label_create(r);
-    lv_obj_set_style_text_color(s_sig_val, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_sig_val, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     r = settings_row(c, settings_d(D_VDB_SIZE));
     s_size_val = lv_label_create(r);
-    lv_obj_set_style_text_color(s_size_val, lv_color_hex(0x7d8590), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_size_val, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
-    s_bar = lv_bar_create(c);
-    lv_obj_set_width(s_bar, LV_PCT(100));
-    lv_obj_set_height(s_bar, 8);
-    lv_bar_set_range(s_bar, 0, 100);
-    lv_obj_set_style_margin_top(s_bar, 8, LV_PART_MAIN);
-    lv_obj_set_hidden(s_bar, true);
-
-    lv_obj_t *line = lv_obj_create(c);
-    lv_obj_remove_style_all(line);
-    lv_obj_set_width(line, LV_PCT(100));
-    lv_obj_set_height(line, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(line, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_bar_pct = lv_label_create(line);
-    s_bar_bytes = lv_label_create(line);
-    lv_obj_set_style_text_color(s_bar_pct, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_bar_bytes, lv_color_hex(0x7d8590), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_bar_pct, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_bar_bytes, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_hidden(s_bar_pct, true);
-    lv_obj_set_hidden(s_bar_bytes, true);
+    s_wait = os_loading_row(c, NULL, "", OS_C_BLUE);
+    lv_obj_set_style_pad_ver(s_wait, 8, LV_PART_MAIN);
+    lv_obj_set_hidden(s_wait, true);
 
     settings_group_head(root, settings_q(Q_MANAGE));
     c = settings_card(root);
@@ -321,16 +280,16 @@ void settings_vendor_detail(lv_obj_t *root)
     lv_label_set_long_mode(s_warn, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_warn, LV_PCT(100));
     lv_obj_set_style_text_font(s_warn, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_warn, lv_color_hex(0xe3902b), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_warn, lv_color_hex(0x2b2412), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_warn, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_warn, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_warn, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(s_warn, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_warn, 16, LV_PART_MAIN);
     lv_obj_set_style_margin_top(s_warn, 8, LV_PART_MAIN);
     lv_obj_set_hidden(s_warn, true);
 
-    s_update = action(c, update_cb, 0x1f6feb, &s_update_lbl);
-    s_del = action(c, delete_cb, 0x21262d, &s_del_lbl);
+    s_update = action(c, update_cb, OS_C_BLUE, &s_update_lbl);
+    s_del = action(c, delete_cb, OS_C_BTN, &s_del_lbl);
 
     settings_hint(c, settings_d(D_VDB_NOTE));
 

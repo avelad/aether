@@ -1,10 +1,12 @@
 #include "nfc_dict_ui.h"
 #include "flipper_nfc_dictionary.h"
 #include "nfc_ui.h"
+#include "os_confirm.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_list.h"
 #include "os_modal.h"
+#include "os_palette.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -80,17 +82,17 @@ static lv_obj_t *open_dialog(int title)
     s_dialog = os_modal_open(OS_MODAL_CENTRE);
     lv_obj_add_event_cb(s_dialog, dialog_deleted, LV_EVENT_DELETE, NULL);
     lv_obj_set_style_pad_row(s_dialog, 16, 0);
-    nf_text(s_dialog, t(title), &aether_font_32, NF_TEXT);
+    nf_text(s_dialog, t(title), &aether_font_32, OS_C_TEXT);
     return s_dialog;
 }
 
 static void dialog_actions(lv_event_cb_t commit, int action, bool destructive)
 {
     lv_obj_t *actions = nf_box(s_dialog, true, false);
-    lv_obj_t *cancel = nf_button(actions, t(T_CANCEL), close_dialog, NF_INSET, NULL);
-    lv_obj_t *primary = nf_button(actions, t(action), commit, destructive ? NF_INSET : NF_ACCENT, NULL);
+    lv_obj_t *cancel = nf_button(actions, t(T_CANCEL), close_dialog, OS_C_WELL, NULL);
+    lv_obj_t *primary = nf_button(actions, t(action), commit, destructive ? OS_C_WELL : NF_ACCENT, NULL);
     if (destructive) {
-        lv_obj_set_style_text_color(lv_obj_get_child(primary, 0), lv_color_hex(NF_WARN), 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(primary, 0), lv_color_hex(OS_C_WARN), 0);
     }
     nf_grow(cancel);
     nf_grow(primary);
@@ -146,7 +148,7 @@ static void add_key(lv_event_t *event)
         lv_obj_set_style_pad_all(modal, 16, 0);
         lv_obj_set_style_pad_row(modal, 8, 0);
     } else {
-        nf_text(modal, family_name(s_family), &aether_font_20, NF_MUTED);
+        nf_text(modal, family_name(s_family), &aether_font_20, OS_C_DIM);
     }
     s_field = lv_textarea_create(modal);
     lv_textarea_set_one_line(s_field, true);
@@ -161,7 +163,7 @@ static void add_key(lv_event_t *event)
     os_input_bind(s_field);
     os_input_set_autocap(s_field, false);
     lv_obj_add_event_cb(s_field, save_key, LV_EVENT_READY, NULL);
-    s_message = nf_text(modal, "", &aether_font_20, NF_WARN);
+    s_message = nf_text(modal, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_message, true);
     dialog_actions(save_key, T_SAVE, false);
 }
@@ -197,14 +199,14 @@ static void reveal_key(lv_event_t *event)
     memset(value, 0, sizeof value);
 }
 
-static void delete_key(lv_event_t *event)
+static void delete_yes(void *arg)
 {
-    (void)event;
-    if (flipper_nfc_dictionary_update(kind(), s_selected, false) != NFC_DICTIONARY_OK) {
-        show_error(T_DELETE_ERR);
+    const bool ok = flipper_nfc_dictionary_update(kind(), arg, false) == NFC_DICTIONARY_OK;
+    memset(arg, 0, sizeof s_selected);
+    if (!ok) {
+        os_confirm_failed(t(T_DELETE_ERR), NULL);
         return;
     }
-    close_dialog(NULL);
     load_keys();
     draw();
 }
@@ -212,14 +214,12 @@ static void delete_key(lv_event_t *event)
 static void confirm_delete(lv_event_t *event)
 {
     (void)event;
-    lv_obj_clean(s_dialog);
-    s_secret = NULL;
-    s_revealed = false;
-    nf_text(s_dialog, t(T_DICT_DELETE), &aether_font_32, NF_TEXT);
-    nf_text(s_dialog, family_name(s_family), &aether_font_20, NF_MUTED);
-    s_message = nf_text(s_dialog, "", &aether_font_20, NF_WARN);
-    lv_obj_set_hidden(s_message, true);
-    dialog_actions(delete_key, T_DELETE, true);
+    /* A copy: closing the key's dialog wipes the selected one. */
+    static uint8_t key[sizeof s_selected];
+    char shown[40];
+    memcpy(key, s_selected, sizeof key);
+    masked(shown, key);
+    os_confirm(&(os_confirm_t){.question = t(T_DICT_DELETE), .name = shown, .yes = delete_yes, .arg = key});
 }
 
 static void view_key(lv_event_t *event)
@@ -233,15 +233,15 @@ static void view_key(lv_event_t *event)
     }
     lv_obj_t *modal = open_dialog(T_DICT_KEY);
     memcpy(s_selected, s_keys + index * kind(), kind());
-    nf_text(modal, family_name(s_family), &aether_font_20, NF_MUTED);
+    nf_text(modal, family_name(s_family), &aether_font_20, OS_C_DIM);
     char preview[40];
     masked(preview, s_selected);
-    s_secret = nf_text(modal, preview, &aether_font_26, NF_TEXT);
-    nf_button(modal, t(T_DICT_SHOW), reveal_key, NF_INSET, NULL);
+    s_secret = nf_text(modal, preview, &aether_font_26, OS_C_TEXT);
+    nf_button(modal, t(T_DICT_SHOW), reveal_key, OS_C_WELL, NULL);
     lv_obj_t *actions = nf_box(modal, true, false);
-    nf_grow(nf_button(actions, t(T_DONE), close_dialog, NF_INSET, NULL));
+    nf_grow(nf_button(actions, t(T_DONE), close_dialog, OS_C_WELL, NULL));
     if (!s_system) {
-        nf_grow(nf_button(actions, t(T_DELETE), confirm_delete, NF_INSET, NULL));
+        nf_grow(nf_button(actions, t(T_DELETE), confirm_delete, OS_C_WELL, NULL));
     }
 }
 
@@ -252,7 +252,7 @@ static void key_row(lv_obj_t *parent, int index, void *context)
     char preview[40];
     masked(preview, s_keys + (size_t)index * kind());
     snprintf(label, sizeof label, "%s %d\n%s", t(T_DICT_KEY), index + 1, preview);
-    lv_obj_t *item = nf_button(parent, label, view_key, NF_CARD, (void *)(uintptr_t)index);
+    lv_obj_t *item = nf_button(parent, label, view_key, OS_C_CARD, (void *)(uintptr_t)index);
     lv_obj_set_style_text_align(lv_obj_get_child(item, 0), LV_TEXT_ALIGN_LEFT, 0);
 }
 
@@ -284,7 +284,7 @@ static void draw(void)
     lv_obj_clean(s_left);
     lv_obj_clean(s_right);
     s_list = NULL;
-    nf_text(s_left, t(T_DICT), &aether_font_32, NF_TEXT);
+    nf_text(s_left, t(T_DICT), &aether_font_32, OS_C_TEXT);
     lv_obj_t *family_panel = nf_box(s_left, !s_wide, false);
     for (unsigned i = 0; i < 2; i++) {
         char label[128];
@@ -299,7 +299,7 @@ static void draw(void)
             snprintf(label, sizeof label, "%s", family_name(i));
         }
         lv_obj_t *item = nf_button(
-            family_panel, label, select_family, i == s_family ? NF_TINT : NF_INSET, (void *)(uintptr_t)i);
+            family_panel, label, select_family, i == s_family ? NF_TINT : OS_C_WELL, (void *)(uintptr_t)i);
         if (!s_wide) {
             nf_grow(item);
             lv_obj_set_style_pad_hor(item, 8, 0);
@@ -307,8 +307,8 @@ static void draw(void)
         }
     }
     lv_obj_t *sources = nf_box(s_right, true, false);
-    nf_grow(nf_button(sources, t(T_DICT_PERSONAL), select_source, s_system ? NF_INSET : NF_TINT, NULL));
-    nf_grow(nf_button(sources, t(T_DICT_SYSTEM), select_source, s_system ? NF_TINT : NF_INSET, (void *)1));
+    nf_grow(nf_button(sources, t(T_DICT_PERSONAL), select_source, s_system ? OS_C_WELL : NF_TINT, NULL));
+    nf_grow(nf_button(sources, t(T_DICT_SYSTEM), select_source, s_system ? NF_TINT : OS_C_WELL, (void *)1));
     if (s_wide && s_loaded && !s_system) {
         nf_grow(nf_button(sources, t(T_DICT_ADD), add_key, NF_ACCENT, NULL));
     }
@@ -320,18 +320,18 @@ static void draw(void)
         }
     }
     if (!s_loaded) {
-        nf_text(s_right, t(T_DICT_READ_ERR), &aether_font_20, NF_WARN);
+        nf_text(s_right, t(T_DICT_READ_ERR), &aether_font_20, OS_C_WARN);
         return;
     }
     if (s_system) {
         char note[128];
         snprintf(note, sizeof note, "%s · %u", t(T_DICT_READ_ONLY), (unsigned)s_count);
-        nf_text(s_right, note, &aether_font_20, NF_MUTED);
+        nf_text(s_right, note, &aether_font_20, OS_C_DIM);
     } else if (!s_wide) {
         nf_button(s_right, t(T_DICT_ADD), add_key, NF_ACCENT, NULL);
     }
     if (!s_count) {
-        nf_text(s_right, t(T_DICT_EMPTY), &aether_font_20, NF_MUTED);
+        nf_text(s_right, t(T_DICT_EMPTY), &aether_font_20, OS_C_DIM);
         return;
     }
     s_list = os_list_create(s_right);

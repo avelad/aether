@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 #include "os_air_marker.h"
+#include "os_signal.h"
 
 typedef enum {
     TR_RID = 0,
@@ -37,8 +38,10 @@ typedef struct {
     bool sub_has_model; /* the specific model takes precedence over the generic type */
     char alt[40];        /* primary line, right */
     uint32_t alt_colour;
-    char where[48];      /* secondary line, right */
+    char where[48];      /* secondary line, right; empty when there is nothing to add */
     bool where_warn;     /* "no position", in amber */
+    os_signal_kind_t signal; /* which steps `rssi` is read against */
+    float rssi;          /* dBm */
     bool alarm;          /* an emergency: the row's border says so */
     /* For the radar and the sort. */
     bool has_pos;

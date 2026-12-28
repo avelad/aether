@@ -36,7 +36,7 @@ static void gf_position_row(lv_obj_t *parent, int index, void *user)
     const mesh_gf_watch_t *p = &s_gf_positions[index];
     lv_obj_t *row = lv_button_create(parent);
     lv_obj_set_size(row, LV_PCT(100), 160);
-    lv_obj_set_style_bg_color(row, lv_color_hex(c_s1()), 0);
+    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), 0);
     lv_obj_set_style_shadow_width(row, 0, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
     lv_obj_add_event_cb(row, gf_position_map, LV_EVENT_CLICKED, (void *)(uintptr_t)index);
@@ -54,18 +54,16 @@ static void gf_position_row(lv_obj_t *parent, int index, void *user)
     }
     node_label(p->node, who, sizeof who);
     snprintf(info, sizeof info, "%s · %s", p->self ? G(G_SELF) : who, G(key));
-    gf_wrap(row, info, C_T1);
-    if (p->age_ms < 60000) {
-        snprintf(age, sizeof age, "%u s", (unsigned)(p->age_ms / 1000));
-    } else {
-        svc_mesh_fmt_age(age, sizeof age, p->age_ms / 1000);
-    }
+    gf_wrap(row, info, OS_C_TEXT);
+    os_fmt_ago(age, sizeof age, p->age_ms / 1000);
     const char *source = "GPS";
     if (!p->self) {
         source = G(p->precision_bits ? G_REPORTED_POSITION : G_UNKNOWN_PRECISION);
     }
-    snprintf(info, sizeof info, "%.5f, %.5f · %s\n%s", p->lat / 1e7, p->lon / 1e7, age, source);
-    lv_obj_t *sub = gf_wrap(row, info, C_T2);
+    char at[48];
+    os_fmt_coords(at, sizeof at, p->lat / 1e7, p->lon / 1e7, 5);
+    snprintf(info, sizeof info, "%s · %s\n%s", at, age, source);
+    lv_obj_t *sub = gf_wrap(row, info, OS_C_DIM);
     lv_obj_set_style_text_font(sub, &aether_font_20, 0);
 }
 
@@ -124,7 +122,7 @@ static void gf_positions_create(lv_obj_t *view)
     lv_obj_add_event_cb(view, gf_positions_gone, LV_EVENT_DELETE, NULL);
     lv_obj_t *root = frame(view, SEC_PINS, false);
     view_title(root, G(G_POSITIONS));
-    s_gf_positions_count = gf_wrap(root, "", C_T2);
+    s_gf_positions_count = gf_wrap(root, "", OS_C_DIM);
     s_gf_positions_list = os_list_create(root);
     os_list_set_virtual(s_gf_positions_list, 160);
     lv_obj_set_flex_grow(s_gf_positions_list, 1);
@@ -174,7 +172,7 @@ static void gf_event_create(lv_obj_t *view)
     node_label(s_gf_selected_event.node, who, sizeof who);
     snprintf(message, sizeof message, "%s · %s", G(s_gf_selected_event.entered ? G_ENTRY : G_LEAVE),
         s_gf_selected_event.self ? G(G_SELF) : who);
-    gf_wrap(root, message, C_T1);
+    gf_wrap(root, message, OS_C_TEXT);
     if (mesh_wp_clock_ok(s_gf_selected_event.time_s)) {
         const time_t stamp = s_gf_selected_event.time_s;
         struct tm local;
@@ -183,15 +181,16 @@ static void gf_event_create(lv_obj_t *view)
     } else {
         snprintf(date, sizeof date, "—");
     }
-    snprintf(message, sizeof message, "%s · %s\n%.5f, %.5f", date,
-        s_gf_selected_event.self ? "GPS" : G(G_REPORTED_POSITION), s_gf_selected_event.lat / 1e7,
-        s_gf_selected_event.lon / 1e7);
-    gf_wrap(group_card(root), message, C_T2);
+    char at[48];
+    os_fmt_coords(at, sizeof at, s_gf_selected_event.lat / 1e7, s_gf_selected_event.lon / 1e7, 5);
+    snprintf(message, sizeof message, "%s · %s\n%s", date,
+        s_gf_selected_event.self ? "GPS" : G(G_REPORTED_POSITION), at);
+    gf_wrap(group_card(root), message, OS_C_DIM);
     if (!s_gf_selected_event.self && s_gf_selected_event.profile != svc_mesh_profile()) {
-        gf_wrap(root, G(G_PROFILE), C_T2);
+        gf_wrap(root, G(G_PROFILE), OS_C_DIM);
     }
     wide_button(root, AETHER_SYM_MAPS, M(M_SHOW_MAP), true, gf_event_map, NULL);
-    gf_wrap(root, G(G_STALE_NOTE), C_T2);
+    gf_wrap(root, G(G_STALE_NOTE), OS_C_DIM);
     char ref[16];
     snprintf(ref, sizeof ref, "g%08x", (unsigned)s_gf_selected_event.zone);
     os_notify_drop_ref("meshtastic", ref);
@@ -230,7 +229,7 @@ static void gf_history_refresh(void)
     lv_obj_clean(s_gf_history_root);
     const int n = svc_mesh_geofence_history(s_wp, s_gf_events, MESH_GF_HISTORY);
     if (!n) {
-        gf_wrap(s_gf_history_root, G(G_EMPTY_HISTORY), C_T3);
+        gf_wrap(s_gf_history_root, G(G_EMPTY_HISTORY), OS_C_FAINT);
     }
     for (int i = 0; i < n; i++) {
         char who[64];
@@ -249,7 +248,7 @@ static void gf_history_refresh(void)
         snprintf(entry, sizeof entry, "%s · %s\n%s · %s", G(e->entered ? G_ENTRY : G_LEAVE),
             e->self ? G(G_SELF) : who, date, e->self ? "GPS" : G(G_REPORTED_POSITION));
         lv_obj_t *button =
-            big_button(s_gf_history_root, entry, c_s1(), C_T2, gf_event_open, (void *)(uintptr_t)i);
+            big_button(s_gf_history_root, entry, OS_C_CARD, OS_C_DIM, gf_event_open, (void *)(uintptr_t)i);
         lv_obj_set_height(button, LV_SIZE_CONTENT);
         lv_obj_set_style_min_height(button, OS_ROW_MIN, 0);
         lv_obj_t *label = lv_obj_get_child(button, 0);
@@ -275,7 +274,7 @@ static void gf_save_result_update(void)
         s_gf_save_token = 0;
         lv_label_set_text(s_gf_error, G(result == SVC_MESH_TX_OK ? G_SAVED : G_SAVE_ERROR));
         lv_obj_set_style_text_color(
-            s_gf_error, lv_color_hex(result == SVC_MESH_TX_OK ? C_ACC_TXT : C_BAD), 0);
+            s_gf_error, lv_color_hex(result == SVC_MESH_TX_OK ? C_ACC_TXT : OS_C_BAD), 0);
         for (int i = 0; i < 4; i++) {
             lv_obj_remove_state(s_gf_switches[i], LV_STATE_DISABLED);
         }
@@ -450,8 +449,8 @@ static void gf_create(lv_obj_t *view)
     lv_obj_t *a;
     lv_obj_t *b;
     split_create(form, &a, &b);
-    text(a, w->name, &aether_font_32, C_T1);
-    gf_wrap(a, G(G_ALERT_NOTE), C_T2);
+    text(a, w->name, &aether_font_32, OS_C_TEXT);
+    gf_wrap(a, G(G_ALERT_NOTE), OS_C_DIM);
     lv_obj_t *card = group_card(a);
     const int labels[] = {G_ON, G_ENTER, G_EXIT, G_FAVOURITES};
     for (unsigned i = 0; i < 4; i++) {
@@ -465,18 +464,18 @@ static void gf_create(lv_obj_t *view)
     lv_dropdown_set_selected(s_gf_target, w->target);
     lv_obj_set_size(s_gf_target, LV_PCT(100), OS_ROW_MIN);
     lv_obj_add_event_cb(s_gf_target, gf_changed, LV_EVENT_VALUE_CHANGED, NULL);
-    gf_wrap(a, G(G_GPS_NOTE), C_T2);
-    s_gf_status = gf_wrap(b, "", C_T1);
+    gf_wrap(a, G(G_GPS_NOTE), OS_C_DIM);
+    s_gf_status = gf_wrap(b, "", OS_C_TEXT);
     s_gf_gps_button = wide_button(b, NULL, G(G_ENABLE_GPS), false, gf_gps_cb, NULL);
     wide_button(b, NULL, G(G_POSITIONS), false, gf_positions_open, NULL);
-    gf_wrap(b, G(G_STALE_NOTE), C_T2);
+    gf_wrap(b, G(G_STALE_NOTE), OS_C_DIM);
     modal_caption(b, G(G_HISTORY));
     s_gf_history_root = e_column(b);
     lv_obj_set_width(s_gf_history_root, LV_PCT(100));
     lv_obj_set_flex_grow(s_gf_history_root, 0);
     s_gf_history_rev = mesh_gf_history_revision() - 1;
     gf_history_refresh();
-    s_gf_error = gf_wrap(root, "", C_BAD);
+    s_gf_error = gf_wrap(root, "", OS_C_BAD);
     lv_obj_set_hidden(s_gf_error, true);
     s_gf_save_button = wide_button(root, NULL, G(G_SAVE), true, gf_save_cb, NULL);
     gf_status_update(NULL);
@@ -494,7 +493,8 @@ static void gf_share_result(svc_mesh_tx_t result)
 {
     if (s_wp_err) {
         lv_label_set_text(s_wp_err, result == SVC_MESH_TX_OK ? G(G_SHARED) : wp_direct_error(result));
-        lv_obj_set_style_text_color(s_wp_err, lv_color_hex(result == SVC_MESH_TX_OK ? C_ACC_TXT : C_BAD), 0);
+        lv_obj_set_style_text_color(
+            s_wp_err, lv_color_hex(result == SVC_MESH_TX_OK ? C_ACC_TXT : OS_C_BAD), 0);
         lv_obj_set_hidden(s_wp_err, false);
     }
 }
@@ -531,7 +531,7 @@ static void gf_share_cb(lv_event_t *event)
         if (s_cfg.channels[i].enabled) {
             char name[48];
             chan_name((uint8_t)i, name, sizeof name);
-            big_button(list, name, C_ACC_DIM, C_T1, gf_share_channel, (void *)(uintptr_t)i);
+            big_button(list, name, C_ACC_DIM, OS_C_TEXT, gf_share_channel, (void *)(uintptr_t)i);
         }
     }
     uint32_t nodes[SHARE_CHATS_MAX];
@@ -540,6 +540,6 @@ static void gf_share_cb(lv_event_t *event)
     for (int i = 0; i < n; i++) {
         char who[64];
         node_label(nodes[i], who, sizeof who);
-        big_button(list, who, C_ACC_DIM, C_T1, gf_share_node, (void *)(uintptr_t)nodes[i]);
+        big_button(list, who, C_ACC_DIM, OS_C_TEXT, gf_share_node, (void *)(uintptr_t)nodes[i]);
     }
 }

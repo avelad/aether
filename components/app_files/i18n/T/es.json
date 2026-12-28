@@ -6,7 +6,7 @@
   "T_COPIED": "%d listos para pegar",
   "T_COPY": "Copiar",
   "T_CREATE": "Crear carpeta",
-  "T_DELETE": "Eliminar",
+  "T_DELETE": "Borrar",
   "T_DELETE_QUESTION": "¿Eliminar los elementos seleccionados?",
   "T_DELETE_WARNING": "No se puede deshacer. Las carpetas incluyen su contenido.",
   "T_EMPTY": "Esta carpeta está vacía",
@@ -14,6 +14,7 @@
   "T_FAILED": "%d completados. %s",
   "T_FILES": "Archivos",
   "T_FOLDER": "Carpeta",
+  "T_FOLDERERROR": "No se pudo leer esta carpeta",
   "T_INVALID_NAME": "Elige un nombre válido para la tarjeta.",
   "T_IO_ERROR": "La tarjeta no ha podido completar la operación.",
   "T_ITEMS": "%d elementos",
@@ -36,7 +37,7 @@
   "T_SELECT": "Seleccionar elementos",
   "T_SELECTED": "%d seleccionados",
   "T_SORT_NAME": "Nombre",
-  "T_SORT_RECENT": "Recientes",
+  "T_SORT_RECENT": "Más recientes",
   "T_SORT_SIZE": "Tamaño",
   "T_TRUNC": "… (vista previa truncada)"
 }

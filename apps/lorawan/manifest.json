@@ -1,7 +1,7 @@
 {
   "id": "lorawan",
   "version": "0.1.0",
-  "api": "1.5",
+  "api": "2.0",
   "name": {
     "en": "LoRaWAN"
   },

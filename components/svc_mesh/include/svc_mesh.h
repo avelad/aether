@@ -425,15 +425,11 @@ uint32_t svc_mesh_node_num(void);
 
 /* --- presentation shared by the map and the app ---------------------------
  *
- * Six-language text for a place: kept in ONE table here because the map card,
- * the Pins tab, the detail view and the notification all say the same things,
- * and four copies of six languages is how one of them ends up in the wrong
- * decimal separator. */
-void svc_mesh_fmt_distance(char *out, size_t cap, uint32_t metres);      /* 760 m, 3,2 km */
+ * Six-language text for a place, in one table: the map card, the Pins tab, the
+ * detail view and the notification all say the same things. Figures come from
+ * os_fmt. */
 /* "3,2 km · 041° NE" from our own fix; false (and empty) when there is none. */
 bool svc_mesh_fmt_relative(char *out, size_t cap, int32_t lat, int32_t lon);
-void svc_mesh_fmt_age(char *out, size_t cap, uint32_t age_s);            /* 2 h ago */
-void svc_mesh_fmt_span(char *out, size_t cap, uint32_t s);               /* 12 min, 11 h, 3 d */
 /* "Expires in 5 h", "No expiry" or "Expired". */
 void svc_mesh_fmt_expiry(char *out, size_t cap, uint32_t expire_s, uint32_t now_s);
 /* The channel's name as the node list shows it, or "Ch N" when unknown. */

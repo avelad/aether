@@ -18,11 +18,21 @@ enum {
     SGT_DISCARD,
     SGT_ADD
 };
+/* os_confirm's red button, by language. */
+static const char *const SG_REMOVE[] = {
+    [OS_LANG_EN] = "Remove",
+    [OS_LANG_ES] = "Quitar",
+    [OS_LANG_FR] = "Retirer",
+    [OS_LANG_DE] = "Entfernen",
+    [OS_LANG_IT] = "Rimuovi",
+    [OS_LANG_PT] = "Remover",
+};
+
 static const char *SG_T[2][12] = {
     {"Remotes", "Cancel", "Files", "RAW laboratory", "Listening…", "Capture", "Listen", "Record RAW",
         "Review signal", "Stop", "Discard", "+ Add remote"},
     {"Mandos", "Cancelar", "Archivos", "Laboratorio RAW", "Escuchando…", "Capturar", "Escuchar", "Grabar RAW",
-        "Revisar señal", "Detener", "Descartar", "+ Añadir mando"}};
+        "Revisar señal", "Parar", "Descartar", "+ Añadir mando"}};
 extern unsigned board_sim_subghz_tx_count(void);
 static const char *sg_w(int id)
 {
@@ -507,6 +517,11 @@ static int run_subghz_test(void)
         (void)(sg_click(sg_w(W_DETAILS)) && sg_click(sg_w(W_EDIT)));
         sg_click("Principal");
         step("remove association", sg_click(sg_w(W_UNLINK)));
+        settle(30);
+        sg_shot(orientation, "19-remove-button");
+        step("removing asks first",
+            sg_library_load(&model, "/sdcard/subghz/library.tsv") && model.button_count == 3);
+        step("the red button removes it", sg_click(SG_REMOVE[os_i18n_lang()]));
         settle(30);
         struct stat st;
         step("removing association preserves signal",

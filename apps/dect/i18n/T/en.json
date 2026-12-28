@@ -1,6 +1,4 @@
 {
-  "T_AGO_MIN": "%d min ago",
-  "T_AGO_S": "%d s ago",
   "T_ALL": "All",
   "T_ANNOUNCES": "What it announces",
   "T_ANNOUNCES_SUB": "It says this to every handset around, a piece at a time.",
@@ -67,7 +65,7 @@
   "T_TYPE_ANTENNA": "%s, antenna %d",
   "T_UNKNOWN": "Not known",
   "T_WAITING": "Waiting for it",
-  "T_WIFI_ON": "Wi-Fi is using the radio. Turn it off to look for DECT bases.",
+  "T_WIFI_ON": "Wi-Fi is using the radio. Turn it off to look for DECT bases. It comes back when you leave.",
   "T_WIFI_TURN_OFF": "Turn Wi-Fi off",
   "T_YES": "Yes"
 }

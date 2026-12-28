@@ -21,6 +21,7 @@
  */
 #include "espectro_priv.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +31,9 @@
 #include "esp_heap_caps.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_palette.h"
 #include "os_ui.h"
+#include "os_fmt.h"
 
 #include "app_espectro_i18n_T.inc"
 
@@ -284,7 +287,7 @@ static void hatch(lv_layer_t *layer, int32_t x1, int32_t y1, int32_t x2, int32_t
 {
     for (int32_t y = y1; y <= y2; y += 3) {
         for (int32_t x = x1 + (int32_t)((y - y1) % 12); x <= x2; x += 12) {
-            esp_fill(layer, x, y, x + 2 > x2 ? x2 : x + 2, y + 1 > y2 ? y2 : y + 1, C_BORDER, LV_OPA_COVER);
+            esp_fill(layer, x, y, x + 2 > x2 ? x2 : x + 2, y + 1 > y2 ? y2 : y + 1, OS_C_LINE, LV_OPA_COVER);
         }
     }
 }
@@ -312,22 +315,22 @@ static void stage_draw(lv_event_t *ev)
     char buf[48];
 
     /* The header: the unit and the axis's meaning. */
-    esp_draw_text(layer, "dB", g.x1, g.head_y, C_DIM, &aether_font_16, LV_TEXT_ALIGN_LEFT);
-    esp_draw_text(layer, T(T_KHZ_FROM), g.x2, g.head_y, C_DIM, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
+    esp_draw_text(layer, "dB", g.x1, g.head_y, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_LEFT);
+    esp_draw_text(layer, T(T_KHZ_FROM), g.x2, g.head_y, OS_C_FAINT, &aether_font_16, LV_TEXT_ALIGN_RIGHT);
 
     /* The trace's ground and grid. */
-    esp_fill(layer, g.x1, g.trace_y1, g.x2 - 1, g.trace_y2 - 1, 0x11151b, LV_OPA_COVER);
+    esp_fill(layer, g.x1, g.trace_y1, g.x2 - 1, g.trace_y2 - 1, OS_C_CARD, LV_OPA_COVER);
     for (int q = 1; q < 4; q++) {
         const int32_t y = g.trace_y1 + TRACE_H * q / 4;
         esp_fill(layer, g.x1, y, g.x2 - 1, y, C_GRID, LV_OPA_COVER);
     }
     if (s_info.rows) {
-        trace_line(layer, &g, s_hold, C_DIM, 1);
+        trace_line(layer, &g, s_hold, OS_C_FAINT, 1);
         trace_line(layer, &g, s_info.avg, C_ACCENT, 2);
     }
     const int32_t cx = bin_x(&g, NB / 2) + g.pitch / 2;
     for (int32_t y = g.trace_y1; y < g.trace_y2; y += 6) {
-        esp_fill(layer, cx, y, cx, y + 2, C_WHITE, 90);
+        esp_fill(layer, cx, y, cx, y + 2, OS_C_WHITE, 90);
     }
 
     /* Outside the filter, on the trace (the waterfall's own pixels carry it there). */
@@ -341,23 +344,23 @@ static void stage_draw(lv_event_t *ev)
     }
     if (lo_in > g.first) {
         const int32_t xe = bin_x(&g, lo_in) - 1;
-        esp_fill(layer, g.x1, g.trace_y1, xe, g.trace_y2 - 1, 0x11151b, 150);
+        esp_fill(layer, g.x1, g.trace_y1, xe, g.trace_y2 - 1, OS_C_CARD, 150);
         hatch(layer, g.x1, g.trace_y1, xe, g.trace_y2 - 1);
         hatch(layer, bin_x(&g, hi_in + 1), g.trace_y1, g.x2 - 1, g.trace_y2 - 1);
-        esp_fill(layer, bin_x(&g, hi_in + 1), g.trace_y1, g.x2 - 1, g.trace_y2 - 1, 0x11151b, 150);
+        esp_fill(layer, bin_x(&g, hi_in + 1), g.trace_y1, g.x2 - 1, g.trace_y2 - 1, OS_C_CARD, 150);
         /* The label, where the waterfall's hatch leaves room for it. */
         const int32_t mid = (g.wf_y1 + g.wf_y2) / 2 - 10;
         const int32_t wl = xe - g.x1;
         if (wl >= 150) {
             esp_draw_text(
-                layer, T(T_OUTSIDE), g.x1 + wl / 2, mid, C_MUTED, &aether_font_16, LV_TEXT_ALIGN_CENTER);
-            esp_draw_text(layer, T(T_OUTSIDE), bin_x(&g, hi_in + 1) + wl / 2, mid, C_MUTED, &aether_font_16,
+                layer, T(T_OUTSIDE), g.x1 + wl / 2, mid, OS_C_DIM, &aether_font_16, LV_TEXT_ALIGN_CENTER);
+            esp_draw_text(layer, T(T_OUTSIDE), bin_x(&g, hi_in + 1) + wl / 2, mid, OS_C_DIM, &aether_font_16,
                 LV_TEXT_ALIGN_CENTER);
         }
     }
 
     /* The axis: offsets from the centre, every 50 kHz (25 at the narrow span). */
-    esp_fill(layer, g.x1, g.axis_y, g.x2 - 1, g.axis_y, C_AXIS, LV_OPA_COVER);
+    esp_fill(layer, g.x1, g.axis_y, g.x2 - 1, g.axis_y, OS_C_OFF, LV_OPA_COVER);
     const int32_t tick = s_span ? 25000 : 50000;
     const int32_t half = (int32_t)((int64_t)(g.nbins / 2) * (int32_t)RATES[s_span] / NB);
     for (int32_t off = -(half / tick) * tick; off <= half; off += tick) {
@@ -366,21 +369,21 @@ static void stage_draw(lv_event_t *ev)
             continue;
         }
         const int32_t x = bin_x(&g, bin) + g.pitch / 2;
-        esp_fill(layer, x, g.axis_y + 1, x, g.axis_y + 5, C_AXIS, LV_OPA_COVER);
+        esp_fill(layer, x, g.axis_y + 1, x, g.axis_y + 5, OS_C_OFF, LV_OPA_COVER);
         if (off == 0) {
             snprintf(buf, sizeof buf, "0");
         } else {
             snprintf(buf, sizeof buf, "%s%ld", off > 0 ? "+" : "−", (long)labs(off / 1000));
         }
         esp_draw_text(
-            layer, buf, x, g.axis_y + 6, off ? C_DIM : C_TEXT, &aether_font_16, LV_TEXT_ALIGN_CENTER);
+            layer, buf, x, g.axis_y + 6, off ? OS_C_FAINT : OS_C_TEXT, &aether_font_16, LV_TEXT_ALIGN_CENTER);
     }
 
     if (s_cursor >= 0) {
         const int32_t x = bin_x(&g, s_cursor);
-        esp_fill(layer, x - 1, g.trace_y1, x + g.pitch, g.trace_y1 + 1, C_WHITE, LV_OPA_COVER);
-        esp_fill(layer, x - 1, g.trace_y1, x - 1, g.wf_y2, C_WHITE, 200);
-        esp_fill(layer, x + g.pitch, g.trace_y1, x + g.pitch, g.wf_y2, C_WHITE, 200);
+        esp_fill(layer, x - 1, g.trace_y1, x + g.pitch, g.trace_y1 + 1, OS_C_WHITE, LV_OPA_COVER);
+        esp_fill(layer, x - 1, g.trace_y1, x - 1, g.wf_y2, OS_C_WHITE, 200);
+        esp_fill(layer, x + g.pitch, g.trace_y1, x + g.pitch, g.wf_y2, OS_C_WHITE, 200);
     }
 }
 
@@ -449,12 +452,12 @@ static void wf_paint(int fresh)
     /* Four dB under the floor is the ramp's black, 36 over it its white. */
     uint16_t pal[9];
     uint16_t dim[9];
-    const lv_color_t ground = lv_color_hex(0x11151b);
+    const lv_color_t ground = lv_color_hex(OS_C_CARD);
     for (int l = 0; l < 9; l++) {
         pal[l] = lv_color_to_u16(lv_color_hex(ESP_THERMAL[l]));
         dim[l] = lv_color_to_u16(lv_color_mix(lv_color_hex(ESP_THERMAL[l]), ground, 90));
     }
-    const uint16_t hatch_line = lv_color_to_u16(lv_color_hex(C_BORDER));
+    const uint16_t hatch_line = lv_color_to_u16(lv_color_hex(OS_C_LINE));
     const int base = (int)s_floor_hd - 8;
     for (int r = 0; r < paint; r++) {
         uint16_t *px = (uint16_t *)(data + (size_t)r * stride);
@@ -493,8 +496,9 @@ static void set_text(lv_obj_t *l, const char *txt)
 
 static void fmt_offset(char *out, size_t cap, int32_t hz)
 {
-    const int32_t a = hz < 0 ? -hz : hz;
-    snprintf(out, cap, "%s%ld.%01ld kHz", hz < 0 ? "−" : "+", (long)(a / 1000), (long)(a % 1000 / 100));
+    char khz[16];
+    os_fmt_unit(khz, sizeof khz, fabs(hz / 1000.0), 1, "kHz");
+    snprintf(out, cap, "%s%s", hz < 0 ? "−" : "+", khz);
 }
 
 static void telemetry_paint(void)
@@ -502,8 +506,7 @@ static void telemetry_paint(void)
     char buf[64];
     char sub[64];
     if (s_centre_lbl) {
-        const uint32_t khz = (s_info.centre_hz ? s_info.centre_hz : s_centre) / 1000u;
-        snprintf(buf, sizeof buf, "%u.%03u MHz", (unsigned)(khz / 1000u), (unsigned)(khz % 1000u));
+        os_fmt_mhz(buf, sizeof buf, s_info.centre_hz ? s_info.centre_hz : s_centre, 3, 3);
         set_text(s_centre_lbl, buf);
     }
     const int k = s_cursor >= 0 ? s_cursor : peak_bin();
@@ -519,9 +522,9 @@ static void telemetry_paint(void)
     if (s_peak) {
         uint32_t peak_color;
         if (k < 0) {
-            peak_color = C_DIM;
+            peak_color = OS_C_FAINT;
         } else if (s_cursor >= 0) {
-            peak_color = C_TEXT;
+            peak_color = OS_C_TEXT;
         } else {
             peak_color = C_YELLOW;
         }
@@ -541,7 +544,7 @@ static void telemetry_paint(void)
         set_text(s_rate, buf);
     }
     if (s_dot) {
-        lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_info.running ? C_GREEN : C_DIM), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_dot, lv_color_hex(s_info.running ? OS_C_GOOD : OS_C_FAINT), LV_PART_MAIN);
     }
 }
 
@@ -630,7 +633,7 @@ static lv_obj_t *sub_label(lv_obj_t *col)
     lv_obj_t *l = lv_label_create(col);
     lv_label_set_text(l, "");
     lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(C_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     return l;
 }
 

@@ -2,6 +2,7 @@
 
 #include "board.h"
 #include "nvs.h"
+#include "os_palette.h"
 #include "os_power.h"
 
 #include <string.h>
@@ -496,18 +497,18 @@ static void spawn_accent_popover(const char **accents)
     lv_obj_set_style_text_font(s_popover, &aether_font_16, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_popover, &aether_font_16, LV_PART_ITEMS);
 
-    lv_obj_set_style_bg_color(s_popover, lv_color_hex(0x2d333b), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_popover, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_popover, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_popover, lv_color_hex(0x444c56), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_popover, lv_color_hex(OS_C_OFF), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_popover, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(s_popover, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_popover, 4, LV_PART_MAIN);
     lv_obj_set_style_pad_column(s_popover, 4, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(s_popover, 24, LV_PART_MAIN);
     lv_obj_set_style_shadow_opa(s_popover, LV_OPA_40, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_popover, lv_color_hex(0x1f6feb), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(s_popover, lv_color_hex(OS_C_BLUE), LV_PART_ITEMS);
     lv_obj_set_style_bg_opa(s_popover, LV_OPA_TRANSP, LV_PART_ITEMS);
-    lv_obj_set_style_text_color(s_popover, lv_color_hex(0xffffff), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(s_popover, lv_color_hex(OS_C_WHITE), LV_PART_ITEMS);
     lv_obj_set_style_radius(s_popover, 8, LV_PART_ITEMS);
     lv_obj_set_style_bg_opa(s_popover, LV_OPA_COVER, LV_PART_ITEMS | LV_STATE_PRESSED);
 
@@ -1291,7 +1292,7 @@ static void nav_set(lv_obj_t *o)
         lv_style_init(&s_ring);
         lv_style_set_outline_width(&s_ring, 4);
         lv_style_set_outline_pad(&s_ring, -4);
-        lv_style_set_outline_color(&s_ring, lv_color_hex(0x4c8dff));
+        lv_style_set_outline_color(&s_ring, lv_color_hex(OS_C_LINK));
         lv_style_set_outline_opa(&s_ring, LV_OPA_COVER);
         s_ring_ready = true;
     }
@@ -1753,7 +1754,7 @@ static void prepare_field(lv_obj_t *ta)
 {
     lv_obj_set_style_border_side(ta, LV_BORDER_SIDE_LEFT, LV_PART_CURSOR | LV_STATE_FOCUSED);
     lv_obj_set_style_border_width(ta, 2, LV_PART_CURSOR | LV_STATE_FOCUSED);
-    lv_obj_set_style_border_color(ta, lv_color_hex(0x4c8dff), LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_border_color(ta, lv_color_hex(OS_C_LINK), LV_PART_CURSOR | LV_STATE_FOCUSED);
     lv_obj_set_style_border_opa(ta, LV_OPA_COVER, LV_PART_CURSOR | LV_STATE_FOCUSED);
     lv_obj_set_style_anim_duration(ta, 700, LV_PART_CURSOR);
     lv_textarea_set_cursor_click_pos(ta, true);

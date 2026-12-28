@@ -770,7 +770,7 @@ static void mesh_test_traceroute(void)
     step("opening node detail does not query a route",
         snap.request_id == before_open.request_id && mesh_test_trace_requests(&cfg) == trace_before_open);
     step("node detail shows the station's weather",
-        find_by_text(lv_screen_active(), "21.5 °C · 65 % · 1013 hPa") != NULL &&
+        find_by_text(lv_screen_active(), "21.5 °C · 65% · 1013 hPa") != NULL &&
             find_by_text(lv_screen_active(), "Environment") != NULL);
     step("position offers map", find_by_text(lv_screen_active(), "View on map") != NULL);
     /* A DRAG FROM THE TABLE SCROLLS TOO. On the device the detail only moved
@@ -2965,10 +2965,7 @@ static void mesh_test_telemetry(void)
 
 static int run_meshtastic_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -3206,10 +3203,11 @@ static int run_meshtastic_test(void)
     os_app_open("meshtastic");
     settle(100);
     lv_obj_t *chats = find_visible(lv_screen_active(), "Chats");
-    lv_obj_t *seg = chats ? lv_obj_get_parent(chats) : NULL;
+    lv_obj_t *nodes = find_visible(lv_screen_active(), "Nodes");
     step("ordinary app entry resets to Chats",
-        seg && lv_obj_get_style_bg_opa(seg, LV_PART_MAIN) == LV_OPA_COVER &&
-            (lv_color_to_u32(lv_obj_get_style_bg_color(seg, LV_PART_MAIN)) & 0xffffff) == 0x7b61ff);
+        chats && nodes &&
+            (lv_color_to_u32(lv_obj_get_style_text_color(chats, LV_PART_MAIN)) & 0xffffff) == OS_C_TEXT &&
+            (lv_color_to_u32(lv_obj_get_style_text_color(nodes, LV_PART_MAIN)) & 0xffffff) == OS_C_DIM);
     mesh_test_traceroute();
     mesh_test_waypoints();
     mesh_test_waypoints_ui();

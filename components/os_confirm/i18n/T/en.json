@@ -1,0 +1,9 @@
+{
+  "T_CANCEL": "Cancel",
+  "T_CLEAR": "Clear",
+  "T_CLOSE": "Close",
+  "T_DELETE": "Delete",
+  "T_FORGET": "Forget",
+  "T_FOR_GOOD": "This cannot be undone.",
+  "T_REMOVE": "Remove"
+}

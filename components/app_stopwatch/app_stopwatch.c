@@ -21,9 +21,11 @@
 #include "chrono.h"
 #include "esp_timer.h"
 #include "os_core.h"
+#include "os_palette.h"
 #include "os_power.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_fmt.h"
 
 /* --- i18n ------------------------------------------------------------- */
 
@@ -33,11 +35,6 @@ static const char *T(int id)
 {
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
-}
-
-static char dec_sep(void)
-{
-    return os_i18n_lang() == OS_LANG_EN ? '.' : ',';
 }
 
 /* --- state (survives on_destroy on purpose) --------------------------- */
@@ -108,8 +105,8 @@ static void refresh_buttons(void)
         action = T(T_START);
     }
     lv_label_set_text(s_right_lbl, action);
-    lv_obj_set_style_bg_color(s_right, lv_color_hex(s_running ? 0x3d1518 : 0x123a22), LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_right_lbl, lv_color_hex(s_running ? 0xf85149 : 0x3fb950), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_right, lv_color_hex(s_running ? OS_C_BAD_DIM : OS_C_GOOD_DIM), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_right_lbl, lv_color_hex(s_running ? OS_C_BAD : OS_C_GOOD), LV_PART_MAIN);
 
     lv_label_set_text(s_left_lbl, s_running ? T(T_LAP) : T(T_RESET));
     /* Nothing to reset and nothing to lap while idle at zero. */
@@ -140,7 +137,7 @@ static lv_obj_t *lap_row(lv_obj_t *parent, int height)
     lv_obj_set_size(row, LV_PCT(100), height);
     lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-    lv_obj_set_style_border_color(row, lv_color_hex(0x34434d), LV_PART_MAIN);
+    lv_obj_set_style_border_color(row, lv_color_hex(OS_C_OFF), LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(row, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
@@ -171,7 +168,7 @@ static void rebuild_laps(void)
         lv_obj_t *empty = lv_label_create(s_list);
         lv_label_set_text(empty, T(T_EMPTY));
         lv_obj_set_width(empty, LV_PCT(100));
-        lv_obj_set_style_text_color(empty, lv_color_hex(0xb0bec8), LV_PART_MAIN);
+        lv_obj_set_style_text_color(empty, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
         lv_obj_set_style_pad_top(empty, 24, LV_PART_MAIN);
         return;
     }
@@ -184,21 +181,21 @@ static void rebuild_laps(void)
     for (int i = s_nlaps - 1; i >= 0; i--) {   /* newest first */
         lv_obj_t *row = lap_row(s_list, 88);
 
-        uint32_t colour = 0xe6edf3;
+        uint32_t colour = OS_C_TEXT;
         if (i == best) {
-            colour = 0x3fb950;
+            colour = OS_C_GOOD;
         } else if (i == worst) {
-            colour = 0xf85149;
+            colour = OS_C_BAD;
         }
 
         char buf[24];
         snprintf(buf, sizeof(buf), "%d", i + 1);
-        lap_cell(row, 0, buf, &aether_font_26, i == best || i == worst ? colour : 0xb0bec8);
-        chrono_format(s_laps[i], buf, sizeof buf, dec_sep(), true);
+        lap_cell(row, 0, buf, &aether_font_26, i == best || i == worst ? colour : OS_C_DIM);
+        chrono_format(s_laps[i], buf, sizeof buf, os_fmt_mark(), true);
         lap_cell(row, 1, buf, strlen(buf) > 8 ? &aether_font_20 : &aether_font_26, colour);
 
-        chrono_format(split, buf, sizeof buf, dec_sep(), true);
-        lap_cell(row, 2, buf, strlen(buf) > 8 ? &aether_font_20 : &aether_font_26, 0xb0bec8);
+        chrono_format(split, buf, sizeof buf, os_fmt_mark(), true);
+        lap_cell(row, 2, buf, strlen(buf) > 8 ? &aether_font_20 : &aether_font_26, OS_C_DIM);
 
         split -= s_laps[i];
     }
@@ -213,8 +210,8 @@ static void tick_cb(lv_timer_t *t)
         return;
     }
     char buf[24];
-    chrono_format(elapsed_ms(), buf, sizeof buf, dec_sep(), true);
-    char *fraction = strrchr(buf, dec_sep());
+    chrono_format(elapsed_ms(), buf, sizeof buf, os_fmt_mark(), true);
+    char *fraction = strrchr(buf, os_fmt_mark());
     if (!fraction) {
         return;
     }
@@ -356,8 +353,6 @@ static void reflow(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    lv_obj_set_style_bg_color(root, lv_color_hex(0x0d1117), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_hor(root, 32, LV_PART_MAIN);
@@ -371,7 +366,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_text_font(title, &aether_font_32, LV_PART_MAIN);
     s_state = lv_label_create(s_primary);
     lv_obj_set_style_text_font(s_state, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_state, lv_color_hex(0xb0bec8), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_state, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     s_readout = pane(s_primary);
     lv_obj_set_size(s_readout, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -380,10 +375,10 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(s_readout, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     s_display = lv_label_create(s_readout);
     lv_obj_set_style_text_font(s_display, &aether_digits_88, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_display, lv_color_hex(0xffffff), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_display, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     s_fraction = lv_label_create(s_readout);
     lv_obj_set_style_text_font(s_fraction, &aether_display_48, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_fraction, lv_color_hex(0xb0bec8), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_fraction, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     lv_obj_t *row = pane(s_primary);
     lv_obj_set_width(row, LV_PCT(100));
@@ -396,24 +391,24 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(row, false);
 
-    s_left = action(row, 0x21262d, 0xc9d1d9, left_cb, &s_left_lbl);
-    s_right = action(row, 0x123a22, 0x3fb950, toggle_cb, &s_right_lbl);
+    s_left = action(row, OS_C_BTN, OS_C_TEXT, left_cb, &s_left_lbl);
+    s_right = action(row, OS_C_GOOD_DIM, OS_C_GOOD, toggle_cb, &s_right_lbl);
 
     lv_obj_t *note = lv_label_create(s_primary);
     lv_label_set_text(note, T(T_LEAVES));
     lv_obj_set_width(note, LV_PCT(100));
     lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(note, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(note, lv_color_hex(0xb0bec8), LV_PART_MAIN);
+    lv_obj_set_style_text_color(note, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     s_lap_pane = pane(root);
     lv_obj_set_flex_grow(s_lap_pane, 1);
     lv_obj_set_style_pad_row(s_lap_pane, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_lap_pane, lv_color_hex(0x34434d), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_lap_pane, lv_color_hex(OS_C_OFF), LV_PART_MAIN);
     lv_obj_t *header = lap_row(s_lap_pane, 64);
-    lap_cell(header, 0, T(T_LAPNO), &aether_font_20, 0xb0bec8);
-    lap_cell(header, 1, T(T_PARTIAL), &aether_font_20, 0xb0bec8);
-    lap_cell(header, 2, T(T_TOTAL), &aether_font_20, 0xb0bec8);
+    lap_cell(header, 0, T(T_LAPNO), &aether_font_20, OS_C_DIM);
+    lap_cell(header, 1, T(T_PARTIAL), &aether_font_20, OS_C_DIM);
+    lap_cell(header, 2, T(T_TOTAL), &aether_font_20, OS_C_DIM);
     s_list = lv_obj_create(s_lap_pane);
     lv_obj_set_width(s_list, LV_PCT(100));
     lv_obj_set_flex_grow(s_list, 1);

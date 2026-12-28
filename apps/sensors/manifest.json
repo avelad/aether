@@ -1,7 +1,7 @@
 {
   "id": "sensors",
   "version": "0.1.1",
-  "api": "1.4",
+  "api": "2.0",
   "name": {
     "en": "Sensors",
     "es": "Sensores",

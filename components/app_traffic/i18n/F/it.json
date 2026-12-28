@@ -1,10 +1,10 @@
 {
-  "T_AGO_FMT": "%lu s fa",
   "T_ALT": "Quota",
   "T_FROM_YOU": "Da te",
   "T_GONE": "Non più ricevuto.",
   "T_LAST": "Ultima ricezione",
   "T_MSGS": "messaggi",
+  "T_NO_POS": "nessuna posizione",
   "T_POSITION": "Posizione",
   "T_POS_ENC": "Posizione cifrata",
   "T_POS_ENC_HINT": "FLARM cifra dove si trova l'aeromobile. I suoi pacchetti dicono chi è e con che intensità si riceve, mai dove.",

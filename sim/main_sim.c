@@ -24,6 +24,8 @@
 #include "app_compass.h"
 #include "app_files.h"
 #include "app_gallery.h"
+#include "os_palette.h"
+#include "os_fmt.h"
 #include "os_appload.h"
 #include "os_modal.h"
 #include "os_filesvc.h"
@@ -94,6 +96,7 @@ bool os_ui_sim_screenshot(const char *path);
 #include "svc_alarms.h"
 #include "svc_gnss.h"
 #include "svc_net.h"
+#include "os_sort.h"
 #include "svc_netscan.h"
 #include "svc_tiles.h"
 #include "svc_calendar.h"
@@ -767,6 +770,7 @@ static int count_objects(lv_obj_t *o)
 }
 
 static void settle(int frames);
+static bool harness_boot(void);
 static void harness_unlock(void);
 
 static void virtual_list_test_row(lv_obj_t *parent, int index, void *user)
@@ -797,10 +801,7 @@ static bool virtual_list_has_index(lv_obj_t *list, int index)
 
 static int run_os_list_test(void)
 {
-    for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -1378,6 +1379,28 @@ static void settle(int frames)
     }
 }
 
+/* Wait for the shell and its apps, by the clock and not by frames: a loaded
+ * host runs few of them. A test that cannot start says why. */
+static bool harness_boot(void)
+{
+    const uint32_t t0 = lv_tick_get();
+    while (!os_app_count() && lv_tick_elaps(t0) < 30000) {
+        settle(1);
+    }
+    if (os_app_count()) {
+        return true;
+    }
+    nvs_handle_t h;
+    int32_t done = 0;
+    if (nvs_open("setup", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_i32(h, "done", &done);
+        nvs_close(h);
+    }
+    fprintf(stderr, "E harness: no app after 30 s: %s\n",
+        done ? "the shell did not start" : "the first start is not done (sim_nvs.txt needs setup/done = 1)");
+    return false;
+}
+
 /* A TAP IS SHORT IN LVGL'S TIME, NOT IN FRAMES.
  *
  * LVGL's tick here is the wall clock (lv_tick_set_cb(SDL_GetTicks)), and the
@@ -1443,10 +1466,7 @@ static void calculator_case(const char *name, const char *const *keys, size_t co
 
 static int run_calculator_test(void)
 {
-    for (int f = 0; f < 3000 && os_app_count() == 0; f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -1480,7 +1500,7 @@ static int run_calculator_test(void)
         CALC_CASE("sign and backspace preserve digit joining", "123", "1", "2", "3", "+/−", "⌫", "+/−", "3");
         CALC_CASE("fresh digits replace result", "45", "1", "2", "=", "4", "5");
         CALC_CASE("operator continues result", "15", "1", "2", "=", "+", "3", "=");
-        step("open scientific mode", click_text("Basic") && click_text("Scientific"));
+        step("open scientific mode", click_text("Basic " LV_SYMBOL_DOWN) && click_text("Scientific"));
         settle(10);
         CALC_CASE("implicit product with pi", "12*pi", "1", "2", "π");
         CALC_CASE("implicit product after parenthesis", "36", "(", "1", "2", ")", "3", "=");
@@ -1489,9 +1509,9 @@ static int run_calculator_test(void)
         CALC_CASE("scientific exponent digits", "1E12", "1", "EE", "1", "2");
         CALC_CASE("square shortcut stays a value boundary", "12", "2", "x²", "3", "=");
         CALC_CASE("memory recall stays a value boundary", "36", "mc", "1", "2", "m+", "AC", "mr", "3", "=");
-        step("open converter mode", click_text("Scientific") && click_text("Converter"));
+        step("open converter mode", click_text("Scientific " LV_SYMBOL_DOWN) && click_text("Converter"));
         settle(10);
-        step("return to basic mode", click_text("Converter") && click_text("Basic"));
+        step("return to basic mode", click_text("Converter " LV_SYMBOL_DOWN) && click_text("Basic"));
         settle(10);
         CALC_CASE("basic keypad after converter", "3", "1", "+", "2", "=");
         os_app_home();
@@ -1507,10 +1527,7 @@ static int run_calculator_test(void)
 
 static int run_remoteid_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); f++) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();
@@ -1875,6 +1892,8 @@ static void type_keys(const char *keys)
 #include "net_tests.inc"
 #include "setup_tests.inc"
 #include "espectro_tests.inc"
+#include "reopen_tests.inc"
+#include "waiting_tests.inc"
 
 /* Swap a calibration into NVS just long enough for os_magcal_init() to load
  * it, then restore whatever was there. Frame 4, identity: the simulated field
@@ -1921,7 +1940,8 @@ int main(int argc, char **argv)
     int click_n = 0;
     bool touch = false;   /* --audit-touch: the §9 check on its own */
     bool slider_ends = false;
-    bool calculator_test = false, subghz_test = false, espectro_test = false, infrared_test = false;
+    bool calculator_test = false, subghz_test = false, espectro_test = false, reopen_test = false, waiting_test = false,
+         infrared_test = false;
     bool appload_test = false;
     bool remoteid_test = false, traffic_test = false, net_test = false;
     bool lock_test = false;
@@ -2003,6 +2023,12 @@ int main(int argc, char **argv)
         }
         if (!strcmp(argv[i], "--test-espectro")) {
             espectro_test = true;
+        }
+        if (!strcmp(argv[i], "--test-waiting")) {
+            waiting_test = true;
+        }
+        if (!strcmp(argv[i], "--test-reopen")) {
+            reopen_test = true;
         }
         if (!strcmp(argv[i], "--test-calculator")) {
             calculator_test = true;
@@ -2356,6 +2382,12 @@ int main(int argc, char **argv)
     }
     if (espectro_test) {
         return run_espectro_test();
+    }
+    if (waiting_test) {
+        return run_waiting_test();
+    }
+    if (reopen_test) {
+        return run_reopen_test();
     }
     if (calculator_test) {
         return run_calculator_test();

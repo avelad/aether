@@ -19,10 +19,7 @@ static const netscan_host_t *net_test_host(const netscan_snapshot_t *d, const ch
 }
 static int run_net_test(void)
 {
-    for (int f = 0; f < 3000 && !os_app_count(); ++f) {
-        settle(1);
-    }
-    if (!os_app_count()) {
+    if (!harness_boot()) {
         return 1;
     }
     harness_unlock();

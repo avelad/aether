@@ -86,7 +86,7 @@
   "T_WIDTH": "Ancho",
   "T_WIDTH_2G": "%d kHz (%d canales de 200 kHz)",
   "T_WIDTH_ONE": "%d kHz (%d canal)",
-  "T_WIFI_ON": "El Wi-Fi está usando la radio. Apágalo para buscar 4G y 5G.",
+  "T_WIFI_ON": "El Wi-Fi está usando la radio. Apágalo para buscar 4G y 5G. Vuelve al salir.",
   "T_WIFI_TURN_OFF": "Apagar Wi-Fi",
   "T_WITH": "con %s",
   "T_YES": "Sí"

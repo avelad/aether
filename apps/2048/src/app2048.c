@@ -23,6 +23,7 @@
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_metrics.h"
+#include "os_palette.h"
 
 #include "2048_i18n_T.inc"
 
@@ -38,17 +39,11 @@ static const char *T(int id)
 
 #define C_BOARD 0x1c232c
 #define C_EMPTY 0x141a21
-#define C_CARD  0x161b22
-#define C_BTN   0x26303b
-#define C_TEXT  0xe6edf3
-#define C_DIM   0x9da7b3
-#define C_DARK  0x1b1300
-#define C_SCRIM 0x0e1116
 
 /* Tile colours by exponent, 2 to 2048; larger tiles take the last. */
 static const uint32_t TILE_BG[] = {
     C_EMPTY, 0x2b3440, 0x34404e, 0x1f6f5c, 0x1d9e75, 0x378add, 0x534ab7,
-    0xd4537e, 0xd85a30, 0xba7517, 0xe2a227, 0xf5c542, 0xe6edf3,
+    0xd4537e, 0xd85a30, 0xba7517, 0xe2a227, 0xf5c542, OS_C_TEXT,
 };
 #define TILE_COLOURS ((int)(sizeof TILE_BG / sizeof *TILE_BG))
 
@@ -139,11 +134,11 @@ static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *font, ui
 static lv_obj_t *button(lv_obj_t *parent, const char *s, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(C_BTN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
     lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
     lv_obj_set_style_min_height(b, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_center(text(b, s, &aether_font_26, C_TEXT));
+    lv_obj_center(text(b, s, &aether_font_26, OS_C_TEXT));
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     return b;
 }
@@ -151,14 +146,14 @@ static lv_obj_t *button(lv_obj_t *parent, const char *s, lv_event_cb_t cb)
 /* A score card: a caption over a number. Returns the number's label. */
 static lv_obj_t *score_card(lv_obj_t *parent, const char *caption)
 {
-    lv_obj_t *c = box(parent, C_CARD, 16);
+    lv_obj_t *c = box(parent, OS_C_CARD, 16);
     lv_obj_set_clickable(c, false);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_ver(c, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_row(c, 0, LV_PART_MAIN);
-    text(c, caption, &aether_font_20, C_DIM);
-    return text(c, "0", &aether_font_32, C_TEXT);
+    text(c, caption, &aether_font_20, OS_C_DIM);
+    return text(c, "0", &aether_font_32, OS_C_TEXT);
 }
 
 /* For each digit count, the largest face whose widest number fits a tile.
@@ -201,7 +196,7 @@ static void show(void)
         }
         const int n = snprintf(buf, sizeof buf, "%u", (unsigned)g2048_value(e));
         lv_obj_set_style_text_font(s_num[i], s_font[n > 0 && n <= DIGITS_MAX ? n : DIGITS_MAX], LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_num[i], lv_color_hex(e >= 10 ? C_DARK : 0xffffff), LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_num[i], lv_color_hex(e >= 10 ? OS_C_DARK : OS_C_WHITE), LV_PART_MAIN);
         lv_label_set_text(s_num[i], buf);
     }
     lv_label_set_text_fmt(s_score, "%u", (unsigned)s_game.score);
@@ -241,14 +236,14 @@ static void keep_cb(lv_event_t *e)
 static void overlay_open(bool won)
 {
     overlay_close();
-    s_overlay = box(s_board, C_SCRIM, 16);
+    s_overlay = box(s_board, OS_C_WELL, 16);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_80, LV_PART_MAIN);
     lv_obj_set_size(s_overlay, lv_pct(100), lv_pct(100));
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_overlay, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(s_overlay, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_overlay, OS_TOUCH_GAP, LV_PART_MAIN);
-    lv_obj_t *title = text(s_overlay, T(won ? T_WIN : T_OVER), &aether_font_32, C_TEXT);
+    lv_obj_t *title = text(s_overlay, T(won ? T_WIN : T_OVER), &aether_font_32, OS_C_TEXT);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_width(title, lv_pct(100));
     lv_label_set_long_mode(title, LV_LABEL_LONG_WRAP);
@@ -327,7 +322,7 @@ static void build_board(lv_obj_t *parent, int size)
         lv_obj_set_clickable(s_tile[i], false);
         lv_obj_set_size(s_tile[i], tile, tile);
         lv_obj_set_pos(s_tile[i], inset + (i % G2048_N) * (tile + gap), inset + (i / G2048_N) * (tile + gap));
-        s_num[i] = text(s_tile[i], "", &aether_display_64, 0xffffff);
+        s_num[i] = text(s_tile[i], "", &aether_display_64, OS_C_WHITE);
         lv_obj_center(s_num[i]);
     }
     fit_fonts(tile);
@@ -383,7 +378,7 @@ static void build(void)
         s_best = score_card(row, T(T_BEST));
         lv_obj_set_flex_grow(lv_obj_get_parent(s_best), 1);
         lv_obj_set_height(lv_obj_get_parent(s_best), lv_pct(100));
-        lv_obj_t *hint = text(side, T(T_HINT), &aether_font_20, C_DIM);
+        lv_obj_t *hint = text(side, T(T_HINT), &aether_font_20, OS_C_DIM);
         lv_obj_set_width(hint, lv_pct(100));
         lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
         lv_obj_set_flex_grow(hint, 1);
@@ -414,7 +409,7 @@ static void build(void)
             size = room;
         }
         build_board(page, size);
-        lv_obj_t *hl = text(page, T(T_HINT), &aether_font_20, C_DIM);
+        lv_obj_t *hl = text(page, T(T_HINT), &aether_font_20, OS_C_DIM);
         lv_obj_set_style_text_align(hl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_width(hl, lv_pct(100));
         lv_label_set_long_mode(hl, LV_LABEL_LONG_WRAP);

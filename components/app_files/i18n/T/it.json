@@ -14,8 +14,9 @@
   "T_FAILED": "%d completati. %s",
   "T_FILES": "File",
   "T_FOLDER": "Cartella",
+  "T_FOLDERERROR": "Impossibile leggere questa cartella",
   "T_INVALID_NAME": "Scegli un nome valido per la scheda.",
-  "T_IO_ERROR": "La scheda non ha completato l’operazione.",
+  "T_IO_ERROR": "La scheda non ha completato l'operazione.",
   "T_ITEMS": "%d elementi",
   "T_LOADING": "Caricamento…",
   "T_MOVE": "Sposta",
@@ -36,7 +37,7 @@
   "T_SELECT": "Seleziona elementi",
   "T_SELECTED": "%d selezionati",
   "T_SORT_NAME": "Nome",
-  "T_SORT_RECENT": "Recenti",
+  "T_SORT_RECENT": "Più recenti",
   "T_SORT_SIZE": "Dimensione",
   "T_TRUNC": "… (anteprima troncata)"
 }

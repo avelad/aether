@@ -232,10 +232,6 @@ static void test_format(void)
     cs_res_range(1, 2, 1, 0, lo, hi, sizeof lo);
     CHECK_STR(lo, "99.99"); CHECK_STR(hi, "100.01");
 
-    cs_fmt_mhz(446006250u, s, sizeof s); CHECK_STR(s, "446.00625");
-    cs_fmt_mhz(446003125u, s, sizeof s); CHECK_STR(s, "446.003125");
-    cs_fmt_mhz(446100000u, s, sizeof s); CHECK_STR(s, "446.100");
-    cs_fmt_mhz(446193750u, s, sizeof s); CHECK_STR(s, "446.19375");
 }
 
 static void test_pmr(void)

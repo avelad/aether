@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_files.c" "files_worker.c"
     INCLUDE_DIRS "include"
-    REQUIRES file_ops os_text os_dirwalk os_metrics os_storage os_input os_modal os_empty
+    REQUIRES os_label os_confirm os_loading os_palette os_chips os_fmt file_ops os_text os_dirwalk os_metrics os_storage os_input os_modal os_empty
              assets lvgl__lvgl os_core os_i18n os_list os_ui board image_decode app_music app_gallery
 )
 
