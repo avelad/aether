@@ -20,6 +20,7 @@
 #include "esp_netif.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
@@ -1393,6 +1394,52 @@ void svc_netscan_snapshot(netscan_job_t job, netscan_snapshot_t *out)
     lock();
     memcpy(out, &s_results[job], sizeof *out);
     unlock();
+}
+
+void svc_netscan_look(netscan_job_t job, void (*fn)(const netscan_snapshot_t *now, void *ctx), void *ctx)
+{
+    if (job >= NETSCAN_SCAN && job <= NETSCAN_PORTS && s_lock) {
+        lock();
+        fn(&s_results[job], ctx);
+        unlock();
+    }
+}
+
+/* --- being found -------------------------------------------------------------- */
+
+static char s_type[20], s_proto[8]; /* the service that is out; "" for none */
+
+void svc_netscan_withdraw(void)
+{
+    if (s_type[0]) {
+        mdns_service_remove(s_type, s_proto);
+        s_type[0] = '\0';
+    }
+}
+
+bool svc_netscan_announce(const char *name, const char *type, uint16_t port, char *host, size_t cap)
+{
+    const char *dot = strchr(type, '.');
+    if (!dot || (size_t)(dot - type) >= sizeof s_type || strlen(dot + 1) >= sizeof s_proto) {
+        return false;
+    }
+    if (!s_mdns_lock) {
+        s_mdns_lock = xSemaphoreCreateMutex();
+    }
+    if (!s_mdns_lock || !mdns_ready()) {
+        return false;
+    }
+    uint8_t mac[6] = {0};
+    esp_efuse_mac_get_default(mac);
+    snprintf(host, cap, "aether-%02x%02x", mac[4], mac[5]);
+    svc_netscan_withdraw();
+    snprintf(s_type, sizeof s_type, "%.*s", (int)(dot - type), type);
+    snprintf(s_proto, sizeof s_proto, "%s", dot + 1);
+    if (mdns_hostname_set(host) != ESP_OK || mdns_service_add(name, s_type, s_proto, port, NULL, 0) != ESP_OK) {
+        s_type[0] = '\0';
+        return false;
+    }
+    return true;
 }
 
 uint32_t svc_netscan_busy_mask(void)

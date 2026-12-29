@@ -41,7 +41,7 @@ parser.add_argument('--points', action='store_true', help='only the position, Ma
 parser.add_argument('--aprs', action='store_true', help='only the APRS app')
 parser.add_argument('--sky', action='store_true', help='only the Sky app, in the first run')
 parser.add_argument('--fm', action='store_true', help='only the FM radio, in the first run')
-parser.add_argument('--net', action='store_true', help='only the sockets, TLS, ping, request and WebSocket steps')
+parser.add_argument('--net', action='store_true', help='only the sockets, TLS, ping, request, WebSocket, server and MQTT steps')
 parser.add_argument('--fetch', action='store_true', help='only the download steps')
 args = parser.parse_args()
 
@@ -97,6 +97,11 @@ web_folder = tempfile.TemporaryDirectory(prefix='aether-web-')
 web_ports = Path(web_folder.name) / 'ports'
 web_server = subprocess.Popen([sys.executable, str(root / 'test/host/web_server.py'), '-', '-', str(web_ports)])
 atexit.register(web_server.kill)
+
+# The home app's broker.
+mqtt_port = Path(web_folder.name) / 'broker.port'
+mqtt_broker = subprocess.Popen([sys.executable, str(root / 'test/host/mqtt_broker.py'), web_folder.name])
+atexit.register(mqtt_broker.kill)
 
 subprocess.run(['cmake', '-S', 'sim', '-B', 'sim/build', '-DCMAKE_BUILD_TYPE=Debug'], cwd=root, check=True)
 subprocess.run(['cmake', '--build', 'sim/build', '-j', '4'], cwd=root, check=True)
@@ -164,6 +169,15 @@ def run(panel):
                        cwd=root, check=True)
         for f in ('manifest.json', 'icon.png'):
             shutil.copy(web / f, d / f)
+        # A web server, MQTT and the local network.
+        home = root / 'test/apps/home'
+        d = card / 'apps/home'
+        d.mkdir(parents=True)
+        subprocess.run([sys.executable, str(root / 'tools/apps/build-app.py'), 'sim/build', str(d / 'app.so'),
+                        str(home / 'home.c'), '--lib', 'mqtt', '-D', f'PORT={net_port(panel)}', '-D', 'BROKER="127.0.0.1"',
+                        '-D', f'BROKER_PORT={mqtt_port.read_text()}', '-D', 'HOST="127.0.0.1"'], cwd=root, check=True)
+        for f in ('manifest.json', 'icon.png'):
+            shutil.copy(home / f, d / f)
         # The published apps: their own sources, strings, manifests and APIs.
         for app in ('2048', 'aprs', 'cheatsheets', 'fm', 'lorawan', 'sky', 'walkie', 'wmbus'):
             d = card / 'apps' / app

@@ -349,18 +349,19 @@ pass one commit.
 
 **Where the flags come from.** Every ESP-IDF build directory writes
 `compile_commands.json` at configure time; the linter reads all `build_*/`
-ones (V1 first, then V2, AIR and the co-processors under `coproc/firmware/`), so the board must have been
-built or configured at least once. A source added since then borrows the
-flags of a sibling in its directory. The card apps (`apps/<id>/src/`) are in
-no database: the linter makes their entries the way `tools/apps/build-app.py`
-compiles them — the flags of `os_appload.c` in the first P4 build, the app's
-own directory first, its string tables generated from `i18n/` into a temporary
-directory (this needs `python3`), and the API version of its manifest. No SDK
-has to be built. GCC-only options are dropped and compiler
-warnings silenced: the GCC build already polices those
-(`tools/ci/check-warnings.mjs`). A
-parse error is always reported and fails the run — typically a managed
-component another target's build removed (§1.2a); rebuild that board.
+ones (V1 first, then V2, AIR and the co-processors under `coproc/firmware/`),
+so the board must have been built or configured at least once. A source added
+since then borrows the flags of a sibling in its directory. The card apps
+(`apps/<id>/src/`) and the SDK's libraries (`sdk/lib/`) are in no database:
+the linter makes their entries the way `tools/apps/build-app.py` compiles them
+— the flags of `os_appload.c` in the first P4 build, the app's own directory
+first, the libraries of its `libs.txt`, its string tables generated from
+`i18n/` into a temporary directory (this needs `python3`), and the API version
+of its manifest. No SDK has to be built. GCC-only options are dropped and
+compiler warnings silenced: the GCC build already polices those
+(`tools/ci/check-warnings.mjs`). A parse error is always reported and fails
+the run — typically a managed component another target's build removed
+(§1.2a); rebuild that board.
 
 **Which clang-tidy.** Espressif's, from `esp-clang` (it knows the P4's
 `xesppie` extension): the newest under `~/.espressif/tools/esp-clang/`.

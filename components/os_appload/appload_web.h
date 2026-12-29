@@ -10,6 +10,7 @@
 #include "freertos/semphr.h"
 
 #include "os_request.h"
+#include "os_server.h"
 #include "os_tls.h"
 
 #define WEB_HOST_MAX 256
@@ -56,13 +57,16 @@ bool web_headers_have(const char *lines, const char *name);
 /* Leaves only what may go to a server the app did not name. */
 void web_headers_strip(char *lines);
 
+#define WEB_ALPN_MAX 8
+
 typedef struct {
     os_tls_cfg_t cfg;
     uint8_t pin[32];
     uint8_t id[32]; /* tells whether two are the same */
+    const char *alpn[WEB_ALPN_MAX + 1];
 } web_tls_t;
 /* False when there is no memory. *out is NULL for a NULL `cfg`. */
-bool web_tls_copy(const os_tls_cfg_t *cfg, web_tls_t **out);
+bool web_tls_copy(const os_tls_cfg_t *cfg, bool alpn, web_tls_t **out);
 
 /* The headers of an answer, as http_parser gives them: in pieces. */
 typedef struct {
@@ -106,6 +110,11 @@ int web_conn_read(web_conn_t *c, void *buf, size_t n);
 int web_conn_write(web_conn_t *c, const void *buf, size_t n);
 void web_conn_keep(web_conn_t *c);
 void web_conn_drop(web_conn_t *c);
+/* For a server: one over a held socket that is connected or that listens. They
+ * have places of their own; NULL when there are none left. */
+#define WEB_SERVED 7
+web_conn_t *web_conn_adopt(int fd);
+bool web_conn_room(void);
 bool web_offline(void);
 
 /* --- a job: one request, or one WebSocket ------------------------------------------ */
@@ -120,6 +129,7 @@ typedef struct {
     /* Whether the app has something to take. Locked. */
     bool (*ready)(const web_job_t *j);
     void (*free)(web_job_t *j);
+    bool inner; /* made by another job, not by the app: it is not counted */
 } web_kind_t;
 
 struct web_job {
@@ -139,12 +149,21 @@ uint8_t *web_rx(void); /* WEB_RX bytes, the task's */
 /* Hands a job over: false when there are too many or no memory, and it is
  * still the caller's. */
 bool web_job_start(web_job_t *j, const web_kind_t *kind);
+/* The same from another job's step, for an inner one. */
+bool web_job_add(web_job_t *j, const web_kind_t *kind);
 /* The app's calls on a job begin and end here: true with the lock held, false
  * when `j` is not one of that kind or the app is closing. */
 bool web_job_enter(const web_job_t *j, const web_kind_t *kind);
 void web_job_leave(void);
 bool web_job_wait(web_job_t *j, const web_kind_t *kind, int ms);
 void web_job_close(web_job_t *j, const web_kind_t *kind);
+
+/* A server's call becomes a WebSocket (appload_ws.c). guest() is the app's: `head`,
+ * which it takes, is the answer to send first, and the connection comes with
+ * join(), on the task, with what had been read from it; NULL when it broke. */
+struct os_ws;
+struct os_ws *web_ws_guest(char *head, const char *from, const char *protocol, size_t max);
+void web_ws_join(struct os_ws *w, web_conn_t *c, const uint8_t *early, size_t n);
 
 /* --- the app opens; it has closed (appload_track.c) ----------------------------------- */
 

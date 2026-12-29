@@ -393,6 +393,20 @@ static bool reach(const char *manifest, const char *ip)
     return appload_net_may_reach(SA(a));
 }
 
+/* A UDP port nobody has: another program, or the other sanitizer's run, may
+ * hold any one that is written here. */
+static uint16_t free_udp_port(void)
+{
+    struct sockaddr_in a = at("0.0.0.0", 0);
+    socklen_t n = sizeof a;
+    const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    const bool ok = fd >= 0 && bind(fd, SA(a)) == 0 && getsockname(fd, (struct sockaddr *)&a, &n) == 0;
+    if (fd >= 0) {
+        close(fd);
+    }
+    return ok ? ntohs(a.sin_port) : 0;
+}
+
 static void manifest(void)
 {
     /* RFC 1918, 3927, 4193, 4291, 5771, 919. */
@@ -424,11 +438,11 @@ static void manifest(void)
     const int tcp = appapi_socket(AF_INET, SOCK_STREAM, 0);
     const int udp = appapi_socket(AF_INET, SOCK_DGRAM, 0);
     const struct sockaddr_in any = at("0.0.0.0", 0);
-    const struct sockaddr_in mdns = at("0.0.0.0", 45353);
+    const struct sockaddr_in own = at("0.0.0.0", free_udp_port());
     const struct sockaddr_in home = at("192.168.1.1", 9);
     CHECK("manifest: listen() asks for \"server\"", appapi_bind(tcp, SA(any)) == 0 && appapi_listen(tcp, 1) == -1 &&
         errno == EACCES);
-    CHECK("manifest: a UDP port of its own, for \"lan\"", appapi_bind(udp, SA(mdns)) == -1 && errno == EACCES);
+    CHECK("manifest: a UDP port of its own, for \"lan\"", appapi_bind(udp, SA(own)) == -1 && errno == EACCES);
     CHECK("manifest: sendto() to the local network, too", appapi_sendto(udp, "x", 1, 0, SA(home)) == -1 &&
         errno == EACCES);
     os_net_status_t st = {.size = sizeof st};
@@ -436,7 +450,7 @@ static void manifest(void)
         !st.ip[0] && !st.ssid[0]);
     atomic_store(&s_manifest, "lan");
     CHECK("manifest: and with them", os_net_status(&st) && !strcmp(st.ip, "203.0.113.7") && !strcmp(st.ssid, "home"));
-    CHECK("manifest: \"lan\" binds", appapi_bind(udp, SA(mdns)) == 0);
+    CHECK("manifest: \"lan\" binds", own.sin_port && appapi_bind(udp, SA(own)) == 0);
     atomic_store(&s_manifest, "internet lan server");
     appapi_close(tcp);
     appapi_close(udp);

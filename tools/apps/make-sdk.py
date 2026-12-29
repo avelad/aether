@@ -87,6 +87,7 @@ def main():
     for tool in ('build-app.py', 'build_flags.py', 'aeapp.py'):
         shutil.copy2(ROOT / 'tools/apps' / tool, out / tool)
     shutil.copy2(ROOT / 'tools/gen-i18n.py', out / 'gen-i18n.py')
+    shutil.copytree(ROOT / 'sdk/lib', out / 'lib')
     n = sum(1 for _ in out.rglob('*.h'))
     print(f'{out}: API {api}, {n} headers in {len(used)} directories')
     if tar:

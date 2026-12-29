@@ -1,0 +1,11 @@
+{
+  "id": "home",
+  "version": "1.0.0",
+  "api": "2.0",
+  "name": {"en": "Home"},
+  "description": {"en": "Tests the web server, MQTT and the local network."},
+  "color": "#2dd4bf",
+  "category": "utilities",
+  "requires": [],
+  "uses": ["lan", "server"]
+}

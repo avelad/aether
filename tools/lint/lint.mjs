@@ -18,7 +18,8 @@
 // directory carries (the builds in tools/buildsys/builds.mjs: V1 first, then
 // V2, AIR and the co-processors), so a configured or built tree is needed.
 // The card apps (apps/<id>/) are in none: theirs are made from the first P4
-// build's, the way tools/apps/build-app.py does.
+// build's, the way tools/apps/build-app.py does, and so are those of the
+// libraries they compile in (sdk/lib/<name>/).
 // Under GitHub Actions each finding is also an annotation on the PR. GCC-only flags are
 // dropped and compiler warnings silenced: the GCC build already polices those
 // (tools/ci/check-warnings.mjs). clang-tidy is Espressif's (esp-clang), which
@@ -32,7 +33,7 @@ import { fileURLToPath } from "node:url";
 import { BUILDS } from "../buildsys/builds.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const OURS_ROOT = /^(components|main|coproc\/firmware|apps)\//;
+const OURS_ROOT = /^(components|main|coproc\/firmware|apps|sdk\/lib)\//;
 // Not ours: fetched components and build output inside the co-processor
 // project, and third-party code vendored verbatim outside libraries/.
 const NOT_OURS = /(^|\/)(managed_components|build[^/]*|libopendroneid)\//;
@@ -132,6 +133,15 @@ function addApps(db, tmp) {
     if (["-o", "-c", "-MF", "-MT"].includes(a)) i++;
     else if (!a.startsWith("-MD") && !a.endsWith(".c")) flags.push(a);
   }
+  const libs = path.join(ROOT, "sdk/lib");
+  for (const name of readdirSync(libs)) {
+    const dir = path.join(libs, name);
+    for (const f of readdirSync(dir)) {
+      if (!SOURCE.test(f)) continue;
+      const args = [ref.args[0], `-I${dir}`, ...flags, "-fPIC", "-fvisibility=hidden", "-c", path.join(dir, f)];
+      db.set(`sdk/lib/${name}/${f}`, { directory: ref.directory, args });
+    }
+  }
   for (const id of readdirSync(path.join(ROOT, "apps"))) {
     const app = path.join(ROOT, "apps", id);
     const src = path.join(app, "src");
@@ -148,6 +158,10 @@ function addApps(db, tmp) {
         execFileSync("python3", args, { stdio: ["ignore", "ignore", "inherit"] });
       }
       extra.push(`-I${out}`);
+    }
+    const uses = path.join(app, "libs.txt");
+    if (existsSync(uses)) {
+      extra.push(...readFileSync(uses, "utf8").split(/\s+/).filter(Boolean).map((n) => `-I${path.join(libs, n)}`));
     }
     for (const f of readdirSync(src)) {
       if (!SOURCE.test(f)) continue;

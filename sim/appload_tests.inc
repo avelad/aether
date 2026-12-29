@@ -1271,6 +1271,73 @@ static void appload_web(void)
     settle(60);
 }
 
+/* What the home app's server answers to `ask`, while the app runs. */
+static const char *home_ask(int *keep, const char *ask)
+{
+    static char all[4096];
+    const int fd = net_guest();
+    size_t n = 0;
+    all[0] = '\0';
+    if (fd < 0 || send(fd, ask, strlen(ask), 0) < 0) {
+        return all;
+    }
+    for (int i = 0; i < 300 && n < sizeof all - 1; i++) {
+        settle(2);
+        const ssize_t got = recv(fd, all + n, sizeof all - 1 - n, MSG_DONTWAIT);
+        n += got > 0 ? (size_t)got : 0;
+        all[n] = '\0';
+        if (got == 0 || (keep && strstr(all, "\r\n\r\n"))) {
+            break;
+        }
+    }
+    if (keep) {
+        *keep = fd;
+    } else {
+        close(fd);
+    }
+    return all;
+}
+
+/* A server with its page and its WebSocket, MQTT, a route and ports. */
+static void appload_home(void)
+{
+    static const char SAY[] = "POST /say HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: 10\r\n"
+                              "Content-Type: application/x-www-form-urlencoded\r\n\r\nt=ol%C3%A9";
+    static const char LIVE[] = "GET /live HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                               "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+    fetch_network(true);
+    os_app_open("home");
+    settle(60);
+    step("home: serves, and is announced", points_press("Serve") && fetch_wait("Page: listening") && fetch_wait("aether-0000.local"));
+    step("home: its page", strstr(home_ask(NULL, "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"), "<h1>Aether</h1>"));
+    step("home: the broker agrees", points_press("Broker") && fetch_wait("Broker: ready"));
+    int page = -1;
+    step("home: the page's WebSocket", strstr(home_ask(&page, LIVE), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
+    step("home: what the page says is shown", strstr(home_ask(NULL, SAY), "204 No Content") && fetch_wait("Said: ol\xc3\xa9"));
+    char live[8] = "";
+    step("home: and told to the open pages", recv(page, live, sizeof live, 0) == 6 && !memcmp(live, "\x81\x04ol\xc3\xa9", 6));
+    step("home: and comes back from the broker", fetch_wait("Broker: aether/said=ol\xc3\xa9"));
+    step("home: a route and ports", points_press("Look") && fetch_wait("Route: state 2") && fetch_wait("Ports: state 2, 1 of 2 open"));
+    appload_shot("home");
+    os_app_home();
+    settle(60);
+    /* A goodbye, and the end. */
+    step("home: closing it closes its pages", recv(page, live, sizeof live, 0) == 4 && live[0] == '\x88' &&
+        recv(page, live, sizeof live, 0) == 0 && net_guest() < 0);
+    close(page);
+    os_app_open("home");
+    settle(60);
+    points_press("Leave open");
+    settle(10);
+    const uint32_t from = lv_tick_get();
+    os_app_home();
+    const uint32_t took = lv_tick_get() - from;
+    printf("     closed in %u ms with all of it open\n", (unsigned)took);
+    step("home: and what it leaves is ended", took < 1000 && appload_app_timers() == 0 && net_guest() < 0);
+    settle(60);
+    step("home: its notice too", os_notify_count() == 0);
+}
+
 static void appload_fetch(void)
 {
     fetch_network(false);
@@ -1487,7 +1554,7 @@ static int run_appload_test(void)
         return s_story_fail ? 1 : 0;
     }
 
-    step("twenty-two apps registered from the card", os_appload_count() == 22);
+    step("twenty-three apps registered from the card", os_appload_count() == 23);
     const os_app_t *signed_app = os_app_find("signed");
     step("a package has its icon", signed_app && signed_app->icon_img != NULL);
     const os_app_t *probe = os_app_find("probe");
@@ -1520,6 +1587,7 @@ static int run_appload_test(void)
     if (getenv("AETHER_APPLOAD_NET")) {
         appload_net();
         appload_web();
+        appload_home();
         return s_story_fail ? 1 : 0;
     }
     if (getenv("AETHER_APPLOAD_POINTS")) {
@@ -1618,6 +1686,7 @@ static int run_appload_test(void)
     appload_fetch();
     appload_net();
     appload_web();
+    appload_home();
 
     os_ui_set_rotation_mode(90);
     settle(160);

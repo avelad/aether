@@ -79,6 +79,13 @@ void appload_net_forget(appload_dns_t *d);
 int appload_net_dial(const struct addrinfo *to);
 int appload_net_dialled(int fd); /* 0, or -1 with errno: EINPROGRESS for not yet */
 void appload_net_hang_up(int fd);
+/* A held socket that listens on `port` of every address, or -1 with errno;
+ * *port is the one it got when 0 was asked for. */
+int appload_net_door(uint16_t *port);
+/* The next one who comes in by it, held, or -1 with errno: EWOULDBLOCK when
+ * nobody waits, EBADF once the person has said no more. */
+int appload_net_let_in(int door, struct sockaddr_in *from);
+bool appload_net_knocks(int door); /* somebody waits */
 
 /* TLS over such a socket, which stays the caller's. `cfg` is a whole one or NULL. */
 os_tls_err_t appload_tls_new(int fd, const char *host, const os_tls_cfg_t *cfg, os_tls_t **out);

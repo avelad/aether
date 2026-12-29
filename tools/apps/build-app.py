@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build an Aether app ELF with a firmware build's own compiler and flags.
 
-usage: build-app.py <sdk_or_build_dir> <out.elf> <src.c>... [-D NAME[=VALUE]]... [--i18n <dir>] [--api M.m]
+usage: build-app.py <sdk_or_build_dir> <out.elf> <src.c>... [-D NAME[=VALUE]]... [--i18n <dir>] [--lib NAME]... [--api M.m]
 
 --api is the API the app is built for, its manifest's "api". Its major must be
 the SDK's and its minor no newer; the descriptor's AETHER_API carries it, and
@@ -12,6 +12,9 @@ SDK's own version is the target.
 --i18n turns <dir>/<PREFIX>/<lang>.json into <app>_i18n_<PREFIX>.inc beside the
 output, where <app> is the name of <dir>'s parent, as tools/gen-i18n.py does
 for a firmware component; the sources include it by that name.
+
+--lib compiles a library of the SDK's (lib/NAME: "mqtt") into the app, whose
+sources include its header by name.
 
 The first argument is an SDK (make-sdk.py's output: sdk.json, the headers and
 the flags) or a configured P4 build (build_t_display_p4), whose
@@ -61,6 +64,7 @@ HOST_SPELLING = {
     'inet_pton': 'lwip_inet_pton',
     'inet_addr': 'ipaddr_addr',
 }
+LIBS = ROOT / 'sdk/lib' if ROOT != HERE else HERE / 'lib'
 GEN_I18N = ROOT / 'tools/gen-i18n.py' if ROOT != HERE else HERE / 'gen-i18n.py'
 
 
@@ -79,12 +83,15 @@ def main():
     rest = []
     i18n = None
     target = None
+    libs = []
     while args:
         a = args.pop(0)
         if a == '-D':
             defines.append('-D' + args.pop(0))
         elif a == '--i18n':
             i18n = Path(args.pop(0))
+        elif a == '--lib':
+            libs.append(args.pop(0))
         elif a == '--api':
             target = parse_api(args.pop(0))
         else:
@@ -92,6 +99,11 @@ def main():
     if len(rest) < 3:
         sys.exit(__doc__)
     build, out, srcs = Path(rest[0]).resolve(), Path(rest[1]).resolve(), [Path(s).resolve() for s in rest[2:]]
+    for lib in libs:
+        if not (LIBS / lib / f'{lib}.h').is_file():
+            sys.exit(f'{out}: the SDK has no library {lib!r}; it has: {", ".join(sorted(d.name for d in LIBS.iterdir()))}')
+        srcs += sorted((LIBS / lib).glob('*.c'))
+        defines.append(f'-I{LIBS / lib}')
     sdk_api = sdk_version(build)
     if target is None:
         target = sdk_api
@@ -111,7 +123,8 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     objs = []
     for src in srcs:
-        obj = out.parent / (src.stem + '.o')
+        # A library's file may have the name of one of the app's.
+        obj = out.parent / (f'lib-{src.stem}.o' if LIBS in src.parents else f'{src.stem}.o')
         # The app's own directory first: its headers win over the firmware's
         # of the same name (an app may carry its own furi.h, say).
         cmd = [gcc, *flags, '-I', str(src.parent), *[f'-I{d}' for d in includes], '-fPIC', '-fvisibility=hidden',

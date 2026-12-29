@@ -768,7 +768,7 @@ static bool fill(os_request_t *r, const os_request_cfg_t *c)
         return false;
     }
     r->headers = web_headers_copy(c->headers, c->user, c->password);
-    if (!r->headers || !web_tls_copy(c->tls, &r->tls)) {
+    if (!r->headers || !web_tls_copy(c->tls, false, &r->tls)) {
         return false;
     }
     const bool sends = c->body || c->body_path;
