@@ -145,7 +145,7 @@ void board_sd_unmount(void);
 /* Total/free bytes on the card. False if no card is mounted. */
 bool board_sd_usage(uint64_t *total_bytes, uint64_t *free_bytes);
 
-/* ---- RTC (PCF8563, I2C) ----
+/* ---- RTC (I2C: PCF8563 on V1, RX8130CE on the AIR, none on V2) ----
  * Battery-backed, so the clock survives reboots and power-off. That makes it
  * the cheap primary time source: the GNSS only has to provide the time when
  * the RTC has never been set or its cell has died, which the chip reports
@@ -157,7 +157,7 @@ typedef struct {
     int hour, minute, second;
 } board_rtc_time_t;
 
-/* ---- RTC hardware alarm ----
+/* ---- RTC hardware alarm (V1 only) ----
  *
  * The PCF8563 can match a minute, an hour, a day-of-month and a weekday, and
  * pull its INT line when they all agree. On this board that line runs
@@ -180,7 +180,7 @@ typedef struct {
 
 /* Arm the alarm for the next hour:minute, on `wday` (0 = Sunday) when
  * `use_wday` is true, or on any day when it is false. Replaces any previous
- * alarm — there is only one. False if there is no RTC. */
+ * alarm — there is only one. False on a board without one. */
 bool board_rtc_alarm_set(int hour, int minute, int wday, bool use_wday);
 
 /* Disarm. Safe to call when nothing is armed. */

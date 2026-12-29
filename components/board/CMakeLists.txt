@@ -12,7 +12,7 @@ if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
 endif()
 list(APPEND BOARD_REQUIRES flipper_nfc img_j2k)
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_air$")
-    list(APPEND BOARD_SRCS "board_nrf9151_nmea.c" "board_infrared.cpp")
+    list(APPEND BOARD_SRCS "board_nrf9151_nmea.c" "board_infrared.cpp" "board_rtc_rx8130ce.cpp")
     list(APPEND BOARD_REQUIRES infrared esp_driver_rmt)
 endif()
 # Every board has an LR2021 path (V1's LR2021 SKU, V2, AIR); the CC1101 and the

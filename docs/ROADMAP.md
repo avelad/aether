@@ -474,8 +474,7 @@ path or hardware verification. Every 🟢 below needs an AIR board.
 | External UART selector | 🔴 | P4/C5 selection through XL9535 IO11 | No user-facing selector |
 | ADL161 control signals | 🔴 | TRIG/RESET on XL9535 IO3/IO4, parked low | Peripheral purpose unconfirmed; no Aether feature |
 | Restart and power-off | 🟢 | GPIO 12 controls peripheral 3V3 | Shutdown, GPIO isolation and 5 s timed deep-sleep restart |
-| System time | 🟢 | P4 internal RTC | Shared system clock |
-| Board RTC | 🔴 | RX8130CE over I²C (`0x32`), initialized by the driver | Never read or set ([HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)) |
+| RTC / system time | 🟢 | RX8130CE over I²C (`0x32`), P4 internal RTC behind it | Read at boot, set after a GNSS or Internet sync; host-tested against a register model; alarm unused ([HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)) |
 
 No keyboard expansion or onboard Ethernet is declared by this board's driver.
 Sub-GHz, Espectro and ADS-B run on the LR2021, as on V1's LR2021 model without
@@ -832,7 +831,7 @@ from the firmware.
 - Power-off charging screen; double-tap to wake.
 - Classic weak nested recovery on physical cards; Classic transparent TX route on AIR.
 - AIR infrared RX/TX, carrier, range and long AC frames on hardware.
-- The AIR's RX8130CE as the board RTC: read at boot, set after a sync.
+- The AIR's RX8130CE on hardware: set, read back after a reboot and after a power-off, and how long its backup supply lasts.
 - Infrared on V2, once LILYGO publishes the final schematic and pins.
 - Cellular service through the AIR's nRF9151; its GNSS path on hardware.
 - Network discovery coverage and latency on V1 Ethernet and hosted Wi-Fi.

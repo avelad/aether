@@ -354,7 +354,7 @@ unit carries all of them.
 | NFC reader | ST25R3916 on accessory, SPI CS 27 / IRQ 26 | **ST25R3916 on accessory**, SPI CS 28 / IRQ 27 | ST25R3916 onboard, I²C `0x50` / IRQ 13 |
 | CC1101 | CS 36, GDO0 25, GDO2 33 | **CS 31, GDO0 30, GDO2 29** | — |
 | nRF24L01 | CS 54, CE 53, IRQ 32 | **CS 34, CE 33, IRQ 32** | — |
-| RTC | PCF8563 | **none** — the P4's internal one | RX8130CE; Aether does not read it (§5e) |
+| RTC | PCF8563 | **none** — the P4's internal one | RX8130CE (§5e) |
 | IMU / magnetometer | ICM-20948, **or** QMI8658 + QMC6309 | **BHI260AP + QMC6309** | BHI260AP + QMC6309 |
 | Haptics | AW86224 | AW86224 | AW86224; shared Aether vibration API |
 | Ethernet | IP101 PHY | **onboard RTL8152B**, GL852G USB hub port 2 | no onboard Ethernet declared |
@@ -708,10 +708,16 @@ creates P4 RMT RX/TX channels at 1 MHz timing resolution and transmits with a
 NEC frames. Aether's AIR-only infrared app is built on that ([INFRARED](apps/INFRARED.md)).
 
 **Real-time clock.** The AIR has an RX8130CE at `0x32` on I²C port 1. The
-driver's `Init()` brings it up and enables its backup-supply charger, so this
-happens on every Aether boot. Aether does not read or set it:
-`board_rtc_available()` is false on the AIR, system time comes from the P4's
-internal RTC, and `board_degraded()` does not report the chip when it fails.
+driver's `Init()` brings it up and enables its backup-supply charger.
+`board_rtc_rx8130ce.cpp` reads it at boot and sets it, in UTC, whenever GNSS or
+the Internet gives the time, as V1 does with its PCF8563. A time is refused
+while the chip flags a power loss (VLF) or a stopped clock (STOP), and then the
+P4's internal RTC, GNSS, Internet or mesh supply it. Unlike the PCF8563's, that
+flag does not clear with the time: the write clears it last, so a write cut
+short never leaves a wrong time trusted. LILYGO's firmware uses this chip only
+on the T-Glasses-P4, where it stores local time; on the AIR it uses the P4's
+internal RTC. The driver declares no interrupt pin for the chip, so its alarm is
+unused. How long the backup supply keeps the time is unknown.
 
 **Other declarations.** The driver declares ADL161 TRIG/RESET on IO3/IO4 and
 parks them low during initialization and shutdown; the signal names do not

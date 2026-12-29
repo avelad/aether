@@ -65,6 +65,7 @@ extern "C" {
 #include "freertos/semphr.h"
 #include "lilygo_device_driver.h"
 #include "board_nrf9151_nmea.h"   /* AIR: NMEA out of the modem's AT stream */
+#include "board_rtc_rx8130ce.h"
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2) || \
     defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4_AIR)
 #include "bhy2_parse.h"   /* the BHI260AP's FIFO parsers, for board_read_motion */
@@ -462,6 +463,7 @@ extern "C" esp_err_t board_init(void)
         {"PMU", &Driver::IsAxp517Ready, false},
         {"expander", &Driver::IsXl9535Ready, false},
         {"regulator", &Driver::IsSgm38121Ready, false},
+        {"RTC", &Driver::IsRx8130ceReady, false},
         {"haptics", &Driver::IsAw86224Ready, false},
         {"codec", &Driver::IsEs8390Ready, false},
         {"IMU", &Driver::IsBhi260apReady, false},
@@ -3885,12 +3887,14 @@ extern "C" bool board_gps_restart(board_gps_restart_t mode)
 #endif
 }
 
-/* ================== RTC (PCF8563) ================== */
+/* ================== RTC (PCF8563 on V1, RX8130CE on the AIR) ================== */
 
 extern "C" bool board_rtc_available(void)
 {
 #if BOARD_IS_BASE
     return Driver::GetInstance().chip().pcf8563 != nullptr;
+#elif BOARD_IS_AIR
+    return Driver::GetInstance().IsRx8130ceReady();
 #else
     return false;
 #endif
@@ -3939,6 +3943,9 @@ extern "C" bool board_rtc_read(board_rtc_time_t *out)
     out->minute = t.minute;
     out->second = t.second;
     return true;
+#elif BOARD_IS_AIR
+    auto &d = Driver::GetInstance();
+    return d.IsRx8130ceReady() && board_rx8130ce_read(*d.chip().rx8130ce, out);
 #else
     (void)out;
     return false;
@@ -3971,6 +3978,9 @@ extern "C" bool board_rtc_write(const board_rtc_time_t *t)
      * SetTime() writes the seconds register with bit 7 zero, and bit 7 IS the
      * VL flag, so no separate clear is needed. */
     return d.chip().pcf8563->SetTime(v);
+#elif BOARD_IS_AIR
+    auto &d = Driver::GetInstance();
+    return d.IsRx8130ceReady() && board_rx8130ce_write(*d.chip().rx8130ce, t);
 #else
     (void)t;
     return false;
