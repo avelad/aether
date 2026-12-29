@@ -320,6 +320,13 @@ shared with V1 on V2's own pins, and LILYGO's own V2 HAL enables the accessory's
 radios, reads V2's power key and two volume keys, runs OTG on both USB ports and
 drives a USB Ethernet adapter.
 
+**Infrared is planned, not declared.** [LILYGO's current V2 design](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/20#issuecomment-8170285695)
+has an emitter and a receiver, the AIR's VSMY14940 and TSOP75338, tentatively on
+GPIO 0 (TX) and GPIO 1 (RX). LILYGO confirms neither the pins nor the function
+until its prototype tests finish, and expects every unit of a production version
+to match. The published V2 schematic (2026-10-16) predates the change and the
+driver does not declare it, so Aether has no infrared on V2.
+
 ### Board inventory and wiring reference
 
 Sources: the
@@ -347,7 +354,7 @@ unit carries all of them.
 | NFC reader | ST25R3916 on accessory, SPI CS 27 / IRQ 26 | **ST25R3916 on accessory**, SPI CS 28 / IRQ 27 | ST25R3916 onboard, I²C `0x50` / IRQ 13 |
 | CC1101 | CS 36, GDO0 25, GDO2 33 | **CS 31, GDO0 30, GDO2 29** | — |
 | nRF24L01 | CS 54, CE 53, IRQ 32 | **CS 34, CE 33, IRQ 32** | — |
-| RTC | PCF8563 | **none** — the P4's internal one | internal |
+| RTC | PCF8563 | **none** — the P4's internal one | RX8130CE; Aether does not read it (§5e) |
 | IMU / magnetometer | ICM-20948, **or** QMI8658 + QMC6309 | **BHI260AP + QMC6309** | BHI260AP + QMC6309 |
 | Haptics | AW86224 | AW86224 | AW86224; shared Aether vibration API |
 | Ethernet | IP101 PHY | **onboard RTL8152B**, GL852G USB hub port 2 | no onboard Ethernet declared |
@@ -360,7 +367,7 @@ unit carries all of them.
 | 3V3 enable | XL9535 IO0; driver keeps it on | **GPIO 12** | GPIO 12 |
 | I²C port 1 (SDA / SCL) | 7 / 8 (LP I²C) | **9 / 10** (LP I²C) | 9 / 10 (hardware I²C) |
 | I²C port 2 (SDA / SCL) | 20 / 21 (hardware I²C) | **54 / 53** (hardware I²C) | 54 / 53 (hardware I²C) |
-| Infrared | none declared | none declared | TX 28 / RX 29 |
+| Infrared | none declared | planned by LILYGO, tentative TX 0 / RX 1; not in the driver | VSMY14940 TX 28 / TSOP75338 RX 29 |
 | External UART selector | none declared | none declared | XL9535 IO11, P4/C5 selection |
 | ADL161 signals | none declared | none declared | TRIG IO3 / RESET IO4; peripheral function not established by the driver |
 
@@ -392,6 +399,7 @@ SD power is active-low on V1 (IO15), active-high on V2 (IO17) and AIR (IO0). See
 | XL9535 | `0x20` | port 1 | port 1 | port 1 |
 | SGM38121 | `0x28` | port 2 | port 2 | port 2 |
 | BQ27220 / PCF8563 | `0x55` / `0x51` | port 1 | — | — |
+| RX8130CE | `0x32` | — | — | port 1 |
 | AXP517 | `0x34` | — | port 1 | port 1 |
 | ES8311 / ES8389 / ES8390 | `0x18` / `0x10` / `0x11` | ES8311, port 2 | ES8389, port 1 | ES8390, port 1 |
 | AW86224 | `0x58` | port 2 | port 1 | port 1 |
@@ -612,7 +620,9 @@ fatal — which is also the policy LILYGO's driver examples follow.
 ## 5e. The AIR board, and its onboard peripherals
 
 > The AIR has not been officially released by LILYGO yet. Everything below is
-> read from LILYGO's published driver and repositories, not measured.
+> read from LILYGO's published driver and repositories, not measured. LILYGO
+> [expects to release it](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/34#issuecomment-8172941827)
+> in the first quarter of 2027, with no exact date.
 
 The AIR uses `TDisplayP4AirDriver`, a separate class from V1/V2: its
 [header](../libraries/lilygo_device_driver/src/device/t_display_p4_air/driver.h),
@@ -690,11 +700,18 @@ name and the notification format.
 RAM waveform library; `BOARD_HAS_AW86224` includes the AIR, so
 `board_haptic_play()` uses the same sequence and gain policy as V1/V2.
 
-**Infrared.** The board config declares TX 28 / RX 29. LILYGO's
+**Infrared.** The board config declares TX 28 / RX 29, for a VSMY14940 emitter
+and a TSOP75338 receiver: final for production, per LILYGO. Its
 [`infrared.cpp`](https://github.com/Xinyuan-LilyGO/lilygobox-espidf/blob/c16d7df9a0303a2e90e39d24fdf6255c5109f680/main/hal/device/t_display_p4_air/infrared.cpp)
 creates P4 RMT RX/TX channels at 1 MHz timing resolution and transmits with a
 38 kHz carrier, 33 % duty cycle and active-high polarity, sending and decoding
 NEC frames. Aether's AIR-only infrared app is built on that ([INFRARED](apps/INFRARED.md)).
+
+**Real-time clock.** The AIR has an RX8130CE at `0x32` on I²C port 1. The
+driver's `Init()` brings it up and enables its backup-supply charger, so this
+happens on every Aether boot. Aether does not read or set it:
+`board_rtc_available()` is false on the AIR, system time comes from the P4's
+internal RTC, and `board_degraded()` does not report the chip when it fails.
 
 **Other declarations.** The driver declares ADL161 TRIG/RESET on IO3/IO4 and
 parks them low during initialization and shutdown; the signal names do not
@@ -734,8 +751,8 @@ board's expander bit on the other.
 LR2021 asleep; Aether's battery reader and charging profile are built (§5d), and
 the audio backend wakes the ES8390 only while playing or recording. Shutdown isolates
 GPIOs before cutting peripheral 3V3 on GPIO 12, and restart uses the same 5 s
-timed deep sleep as V2 (§7). The AIR declares no external RTC, no onboard
-Ethernet and no keyboard expansion.
+timed deep sleep as V2 (§7). The AIR declares no onboard Ethernet and no
+keyboard expansion.
 
 ## 6. Open measurements
 

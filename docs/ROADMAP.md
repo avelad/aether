@@ -474,7 +474,8 @@ path or hardware verification. Every 🟢 below needs an AIR board.
 | External UART selector | 🔴 | P4/C5 selection through XL9535 IO11 | No user-facing selector |
 | ADL161 control signals | 🔴 | TRIG/RESET on XL9535 IO3/IO4, parked low | Peripheral purpose unconfirmed; no Aether feature |
 | Restart and power-off | 🟢 | GPIO 12 controls peripheral 3V3 | Shutdown, GPIO isolation and 5 s timed deep-sleep restart |
-| RTC / system time | 🟢 | P4 internal RTC; no external RTC declared | Shared system clock |
+| System time | 🟢 | P4 internal RTC | Shared system clock |
+| Board RTC | 🔴 | RX8130CE over I²C (`0x32`), initialized by the driver | Never read or set ([HARDWARE §5e](HARDWARE.md#5e-the-air-board-and-its-onboard-peripherals)) |
 
 No keyboard expansion or onboard Ethernet is declared by this board's driver.
 Sub-GHz, Espectro and ADS-B run on the LR2021, as on V1's LR2021 model without
@@ -530,6 +531,7 @@ pending. **Every 🟢 owes a V2 hardware check.**
 | USB Type-A host / power | 🟢 | GL852G port 4; XL9535 IO10 load gate | High-Speed host lifecycle and independent remembered 5 V control; no MSC/HID driver |
 | Type-C OTG | 🔴 | Separate Full-Speed controller; AXP517 RBFET | Reverse power and host data not built; Type-C is the charging/debug path |
 | RTC / system time | 🟢 | P4 internal RTC; no external RTC | Shared system clock |
+| Infrared | 🔴 | Planned by LILYGO; pins tentative, not in the driver | Not built for V2; waits for LILYGO's final schematic ([HARDWARE §5d](HARDWARE.md#5d-the-v2-board)) |
 
 **Gate:** a V2 boots; display/touch, card, motion, GNSS and C5 link/update work
 on the board; the keyboard and its radios pass functional checks. The LR2021
@@ -830,6 +832,8 @@ from the firmware.
 - Power-off charging screen; double-tap to wake.
 - Classic weak nested recovery on physical cards; Classic transparent TX route on AIR.
 - AIR infrared RX/TX, carrier, range and long AC frames on hardware.
+- The AIR's RX8130CE as the board RTC: read at boot, set after a sync.
+- Infrared on V2, once LILYGO publishes the final schematic and pins.
 - Cellular service through the AIR's nRF9151; its GNSS path on hardware.
 - Network discovery coverage and latency on V1 Ethernet and hosted Wi-Fi.
 - exFAT detection on a card that does not mount (MESHTASTIC §7).

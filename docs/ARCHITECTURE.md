@@ -60,7 +60,7 @@ the real boards are in [HARDWARE.md](HARDWARE.md).
 | IMU / compass | ICM-20948, or QMI8658 + QMC6309 (autodetected) | BHI260AP + QMC6309 | BHI260AP + QMC6309 |
 | Power | LGS4056H charger + **BQ27220** gauge | **AXP517** — not driven | AXP517 — not driven |
 | Audio codec | **ES8311** | ES8389 + NS4150 — backend built, hardware checks owed | ES8390 + NS4150 — backend built, hardware checks owed |
-| RTC | PCF8563 | P4 internal | P4 internal |
+| RTC | PCF8563 | P4 internal | P4 internal; the onboard RX8130CE is not read |
 | Haptics | AW86224 | AW86224 | AW86224 |
 | Camera | OV2710 (MIPI-CSI) via `esp_video` | same | same |
 | Ethernet | IP101 (RMII) | Onboard RTL8152B over GL852G USB hub; V2-only backend built, hardware checks owed | — |

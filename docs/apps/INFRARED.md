@@ -12,10 +12,18 @@ compile its service, HAL, codecs or universal resources.
 TX GPIO 28, RX GPIO 29, active-high TX and active-low
 demodulated RX. The default carrier is 38 kHz at 33% duty. Decoded protocols
 use Flipper's own carrier and duty-cycle metadata; imported RAW files retain
-theirs. LILYGO's
-[README](https://github.com/Xinyuan-LilyGO/T-Display-P4-Air/blob/667bc49047c831d7566aa1793f37c0c7e7364b53/README.md)
-lists a VSMY14940 emitter and a TSOP75338 receiver, and says the production
-parts may change; neither has been checked on a board.
+theirs.
+
+The emitter is a VSMY14940 and the receiver a TSOP75338.
+[LILYGO states](https://github.com/Xinyuan-LilyGO/T-Display-P4/issues/34#issuecomment-8172941827)
+that these parts and both GPIOs are final for the production AIR, and that a
+signal was received at roughly 10 m in line of sight with the board in its
+enclosure: an estimate with its own firmware, not a measured range. It gives no
+maximum duty cycle or transmit time for the emitter; those follow from its
+forward current and temperature. Aether has not run on an AIR.
+
+LILYGO's V2 design has infrared too, with tentative pins (HARDWARE §5d). Aether
+does not build the app for V2.
 
 One `svc_infrared` worker owns the channels, decoder/encoder instances and all
 SD I/O. The UI submits bounded requests and reads snapshots with a non-blocking
