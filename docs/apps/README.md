@@ -307,7 +307,7 @@ Plain-text notes, one `.txt` per note in `/sdcard/notes`, readable on a computer
 
 **What it does not do**
 - Formatting, checklists, folders, or sync.
-- Edit a note of more than 32,768 characters, or one that is not all text: it
+- Edit a note of more than 16,384 characters, or one that is not all text: it
   shows the beginning, says so, and leaves the file alone. The same for a note
   the card cannot read.
 

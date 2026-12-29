@@ -68,8 +68,10 @@
 #define TITLE_MAX 96
 #define SNIP_MAX  128
 /* What the editor takes, in characters. Every key lays the whole text out
- * again, so a longer note opens as its beginning, to be read and copied. */
-#define NOTE_CHARS 32768
+ * again: on V1 one costs 0.13 s in a note of 8 KB, 0.22 s in one of 16 KB and
+ * 0.37 s in one of 30 KB. A longer note opens as its beginning, to be read and
+ * copied. */
+#define NOTE_CHARS 16384
 #define NOTE_BYTES (NOTE_CHARS * 4)   /* UTF-8, at its widest */
 #define QUERY_MAX 48
 

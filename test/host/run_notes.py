@@ -15,7 +15,7 @@ parser.add_argument('--panel', choices=('tft', 'amoled', 'both'), default='both'
 args = parser.parse_args()
 LINE = 'Una línea de texto con acentos\n'
 NOTES = {
-    'long.txt': 'Long note\n' + LINE * 640 + 'The end\n',
+    'long.txt': 'Long note\n' + LINE * 480 + 'The end\n',
     'big.txt': 'Big note\n' + 'plain words here\n' * 12000,
     'locked.txt': 'Locked note\nkept\n',
     'edit0.txt': 'Edit zero\nbody',

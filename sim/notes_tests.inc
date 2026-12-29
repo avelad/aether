@@ -83,8 +83,8 @@ static int run_notes_test(void)
         /* Reading writes nothing. */
         const long whole = notes_size("long.txt");
         lv_obj_t *page = notes_open("Long note");
-        step("a 20 KB note opens whole",
-            page && whole > 20000 && (long)strlen(lv_textarea_get_text(page)) == whole);
+        step("a 15 KB note opens whole",
+            page && whole > 15000 && (long)strlen(lv_textarea_get_text(page)) == whole);
         notes_back();
         step("and leaving it does not write it", notes_size("long.txt") == whole && notes_untouched("long.txt"));
 
@@ -92,7 +92,7 @@ static int run_notes_test(void)
         const long big = notes_size("big.txt");
         page = notes_open("Big note");
         step("a longer one shows its beginning and says so",
-            page && strlen(lv_textarea_get_text(page)) == 32768 &&
+            page && strlen(lv_textarea_get_text(page)) == 16384 &&
                 find_by_text(lv_screen_active(), "This note is too long to edit here. You are seeing its "
                                                  "beginning, and the file stays as it is."));
         notes_shot("notes-long", wide);
