@@ -1,8 +1,6 @@
 static lv_obj_t *gf_wrap(lv_obj_t *parent, const char *label, uint32_t colour)
 {
-    lv_obj_t *l = text(parent, label, &aether_font_26, colour);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *l = os_label_wrap(parent, label, &aether_font_26, colour);
     return l;
 }
 
@@ -34,12 +32,9 @@ static void gf_position_row(lv_obj_t *parent, int index, void *user)
         return;
     }
     const mesh_gf_watch_t *p = &s_gf_positions[index];
-    lv_obj_t *row = lv_button_create(parent);
+    lv_obj_t *row = os_button_bare(parent, OS_C_CARD, 16, gf_position_map, (void *)(uintptr_t)index);
     lv_obj_set_size(row, LV_PCT(100), 160);
-    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_shadow_width(row, 0, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-    lv_obj_add_event_cb(row, gf_position_map, LV_EVENT_CLICKED, (void *)(uintptr_t)index);
     char who[64];
     char info[200];
     char age[48];
@@ -126,16 +121,12 @@ static void gf_positions_create(lv_obj_t *view)
     s_gf_positions_list = os_list_create(root);
     os_list_set_virtual(s_gf_positions_list, 160);
     lv_obj_set_flex_grow(s_gf_positions_list, 1);
-    lv_obj_t *buttons = box(root);
+    lv_obj_t *buttons = os_box(root);
     lv_obj_set_size(buttons, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(buttons, OS_TOUCH_GAP, 0);
     s_gf_previous = wide_button(buttons, NULL, G(G_PREVIOUS), false, gf_position_page, (void *)(intptr_t)-1);
     s_gf_next = wide_button(buttons, NULL, G(G_NEXT), false, gf_position_page, (void *)(intptr_t)1);
-    lv_obj_set_width(s_gf_previous, 0);
-    lv_obj_set_flex_grow(s_gf_previous, 1);
-    lv_obj_set_width(s_gf_next, 0);
-    lv_obj_set_flex_grow(s_gf_next, 1);
     gf_positions_refresh(NULL);
     s_gf_positions_timer = lv_timer_create(gf_positions_refresh, 1000, NULL);
 }
@@ -247,13 +238,7 @@ static void gf_history_refresh(void)
         }
         snprintf(entry, sizeof entry, "%s · %s\n%s · %s", G(e->entered ? G_ENTRY : G_LEAVE),
             e->self ? G(G_SELF) : who, date, e->self ? "GPS" : G(G_REPORTED_POSITION));
-        lv_obj_t *button =
-            big_button(s_gf_history_root, entry, OS_C_CARD, OS_C_DIM, gf_event_open, (void *)(uintptr_t)i);
-        lv_obj_set_height(button, LV_SIZE_CONTENT);
-        lv_obj_set_style_min_height(button, OS_ROW_MIN, 0);
-        lv_obj_t *label = lv_obj_get_child(button, 0);
-        lv_obj_set_width(label, LV_PCT(100));
-        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
+        os_button(s_gf_history_root, entry, gf_event_open, (void *)(uintptr_t)i);
     }
 }
 
@@ -440,7 +425,7 @@ static void gf_create(lv_obj_t *view)
         return;
     }
     s_gf_flags = w->alerts;
-    lv_obj_t *form = box(root);
+    lv_obj_t *form = os_box(root);
     lv_obj_set_width(form, LV_PCT(100));
     lv_obj_set_flex_grow(form, 1);
     lv_obj_set_flex_flow(form, LV_FLEX_FLOW_COLUMN);
@@ -449,7 +434,7 @@ static void gf_create(lv_obj_t *view)
     lv_obj_t *a;
     lv_obj_t *b;
     split_create(form, &a, &b);
-    text(a, w->name, &aether_font_32, OS_C_TEXT);
+    os_label(a, w->name, &aether_font_32, OS_C_TEXT);
     gf_wrap(a, G(G_ALERT_NOTE), OS_C_DIM);
     lv_obj_t *card = group_card(a);
     const int labels[] = {G_ON, G_ENTER, G_EXIT, G_FAVOURITES};
@@ -520,18 +505,14 @@ static void gf_share_cb(lv_event_t *event)
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
     modal_caption(card, G(G_SHARE));
     modal_caption(card, G(G_ALERT_NOTE));
-    lv_obj_t *list = box(card);
-    lv_obj_set_width(list, LV_PCT(100));
+    lv_obj_t *list = os_column(card, OS_TOUCH_GAP);
     lv_obj_set_style_max_height(list, lv_display_get_vertical_resolution(NULL) * 55 / 100, 0);
-    lv_obj_set_height(list, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, OS_TOUCH_GAP, 0);
     body_scrolls(list);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         if (s_cfg.channels[i].enabled) {
             char name[48];
             chan_name((uint8_t)i, name, sizeof name);
-            big_button(list, name, C_ACC_DIM, OS_C_TEXT, gf_share_channel, (void *)(uintptr_t)i);
+            os_button(list, name, gf_share_channel, (void *)(uintptr_t)i);
         }
     }
     uint32_t nodes[SHARE_CHATS_MAX];
@@ -540,6 +521,6 @@ static void gf_share_cb(lv_event_t *event)
     for (int i = 0; i < n; i++) {
         char who[64];
         node_label(nodes[i], who, sizeof who);
-        big_button(list, who, C_ACC_DIM, OS_C_TEXT, gf_share_node, (void *)(uintptr_t)nodes[i]);
+        os_button(list, who, gf_share_node, (void *)(uintptr_t)nodes[i]);
     }
 }

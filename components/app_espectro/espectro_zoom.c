@@ -30,6 +30,7 @@
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_palette.h"
 #include "os_ui.h"
@@ -630,10 +631,7 @@ static lv_obj_t *value_label(lv_obj_t *col, const lv_font_t *font)
 
 static lv_obj_t *sub_label(lv_obj_t *col)
 {
-    lv_obj_t *l = lv_label_create(col);
-    lv_label_set_text(l, "");
-    lv_obj_set_style_text_font(l, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    lv_obj_t *l = os_label(col, "", &aether_font_20, OS_C_DIM);
     return l;
 }
 

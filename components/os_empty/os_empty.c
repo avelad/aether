@@ -1,6 +1,7 @@
 #include "os_empty.h"
 
 #include "aether_font.h"
+#include "os_label.h"
 #include "os_palette.h"
 
 #define EMPTY_PAD    48
@@ -25,23 +26,13 @@ lv_obj_t *os_empty(lv_obj_t *parent, const char *title, const char *hint)
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    lv_obj_t *t = lv_label_create(box);
-    lv_label_set_text(t, title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(t, LV_PCT(100));
+    lv_obj_t *t = os_label_wrap(box, title, &aether_font_26, OS_C_TEXT);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_font(t, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(t, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
     /* Absent rather than blank: an empty label still takes a row. */
     if (hint != NULL && hint[0] != '\0') {
-        lv_obj_t *h = lv_label_create(box);
-        lv_label_set_text(h, hint);
-        lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_width(h, LV_PCT(100));
+        lv_obj_t *h = os_label_wrap(box, hint, &aether_font_20, OS_C_DIM);
         lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-        lv_obj_set_style_text_font(h, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(h, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     }
     return box;
 }

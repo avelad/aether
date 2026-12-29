@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS "app_recorder.c"
     INCLUDE_DIRS "include"
+    PRIV_REQUIRES os_button os_words
     REQUIRES os_label os_palette os_power os_metrics os_storage os_swipe assets lvgl__lvgl os_core os_empty os_i18n os_time os_ui board
 )
 

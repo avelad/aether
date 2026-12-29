@@ -21,6 +21,8 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "os_appdata.h"
+#include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_i18n.h"
@@ -33,6 +35,7 @@
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_tabs.h"
+#include "os_words.h"
 #include "sn_decode.h"
 
 #include "sensors_i18n_T.inc"
@@ -745,65 +748,9 @@ static bool save_sub(int keep, char *name, size_t cap)
 
 /* ------------------------------------------------------------------ widgets */
 
-static lv_obj_t *box(lv_obj_t *parent, uint32_t bg, int radius)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_color(o, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, radius, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
-
-static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_label_set_text(l, s);
-    return l;
-}
-
-static lv_obj_t *wrap_text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour)
-{
-    lv_obj_t *l = text(parent, s, font, colour);
-    lv_obj_set_width(l, lv_pct(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    return l;
-}
-
-/* A transparent container that lays its children out and takes no touches. */
-static lv_obj_t *flex(lv_obj_t *parent, lv_flex_flow_t flow, int gap)
-{
-    lv_obj_t *o = box(parent, 0, 0);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_clickable(o, false);
-    lv_obj_set_width(o, lv_pct(100));
-    lv_obj_set_height(o, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(o, flow);
-    lv_obj_set_style_pad_row(o, gap, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(o, gap, LV_PART_MAIN);
-    return o;
-}
-
-static lv_obj_t *card(lv_obj_t *parent)
-{
-    lv_obj_t *c = box(parent, OS_C_CARD, 16);
-    lv_obj_set_clickable(c, false);
-    lv_obj_set_width(c, lv_pct(100));
-    lv_obj_set_height(c, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(c, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(c, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-    return c;
-}
-
 static void group(lv_obj_t *parent, const char *s)
 {
-    lv_obj_t *l = text(parent, s, &aether_font_20, OS_C_DIM);
+    lv_obj_t *l = os_label(parent, s, &aether_font_20, OS_C_DIM);
     lv_obj_set_style_pad_top(l, 8, LV_PART_MAIN);
 }
 
@@ -822,29 +769,6 @@ static lv_obj_t *chip_r(lv_obj_t *parent, const char *label, action_t a, int v, 
 static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bool active)
 {
     return chip_r(parent, label, a, v, 0, active);
-}
-
-/* A label and its value, side by side. */
-static void pair(lv_obj_t *parent, const char *k, const char *v, uint32_t colour)
-{
-    lv_obj_t *r = flex(parent, LV_FLEX_FLOW_ROW, 16);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    text(r, k, &aether_font_20, OS_C_DIM);
-    lv_obj_t *l = text(r, v, &aether_font_26, colour);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_set_flex_grow(l, 1);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-}
-
-static lv_obj_t *scroller(lv_obj_t *parent)
-{
-    lv_obj_t *o = flex(parent, LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
-    lv_obj_set_clickable(o, true);
-    lv_obj_set_scrollable(o, true);
-    lv_obj_set_scroll_dir(o, LV_DIR_VER);
-    lv_obj_set_flex_grow(o, 1);
-    lv_obj_set_height(o, lv_pct(100));
-    return o;
 }
 
 /* --------------------------------------------------------------- the texts */
@@ -965,16 +889,16 @@ static void row_values(lv_obj_t *right, const sensor_t *x)
         bc = OS_C_WARN;
     }
     if (a[0]) {
-        text(right, a, &aether_font_26, OS_C_TEXT);
+        os_label(right, a, &aether_font_26, OS_C_TEXT);
     }
     if (b[0]) {
-        text(right, b, &aether_font_20, bc);
+        os_label(right, b, &aether_font_20, bc);
     }
 }
 
 static void build_sensors(lv_obj_t *page)
 {
-    lv_obj_t *list = scroller(page);
+    lv_obj_t *list = os_scroller(page, OS_TOUCH_GAP);
     memset(s_row_sub, 0, sizeof s_row_sub);
     if (s_sensor_count == 0) {
         char s[96] = "";
@@ -1001,10 +925,7 @@ static void build_sensors(lv_obj_t *page)
             if (x->pinned != (pass == 0)) {
                 continue;
             }
-            lv_obj_t *row = lv_button_create(list);
-            lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-            lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-            lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
+            lv_obj_t *row = os_button_bare(list, OS_C_CARD, 16, act_cb, ACT(A_SENSOR, idx, 0));
             lv_obj_set_width(row, lv_pct(100));
             lv_obj_set_height(row, LV_SIZE_CONTENT);
             lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
@@ -1014,26 +935,21 @@ static void build_sensors(lv_obj_t *page)
             lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
             lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
             lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            lv_obj_add_event_cb(row, act_cb, LV_EVENT_CLICKED, ACT(A_SENSOR, idx, 0));
 
-            lv_obj_t *bar = box(row, x->kind == SN_TYRE ? C_TYRE : C_STATION, 4);
-            lv_obj_set_clickable(bar, false);
+            lv_obj_t *bar = os_box_fill(row, x->kind == SN_TYRE ? C_TYRE : C_STATION, 4);
             lv_obj_set_size(bar, 8, 64);
 
-            lv_obj_t *mid = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+            lv_obj_t *mid = os_column(row, 4);
             lv_obj_set_width(mid, LV_SIZE_CONTENT);
             lv_obj_set_flex_grow(mid, 1);
             char s[96];
             display_title(x, s, sizeof s);
-            lv_obj_t *t = text(mid, s, &aether_font_26, OS_C_TEXT);
-            lv_obj_set_width(t, lv_pct(100));
+            lv_obj_t *t = os_label_wrap(mid, s, &aether_font_26, OS_C_TEXT);
             os_label_scroll(t);
             row_sub_text(x, s, sizeof s);
-            s_row_sub[idx] = text(mid, s, &aether_font_20, OS_C_DIM);
-            lv_obj_set_width(s_row_sub[idx], lv_pct(100));
-            lv_label_set_long_mode(s_row_sub[idx], LV_LABEL_LONG_WRAP);
+            s_row_sub[idx] = os_label_wrap(mid, s, &aether_font_20, OS_C_DIM);
 
-            lv_obj_t *right = flex(row, LV_FLEX_FLOW_COLUMN, 4);
+            lv_obj_t *right = os_column(row, 4);
             lv_obj_set_width(right, LV_SIZE_CONTENT);
             lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
             row_values(right, x);
@@ -1043,22 +959,22 @@ static void build_sensors(lv_obj_t *page)
 
 static void build_signals(lv_obj_t *page)
 {
-    lv_obj_t *list = scroller(page);
+    lv_obj_t *list = os_scroller(page, OS_TOUCH_GAP);
     if (s_burst_count == 0) {
         os_empty(list, T(T_NO_BURSTS), T(T_SIGNALS_SUB));
         return;
     }
     char line[160];
     snprintf(line, sizeof line, T(T_BURSTS), (unsigned long)s_burst_total, (unsigned long)s_burst_undecoded);
-    text(list, line, &aether_font_20, OS_C_DIM);
+    os_label(list, line, &aether_font_20, OS_C_DIM);
     if (s_saved[0]) {
         snprintf(line, sizeof line, T(T_SAVED), s_saved);
-        wrap_text(list, line, &aether_font_20, OS_C_GOOD);
+        os_label_wrap(list, line, &aether_font_20, OS_C_GOOD);
     }
     for (int k = 0; k < s_burst_count; k++) {
         const int at = (s_burst_head - 1 - k + BURSTS_MAX) % BURSTS_MAX;
         const burst_t *b = &s_bursts[at];
-        lv_obj_t *c = card(list);
+        lv_obj_t *c = os_card(list);
         lv_obj_set_style_pad_all(c, 16, LV_PART_MAIN);
         char rssi[24];
         char ago[24];
@@ -1068,17 +984,17 @@ static void build_signals(lv_obj_t *page)
         os_fmt_num(f, sizeof f, b->freq_hz / 1e6, 0, 2);
         if (b->decoded) {
             snprintf(line, sizeof line, T(T_BURST_BITS), b->what, b->bits);
-            text(c, line, &aether_font_26, OS_C_TEXT);
+            os_label(c, line, &aether_font_26, OS_C_TEXT);
             const int nibbles = b->bits >= 64 ? 16 : (b->bits + 3) / 4;
             snprintf(line, sizeof line, "%0*llX · %s · %s %s · %s", nibbles > 0 ? nibbles : 1,
                      (unsigned long long)b->data, rssi, f, b->fsk ? "FSK" : "OOK", ago);
-            wrap_text(c, line, &aether_font_20, OS_C_DIM);
+            os_label_wrap(c, line, &aether_font_20, OS_C_DIM);
         } else {
             snprintf(line, sizeof line, T(T_UNDECODED), b->runs);
-            text(c, line, &aether_font_26, OS_C_TEXT);
+            os_label(c, line, &aether_font_26, OS_C_TEXT);
             snprintf(line, sizeof line, "%ld / %ld µs · %s · %s %s · %s", (long)b->short_us, (long)b->long_us, rssi,
                      f, b->fsk ? "FSK" : "OOK", ago);
-            wrap_text(c, line, &aether_font_20, OS_C_DIM);
+            os_label_wrap(c, line, &aether_font_20, OS_C_DIM);
             if (b->keep >= 0) {
                 lv_obj_t *r = os_chips(c);
                 chip(r, T(T_SAVE_SUB), A_SAVE, at, false);
@@ -1097,24 +1013,24 @@ static const char *mod_label(int mod)
 
 static void build_options(lv_obj_t *page)
 {
-    lv_obj_t *list = scroller(page);
+    lv_obj_t *list = os_scroller(page, OS_TOUCH_GAP);
     if (s_sess_count == 0) {
-        lv_obj_t *c = card(list);
-        text(c, T(T_NO_RADIO), &aether_font_26, OS_C_TEXT);
+        lv_obj_t *c = os_card(list);
+        os_label(c, T(T_NO_RADIO), &aether_font_26, OS_C_TEXT);
         return;
     }
     bool any_alt = false;
     bool any_mesh = false;
     for (int i = 0; i < s_sess_count; i++) {
         sess_t *x = &s_sess[i];
-        lv_obj_t *c = card(list);
+        lv_obj_t *c = os_card(list);
         char s[64];
         if (x->info.on_accessory) {
             snprintf(s, sizeof s, T(T_ON_KEYBOARD), x->info.name);
         } else {
             snprintf(s, sizeof s, "%s", x->info.name);
         }
-        text(c, s, &aether_font_26, OS_C_TEXT);
+        os_label(c, s, &aether_font_26, OS_C_TEXT);
         group(c, T(T_BAND));
         lv_obj_t *r = os_chips(c);
         /* Off only for a radio the board can do without: one of several. */
@@ -1139,26 +1055,26 @@ static void build_options(lv_obj_t *page)
             for (int m = MOD_OOK; m <= MOD_ALT; m++) {
                 chip_r(r, mod_label(m), A_MOD, m, i, x->pref->mod == m);
             }
-            wrap_text(c, T(T_MOD_HELP), &aether_font_20, OS_C_DIM);
+            os_label_wrap(c, T(T_MOD_HELP), &aether_font_20, OS_C_DIM);
         } else {
             snprintf(s, sizeof s, T(T_ONLY_OOK), x->info.name);
-            wrap_text(c, s, &aether_font_20, OS_C_DIM);
+            os_label_wrap(c, s, &aether_font_20, OS_C_DIM);
         }
         if (x->info.pauses_mesh && x->pref->band != BAND_OFF) {
-            wrap_text(c, T(T_PAUSES_MESH), &aether_font_20, OS_C_WARN);
+            os_label_wrap(c, T(T_PAUSES_MESH), &aether_font_20, OS_C_WARN);
             any_mesh = true;
         }
         if (x->s == NULL && x->pref->band != BAND_OFF) {
-            wrap_text(c, T(T_NOT_LISTENING), &aether_font_20, OS_C_BAD);
+            os_label_wrap(c, T(T_NOT_LISTENING), &aether_font_20, OS_C_BAD);
         }
         any_alt = any_alt || alternates(x);
     }
     (void)any_mesh;
     if (any_alt) {
-        wrap_text(list, T(T_ALT_HELP), &aether_font_20, OS_C_DIM);
+        os_label_wrap(list, T(T_ALT_HELP), &aether_font_20, OS_C_DIM);
     }
     if (s_sess_count > 1) {
-        wrap_text(list, T(T_EACH_RADIO), &aether_font_20, OS_C_DIM);
+        os_label_wrap(list, T(T_EACH_RADIO), &aether_font_20, OS_C_DIM);
     }
 }
 
@@ -1188,7 +1104,7 @@ static void graph(lv_obj_t *parent, const sensor_t *x)
         pts[i].x = (lv_value_precise_t)px;
         pts[i].y = (lv_value_precise_t)(h - 2 - (int)((x->hist[i] - lo) / (hi - lo) * (float)(h - 4)));
     }
-    lv_obj_t *frame = box(parent, OS_C_CARD, 0);
+    lv_obj_t *frame = os_box_fill(parent, OS_C_CARD, 0);
     lv_obj_set_size(frame, w, h);
     lv_obj_t *l = lv_line_create(frame);
     lv_obj_set_style_line_width(l, 4, LV_PART_MAIN);
@@ -1198,12 +1114,12 @@ static void graph(lv_obj_t *parent, const sensor_t *x)
 
 static void big_value(lv_obj_t *parent, const char *label, const char *value, const char *unit)
 {
-    lv_obj_t *col = flex(parent, LV_FLEX_FLOW_COLUMN, 0);
-    text(col, label, &aether_font_20, OS_C_DIM);
-    lv_obj_t *r = flex(col, LV_FLEX_FLOW_ROW, 8);
+    lv_obj_t *col = os_column(parent, 0);
+    os_label(col, label, &aether_font_20, OS_C_DIM);
+    lv_obj_t *r = os_flex(col, LV_FLEX_FLOW_ROW, 8);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    text(r, value, &aether_display_64, OS_C_TEXT);
-    lv_obj_t *u = text(r, unit, &aether_font_26, OS_C_DIM);
+    os_label(r, value, &aether_display_64, OS_C_TEXT);
+    lv_obj_t *u = os_label(r, unit, &aether_font_26, OS_C_DIM);
     lv_obj_set_style_pad_bottom(u, 12, LV_PART_MAIN);
 }
 
@@ -1266,12 +1182,12 @@ static void name_cb(lv_event_t *e)
 
 static void name_field(lv_obj_t *parent, sensor_t *x)
 {
-    text(parent, T(T_NAME), &aether_font_20, OS_C_DIM);
+    os_label(parent, T(T_NAME), &aether_font_20, OS_C_DIM);
     lv_obj_t *ta = lv_textarea_create(parent);
     lv_obj_set_width(ta, lv_pct(100));
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_max_length(ta, SENSOR_NAME_MAX);
-    lv_textarea_set_placeholder_text(ta, T(T_NAME_HINT));
+    lv_textarea_set_placeholder_text(ta, os_word(OS_W_NO_NAME));
     lv_textarea_set_text(ta, x->name);
     lv_obj_set_style_text_font(ta, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_height(ta, OS_ROW_MIN); /* the whole field is the target */
@@ -1284,13 +1200,13 @@ static void name_field(lv_obj_t *parent, sensor_t *x)
 
 static void build_detail(lv_obj_t *page, sensor_t *x)
 {
-    lv_obj_t *list = scroller(page);
+    lv_obj_t *list = os_scroller(page, OS_TOUCH_GAP);
     char s[160];
     display_title(x, s, sizeof s);
-    wrap_text(list, s, &aether_font_32, OS_C_TEXT);
+    os_label_wrap(list, s, &aether_font_32, OS_C_TEXT);
     if (x->name[0]) {
         sensor_title(x, s, sizeof s);
-        wrap_text(list, s, &aether_font_20, OS_C_DIM);
+        os_label_wrap(list, s, &aether_font_20, OS_C_DIM);
     }
     char id[24];
     fmt_id(x, id, sizeof id);
@@ -1301,11 +1217,11 @@ static void build_detail(lv_obj_t *page, sensor_t *x)
     } else {
         snprintf(s, sizeof s, "%s · %s", id, T(T_NOT_HEARD));
     }
-    wrap_text(list, s, &aether_font_20, OS_C_DIM);
+    os_label_wrap(list, s, &aether_font_20, OS_C_DIM);
 
-    lv_obj_t *cols = flex(list, s_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
-    lv_obj_t *left = card(cols);
-    lv_obj_t *right = card(cols);
+    lv_obj_t *cols = os_flex(list, s_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, OS_TOUCH_GAP);
+    lv_obj_t *left = os_card(cols);
+    lv_obj_t *right = os_card(cols);
     if (s_wide) {
         lv_obj_set_flex_grow(left, 1);
         lv_obj_set_flex_grow(right, 1);
@@ -1314,7 +1230,7 @@ static void build_detail(lv_obj_t *page, sensor_t *x)
     }
     char v[24];
     if (x->kind == SN_TYRE) {
-        lv_obj_t *r = flex(left, LV_FLEX_FLOW_ROW, 32);
+        lv_obj_t *r = os_flex(left, LV_FLEX_FLOW_ROW, 32);
         if (x->last.has_pressure) {
             os_fmt_num(v, sizeof v, x->last.pressure_bar, 2, 2);
             big_value(r, T(T_PRESSURE), v, "bar");
@@ -1324,14 +1240,14 @@ static void build_detail(lv_obj_t *page, sensor_t *x)
             big_value(r, T(T_TEMPERATURE), v, "°C");
         }
         if (!x->last.has_pressure && !x->last.has_temp) {
-            text(left, "–", &aether_display_64, OS_C_DIM);
+            os_label(left, "–", &aether_display_64, OS_C_DIM);
         }
-        wrap_text(left, T(T_TYRE_NOTE), &aether_font_20, OS_C_DIM);
+        os_label_wrap(left, T(T_TYRE_NOTE), &aether_font_20, OS_C_DIM);
     } else if (x->last.has_temp) {
         os_fmt_num(v, sizeof v, x->last.temp_c, 1, 1);
         big_value(left, T(T_TEMPERATURE), v, "°C");
     } else {
-        text(left, "–", &aether_display_64, OS_C_DIM);
+        os_label(left, "–", &aether_display_64, OS_C_DIM);
     }
     if (x->hist_count >= 2) {
         char lo[16];
@@ -1340,32 +1256,32 @@ static void build_detail(lv_obj_t *page, sensor_t *x)
         os_fmt_num(lo, sizeof lo, x->min_v, dec, dec);
         os_fmt_num(hi, sizeof hi, x->max_v, dec, dec);
         snprintf(s, sizeof s, T(T_MIN_MAX), lo, hi);
-        wrap_text(left, s, &aether_font_20, OS_C_DIM);
+        os_label_wrap(left, s, &aether_font_20, OS_C_DIM);
         graph(left, x);
     }
 
     if (x->kind != SN_TYRE && x->last.humidity != SN_NONE_U8) {
         os_fmt_percent(v, sizeof v, x->last.humidity, 0);
-        pair(right, T(T_HUMIDITY), v, OS_C_TEXT);
+        os_pair(right, T(T_HUMIDITY), v, OS_C_TEXT);
     }
     if (x->last.battery_low != SN_NONE_U8 && x->heard) {
-        pair(right, T(T_BATTERY), T(x->last.battery_low ? T_BATTERY_LOW : T_BATTERY_OK),
-             x->last.battery_low ? OS_C_WARN : OS_C_GOOD);
+        os_pair(right, T(T_BATTERY), T(x->last.battery_low ? T_BATTERY_LOW : T_BATTERY_OK),
+            x->last.battery_low ? OS_C_WARN : OS_C_GOOD);
     }
     if (x->last.button != SN_NONE_U8 && x->last.button && x->heard) {
-        pair(right, T(T_BUTTON), T(T_PRESSED), OS_C_TEXT);
+        os_pair(right, T(T_BUTTON), T(T_PRESSED), OS_C_TEXT);
     }
     if (x->heard) {
         os_fmt_dbm(v, sizeof v, x->rssi_x2 / 2.0);
-        pair(right, T(T_SIGNAL), v, OS_C_TEXT);
+        os_pair(right, T(T_SIGNAL), v, OS_C_TEXT);
         os_fmt_ago(v, sizeof v, (esp_timer_get_time() - x->last_us) / 1000000);
-        pair(right, T(T_LAST), v, OS_C_TEXT);
+        os_pair(right, T(T_LAST), v, OS_C_TEXT);
     }
     name_field(right, x);
     lv_obj_t *r = os_chips(right);
     chip(r, T(x->pinned ? T_UNPIN : T_PIN), A_PIN, (int)(x - s_sensors), x->pinned);
     if (!x->pinned) {
-        wrap_text(right, T(x->name[0] ? T_PIN_HELP : T_NAME_HELP), &aether_font_20, OS_C_DIM);
+        os_label_wrap(right, T(x->name[0] ? T_PIN_HELP : T_NAME_HELP), &aether_font_20, OS_C_DIM);
     }
 }
 
@@ -1386,9 +1302,7 @@ static void render(void)
     const int h = lv_obj_get_height(s_root);
     s_wide = w > h;
 
-    lv_obj_t *page = box(s_root, 0, 0);
-    lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_clickable(page, false);
+    lv_obj_t *page = os_box(s_root);
     lv_obj_set_size(page, lv_pct(100), lv_pct(100));
     lv_obj_set_style_pad_hor(page, 32, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(page, s_wide ? 8 : 16, LV_PART_MAIN);
@@ -1409,7 +1323,7 @@ static void render(void)
     if (s_tab != TAB_OPTIONS) {
         char st[192];
         status_text(st, sizeof st);
-        s_status = wrap_text(page, st, &aether_font_20, OS_C_DIM);
+        s_status = os_label_wrap(page, st, &aether_font_20, OS_C_DIM);
     }
     switch (s_tab) {
     case TAB_SIGNALS: build_signals(page); break;

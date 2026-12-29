@@ -3,7 +3,6 @@
   "L_BT": "Bluetooth",
   "L_GPS": "GPS",
   "L_MESH": "Meshtastic",
-  "L_PAUSED": "In pausa",
   "L_PAUSED_AIR": "Traffico aereo in pausa",
   "L_PAUSED_BOTH": "Meshtastic e traffico aereo in pausa",
   "L_PAUSED_MESH": "Meshtastic in pausa",

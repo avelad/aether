@@ -1,7 +1,6 @@
 {
   "B_BUSY": "Die Funkwarteschlange ist voll. Versuche es gleich erneut.",
   "B_BYTE_COUNT": "%u / 60 Bytes",
-  "B_CANCEL": "Abbrechen",
   "B_CHANNEL": "Angebotener Kanal",
   "B_CONFIRM_BODY": "Die Einladung enthält den Namen und Schlüssel von %s. Empfänger, die die Ankündigung öffnen können, können beitreten.",
   "B_CONFIRM_ONCE": "Teilen und senden",

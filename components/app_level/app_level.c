@@ -39,7 +39,9 @@
 #include "aether_icons.h"
 #include "esp_timer.h"
 #include "nvs.h"
+#include "os_box.h"
 #include "os_core.h"
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_ui.h"
 #include "os_haptic.h"
@@ -367,15 +369,8 @@ static void build_face(lv_obj_t *root)
      * would swing its corners into frame. */
     int32_t pw = (int32_t)(w * 2.6f);
     int32_t ph = (int32_t)(h * 1.8f);
-    s_plane = lv_obj_create(root);
+    s_plane = os_box_fill(root, COL_FILL, 0);
     lv_obj_set_size(s_plane, pw, ph);
-    lv_obj_set_style_bg_color(s_plane, lv_color_hex(COL_FILL), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_plane, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_plane, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_plane, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_plane, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(s_plane, false);
-    lv_obj_set_clickable(s_plane, false);
     lv_obj_set_style_transform_pivot_x(s_plane, pw / 2, LV_PART_MAIN);
     lv_obj_set_style_transform_pivot_y(s_plane, 0, LV_PART_MAIN);
     lv_obj_align(s_plane, LV_ALIGN_TOP_MID, 0, h / 2);
@@ -432,10 +427,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_clickable(s_bubble, false);
 
     /* --- the readout, over everything ----------------------------------- */
-    s_deg = lv_label_create(root);
-    lv_obj_set_style_text_color(s_deg, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_deg, &aether_display_48, LV_PART_MAIN);
-    lv_label_set_text(s_deg, "\xE2\x80\xA6");
+    s_deg = os_label(root, "\xE2\x80\xA6", &aether_display_48, OS_C_WHITE);
     lv_obj_center(s_deg);
 
     s_hint = lv_label_create(root);

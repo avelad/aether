@@ -98,7 +98,7 @@ static void run_mesh_beacon_ui_test(void)
                 mesh_ui_click(B_STR[lang][B_EMIT]) && os_modal_is_open());
             mesh_ui_shot("beacon-confirm", lang, wide);
             audit_all_layers("mesh-beacon-confirm", OS_LANG_LABELS[lang]);
-            step("beacon UI: cancel leaves the channel unauthorized", mesh_ui_click(B_STR[lang][B_CANCEL]));
+            step("beacon UI: cancel leaves the channel unauthorized", mesh_ui_click(os_word(OS_W_CANCEL)));
             mesh_config_load(&cfg);
             step("beacon UI: canceled dialog does not authorize or schedule",
                 !cfg.beacon_enabled && !mesh_beacon_authorized(&cfg));

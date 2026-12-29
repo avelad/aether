@@ -14,7 +14,9 @@
 #include <string.h>
 
 #include "aether_icons.h"
+#include "os_button.h"
 #include "os_core.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_palette.h"
 #include "os_power.h"
@@ -150,10 +152,7 @@ static void build_sky(lv_obj_t *tab)
         lv_label_set_text(cap, i == 0 ? T(G_INVIEW) : T(G_INUSE));
         lv_obj_set_style_text_color(cap, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
-        lv_obj_t *val = lv_label_create(col);
-        lv_label_set_text(val, "0");
-        lv_obj_set_style_text_color(val, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-        lv_obj_set_style_text_font(val, &aether_display_28, LV_PART_MAIN);
+        lv_obj_t *val = os_label(col, "0", &aether_display_28, OS_C_WHITE);
         if (i == 0) {
             s_inview_val = val;
         } else {
@@ -410,10 +409,7 @@ static void build_status(lv_obj_t *tab)
     lv_obj_set_style_pad_ver(tab, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(tab, 10, LV_PART_MAIN);
 
-    s_fix_lbl = lv_label_create(tab);
-    lv_label_set_text(s_fix_lbl, T(G_NOFIX));
-    lv_obj_set_style_text_color(s_fix_lbl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_fix_lbl, &aether_font_16, LV_PART_MAIN);
+    s_fix_lbl = os_label(tab, T(G_NOFIX), &aether_font_16, OS_C_DIM);
 
     lv_obj_t *card = lv_obj_create(tab);
     lv_obj_set_width(card, LV_PCT(100));
@@ -434,16 +430,7 @@ static void build_status(lv_obj_t *tab)
     /* Hand the position to a phone. This device knows where it is and the phone
      * beside it may not; a geo: code is the shortest path between the two, and
      * it needs no network on either side. */
-    s_share = lv_button_create(tab);
-    lv_obj_set_width(s_share, LV_PCT(100));
-    lv_obj_set_style_min_height(s_share, OS_ROW_MIN, LV_PART_MAIN);  /* §2's floor */
-    lv_obj_set_style_bg_color(s_share, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_radius(s_share, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_share, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_share, share_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *sl = lv_label_create(s_share);
-    lv_label_set_text(sl, T(G_SHARE));
-    lv_obj_center(sl);
+    s_share = os_button(tab, T(G_SHARE), share_cb, NULL);
 }
 
 static void refresh_status(void)
@@ -495,12 +482,7 @@ static void refresh_status(void)
     /* Off until there is something true to share. The dimming and the dead
      * press say so; the affordance is enough on its own, with no relabel. */
     if (s_share) {
-        lv_obj_set_style_opa(s_share, s_state.valid ? LV_OPA_COVER : LV_OPA_40, LV_PART_MAIN);
-        if (s_state.valid) {
-            lv_obj_set_clickable(s_share, true);
-        } else {
-            lv_obj_set_clickable(s_share, false);
-        }
+        lv_obj_set_state(s_share, LV_STATE_DISABLED, !s_state.valid);
     }
 }
 

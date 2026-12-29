@@ -56,6 +56,13 @@ export function callText(code, i, at) {
   return text;
 }
 
+/** The function that opens at line `i`, to its closing brace, or nothing. */
+export function functionText(code, i) {
+  if (!/^static [^;=]*\([^;]*$/.test(code[i])) return;
+  const end = code.findIndex((l, k) => k > i && /^}/.test(l));
+  return end < 0 ? undefined : code.slice(i, end).join("\n");
+}
+
 const inApp = (f) => /^(apps\/|components\/app_)/.test(f);
 
 /** One rule: `find` returns what is wrong with a line, or nothing. */
@@ -130,6 +137,45 @@ export const RULES = [
     },
   },
   {
+    id: "pieces",
+    applies: (f) => !/components\/os_(box|label)\//.test(f),
+    // A function that only makes a label, or a container with nothing of its
+    // own, and hands it back. One that adds a row's worth of work is longer.
+    find: (line, ctx, code, i) => {
+      const body = /^static lv_obj_t \*/.test(line) && functionText(code, i);
+      if (!body || !/\breturn \w+;/.test(body)) return;
+      if (/add_event_cb\(|border_width\(\w+, [^0]/.test(body)) return;
+      const calls = (body.match(/;/g) ?? []).length;
+      if (calls <= 9 && /lv_label_create\(/.test(body) && ["lv_label_set_text(", "_text_font(", "_text_color("].every((c) => body.includes(c))) {
+        return "a text is os_label() or os_label_wrap()";
+      }
+      if (calls <= 14 && /lv_obj_create\(/.test(body) && /remove_style_all\(|bg_opa\(\w+, LV_OPA_TRANSP/.test(body)) {
+        return "a container is os_box(), os_flex(), os_column() or os_row()";
+      }
+    },
+  },
+  {
+    id: "buttons",
+    applies: inApp,
+    find: (line) => {
+      if (/\blv_button_create\(/.test(line)) return "a button is os_button() and its family, one with its own inside os_button_bare()";
+      if (/\blv_switch_create\(/.test(line)) return "a switch is os_switch_row(), or os_switch_in() a row";
+    },
+  },
+  {
+    id: "touch",
+    applies: () => true,
+    // LVGL scrolls only what a press lands on, and it does not land on these.
+    find: (line, ctx, code, i) => {
+      const name = /([\w>.-]+) = os_(?:box|box_fill|flex|column|row|card)\(/.exec(line)?.[1];
+      if (!name) return;
+      const end = code.findIndex((l, k) => k > i && (/^}/.test(l) || l.includes(`${name} = `)));
+      const rest = code.slice(i + 1, end < 0 ? undefined : end);
+      const has = (call) => rest.some((l) => l.includes(`${call}(${name}, true)`));
+      if (has("lv_obj_set_scrollable") && !has("lv_obj_set_clickable")) return `${name} scrolls but no finger can hit it: os_scroller(), or lv_obj_set_clickable()`;
+    },
+  },
+  {
     id: "confirm",
     applies: (f) => inApp(f) && !f.endsWith(".h"),
     find: (line) => (/_(DELETE|FORGET|REMOVE|ERASE|CLEAR)\w*_(QUESTION|CONFIRM|ASK|Q)\b/.test(line) && !/\.question\s*=|\w+_ask\(/.test(line)
@@ -162,6 +208,12 @@ export function unusedStrings(table, sources) {
   return Object.keys(table).filter((k) => !words.has(k) && !(/_\d+$/.test(k) && first(k)));
 }
 
+/** The texts of a table that os_words already has, by key. */
+export function sharedWords(table, shared) {
+  const by = new Map(Object.entries(shared).map(([k, v]) => [v, k]));
+  return Object.entries(table).filter(([, v]) => by.has(v)).map(([k, v]) => `${k}: "${v}" is os_word(${by.get(v)})`);
+}
+
 /** What a table says that the glossary or the spelling rules do not. */
 export function wordErrors(tables, glossary) {
   const out = [];
@@ -179,6 +231,7 @@ export function wordErrors(tables, glossary) {
 function main() {
   const glossary = JSON.parse(readFileSync(join(ROOT, "tools/ci/glossary.json"), "utf8"));
   const ctx = { palette: palette(readFileSync(join(ROOT, "components/os_palette/include/os_palette.h"), "utf8")) };
+  const shared = JSON.parse(readFileSync(join(ROOT, "components/os_words/i18n/OS_W/en.json"), "utf8"));
   const homes = [
     ...readdirSync(join(ROOT, "components")).filter((n) => /^(app|os)_/.test(n)).map((n) => `components/${n}`),
     ...readdirSync(join(ROOT, "apps")).filter((n) => statSync(join(ROOT, "apps", n)).isDirectory()).map((n) => `apps/${n}`),
@@ -192,6 +245,11 @@ function main() {
     for (const t of files.filter((f) => /\/i18n\/(?:[^/]+\/)?en\.json$/.test(f))) {
       for (const k of unusedStrings(JSON.parse(readFileSync(t, "utf8")), texts)) {
         found.push({ file: relative(ROOT, t), line: 1, rule: "strings", why: `${k} is not used` });
+      }
+      if (!home.endsWith("/os_words")) {
+        for (const why of sharedWords(JSON.parse(readFileSync(t, "utf8")), shared)) {
+          found.push({ file: relative(ROOT, t), line: 1, rule: "shared", why });
+        }
       }
       const tables = Object.fromEntries(
         ["en", "es", "fr", "de", "it", "pt"].map((l) => [l, JSON.parse(readFileSync(t.replace(/en\.json$/, `${l}.json`), "utf8"))]),

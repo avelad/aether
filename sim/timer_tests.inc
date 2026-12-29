@@ -234,7 +234,7 @@ static void run_timer_ui_tests(void)
     }
     os_app_open("alarms");
     settle(100);
-    step("capacity feedback opens by pointer", input_test_click(LV_SYMBOL_PLUS));
+    step("capacity feedback opens by pointer", input_test_click(AETHER_SYM_ADD));
     step("capacity appears in a dialog", ring_label("24 alarms is the limit") != NULL);
     step("capacity creates no notification card", os_notify_count() == notes);
     step("capacity dialog can be closed", clocks_modal_click("Done"));

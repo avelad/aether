@@ -1,5 +1,8 @@
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_box.h"
+#include "os_button.h"
+#include "os_label.h"
 #include "os_palette.h"
 #include "os_setup.h"
 
@@ -171,44 +174,6 @@ static bool save_prefs(void)
     }
     nvs_close(h);
     return e == ESP_OK;
-}
-
-static lv_obj_t *box(lv_obj_t *parent, lv_flex_flow_t flow)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_width(o, LV_PCT(100));
-    lv_obj_set_height(o, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(o, flow);
-    lv_obj_set_style_pad_row(o, 16, 0);
-    lv_obj_set_style_pad_column(o, 16, 0);
-    lv_obj_set_clickable(o, false);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
-
-static lv_obj_t *label(lv_obj_t *p, const char *text, const lv_font_t *font, uint32_t color)
-{
-    lv_obj_t *l = lv_label_create(p);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_text(l, text);
-    lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
-    return l;
-}
-
-static lv_obj_t *button(lv_obj_t *p, const char *text, lv_event_cb_t cb, bool primary)
-{
-    lv_obj_t *b = lv_button_create(p);
-    lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_radius(b, 20, 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(primary ? OS_C_BLUE : OS_C_CARD), 0);
-    lv_obj_set_style_pad_all(b, 12, 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = label(b, text, &aether_font_26, OS_C_TEXT);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(l);
-    return b;
 }
 
 static void header_reach(lv_event_t *e)
@@ -540,10 +505,9 @@ static void go_next(lv_event_t *e)
 
 static lv_obj_t *group(lv_obj_t *parent, const char *caption, bool half)
 {
-    lv_obj_t *g = box(parent, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *g = os_column(parent, 8);
     lv_obj_set_width(g, half ? LV_PCT(48) : LV_PCT(100));
-    lv_obj_set_style_pad_row(g, 8, 0);
-    label(g, caption, &aether_font_20, OS_C_DIM);
+    os_label_wrap(g, caption, &aether_font_20, OS_C_DIM);
     return g;
 }
 
@@ -566,24 +530,19 @@ static lv_obj_t *dropdown(lv_obj_t *p, const char *options, int selected, lv_eve
 /* The band's header: the brand, the step counter and the rotation button. */
 static void step_header(lv_obj_t *scr, step_t step)
 {
-    s_band = box(scr, LV_FLEX_FLOW_COLUMN);
-    s_surface = box(s_band, LV_FLEX_FLOW_COLUMN);
+    s_band = os_column(scr, 16);
+    s_surface = os_column(s_band, 24);
     lv_obj_set_style_pad_all(s_surface, 32, 0);
-    lv_obj_set_style_pad_row(s_surface, 24, 0);
-    s_header = box(s_surface, LV_FLEX_FLOW_ROW);
+    s_header = os_row(s_surface, 16);
     lv_obj_set_overflow_visible(s_header, true);
     lv_obj_add_event_cb(s_header, header_reach, LV_EVENT_REFR_EXT_DRAW_SIZE, NULL);
     lv_obj_refresh_ext_draw_size(s_header);
-    lv_obj_set_flex_align(s_header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *brand = label(s_header, "Aether", &aether_font_26, OS_C_TEXT);
+    lv_obj_t *brand = os_label_wrap(s_header, "Aether", &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(brand, 0);
     lv_obj_set_flex_grow(brand, 1);
-    s_counter = label(s_header, "", &aether_font_20, OS_C_DIM);
+    s_counter = os_label_wrap(s_header, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_width(s_counter, LV_SIZE_CONTENT);
-    lv_obj_t *rotation = button(s_header, AETHER_SYM_ROTATE, rotate, false);
-    lv_obj_set_size(rotation, 48, 48);
-    lv_obj_set_ext_click_area(rotation, 24);
-    lv_obj_set_style_text_font(lv_obj_get_child(rotation, 0), &aether_icons_28, 0);
+    os_button_icon_small(s_header, OS_FACE_AETHER, AETHER_SYM_ROTATE, OS_C_BTN, rotate, NULL);
     int index = step + 1 - (step > CARD && board_sd_mounted() ? 1 : 0);
     if (step == READY) {
         lv_label_set_text(s_counter, W(W_READY));
@@ -594,10 +553,9 @@ static void step_header(lv_obj_t *scr, step_t step)
 static void language_fields(void)
 {
     for (int i = 0; i < OS_LANG_COUNT; ++i) {
-        lv_obj_t *b = button(s_fields, OS_LANG_LABELS[i], language_chosen, i == (int)os_i18n_lang());
+        lv_obj_t *b = os_button_main(s_fields, OS_LANG_LABELS[i],
+            i == (int)os_i18n_lang() ? OS_C_BLUE : OS_C_BTN, language_chosen, (void *)(uintptr_t)i);
         lv_obj_set_width(b, LV_PCT(48));
-        lv_obj_remove_event_cb(b, language_chosen);
-        lv_obj_add_event_cb(b, language_chosen, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
     }
 }
 static void clock_fields(void)
@@ -619,7 +577,7 @@ static void clock_fields(void)
         s_clock_ta = field(group(s_fields, W(W_CLOCK_FORMAT), true), s_clock, 5, false, false);
         lv_textarea_set_accepted_chars(s_clock_ta, "0123456789:");
     } else {
-        label(s_fields, W(os_time_is_set() ? W_CLOCK_VALID : W_WAIT), &aether_font_26, OS_C_DIM);
+        os_label_wrap(s_fields, W(os_time_is_set() ? W_CLOCK_VALID : W_WAIT), &aether_font_26, OS_C_DIM);
     }
 }
 static void lock_fields(void)
@@ -628,22 +586,20 @@ static void lock_fields(void)
         s_pin_ta = field(s_fields, "", PIN_LEN, true, true);
         lv_textarea_set_placeholder_text(s_pin_ta, W(W_PIN_LENGTH));
     } else {
-        lv_obj_t *b = button(s_fields, W(W_PIN), choose_pin, true);
-        lv_obj_remove_event_cb(b, choose_pin);
-        lv_obj_add_event_cb(b, choose_pin, LV_EVENT_CLICKED, (void *)1);
-        button(s_fields, W(W_PIN_SKIP), choose_pin, false);
+        os_button_main(s_fields, W(W_PIN), OS_C_BLUE, choose_pin, (void *)1);
+        os_button(s_fields, W(W_PIN_SKIP), choose_pin, NULL);
     }
 }
 static void compass_fields(void)
 {
     lv_obj_t *ring = lv_obj_create(s_fields);
     lv_obj_remove_style_all(ring);
-    lv_obj_set_size(ring, 280, 280);
+    lv_obj_set_size(ring, 256, 256);
     lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(ring, 14, 0);
     lv_obj_set_style_border_color(ring, lv_color_hex(OS_C_OFF), 0);
     lv_obj_set_clickable(ring, false);
-    lv_obj_t *glyph = label(ring, AETHER_SYM_COMPASS, &aether_icons_40, OS_C_LINK);
+    lv_obj_t *glyph = os_label_wrap(ring, AETHER_SYM_COMPASS, &aether_icons_40, OS_C_LINK);
     lv_obj_set_width(glyph, LV_SIZE_CONTENT);
     lv_obj_center(glyph);
 }
@@ -656,7 +612,7 @@ static void step_fields(step_t step)
     case NAME:
         s_name_ta = field(s_fields, s_draft_name, 31, false, false);
         os_input_set_autocap(s_name_ta, true);
-        label(s_fields, W(W_NAME_LIMIT), &aether_font_20, OS_C_DIM);
+        os_label_wrap(s_fields, W(W_NAME_LIMIT), &aether_font_20, OS_C_DIM);
         break;
     case CLOCK:
         clock_fields();
@@ -665,18 +621,18 @@ static void step_fields(step_t step)
         lock_fields();
         break;
     case CARD:
-        label(s_fields, W(W_SD_MISSING), &aether_font_32, OS_C_TEXT);
-        button(s_fields, W(W_SD_CHECK), check_card, false);
+        os_label_wrap(s_fields, W(W_SD_MISSING), &aether_font_32, OS_C_TEXT);
+        os_button(s_fields, W(W_SD_CHECK), check_card, NULL);
         s_card_timer = lv_timer_create(card_tick, 1000, NULL);
         break;
     case COMPASS:
         compass_fields();
         break;
     case READY:
-        label(s_fields, s_draft_name, &aether_font_32, OS_C_TEXT);
-        label(s_fields, os_time_zone_label(s_zone), &aether_font_26, OS_C_DIM);
-        label(s_fields, W(s_use_pin ? W_PIN : W_PIN_SKIP), &aether_font_26, OS_C_DIM);
-        label(s_fields, W(s_calibrated ? W_CALIBRATED : W_CAL_LATER), &aether_font_26, OS_C_DIM);
+        os_label_wrap(s_fields, s_draft_name, &aether_font_32, OS_C_TEXT);
+        os_label_wrap(s_fields, os_time_zone_label(s_zone), &aether_font_26, OS_C_DIM);
+        os_label_wrap(s_fields, W(s_use_pin ? W_PIN : W_PIN_SKIP), &aether_font_26, OS_C_DIM);
+        os_label_wrap(s_fields, W(s_calibrated ? W_CALIBRATED : W_CAL_LATER), &aether_font_26, OS_C_DIM);
         break;
     default:
         break;
@@ -698,22 +654,15 @@ static int next_label(step_t step)
 /* The bottom bar and its Back button, off on the first step. */
 static void step_nav(step_t step)
 {
-    s_nav = box(s_band, LV_FLEX_FLOW_ROW);
+    s_nav = os_row(s_band, 0);
     lv_obj_set_style_bg_color(s_nav, lv_color_hex(os_ui_color_bg()), 0);
     lv_obj_set_style_bg_opa(s_nav, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(s_nav, lv_color_hex(OS_C_BTN), 0);
     lv_obj_set_style_border_width(s_nav, 1, 0);
-    lv_obj_set_style_pad_gap(s_nav, 0, 0);
-    lv_obj_set_flex_align(s_nav, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_back = button(s_nav, AETHER_SYM_BACK, go_back, false);
+    s_back = os_button_bare(s_nav, OS_C_BTN, 0, go_back, NULL);
+    lv_obj_set_size(s_back, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_style_bg_opa(s_back, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_radius(s_back, 0, 0);
-    lv_obj_set_style_shadow_width(s_back, 0, 0);
-    lv_obj_set_style_min_height(s_back, OS_ROW_MIN, 0);
-    lv_obj_set_style_pad_all(s_back, 0, 0);
-    lv_obj_t *arrow = lv_obj_get_child(s_back, 0);
-    lv_obj_set_style_text_font(arrow, &aether_icons_28, 0);
-    lv_obj_set_style_text_color(arrow, lv_color_hex(OS_C_TEXT), 0);
+    lv_obj_center(os_label(s_back, AETHER_SYM_BACK, &aether_icons_28, OS_C_TEXT));
     if (step == LANGUAGE) {
         lv_obj_add_state(s_back, LV_STATE_DISABLED);
     }
@@ -745,16 +694,16 @@ static void show_step(step_t step)
     lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(scr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     step_header(scr, step);
-    s_body = box(s_surface, LV_FLEX_FLOW_COLUMN);
+    s_body = os_column(s_surface, 16);
     lv_obj_set_height(s_body, 0);
     lv_obj_set_flex_grow(s_body, 1);
-    lv_obj_set_style_pad_column(s_body, 32, 0);
-    s_intro = box(s_body, LV_FLEX_FLOW_COLUMN);
-    s_fields = box(s_body, LV_FLEX_FLOW_ROW_WRAP);
+    s_intro = os_column(s_body, 16);
+    s_fields = os_flex(s_body, LV_FLEX_FLOW_ROW_WRAP, 16);
     if (step == COMPASS) {
         lv_obj_set_flex_flow(s_fields, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(s_fields, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     }
+    lv_obj_set_clickable(s_fields, true);
     lv_obj_set_scrollable(s_fields, true);
     lv_obj_set_scroll_dir(s_fields, LV_DIR_VER);
     const int titles[] = {W_LANG, W_NAME, W_TIME, W_LOCK, W_SD, W_COMPASS, W_READY};
@@ -766,19 +715,16 @@ static void show_step(step_t step)
         title_id = s_pin_phase == 1 ? W_PIN : W_PIN_CONFIRM;
         desc_id = s_pin_phase == 1 ? W_PIN_SUB : W_PIN_AGAIN;
     }
-    label(s_intro, W(title_id), &aether_font_32, OS_C_TEXT);
-    label(s_intro, W(desc_id), &aether_font_26, OS_C_DIM);
+    os_label_wrap(s_intro, W(title_id), &aether_font_32, OS_C_TEXT);
+    os_label_wrap(s_intro, W(desc_id), &aether_font_26, OS_C_DIM);
     step_fields(step);
-    s_error = label(s_surface, "", &aether_font_20, OS_C_BAD);
+    s_error = os_label_wrap(s_surface, "", &aether_font_20, OS_C_BAD);
     lv_obj_set_hidden(s_error, true);
-    s_actions = box(s_surface, LV_FLEX_FLOW_ROW);
+    s_actions = os_flex(s_surface, LV_FLEX_FLOW_ROW, 16);
     if (step == COMPASS) {
-        lv_obj_t *skip = button(s_actions, W(W_SKIP), skip_calibration, false);
-        lv_obj_set_width(skip, LV_PCT(36));
+        os_button(s_actions, W(W_SKIP), skip_calibration, NULL);
     }
-    s_next = button(s_actions, W(next_label(step)), go_next, true);
-    lv_obj_set_width(s_next, 0);
-    lv_obj_set_flex_grow(s_next, 1);
+    s_next = os_button_main(s_actions, W(next_label(step)), OS_C_BLUE, go_next, NULL);
     if (step == LOCK && s_pin_phase) {
         lv_obj_add_state(s_next, LV_STATE_DISABLED);
     }
@@ -905,10 +851,7 @@ void os_setup_start(void (*done)(void))
 
     build_logo(scr);
 
-    lv_obj_t *name = lv_label_create(scr);
-    lv_label_set_text(name, "Aether");
-    lv_obj_set_style_text_color(name, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-    lv_obj_set_style_text_font(name, &aether_display_28, LV_PART_MAIN);
+    os_label(scr, "Aether", &aether_display_28, OS_C_WHITE);
 
     os_loading(scr, OS_LOADING_MEDIUM, OS_C_BLUE);
 

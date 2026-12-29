@@ -36,8 +36,6 @@
   "T_NETS_NONE": "Ninguna en 2,4 GHz",
   "T_NETS_NORX": "Sin receptor Wi-Fi",
   "T_NOTHING_OVER": "nada sobre el suelo",
-  "T_NOW": "ahora",
-  "T_NOW_DB": "Ahora",
   "T_NO_COVER": "Fuera del barrido",
   "T_NO_TUNE": "Este tramo queda fuera de los rangos del barrido ampliado.",
   "T_OCCUPANCY": "Ocupación",

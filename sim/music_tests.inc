@@ -143,19 +143,18 @@ static bool music_system_geometry(lv_obj_t *surface)
     lv_obj_t *button = lv_obj_get_parent(play);
     lv_obj_t *card = lv_obj_get_parent(lv_obj_get_parent(button));
     lv_obj_t *mark = lv_obj_get_parent(stop);
-    lv_obj_t *stop_target = lv_obj_get_parent(mark);
     lv_area_t c, p, s;
     lv_obj_get_coords(card, &c);
     lv_obj_get_coords(button, &p);
-    lv_obj_get_coords(stop_target, &s);
+    lv_obj_get_click_area(mark, &s);
     return lv_obj_get_width(button) == 112 && lv_obj_get_height(button) == 112 &&
            lv_obj_get_width(lv_obj_get_parent(prev)) == 96 &&
            lv_obj_get_height(lv_obj_get_parent(prev)) == 96 &&
            lv_obj_get_width(lv_obj_get_parent(next)) == 96 &&
            lv_obj_get_height(lv_obj_get_parent(next)) == 96 && lv_obj_get_width(mark) == 64 &&
-           lv_obj_get_height(mark) == 64 && lv_obj_get_width(stop_target) == 96 &&
-           lv_obj_get_height(stop_target) == 96 && s.x2 >= c.x2 - 20 && s.x1 > (c.x1 + c.x2) / 2 &&
-           s.y1 <= c.y1 + 24 && s.y2 < p.y1 && abs((p.x1 + p.x2) - (c.x1 + c.x2)) <= 2 &&
+           lv_obj_get_height(mark) == 64 && lv_area_get_width(&s) == OS_TOUCH_FLOOR &&
+           lv_area_get_height(&s) == OS_TOUCH_FLOOR && s.x2 >= c.x2 - 20 && s.x1 > (c.x1 + c.x2) / 2 &&
+           s.y1 <= c.y1 + 28 && s.y2 < p.y1 && abs((p.x1 + p.x2) - (c.x1 + c.x2)) <= 2 &&
            music_controls_fit(surface);
 }
 static lv_obj_t *music_system_cover(lv_obj_t *surface)

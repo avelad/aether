@@ -1,5 +1,6 @@
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_box.h"
 #include "os_core.h"
 
 #include <stdio.h>
@@ -151,6 +152,7 @@ bool os_app_hardware_present(const os_app_t *app)
     return !app->needs_keyboard || board_keyboard_present();
 }
 
+/* ui-ok(pieces): what every other object of a screen is made in */
 static lv_obj_t *make_view_root(bool opaque)
 {
     lv_obj_t *root = lv_obj_create(s_content);
@@ -332,15 +334,12 @@ static lv_obj_t *nav_key(lv_obj_t *parent, const char *glyph, lv_event_cb_t cb)
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, glyph);
     /* OUR icon set, not LVGL's FontAwesome. Mixing the two is what put the two
      * keys 11 px out of line with each other — measured on a frame, the arrow
      * sat on its key's centre and the house sat below it, because FontAwesome
      * draws arrows on the em and its house on the baseline. Material Symbols
      * draws every glyph on one grid, which is why the launcher's tiles line up. */
-    lv_obj_set_style_text_font(l, &aether_icons_28, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    lv_obj_t *l = os_label(b, glyph, &aether_icons_28, OS_C_TEXT);
     lv_obj_center(l);
     return b;
 }
@@ -886,10 +885,7 @@ static void set_text_if_changed(lv_obj_t *l, const char *txt)
 /* One glyph in the status cluster, hidden until something says otherwise. */
 static lv_obj_t *status_icon(lv_obj_t *parent, const char *glyph, uint32_t col)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, glyph);
-    lv_obj_set_style_text_font(l, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(col), LV_PART_MAIN);
+    lv_obj_t *l = os_label(parent, glyph, &aether_icons_20, col);
     lv_obj_set_hidden(l, true);
     return l;
 }
@@ -1217,18 +1213,12 @@ static void status_tick(lv_timer_t *t)
  * swallow the tap that opens the shade: LVGL events do not bubble. */
 static lv_obj_t *sb_cluster(lv_obj_t *parent)
 {
-    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_t *o = os_box(parent);
     lv_obj_set_size(o, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_column(o, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_row(o, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(o, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_clickable(o, false);
-    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -1371,14 +1361,11 @@ void os_core_start(void)
     lv_obj_set_style_text_color(s_time, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_label_set_text(s_time, "--:--");
 
-    s_date = lv_label_create(s_sb_left);
+    s_date = os_label(s_sb_left, "", &aether_font_20, OS_C_DIM);
     lv_obj_set_width(s_date, 0);
     lv_obj_set_flex_grow(s_date, 1);
-    lv_obj_set_style_text_font(s_date, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_date, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_date, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_label_set_long_mode(s_date, LV_LABEL_LONG_MODE_CLIP);
-    lv_label_set_text(s_date, "");
 
     s_sb_right = sb_cluster(sb);
     s_sb_icons = sb_cluster(s_sb_right);
@@ -1409,10 +1396,7 @@ void os_core_start(void)
     lv_obj_set_clickable(s_mesh_icon, false);
     lv_obj_set_overflow_visible(s_mesh_icon, true);
     lv_obj_set_hidden(s_mesh_icon, true);
-    s_mesh_glyph = lv_label_create(s_mesh_icon);
-    lv_label_set_text(s_mesh_glyph, AETHER_SYM_MESH);
-    lv_obj_set_style_text_font(s_mesh_glyph, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_mesh_glyph, lv_color_hex(C_MESH), LV_PART_MAIN);
+    s_mesh_glyph = os_label(s_mesh_icon, AETHER_SYM_MESH, &aether_icons_20, C_MESH);
     /* Floating, so the mark overhangs the corner without widening the icon. */
     s_mesh_pause = lv_obj_create(s_mesh_icon);
     lv_obj_remove_style_all(s_mesh_pause);
@@ -1439,10 +1423,7 @@ void os_core_start(void)
     lv_obj_set_hidden(s_chip_more, true);
 
 #ifdef OS_CORE_ANT_SELECTOR
-    s_ant_ext = lv_label_create(right);
-    lv_label_set_text(s_ant_ext, "EXT");
-    lv_obj_set_style_text_font(s_ant_ext, &aether_font_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_ant_ext, lv_color_hex(C_ANTENNA), LV_PART_MAIN);
+    s_ant_ext = os_label(right, "EXT", &aether_font_16, C_ANTENNA);
     lv_obj_set_hidden(s_ant_ext, true);
 #endif
 
@@ -1453,10 +1434,7 @@ void os_core_start(void)
     lv_obj_set_style_border_width(s_unread_dot, 0, LV_PART_MAIN);
     lv_obj_set_hidden(s_unread_dot, true);
 
-    s_batt_icon = lv_label_create(s_sb_power);
-    lv_label_set_text(s_batt_icon, AETHER_SYM_BATTERY);
-    lv_obj_set_style_text_font(s_batt_icon, &aether_icons_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_batt_icon, lv_color_hex(OS_C_GOOD), LV_PART_MAIN);
+    s_batt_icon = os_label(s_sb_power, AETHER_SYM_BATTERY, &aether_icons_20, OS_C_GOOD);
 
     s_batt = lv_label_create(s_sb_power);
     lv_obj_set_style_text_color(s_batt, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);

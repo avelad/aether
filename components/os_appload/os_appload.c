@@ -30,9 +30,12 @@
 #include "image_decode.h"
 #include "lvgl.h"
 #include "nvs.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_empty.h"
 #include "os_i18n.h"
+#include "os_box.h"
+#include "os_label.h"
 #include "os_notify.h"
 #include "os_appdata.h"
 #include "os_fm.h"
@@ -42,6 +45,7 @@
 #include "os_palette.h"
 #include "os_storage.h"
 #include "os_svc.h"
+#include "os_switch.h"
 
 #include "aeapp.h"
 #include "appload_data.h"
@@ -239,18 +243,7 @@ static void paused_screen(slot_t *s, lv_obj_t *root)
     char title[96];
     snprintf(title, sizeof title, T(A_PAUSED), slot_name(s));
     lv_obj_t *box = os_empty(root, title, T(A_PAUSED_HINT));
-    lv_obj_t *b = lv_button_create(box);
-    lv_obj_set_height(b, 96);
-    lv_obj_set_style_pad_hor(b, 32, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 20, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, open_anyway_cb, LV_EVENT_CLICKED, s);
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, T(A_OPEN_ANYWAY));
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
-    lv_obj_center(l);
+    os_button_fit(os_button(box, T(A_OPEN_ANYWAY), open_anyway_cb, s));
 }
 
 /* --- load and unload ------------------------------------------------------- */

@@ -1,3 +1,4 @@
+#include "os_box.h"
 #include "os_palette.h"
 #include "os_ring.h"
 
@@ -10,6 +11,7 @@
 #include "freertos/semphr.h"
 #include "lvgl.h"
 #include "os_audio.h"
+#include "os_button.h"
 #include "os_haptic.h"
 #include "os_label.h"
 #include "os_metrics.h"
@@ -92,27 +94,12 @@ static void button_cb(lv_event_t *e)
     tick(NULL);
 }
 
-static lv_obj_t *ring_button(
-    lv_obj_t *parent, const char *txt, uint32_t bg, uint32_t fg, bool wide, void (*action)(void))
+static lv_obj_t *ring_button(lv_obj_t *parent, const char *txt, uint32_t fill, void (*action)(void))
 {
-    lv_obj_t *b = lv_button_create(parent);
-    /* §2: COMFORTABLE standing up, STANDARD on its side where height is the
-     * scarce axis. They were 78 and 52 px under the alarm clock, both below
-     * the 88 px floor -- on the one screen people reach for half asleep. */
-    lv_obj_set_size(b, LV_PCT(100), wide ? OS_ROW_MIN : OS_TOUCH_COMFY);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, button_cb, LV_EVENT_CLICKED, (void *)action);
-    lv_obj_t *l = lv_label_create(b);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_label_set_text(l, txt ? txt : "");
-    lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);   /* §7 body */
-    lv_obj_center(l);
-    return l;
+    lv_obj_t *b = os_button_main(parent, txt, fill, button_cb, (void *)action);
+    /* COMFORTABLE (UI-DESIGN §2): this is tapped by somebody half asleep. */
+    lv_obj_set_style_min_height(b, OS_TOUCH_COMFY, LV_PART_MAIN);
+    return lv_obj_get_child(b, -1);
 }
 
 static void set_if_changed(lv_obj_t *label, char *cache, size_t n, const char *txt)
@@ -166,12 +153,8 @@ static void refresh(const os_ring_desc_t *top, const os_ring_desc_t *waiting)
 
 static lv_obj_t *ring_pane(lv_obj_t *parent)
 {
-    lv_obj_t *pane = lv_obj_create(parent);
-    lv_obj_remove_style_all(pane);
-    lv_obj_set_size(pane, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(pane, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *pane = os_column(parent, OS_TOUCH_GAP);
     lv_obj_set_flex_align(pane, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(pane, OS_TOUCH_GAP, LV_PART_MAIN);
     return pane;
 }
 
@@ -212,10 +195,7 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
         lv_obj_set_flex_align(info, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     }
 
-    lv_obj_t *icon = lv_label_create(info);
-    lv_label_set_text(icon, d->icon ? d->icon : AETHER_SYM_BELL);
-    lv_obj_set_style_text_font(icon, wide ? &aether_icons_28 : &aether_icons_40, LV_PART_MAIN);
-    lv_obj_set_style_text_color(icon, lv_color_hex(d->color), LV_PART_MAIN);
+    os_label(info, d->icon ? d->icon : AETHER_SYM_BELL, wide ? &aether_icons_28 : &aether_icons_40, d->color);
 
     if (d->title) {
         lv_obj_t *title = s_title = lv_label_create(info);
@@ -225,10 +205,7 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
         lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     }
 
-    s_big = lv_label_create(info);
-    lv_label_set_text(s_big, "");
-    lv_obj_set_style_text_font(s_big, &aether_digits_88, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_big, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
+    s_big = os_label(info, "", &aether_digits_88, OS_C_WHITE);
     if (d->message) {
         lv_obj_set_width(s_big, LV_PCT(100));
         lv_obj_set_style_text_align(s_big, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -246,11 +223,7 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
     lv_obj_set_style_text_color(s_sub, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
 
     if (d->detail) {
-        s_detail = lv_label_create(info);
-        lv_label_set_text(s_detail, "");
-        lv_obj_set_style_text_font(s_detail, &aether_font_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_detail, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
-        lv_obj_set_width(s_detail, LV_PCT(100));
+        s_detail = os_label_wrap(info, "", &aether_font_20, OS_C_DIM);
         lv_obj_set_style_text_align(s_detail, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     }
 
@@ -261,39 +234,27 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
         lv_obj_set_flex_grow(actions, 1);
     }
 
-    s_button_label[0] =
-        ring_button(actions, d->label[0] ? d->label[0]() : "", OS_C_BTN, OS_C_TEXT, wide, d->action[0]);
+    s_button_label[0] = ring_button(actions, d->label[0] ? d->label[0]() : "", OS_C_BTN, d->action[0]);
     s_button_label[1] = ring_button(actions, d->label[1] ? d->label[1]() : "",
-        d->action_color ? d->action_color : OS_C_BAD, OS_C_WHITE, wide, d->action[1]);
+        d->action_color ? d->action_color : OS_C_BAD_FILL, d->action[1]);
 
     /* What is waiting behind this one, so the screen that appears after it is
      * not a surprise. Not a control: it is not tappable, and the source behind
      * is answered when it comes to the front. Floating, so it never pushes the
      * buttons. */
     if (waiting && waiting->chip) {
-        s_chip = lv_obj_create(s_root);
+        s_chip = os_box_fill(s_root, OS_C_CARD, LV_RADIUS_CIRCLE);
         lv_obj_set_floating(s_chip, true);
-        lv_obj_set_clickable(s_chip, false);
         lv_obj_set_size(s_chip, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_color(s_chip, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_border_width(s_chip, 0, LV_PART_MAIN);
-        lv_obj_set_style_radius(s_chip, LV_RADIUS_CIRCLE, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(s_chip, 20, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(s_chip, 8, LV_PART_MAIN);
         lv_obj_set_style_pad_column(s_chip, 10, LV_PART_MAIN);
         lv_obj_set_flex_flow(s_chip, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(s_chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_scrollable(s_chip, false);
         lv_obj_align(s_chip, LV_ALIGN_BOTTOM_MID, 0, wide ? -4 : -24);
 
-        lv_obj_t *ci = lv_label_create(s_chip);
-        lv_label_set_text(ci, waiting->icon ? waiting->icon : AETHER_SYM_BELL);
-        lv_obj_set_style_text_font(ci, &aether_icons_20, LV_PART_MAIN);
-        lv_obj_set_style_text_color(ci, lv_color_hex(waiting->color), LV_PART_MAIN);
-        lv_obj_t *ct = lv_label_create(s_chip);
-        lv_label_set_text(ct, "");
-        lv_obj_set_style_text_font(ct, &aether_font_20, LV_PART_MAIN);   /* §7 caption */
-        lv_obj_set_style_text_color(ct, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+        os_label(s_chip, waiting->icon ? waiting->icon : AETHER_SYM_BELL, &aether_icons_20, waiting->color);
+        os_label(s_chip, "", &aether_font_20, OS_C_DIM);   /* §7 caption */
         s_chip_src = waiting_src;
     }
 

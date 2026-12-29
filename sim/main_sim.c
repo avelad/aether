@@ -52,6 +52,7 @@
 #include "app_store.h"
 #include "app_updates.h"
 #include "os_update.h"
+#include "os_words.h"
 #include "app_settings.h"
 #include "os_codeinfo.h"
 #include "app_stopwatch.h"
@@ -431,6 +432,7 @@ static void check_dead_zones(lv_obj_t *o, const char *app, lv_obj_t *owner, int 
 
 static int s_small_target;
 static int s_touch_grown;
+static int s_off_centre;
 
 /* THE RATCHET, and why the gate is a shape rather than a zero.
  *
@@ -491,17 +493,12 @@ static struct {
     bool soft;
     int seen;
 } TOUCH_BASELINE[] = {
-    /* 275 of these are 69 x 88 day cells, and the 69 is ARITHMETIC: seven
-     * columns at 88 px is 616 px on a 540 px panel. A week has seven days and
-     * the panel is the width it is — see DAY_ROW in app_calendar.c. */
     /* 20 keys, in TWO shapes. Landscape basic is four rows under a header that
      * is itself 88 px, in 520: 74 px keys, and 88 would need 55 px more than the
      * screen has. Portrait basic is five rows in the half of the key area the
      * scientific layout uses for its functions -- left empty on purpose so
      * switching modes never moves a key -- which leaves 83. */
-    {"calendar", 2},
     {"maps", 0},
-    {"settings", 1},
     {"calculator", 2},
 };
 
@@ -529,6 +526,11 @@ static int touch_verdict(void)
             "E touch: %d control(s) under the floor in app(s) with no "
             "baseline row -- fix them, or add the row and say why\n",
             s_touch_unbaselined);
+    }
+
+    if (s_off_centre) {
+        printf("E centre: %d button(s) cut, or with the words off the middle\n", s_off_centre);
+        grown++;
     }
 
     for (size_t i = 0; i < sizeof TOUCH_BASELINE / sizeof *TOUCH_BASELINE; i++) {
@@ -569,12 +571,58 @@ static const char *touch_name(lv_obj_t *o, char *buf, size_t n)
     return "unlabelled";
 }
 
+/* A button's words sit in the middle of its height. LVGL's flex puts a row at
+ * the top of a minimum height, and nothing else says so. */
+static void check_centred(lv_obj_t *button, const char *app, const char *where)
+{
+    const lv_flex_flow_t flow = lv_obj_get_style_flex_flow(button, LV_PART_MAIN);
+    if (lv_obj_get_style_layout(button, LV_PART_MAIN) == LV_LAYOUT_FLEX && (flow & LV_FLEX_COLUMN)) {
+        return;
+    }
+    /* A tile names itself under its picture. */
+    for (uint32_t i = 0; i < lv_obj_get_child_count(button); i++) {
+        if (!lv_obj_check_type(lv_obj_get_child(button, i), &lv_label_class)) {
+            return;
+        }
+    }
+    lv_area_t b;
+    lv_obj_get_coords(button, &b);
+    lv_obj_t *bar = lv_obj_get_parent(button);
+    lv_area_t p;
+    lv_obj_get_coords(bar, &p);
+    if (!lv_obj_is_scrollable(bar) && !lv_obj_is_overflow_visible(bar) && lv_obj_get_width(button) > 0 &&
+        lv_area_get_height(&p) > 0 && (b.y1 < p.y1 || b.y2 > p.y2 || b.x1 < p.x1 || b.x2 > p.x2)) {
+        char nm[64];
+        printf("E centre: %-11s %-8s cut by its bar @%d,%d %s\n", app, where, (int)b.x1, (int)b.y1,
+            touch_name(button, nm, sizeof nm));
+        s_off_centre++;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(button); i++) {
+        lv_obj_t *c = lv_obj_get_child(button, i);
+        if (lv_obj_is_hidden(c) || lv_obj_is_floating(c)) {
+            continue;
+        }
+        lv_area_t l;
+        lv_obj_get_coords(c, &l);
+        const int off = (int)((l.y1 + l.y2) - (b.y1 + b.y2)) / 2;
+        if (off < -3 || off > 3) {
+            char nm[64];
+            printf("E centre: %-11s %-8s %+d px @%d,%d %s\n", app, where, off, (int)b.x1, (int)b.y1,
+                touch_name(button, nm, sizeof nm));
+            s_off_centre++;
+        }
+    }
+}
+
 static void check_touch(lv_obj_t *o, const char *app, const char *where, int depth)
 {
     if (!o || depth > 12) {
         return;
     }
 
+    if (!lv_obj_is_hidden(o) && lv_obj_check_type(o, &lv_button_class)) {
+        check_centred(o, app, where);
+    }
     if (!lv_obj_is_hidden(o) && lv_obj_is_clickable(o) && has_any_cb(o) && !os_touch_is_exempt(o)) {
         lv_area_t a;
         lv_obj_get_click_area(o, &a);

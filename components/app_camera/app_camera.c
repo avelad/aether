@@ -12,6 +12,7 @@
  * timer would drop every third frame. Nothing it finds is ever acted on -- it
  * raises a banner, and what happens next is a tap.
  */
+#include "os_button.h"
 #include "os_palette.h"
 #include "os_storage.h"
 #include "app_camera.h"
@@ -37,6 +38,7 @@
 #include "esp_timer.h"
 #include "os_power.h"
 #include "os_i18n.h"
+#include "os_words.h"
 #include "esp_attr.h"
 
 #define DCIM_DIR "/sdcard/DCIM"
@@ -578,9 +580,7 @@ static void refresh_qr_btn(void)
     if (!s_qr_btn) {
         return;
     }
-    lv_obj_set_style_bg_color(s_qr_btn, lv_color_hex(s_scan_on ? OS_C_BLUE : OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_text_color(
-        lv_obj_get_child(s_qr_btn, 0), lv_color_hex(s_scan_on ? OS_C_WHITE : OS_C_DIM), LV_PART_MAIN);
+    os_button_set_fill(s_qr_btn, s_scan_on ? OS_C_BLUE : OS_C_BTN);
 }
 
 static void qr_btn_cb(lv_event_t *e)
@@ -676,7 +676,7 @@ static void shutter_cb(lv_event_t *e)
         return;           /* the last shot is still being saved */
     }
     if (!board_sd_mounted()) {
-        toast_err(T(C_NOSD));
+        toast_err(os_word(OS_W_CARD_NOT_MOUNTED));
         return;
     }
 
@@ -880,7 +880,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     if (!board_sd_mounted()) {
-        message(root, T(C_NOSD));
+        message(root, os_word(OS_W_CARD_NOT_MOUNTED));
         return;
     }
 
@@ -898,6 +898,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_bg_opa(bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(bar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(bar, (OS_CHIP_H - THUMB_PX) / 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(bar, (OS_CHIP_H - THUMB_PX) / 2, LV_PART_MAIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(bar, false);
@@ -921,28 +923,15 @@ static void on_create(lv_obj_t *root)
     lv_obj_center(s_thumb);
     lv_obj_set_hidden(s_thumb, true);
 
-    lv_obj_t *shutter = lv_button_create(bar);
+    lv_obj_t *shutter = os_button_bare(bar, OS_C_WHITE, LV_RADIUS_CIRCLE, shutter_cb, NULL);
     lv_obj_set_size(shutter, 80, 80);
     os_touch_reach(shutter, 80, 80);   /* §2: drawing stays, target reaches */
-    lv_obj_set_style_radius(shutter, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(shutter, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
     lv_obj_set_style_border_color(shutter, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     lv_obj_set_style_border_width(shutter, 4, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(shutter, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(shutter, shutter_cb, LV_EVENT_CLICKED, NULL);
 
-    /* Same size as the thumbnail, so the shutter stays centred between them. */
-    s_qr_btn = lv_button_create(bar);
-    lv_obj_set_size(s_qr_btn, THUMB_PX, THUMB_PX);
-    os_touch_reach(s_qr_btn, THUMB_PX, THUMB_PX);
-    lv_obj_set_style_radius(s_qr_btn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_qr_btn, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_qr_btn, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_qr_btn, qr_btn_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *qr_icon = lv_label_create(s_qr_btn);
-    lv_obj_set_style_text_font(qr_icon, &aether_icons_28, LV_PART_MAIN);
-    lv_label_set_text(qr_icon, AETHER_SYM_QR);
-    lv_obj_center(qr_icon);
+    /* It takes the thumbnail's room, so the shutter stays centred between them. */
+    s_qr_btn = os_button_icon_small(bar, OS_FACE_AETHER, AETHER_SYM_QR, OS_C_BTN, qr_btn_cb, NULL);
+    lv_obj_set_style_margin_all(s_qr_btn, (THUMB_PX - OS_CHIP_H) / 2, LV_PART_MAIN);
     refresh_qr_btn();
 
     lv_obj_t *stage = lv_obj_create(root);
@@ -960,17 +949,10 @@ static void on_create(lv_obj_t *root)
 
     /* Over the bottom of the preview, only while a code is in view. Never
      * automatic: it says what was found and waits to be pressed. */
-    s_code_btn = lv_button_create(stage);
+    s_code_btn = os_button_main(stage, "", OS_C_BLUE, code_btn_cb, NULL);
     lv_obj_set_width(s_code_btn, LV_PCT(90));
     lv_obj_align(s_code_btn, LV_ALIGN_BOTTOM_MID, 0, -10);
-    lv_obj_set_style_bg_color(s_code_btn, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
-    lv_obj_set_style_radius(s_code_btn, 10, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_code_btn, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_code_btn, code_btn_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_set_hidden(s_code_btn, true);
-    lv_obj_t *code_lbl = lv_label_create(s_code_btn);
-    lv_label_set_text(code_lbl, "");
-    lv_obj_center(code_lbl);
 
     /* The shutter's flash, up for as long as the save takes (save_cb()). */
     s_flash = lv_obj_create(stage);

@@ -19,18 +19,25 @@
 #include "aether_font.h"
 #include "adsb.h"
 #include "app_maps.h"
+#include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_fmt.h"
 #include "os_palette.h"
+#include "os_words.h"
 #include "svc_air.h"
 
 #include "app_traffic_i18n_F.inc"
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = F_STR[os_i18n_lang()][id];
     return s ? s : F_STR[OS_LANG_EN][id];
 }
@@ -153,17 +160,6 @@ static lv_obj_t *s_vals[V_COUNT];
 static lv_timer_t *s_tick;
 static double s_map_lat, s_map_lon;
 
-static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_label_set_text(l, "");
-    return l;
-}
-
 static void set_text(lv_obj_t *l, const char *s)
 {
     if (strcmp(lv_label_get_text(l), s) != 0) {
@@ -173,18 +169,13 @@ static void set_text(lv_obj_t *l, const char *s)
 
 static lv_obj_t *field(lv_obj_t *grid, int caption, bool wide)
 {
-    lv_obj_t *cell = lv_obj_create(grid);
+    lv_obj_t *cell = os_box_fill(grid, OS_C_CARD, 10);
     lv_obj_set_size(cell, wide ? LV_PCT(100) : LV_PCT(48), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(cell, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(cell, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(cell, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(cell, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(cell, 6, LV_PART_MAIN);
     lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(cell, false);
-    lv_obj_set_clickable(cell, false);
-    lv_label_set_text(label(cell, &aether_font_20, OS_C_DIM), T(caption));
-    return label(cell, &aether_font_26, OS_C_TEXT);
+    lv_label_set_text(os_label_wrap(cell, "", &aether_font_20, OS_C_DIM), T(caption));
+    return os_label_wrap(cell, "", &aether_font_26, OS_C_TEXT);
 }
 
 static void cell(int f, const char *v)
@@ -307,30 +298,20 @@ static void detail_create(lv_obj_t *root)
 
     s_from_map = s_map_origin && app_maps_has_return();
     if (s_from_map) {
-        lv_obj_t *back = lv_button_create(root);
-        lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *bl = lv_label_create(back);
-        lv_label_set_text(bl, T(T_RETURN_MAP));
-        lv_obj_center(bl);
+        os_button(root, T(T_RETURN_MAP), return_map_cb, NULL);
     }
 
-    s_title = label(root, &aether_font_32, OS_C_WHITE);
-    s_sub = label(root, &aether_font_20, OS_C_DIM);
+    s_title = os_label_wrap(root, "", &aether_font_32, OS_C_WHITE);
+    s_sub = os_label_wrap(root, "", &aether_font_20, OS_C_DIM);
 
     /* Said once, in the place the position would be. */
-    s_enc = lv_obj_create(root);
+    s_enc = os_box_fill(root, OS_C_WARN_DIM, 10);
     lv_obj_set_size(s_enc, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(s_enc, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_enc, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_enc, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_enc, 16, LV_PART_MAIN);
     lv_obj_set_style_pad_row(s_enc, 6, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_enc, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(s_enc, false);
-    lv_obj_set_clickable(s_enc, false);
-    lv_label_set_text(label(s_enc, &aether_font_26, OS_C_WARN), T(T_POS_ENC));
-    lv_label_set_text(label(s_enc, &aether_font_20, OS_C_DIM), T(T_POS_ENC_HINT));
+    lv_label_set_text(os_label_wrap(s_enc, "", &aether_font_26, OS_C_WARN), T(T_POS_ENC));
+    lv_label_set_text(os_label_wrap(s_enc, "", &aether_font_20, OS_C_DIM), T(T_POS_ENC_HINT));
 
     s_grid = lv_obj_create(root);
     lv_obj_set_size(s_grid, LV_PCT(100), LV_SIZE_CONTENT);
@@ -347,12 +328,7 @@ static void detail_create(lv_obj_t *root)
         s_vals[i] = field(s_grid, CAPS[i], i == V_ALT ? false : i >= V_DIST);
     }
 
-    s_map = lv_button_create(root);
-    lv_obj_set_size(s_map, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_add_event_cb(s_map, map_open, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = lv_label_create(s_map);
-    lv_label_set_text(l, T(T_VIEW_MAP));
-    lv_obj_center(l);
+    s_map = os_button(root, T(T_VIEW_MAP), map_open, NULL);
 
     refresh();
     if (s_tick) {

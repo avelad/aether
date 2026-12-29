@@ -1,3 +1,4 @@
+#include "os_box.h"
 #include "os_chips.h"
 
 #include <stdio.h>
@@ -6,9 +7,11 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_palette.h"
+#include "os_words.h"
 
 #include "os_chips_i18n_T.inc"
 
@@ -98,15 +101,8 @@ lv_obj_t *os_chip(
 
 lv_obj_t *os_chips(lv_obj_t *parent)
 {
-    lv_obj_t *r = lv_obj_create(parent);
-    lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_clickable(r, false);
-    lv_obj_set_scrollable(r, false);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_t *r = os_flex(parent, LV_FLEX_FLOW_ROW_WRAP, OS_CHIP_GAP);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_column(r, OS_CHIP_GAP, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(r, OS_CHIP_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(r, OS_CHIP_EXT, LV_PART_MAIN);
     return r;
 }
@@ -148,7 +144,7 @@ lv_obj_t *os_chip_filter_clear(lv_obj_t *parent, uint32_t accent, lv_event_cb_t 
 
 lv_obj_t *os_chip_retry(lv_obj_t *parent, uint32_t accent, lv_event_cb_t clicked, void *user_data)
 {
-    return os_chip(parent, T(T_RETRY), false, accent, clicked, user_data);
+    return os_chip(parent, os_word(OS_W_TRY_AGAIN), false, accent, clicked, user_data);
 }
 
 /* ---------------------------------------------------------------- the sheet */
@@ -186,17 +182,6 @@ static void close_cb(lv_event_t *e)
     os_modal_close();
 }
 
-static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, s);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    return l;
-}
-
 void os_choice_open(os_choice_kind_t kind, const os_choice_group_t *groups, int count, uint32_t accent,
     const char *note, os_choice_cb_t cb, void *user_data)
 {
@@ -209,10 +194,10 @@ void os_choice_open(os_choice_kind_t kind, const os_choice_group_t *groups, int 
         s_sheet.several[g] = groups[g].several;
         s_sheet.stays = s_sheet.stays || groups[g].several;
     }
-    text(card, T(kind == OS_CHOICE_FILTER ? T_FILTER : T_SORT), &aether_font_32, OS_C_TEXT);
+    os_label_wrap(card, T(kind == OS_CHOICE_FILTER ? T_FILTER : T_SORT), &aether_font_32, OS_C_TEXT);
     for (int g = 0; g < count; g++) {
         if (groups[g].heading) {
-            text(card, groups[g].heading, &aether_font_20, OS_C_DIM);
+            os_label_wrap(card, groups[g].heading, &aether_font_20, OS_C_DIM);
         }
         lv_obj_t *row = os_chips(card);
         for (int i = 0; i < groups[g].count; i++) {
@@ -227,7 +212,7 @@ void os_choice_open(os_choice_kind_t kind, const os_choice_group_t *groups, int 
         }
     }
     if (note) {
-        text(card, note, &aether_font_20, OS_C_DIM);
+        os_label_wrap(card, note, &aether_font_20, OS_C_DIM);
     }
     if (s_sheet.stays) {
         lv_obj_t *b = lv_button_create(card);
@@ -236,10 +221,7 @@ void os_choice_open(os_choice_kind_t kind, const os_choice_group_t *groups, int 
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
         lv_obj_add_event_cb(b, close_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, T(T_CLOSE));
-        lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+        lv_obj_t *l = os_label(b, os_word(OS_W_CLOSE), &aether_font_26, OS_C_TEXT);
         lv_obj_center(l);
     }
 }

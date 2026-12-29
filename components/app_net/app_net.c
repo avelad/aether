@@ -11,6 +11,8 @@
 #include "aether_icons.h"
 #include "esp_attr.h"
 #include "lvgl.h"
+#include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
@@ -22,6 +24,7 @@
 #include "os_ui.h"
 #include "os_fmt.h"
 #include "os_label.h"
+#include "os_words.h"
 #include "svc_net.h"
 #include "svc_netscan.h"
 
@@ -104,52 +107,14 @@ static void wake_sync(uint32_t busy_mask)
     }
 }
 
-static lv_obj_t *plain(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    lv_obj_set_clickable(o, false);
-    return o;
-}
-
 static lv_obj_t *label(lv_obj_t *parent, const char *str, uint32_t color, bool big)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, str);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), LV_PART_MAIN);
-    lv_obj_set_style_text_font(l, big ? &aether_font_26 : &aether_font_20, LV_PART_MAIN);
+    lv_obj_t *l = os_label(parent, str, big ? &aether_font_26 : &aether_font_20, color);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     if (parent == s_body) {
         lv_obj_set_width(l, LV_PCT(100));
     }
     return l;
-}
-
-/* A 64 px face inside an 88 px button: the drawing stays light without
- * reducing the only touch route to an action below the physical floor. */
-static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, void *arg)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_height(b, OS_TOUCH_FLOOR);
-    lv_obj_set_style_min_width(b, OS_TOUCH_FLOOR, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, arg);
-    lv_obj_t *face = plain(b);
-    lv_obj_set_width(face, LV_PCT(100));
-    lv_obj_set_height(face, OS_CHIP_H);
-    lv_obj_set_style_radius(face, 10, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(face, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(face, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_center(face);
-    lv_obj_t *l = label(face, text, OS_C_WHITE, false);
-    lv_obj_center(l);
-    return b;
 }
 
 static void body_build(void);
@@ -274,18 +239,9 @@ static void detail_label(lv_obj_t *parent, const char *text, uint32_t color, boo
  * detail pane an intrinsic width larger than its share of the viewport. */
 static lv_obj_t *column(lv_obj_t *parent, int32_t height, bool scroll)
 {
-    lv_obj_t *o = plain(parent);
-    lv_obj_set_width(o, LV_PCT(100));
+    lv_obj_t *o = scroll ? os_scroller(parent, 12) : os_column(parent, 12);
+    lv_obj_set_flex_grow(o, 0);
     lv_obj_set_height(o, height);
-    lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(o, 12, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, scroll);
-    /* LVGL starts a drag only on a hit-testable object. Keep passive rows
-     * transparent to input, but let their scrolling viewport receive it. */
-    lv_obj_set_clickable(o, scroll);
-    if (scroll) {
-        lv_obj_set_scroll_dir(o, LV_DIR_VER);
-    }
     return o;
 }
 
@@ -339,26 +295,20 @@ static void help_clicked(lv_event_t *e)
 
 static void host_actions(lv_obj_t *parent)
 {
-    lv_obj_t *actions = plain(parent);
+    lv_obj_t *actions = os_box(parent);
     lv_obj_set_width(actions, LV_PCT(100));
-    lv_obj_set_height(actions, OS_TOUCH_FLOOR);
+    lv_obj_set_height(actions, OS_ROW_MIN);
     lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(actions, OS_TOUCH_GAP, LV_PART_MAIN);
     const int keys[] = {N_PING, N_ROUTE, N_PORTS};
     for (int i = 0; i < 3; ++i) {
-        lv_obj_t *b = button(actions, T(keys[i]), tool_selected, (void *)(intptr_t)(V_PING + i));
-        lv_obj_set_width(b, 0);
-        lv_obj_set_flex_grow(b, 1);
+        os_button(actions, T(keys[i]), tool_selected, (void *)(intptr_t)(V_PING + i));
     }
 }
 
 static void property(lv_obj_t *parent, const char *key, const char *value)
 {
-    lv_obj_t *row = plain(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
+    lv_obj_t *row = os_flex(parent, LV_FLEX_FLOW_ROW, 16);
     lv_obj_t *k = label(row, key, OS_C_DIM, false);
     lv_obj_set_width(k, LV_PCT(30));
     lv_obj_t *v = label(row, value, OS_C_WHITE, !s_wide);
@@ -464,11 +414,7 @@ static void host_rows(lv_obj_t *parent)
         if (!named && !h->is_gateway && !h->is_self) {
             continue;
         }
-        lv_obj_t *meta = plain(row);
-        lv_obj_set_width(meta, LV_PCT(100));
-        lv_obj_set_height(meta, LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(meta, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(meta, 12, LV_PART_MAIN);
+        lv_obj_t *meta = os_flex(row, LV_FLEX_FLOW_ROW, 12);
         if (named) {
             lv_obj_t *ip = label(meta, h->ip, OS_C_DIM, true);
             lv_obj_set_width(ip, 0);
@@ -494,9 +440,9 @@ static void lan_view(void)
     }
     lv_obj_set_scrollable(s_body, false);
     lv_obj_set_scroll_dir(s_body, LV_DIR_NONE);
-    lv_obj_t *bar = plain(s_body);
+    lv_obj_t *bar = os_box(s_body);
     lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, OS_TOUCH_FLOOR);
+    lv_obj_set_height(bar, OS_ROW_MIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(bar, 12, LV_PART_MAIN);
@@ -510,14 +456,14 @@ static void lan_view(void)
     snprintf(buf, sizeof buf, s_wide ? "%s · %s" : "%s\n%s",
         net.backend == NET_BACKEND_ETH ? "Ethernet" : "Wi-Fi", net.ip);
     detail_label(summary, buf, OS_C_DIM, false);
-    lv_obj_t *scan = s_snap.busy ? button(bar, T(N_CANCEL), cancel_clicked, NULL)
-                                 : button(bar, T(N_SCAN), start_clicked, (void *)(intptr_t)NETSCAN_SCAN);
-    lv_obj_set_width(scan, s_wide ? 180 : 164);
-    lv_obj_t *help = button(bar, "i", help_clicked, NULL);
-    lv_obj_set_width(help, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(lv_obj_get_child(help, 0), lv_color_hex(OS_C_BTN), LV_PART_MAIN);
+    if (s_snap.busy) {
+        os_button(bar, os_word(OS_W_CANCEL), cancel_clicked, NULL);
+    } else {
+        os_button_main(bar, T(N_SCAN), OS_C_BLUE, start_clicked, (void *)(intptr_t)NETSCAN_SCAN);
+    }
+    os_button_icon(bar, OS_FACE_AETHER, AETHER_SYM_INFO, OS_C_BTN, help_clicked, NULL);
 
-    lv_obj_t *split = plain(s_body);
+    lv_obj_t *split = os_box(s_body);
     lv_obj_set_width(split, LV_PCT(100));
     lv_obj_set_height(split, 0);
     lv_obj_set_flex_grow(split, 1);
@@ -568,15 +514,16 @@ static lv_obj_t *result_area(void)
 static void services_view(void)
 {
     lv_obj_set_scrollable(s_body, false);
-    lv_obj_t *bar = plain(s_body);
+    lv_obj_t *bar = os_box(s_body);
     lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, OS_TOUCH_FLOOR);
+    lv_obj_set_height(bar, OS_ROW_MIN);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(bar, 16, LV_PART_MAIN);
-    lv_obj_t *action = s_snap.busy ? button(bar, T(N_CANCEL), cancel_clicked, NULL)
-                                   : button(bar, T(N_REFRESH), start_clicked, (void *)(intptr_t)NETSCAN_MDNS);
-    lv_obj_set_width(action, 0);
-    lv_obj_set_flex_grow(action, 1);
+    if (s_snap.busy) {
+        os_button(bar, os_word(OS_W_CANCEL), cancel_clicked, NULL);
+    } else {
+        os_button_main(bar, T(N_REFRESH), OS_C_BLUE, start_clicked, (void *)(intptr_t)NETSCAN_MDNS);
+    }
     lv_obj_t *results = result_area();
     if (s_snap.services_truncated) {
         detail_label(results, T(N_SERVICE_LIMIT), OS_C_WARN, false);
@@ -636,7 +583,7 @@ static void target_input(lv_obj_t *parent, bool inline_action)
     } else {
         lv_obj_set_width(s_target_field, LV_PCT(100));
     }
-    lv_obj_set_height(s_target_field, OS_TOUCH_FLOOR);
+    lv_obj_set_height(s_target_field, OS_ROW_MIN);
     lv_obj_set_style_text_font(s_target_field, &aether_font_26, LV_PART_MAIN);
     lv_obj_add_event_cb(s_target_field, target_edited, LV_EVENT_ALL, NULL);
     os_input_bind(s_target_field);
@@ -645,7 +592,7 @@ static void target_input(lv_obj_t *parent, bool inline_action)
 static void target_controls(netscan_job_t job, int start_label)
 {
     lv_obj_set_scrollable(s_body, false);
-    lv_obj_t *controls = column(s_body, s_wide ? OS_TOUCH_FLOOR : OS_TOUCH_FLOOR * 2 + 12, false);
+    lv_obj_t *controls = column(s_body, s_wide ? OS_ROW_MIN : OS_ROW_MIN * 2 + 12, false);
     lv_obj_t *parent = controls;
     if (s_wide) {
         lv_obj_set_flex_flow(controls, LV_FLEX_FLOW_ROW);
@@ -653,21 +600,18 @@ static void target_controls(netscan_job_t job, int start_label)
         target_input(controls, true);
     } else {
         target_input(controls, false);
-        parent = plain(controls);
+        parent = os_box(controls);
         lv_obj_set_width(parent, LV_PCT(100));
-        lv_obj_set_height(parent, OS_TOUCH_FLOOR);
+        lv_obj_set_height(parent, OS_ROW_MIN);
         lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(parent, 16, LV_PART_MAIN);
     }
-    lv_obj_t *action = s_snap.busy ? button(parent, T(N_CANCEL), cancel_clicked, NULL)
-                                   : button(parent, T(start_label), start_clicked, (void *)(intptr_t)job);
-    lv_obj_set_width(action, s_wide ? 250 : 0);
-    if (!s_wide) {
-        lv_obj_set_flex_grow(action, 1);
+    if (s_snap.busy) {
+        os_button(parent, os_word(OS_W_CANCEL), cancel_clicked, NULL);
+    } else {
+        os_button_main(parent, T(start_label), OS_C_BLUE, start_clicked, (void *)(intptr_t)job);
     }
-    lv_obj_t *info = button(parent, "i", help_clicked, NULL);
-    lv_obj_set_width(info, OS_TOUCH_FLOOR);
-    lv_obj_set_style_bg_color(lv_obj_get_child(info, 0), lv_color_hex(OS_C_BTN), LV_PART_MAIN);
+    os_button_icon(parent, OS_FACE_AETHER, AETHER_SYM_INFO, OS_C_BTN, help_clicked, NULL);
 }
 
 static void result_target(lv_obj_t *parent)
@@ -737,11 +681,7 @@ static void ping_view(void)
         sum_ms += ms;
         ++samples;
     }
-    lv_obj_t *metrics = plain(results);
-    lv_obj_set_width(metrics, LV_PCT(100));
-    lv_obj_set_height(metrics, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(metrics, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(metrics, 16, LV_PART_MAIN);
+    lv_obj_t *metrics = os_flex(results, LV_FLEX_FLOW_ROW, 16);
     if (samples) {
         snprintf(buf, sizeof buf, "%d ms", (sum_ms + samples / 2) / samples);
     } else {
@@ -761,12 +701,12 @@ static void ping_view(void)
     if (axis_max < 20) {
         axis_max = 20;
     }
-    lv_obj_t *chart = plain(results);
+    lv_obj_t *chart = os_box(results);
     lv_obj_set_width(chart, LV_PCT(100));
     lv_obj_set_height(chart, s_wide ? 110 : 140);
     lv_obj_set_flex_flow(chart, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(chart, 8, LV_PART_MAIN);
-    lv_obj_t *axis = plain(chart);
+    lv_obj_t *axis = os_box(chart);
     lv_obj_set_width(axis, 74);
     lv_obj_set_height(axis, LV_PCT(100));
     lv_obj_set_flex_flow(axis, LV_FLEX_FLOW_COLUMN);
@@ -776,7 +716,7 @@ static void ping_view(void)
     snprintf(buf, sizeof buf, "%d", axis_max / 2);
     label(axis, buf, OS_C_DIM, false);
     label(axis, "0", OS_C_DIM, false);
-    lv_obj_t *strip = plain(chart);
+    lv_obj_t *strip = os_box(chart);
     lv_obj_set_flex_grow(strip, 1);
     lv_obj_set_height(strip, LV_PCT(100));
     lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
@@ -797,16 +737,12 @@ static void ping_view(void)
 
 static lv_obj_t *table_row(lv_obj_t *parent)
 {
-    lv_obj_t *row = plain(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_t *row = os_flex(parent, LV_FLEX_FLOW_ROW, 12);
     lv_obj_set_style_min_height(row, 52, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
     lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(row, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
     return row;
 }
 

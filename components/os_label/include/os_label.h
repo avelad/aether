@@ -1,14 +1,22 @@
-/* os_label — what a one-line label does with a text wider than itself.
+/* os_label — a text on the screen, and what a one-line label does with a text
+ * wider than itself.
  *
- * Call one of these once the label has its width; no app sets the long mode
+ * Call one of the last two once the label has its width; no app sets the long mode
  * that cuts or moves a text by hand (docs/COMPONENTS.md §5). */
 #pragma once
 
+#include <stdint.h>
 #include "lvgl.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* A text, as wide as it needs. */
+lv_obj_t *os_label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t colour);
+
+/* A text as wide as its parent, on as many lines as it needs. */
+lv_obj_t *os_label_wrap(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t colour);
 
 /* For a NAME: a person, a network, a file, a song, a device. It stays still
  * when it fits; a longer one moves sideways, with a pause before each pass, so

@@ -5,6 +5,7 @@
 #include "svc_infrared.h"
 #include "../app_subghz/subghz_ui.h"
 #include "aether_icons.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_confirm.h"
 #include "os_empty.h"
@@ -16,7 +17,9 @@
 #include "os_modal.h"
 #include "os_palette.h"
 #include "os_power.h"
+#include "os_switch.h"
 #include "os_tabs.h"
+#include "os_words.h"
 #include "esp_heap_caps.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -26,6 +29,9 @@
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = T_STR[os_i18n_lang()][id];
     return s ? s : T_STR[OS_LANG_EN][id];
 }
@@ -147,19 +153,6 @@ static uintptr_t token(int a, size_t i)
 {
     return ((uintptr_t)a << 16) | (i & 65535);
 }
-static lv_obj_t *button(lv_obj_t *parent, const char *text, int a, size_t i, uint32_t color, int height)
-{
-    return sg_button(parent, text, height, color, action, token(a, i));
-}
-static lv_obj_t *full(lv_obj_t *parent, const char *text, int a, size_t i, uint32_t color)
-{
-    lv_obj_t *b = button(parent, text, a, i, color, OS_ROW_MIN);
-    lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_t *caption = lv_obj_get_child(b, 0);
-    lv_obj_set_width(caption, LV_PCT(100));
-    os_label_cut(caption);
-    return b;
-}
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color)
 {
     return sg_prose(parent, text, font, color);
@@ -168,13 +161,8 @@ static void row_buttons(lv_obj_t *parent, const char *left, int la, const char *
 {
     lv_obj_t *row = sg_row(parent, OS_ROW_MIN);
     lv_obj_set_style_pad_column(row, 32, 0);
-    sg_grow(button(row, left, la, 0, OS_C_WELL, OS_ROW_MIN));
-    sg_grow(button(row, right, ra, 0, OS_C_WELL, OS_ROW_MIN));
-    for (uint32_t i = 0; i < 2; i++) {
-        lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(row, i), 0);
-        lv_obj_set_width(l, LV_PCT(100));
-        os_label_cut(l);
-    }
+    os_button(row, left, action, (void *)token(la, 0));
+    os_button(row, right, action, (void *)token(ra, 0));
 }
 static uint32_t submit(ir_request_t request)
 {
@@ -265,11 +253,7 @@ static void chrome(void)
     if (sg_wide()) {
         lv_obj_t *gap = sg_box(nav, LV_FLEX_FLOW_COLUMN, false);
         sg_grow(gap);
-        lv_obj_t *b = button(nav, T(T_ADD_REMOTE), A_ADD_REMOTE, 0, SG_ACCENT, OS_CHIP_H);
-        lv_obj_set_style_max_width(b, LV_PCT(34), 0);
-        if (os_i18n_lang() != OS_LANG_EN && os_i18n_lang() != OS_LANG_ES) {
-            lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &aether_font_20, 0);
-        }
+        os_chip(nav, T(T_ADD_REMOTE), true, SG_ACCENT, action, (void *)token(A_ADD_REMOTE, 0));
     }
 }
 static void panes(lv_obj_t **left, lv_obj_t **right, int percent, int portrait_bottom)
@@ -336,8 +320,8 @@ static void key(lv_obj_t *grid, lv_obj_t **row, size_t n, const char *name, int 
     if (!(n & 1)) {
         *row = sg_row(grid, height);
     }
-    lv_obj_t *b = button(*row, name, a, data, SG_TINT, height);
-    sg_grow(b);
+    lv_obj_t *b = os_button_main(*row, name, SG_TINT, action, (void *)token(a, data));
+    lv_obj_set_height(b, height);
     lv_obj_t *l = lv_obj_get_child(b, 0);
     lv_obj_set_width(l, LV_PCT(100));
     os_label_scroll(l);
@@ -368,10 +352,10 @@ static void remote_controls(lv_obj_t *parent)
     }
     row = sg_row(panel, OS_ROW_MIN);
     lv_obj_set_style_pad_column(row, 32, 0);
-    sg_grow(button(row, T(T_ADD_BUTTON), A_ADD_BUTTON, 0, SG_ACCENT, OS_CHIP_H));
-    sg_grow(button(row, T(T_DETAILS), A_DETAILS, 0, OS_C_WELL, OS_CHIP_H));
+    os_button_main(row, T(T_ADD_BUTTON), SG_ACCENT, action, (void *)token(A_ADD_BUTTON, 0));
+    os_button(row, T(T_DETAILS), action, (void *)token(A_DETAILS, 0));
     if (!sg_wide()) {
-        full(parent, T(T_EDIT_REMOTE), A_EDIT_REMOTE, 0, OS_C_WELL);
+        os_button(parent, T(T_EDIT_REMOTE), action, (void *)token(A_EDIT_REMOTE, 0));
     }
 }
 /* The first remote the list shows, favourites first; `shown` says whether
@@ -400,8 +384,7 @@ static uint32_t first_listed(bool *shown)
 static void remote_list(lv_obj_t *left, uint32_t first)
 {
     char text[128];
-    lv_obj_t *b = button(left, T(T_UNIVERSALS), A_UNIVERSALS, 0, OS_C_WELL, OS_CHIP_H);
-    lv_obj_set_width(b, LV_PCT(100));
+    os_button(left, T(T_UNIVERSALS), action, (void *)token(A_UNIVERSALS, 0));
     lv_obj_t *list = sg_scroll(left);
     os_corner_list_end(list, 0);
     for (int fav = 1; fav >= 0; fav--) {
@@ -456,11 +439,11 @@ static void library_view(void)
     sg_grow(title);
     os_label_scroll(title);
     if (!controls) {
-        button(
-            h, T(sg_wide() ? T_SEARCH : T_ADD), sg_wide() ? A_SEARCH : A_ADD_REMOTE, 0, OS_C_WELL, OS_CHIP_H);
+        os_chip(h, T(sg_wide() ? OS_W_SEARCH : T_ADD), !sg_wide(), SG_ACCENT, action,
+            (void *)token(sg_wide() ? A_SEARCH : A_ADD_REMOTE, 0));
     }
     if (!controls && !sg_wide()) {
-        full(left, T(T_SEARCH), A_SEARCH, 0, OS_C_WELL);
+        os_button(left, os_word(OS_W_SEARCH), action, (void *)token(A_SEARCH, 0));
         h = os_chips(left);
         os_chip(h, T(T_ALL), !favorites, SG_ACCENT, action, (void *)token(A_ALL, 0));
         os_chip(h, T(T_FAVORITES), favorites, SG_ACCENT, action, (void *)token(A_FAVORITES, 0));
@@ -513,10 +496,10 @@ static void capture_view(void)
     lv_obj_t *card = sg_box(left, LV_FLEX_FLOW_COLUMN, true);
     label(card, T(T_CAPTURE_BUTTON), &aether_font_32, OS_C_TEXT);
     label(card, T(T_POINT_REMOTE), &aether_font_20, OS_C_DIM);
-    full(card, T(T_LISTEN), A_LISTEN, 0, SG_ACCENT);
+    os_button_main(card, T(T_LISTEN), SG_ACCENT, action, (void *)token(A_LISTEN, 0));
     card = sg_box(right, LV_FLEX_FLOW_COLUMN, true);
     label(card, "RAW", &aether_font_32, OS_C_TEXT);
-    full(card, T(T_RECORD_RAW), A_RECORD, 0, OS_C_WELL);
+    os_button(card, T(T_RECORD_RAW), action, (void *)token(A_RECORD, 0));
 }
 static void wave_create(lv_obj_t *parent)
 {
@@ -598,9 +581,9 @@ static void receiving_view(void)
     if (page == P_RECORD) {
         count_label = label(card, "00:00", &aether_display_48, OS_C_TEXT);
         status_label = label(card, "", &aether_font_20, OS_C_DIM);
-        row_buttons(right, T(T_STOP), A_STOP, T(T_DISCARD), A_DISCARD);
+        row_buttons(right, os_word(OS_W_STOP), A_STOP, T(T_DISCARD), A_DISCARD);
     } else {
-        full(right, T(T_CANCEL), A_DISCARD, 0, OS_C_WELL);
+        os_button(right, os_word(OS_W_CANCEL), action, (void *)token(A_DISCARD, 0));
     }
 }
 static void review_view(void)
@@ -612,17 +595,17 @@ static void review_view(void)
     label(right, T(page == P_MATCH ? T_SELECTED_CODE : T_SAVE_BUTTON), &aether_font_32, OS_C_TEXT);
     lv_obj_t *actions = sg_scroll(right);
     if (page == P_MATCH) {
-        full(actions, T(T_TEST_AGAIN), A_SEND_PENDING, 0, OS_C_WELL);
-        full(actions, T(T_CONTINUE_SEARCH), A_CONTINUE, 0, OS_C_WELL);
-        full(right, T(T_SAVE_BUTTON), A_MATCH_SAVE, 0, SG_ACCENT);
+        os_button(actions, T(T_TEST_AGAIN), action, (void *)token(A_SEND_PENDING, 0));
+        os_button(actions, T(T_CONTINUE_SEARCH), action, (void *)token(A_CONTINUE, 0));
+        os_button_main(right, T(T_SAVE_BUTTON), SG_ACCENT, action, (void *)token(A_MATCH_SAVE, 0));
     } else {
         if (wizard_remote && remote(wizard_remote)) {
             char text[96];
             snprintf(text, sizeof(text), T(T_ADD_TO), remote(wizard_remote)->name);
-            full(actions, text, A_SAVE_REMOTE, wizard_remote, SG_ACCENT);
+            os_button_main(actions, text, SG_ACCENT, action, (void *)token(A_SAVE_REMOTE, wizard_remote));
         } else {
-            full(actions, T(T_NEW_REMOTE), A_NEW_REMOTE, 0, SG_ACCENT);
-            full(actions, T(T_TO_REMOTE), A_CHOOSE, 0, OS_C_WELL);
+            os_button_main(actions, T(T_NEW_REMOTE), SG_ACCENT, action, (void *)token(A_NEW_REMOTE, 0));
+            os_button(actions, T(T_TO_REMOTE), action, (void *)token(A_CHOOSE, 0));
         }
         row_buttons(right, T(T_REPEAT), !strcmp(model->protocol, "RAW") ? A_RECORD : A_LISTEN, T(T_SEND),
             A_SEND_PENDING);
@@ -646,9 +629,9 @@ static void file_controls(lv_obj_t *parent)
     }
     row = sg_row(panel, OS_ROW_MIN);
     lv_obj_set_style_pad_column(row, 32, 0);
-    sg_grow(button(row, T(T_TO_REMOTE), A_FILE_CHOOSE, 0, SG_ACCENT, OS_CHIP_H));
-    sg_grow(button(row, !strcmp(model->protocol, "RAW") ? "RAW" : T(T_DETAILS),
-        !strcmp(model->protocol, "RAW") ? A_RAW : A_DETAILS, 0, OS_C_WELL, OS_CHIP_H));
+    os_button_main(row, T(T_TO_REMOTE), SG_ACCENT, action, (void *)token(A_FILE_CHOOSE, 0));
+    os_button(row, !strcmp(model->protocol, "RAW") ? "RAW" : T(T_DETAILS), action,
+        (void *)token(!strcmp(model->protocol, "RAW") ? A_RAW : A_DETAILS, 0));
 }
 static void files_view(void)
 {
@@ -717,7 +700,7 @@ static int library_error(os_fetch_err_t error)
     case OS_FETCH_E_OFFLINE:
         return T_LIB_OFFLINE;
     case OS_FETCH_E_CARD:
-        return T_LIB_CARD;
+        return OS_W_CARD_WRITE_FAILED;
     case OS_FETCH_E_CORRUPT:
         return T_LIB_CORRUPT;
     default:
@@ -733,14 +716,14 @@ static void library_card(lv_obj_t *parent)
     lv_obj_set_style_pad_row(card, 12, 0);
     if (u->state == IR_LIB_DOWNLOADING) {
         lib_wait = os_loading_row(card, T(T_LIB_DOWNLOADING), "", SG_ACCENT);
-        full(card, T(T_CANCEL), A_LIB_CANCEL, 0, OS_C_WELL);
+        os_button(card, os_word(OS_W_CANCEL), action, (void *)token(A_LIB_CANCEL, 0));
         library_progress_paint();
         return;
     }
     if (u->state == IR_LIB_FAILED) {
         label(card, T(library_error(u->error)), &aether_font_26, OS_C_TEXT);
         label(card, T(T_LIB_COPY), &aether_font_20, OS_C_DIM);
-        full(card, T(T_RETRY), A_LIB_DOWNLOAD, 0, SG_ACCENT);
+        os_button_main(card, os_word(OS_W_TRY_AGAIN), SG_ACCENT, action, (void *)token(A_LIB_DOWNLOAD, 0));
         return;
     }
     uint32_t missing = 0;
@@ -755,7 +738,7 @@ static void library_card(lv_obj_t *parent)
     snprintf(text, sizeof(text), T(T_LIB_SIZE), size);
     label(card, T(T_LIB_MISSING), &aether_font_26, OS_C_TEXT);
     label(card, text, &aether_font_20, OS_C_DIM);
-    full(card, T(T_DOWNLOAD), A_LIB_DOWNLOAD, 0, SG_ACCENT);
+    os_button_main(card, T(T_DOWNLOAD), SG_ACCENT, action, (void *)token(A_LIB_DOWNLOAD, 0));
 }
 static bool library_shown(void)
 {
@@ -839,15 +822,15 @@ static void search_view(void)
     lv_obj_t *panel = sg_box(left, LV_FLEX_FLOW_COLUMN, true);
     lv_obj_set_height(panel, 0);
     lv_obj_set_flex_grow(panel, 1);
-    status_label = label(panel, T(model->paused ? T_PAUSED : T_TRYING), &aether_font_32, OS_C_TEXT);
+    status_label = label(panel, T(model->paused ? OS_W_PAUSED : T_TRYING), &aether_font_32, OS_C_TEXT);
     count_label = label(panel, "", &aether_display_48, OS_C_TEXT);
     progress_ring = os_loading(panel, OS_LOADING_MEDIUM, SG_ACCENT);
     panel = sg_box(right, LV_FLEX_FLOW_COLUMN, true);
     lv_obj_set_height(panel, 0);
     lv_obj_set_flex_grow(panel, 1);
     label(panel, T(T_POINT_DEVICE), &aether_font_20, OS_C_DIM);
-    full(panel, T(T_RESPONDED), A_RESPONDED, 0, SG_ACCENT);
-    row_buttons(right, T(model->paused ? T_CONTINUE : T_PAUSE), A_PAUSE, T(T_STOP), A_USTOP);
+    os_button_main(panel, T(T_RESPONDED), SG_ACCENT, action, (void *)token(A_RESPONDED, 0));
+    row_buttons(right, T(model->paused ? T_CONTINUE : T_PAUSE), A_PAUSE, os_word(OS_W_STOP), A_USTOP);
 }
 static void build(void)
 {
@@ -868,7 +851,7 @@ static void build(void)
         if (model->state == IR_FAILED) {
             label(body, T(T_ERROR), &aether_font_26, OS_C_DIM);
         } else {
-            os_loading_page(body, T(T_LOADING), NULL, SG_ACCENT);
+            os_loading_page(body, os_word(OS_W_LOADING), NULL, SG_ACCENT);
         }
         return;
     }
@@ -920,11 +903,11 @@ static lv_obj_t *field(lv_obj_t *parent, const char *name, const char *value, si
 }
 static void choose_content(lv_obj_t *content)
 {
-    full(content, T(T_NEW_REMOTE), A_NEW_REMOTE, 0, SG_ACCENT);
+    os_button_main(content, T(T_NEW_REMOTE), SG_ACCENT, action, (void *)token(A_NEW_REMOTE, 0));
     for (size_t i = 0; i < model->library.remote_count; i++) {
         char text[96];
         snprintf(text, sizeof(text), T(T_ADD_TO), model->library.remotes[i].name);
-        full(content, text, A_SAVE_REMOTE, model->library.remotes[i].id, OS_C_WELL);
+        os_button(content, text, action, (void *)token(A_SAVE_REMOTE, model->library.remotes[i].id));
     }
 }
 
@@ -965,15 +948,9 @@ static bool remote_content(lv_obj_t *content, const char *remote_name, bool favo
         return false;
     }
     remote_field = field(content, T(T_REMOTE_NAME), remote_name ? remote_name : r->name, SG_REMOTE_NAME);
-    lv_obj_t *row = sg_row(content, OS_ROW_MIN);
-    sg_grow(label(row, T(T_FAVORITE), &aether_font_26, OS_C_TEXT));
-    favorite_switch = lv_switch_create(row);
-    lv_obj_set_size(favorite_switch, 104, 56);
-    lv_obj_set_ext_click_area(favorite_switch, 16);
-    if (remote_name ? favorite : r->favorite) {
-        lv_obj_add_state(favorite_switch, LV_STATE_CHECKED);
-    }
-    full(content, T(T_REMOVE_REMOTE), A_REMOTE_REMOVE, 0, OS_C_WELL);
+    favorite_switch = os_switch_row(
+        content, T(T_FAVORITE), NULL, remote_name ? favorite : r->favorite, SG_ACCENT, NULL, NULL);
+    os_button_danger(content, T(T_REMOVE_REMOTE), action, (void *)token(A_REMOTE_REMOVE, 0));
     error_label = label(content, "", &aether_font_20, OS_C_BAD);
     return true;
 }
@@ -986,7 +963,7 @@ static bool button_content(lv_obj_t *content, const char *button_name)
     }
     button_field = field(content, T(T_BUTTON_NAME),
         button_name ? button_name : model->library.buttons[form_button].name, SG_BUTTON_NAME);
-    full(content, T(T_REMOVE_BUTTON), A_BUTTON_REMOVE, 0, OS_C_WELL);
+    os_button_danger(content, T(T_REMOVE_BUTTON), action, (void *)token(A_BUTTON_REMOVE, 0));
     label(content, T(T_FILE_KEPT), &aether_font_20, OS_C_DIM);
     error_label = label(content, "", &aether_font_20, OS_C_BAD);
     return true;
@@ -1003,7 +980,7 @@ static void details_content(lv_obj_t *content)
     } else {
         for (size_t i = 0; i < model->library.button_count; i++) {
             if (model->library.buttons[i].remote == selected_remote) {
-                full(content, model->library.buttons[i].name, A_EDIT_BUTTON, i, OS_C_WELL);
+                os_button(content, model->library.buttons[i].name, action, (void *)token(A_EDIT_BUTTON, i));
             }
         }
     }
@@ -1029,13 +1006,13 @@ static void commit_button(lv_obj_t *row, modal_t kind)
     if (commit) {
         int commit_label;
         if (kind == M_SEARCH) {
-            commit_label = T_SEARCH;
+            commit_label = OS_W_SEARCH;
         } else if (kind == M_DETAILS) {
-            commit_label = T_EDIT;
+            commit_label = OS_W_EDIT;
         } else {
-            commit_label = T_SAVE;
+            commit_label = OS_W_SAVE;
         }
-        sg_grow(button(row, T(commit_label), commit, 0, SG_ACCENT, OS_ROW_MIN));
+        os_button_main(row, T(commit_label), SG_ACCENT, action, (void *)token(commit, 0));
     }
 }
 
@@ -1053,7 +1030,7 @@ static void modal_build(modal_t kind, const char *remote_name, const char *butto
     if (kind == M_CHOOSE || kind == M_SAVE) {
         title = T_SAVE_BUTTON;
     } else if (kind == M_SEARCH) {
-        title = T_SEARCH;
+        title = OS_W_SEARCH;
     } else if (kind == M_DETAILS) {
         title = T_DETAILS;
     } else if (kind == M_REMOTE) {
@@ -1086,8 +1063,8 @@ static void modal_build(modal_t kind, const char *remote_name, const char *butto
     }
     lv_obj_t *row = sg_row(card, OS_ROW_MIN);
     lv_obj_set_style_pad_column(row, 32, 0);
-    sg_grow(button(row, T(kind == M_NOTICE || kind == M_DETAILS ? T_CLOSE : T_CANCEL), A_CLOSE, 0, OS_C_WELL,
-        OS_ROW_MIN));
+    os_button(row, T(kind == M_NOTICE || kind == M_DETAILS ? OS_W_CLOSE : OS_W_CANCEL), action,
+        (void *)token(A_CLOSE, 0));
     commit_button(row, kind);
 }
 static void save_form(uint32_t id)
@@ -1453,11 +1430,11 @@ static void search_progress_paint(void)
                                       : (int)(model->universal_progress * 100 / model->universal_total));
     int status_id;
     if (model->state == IR_LOADING) {
-        status_id = T_LOADING;
+        status_id = OS_W_LOADING;
     } else if (model->paused && model->universal_progress >= model->universal_total) {
         status_id = T_FINISHED;
     } else if (model->paused) {
-        status_id = T_PAUSED;
+        status_id = OS_W_PAUSED;
     } else {
         status_id = T_TRYING;
     }

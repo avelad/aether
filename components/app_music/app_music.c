@@ -30,6 +30,9 @@
 #include "freertos/idf_additions.h"
 #endif
 #include "mp3dec.h"
+#include "os_box.h"
+#include "os_button.h"
+#include "os_words.h"
 #include "os_dirwalk.h"
 #include "os_fmt.h"
 #include "os_text.h"

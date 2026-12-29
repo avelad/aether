@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "os_i18n.h"
+#include "os_words.h"
 #include "os_fmt_i18n_T.inc"
 
 #define UNKNOWN "\xE2\x80\x94"
@@ -138,7 +139,7 @@ void os_fmt_ago(char *out, size_t cap, int64_t seconds)
     if (seconds < 0) {
         snprintf(out, cap, "%s", UNKNOWN);
     } else if (seconds < NOW_S) {
-        snprintf(out, cap, "%s", T(T_NOW));
+        snprintf(out, cap, "%s", os_word(OS_W_NOW));
     } else {
         char s[32];
         span(s, sizeof s, seconds, T_DAYS_AGO); /* German: "3 Tage", "vor 3 Tagen" */

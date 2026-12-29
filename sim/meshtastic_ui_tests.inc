@@ -969,7 +969,7 @@ static void run_mesh_channel_remove_test(void)
             mesh_ui_shot("channel-info", lang, wide);
             step("removal asks first", mesh_ui_click(M_STR[lang][M_CH_REMOVE]));
             mesh_ui_shot("channel-remove", lang, wide);
-            step("cancel keeps the channel", mesh_ui_click(M_STR[lang][M_WP_CANCEL]));
+            step("cancel keeps the channel", mesh_ui_click(os_word(OS_W_CANCEL)));
             mesh_config_t cfg;
             mesh_config_load(&cfg);
             step("after cancel the slot and its history are intact",
@@ -1333,15 +1333,15 @@ static void run_mesh_config_test(void)
                 mesh_config_load(&before);
                 step("typing leaves the saved identity untouched",
                     !strcmp(before.long_name, "My test node") && !strcmp(before.status, "On the trail"));
-                lv_obj_t *save_action = mesh_ui_button(lv_screen_active(), N_STR[lang][N_SAVE]);
-                lv_obj_t *cancel_action = mesh_ui_button(lv_screen_active(), N_STR[lang][N_CANCEL]);
+                lv_obj_t *save_action = mesh_ui_button(lv_screen_active(), os_word(OS_W_SAVE));
+                lv_obj_t *cancel_action = mesh_ui_button(lv_screen_active(), os_word(OS_W_CANCEL));
                 step("identity Save and Cancel fit without scrolling", save_action && cancel_action &&
                                                                            mesh_ui_inside(save_action) &&
                                                                            mesh_ui_inside(cancel_action));
                 mesh_ui_shot("config-editor", lang, wide);
                 audit_all_layers("mesh-own-editor", OS_LANG_LABELS[lang]);
                 step("cancel returns to own node",
-                    mesh_ui_click(N_STR[lang][N_CANCEL]) && os_view_depth() == 1);
+                    mesh_ui_click(os_word(OS_W_CANCEL)) && os_view_depth() == 1);
                 mesh_config_load(&before);
                 step("cancel keeps the original identity",
                     !strcmp(before.long_name, "My test node") && !strcmp(before.status, "On the trail"));
@@ -1352,7 +1352,7 @@ static void run_mesh_config_test(void)
                 lv_textarea_set_text(ln, "Álvaro on air");
                 lv_textarea_set_text(sn, "x");
                 step("one-byte short names are refused",
-                    mesh_ui_click(N_STR[lang][N_SAVE]) && os_view_depth() == 2 &&
+                    mesh_ui_click(os_word(OS_W_SAVE)) && os_view_depth() == 2 &&
                         find_by_text(lv_screen_active(), N_STR[lang][N_NAME_BAD]));
                 lv_textarea_set_text(sn, "P4");
                 lv_textarea_set_text(st, "Cumbre alcanzada");
@@ -1365,7 +1365,7 @@ static void run_mesh_config_test(void)
                 if (policy) {
                     lv_dropdown_set_selected(policy, MESH_SIGNATURE_BALANCED);
                 }
-                step("save returns to my node", mesh_ui_click(N_STR[lang][N_SAVE]) && os_view_depth() == 1);
+                step("save returns to my node", mesh_ui_click(os_word(OS_W_SAVE)) && os_view_depth() == 1);
                 mesh_config_load(&before);
                 step("save persists signature policy", before.signature_policy == MESH_SIGNATURE_BALANCED);
                 step("save persists exact names and status", !strcmp(before.long_name, "Álvaro on air") &&
@@ -1380,7 +1380,7 @@ static void run_mesh_config_test(void)
                 mesh_ui_click(N_STR[lang][N_EDIT_NODE]);
                 st = mesh_config_field(N_STR[lang][N_STATUS]);
                 lv_textarea_set_text(st, "");
-                mesh_ui_click(N_STR[lang][N_SAVE]);
+                mesh_ui_click(os_word(OS_W_SAVE));
                 mesh_config_load(&before);
                 step("an empty status clears it", !before.status[0]);
                 mesh_ui_click(N_STR[lang][N_EDIT_NODE]);
@@ -1397,7 +1397,7 @@ static void run_mesh_config_test(void)
                 os_ui_set_rotation_mode(wide ? 0 : 90);
                 settle(60);
                 step("rotation keeps the unsaved status", !strcmp(lv_textarea_get_text(st), eighty));
-                mesh_ui_click(N_STR[lang][N_CANCEL]);
+                mesh_ui_click(os_word(OS_W_CANCEL));
                 os_ui_set_rotation_mode(wide ? 90 : 0);
                 settle(60);
                 mesh_config_load(&before);
@@ -1585,7 +1585,7 @@ static void run_mesh_key_input_test(void)
             }
             lv_textarea_set_text(name, "Manual");
             lv_textarea_set_text(key, "notakey");
-            mesh_ui_click(N_STR[lang][N_CHAN_SAVE]);
+            mesh_ui_click(os_word(OS_W_SAVE));
             mesh_config_load(&cfg);
             step("invalid key reports an error without adding a channel",
                 os_view_depth() == 3 && !cfg.channels[1].enabled &&
@@ -1613,7 +1613,7 @@ static void run_mesh_key_input_test(void)
             }
             step("authenticated-channel switch responds to touch",
                 aead && lv_obj_has_state(aead, LV_STATE_CHECKED));
-            step("manual key saves", mesh_ui_click(N_STR[lang][N_CHAN_SAVE]) && os_view_depth() == 1);
+            step("manual key saves", mesh_ui_click(os_word(OS_W_SAVE)) && os_view_depth() == 1);
             mesh_config_load(&cfg);
             step("authenticated channel mode persists", cfg.channels[1].use_aead);
             step("manual key stores independent known bytes",
@@ -1636,7 +1636,7 @@ static void run_mesh_key_input_test(void)
             step("regeneration changes only the draft",
                 mesh_config_psk_parse(lv_textarea_get_text(key), second) == 32 && memcmp(first, second, 32));
             mesh_ui_shot("keys-generated", lang, wide);
-            mesh_ui_click(N_STR[lang][N_CHAN_SAVE]);
+            mesh_ui_click(os_word(OS_W_SAVE));
             mesh_config_load(&cfg);
             step("save keeps the exact displayed key", cfg.channels[2].enabled &&
                                                            cfg.channels[2].psk_len == 32 &&
@@ -1650,7 +1650,7 @@ static void run_mesh_key_input_test(void)
                     mesh_ui_click(N_STR[lang][N_CHAN_DEFAULT]);
                     mesh_ui_click(N_STR[lang][N_CHAN_CLEAR]);
                 }
-                mesh_ui_click(N_STR[lang][N_CHAN_SAVE]);
+                mesh_ui_click(os_word(OS_W_SAVE));
                 mesh_config_load(&cfg);
                 step("default and no-encryption have distinct keys",
                     clear ? cfg.channels[4].enabled && cfg.channels[4].psk_len == 0
@@ -2113,7 +2113,7 @@ static int run_mesh_ui_test(void)
             step("remove opens confirmation", mesh_ui_click(M_STR[lang][M_CH_REMOVE]));
             mesh_ui_shot("remove", lang, wide);
             audit_all_layers("mesh-remove", "fixture");
-            step("cancel keeps channel", mesh_ui_click(M_STR[lang][M_WP_CANCEL]));
+            step("cancel keeps channel", mesh_ui_click(os_word(OS_W_CANCEL)));
             mesh_config_t cfg;
             mesh_config_load(&cfg);
             step("cancel retains key and history", cfg.channels[1].enabled &&
@@ -2159,7 +2159,7 @@ static int run_mesh_ui_test(void)
             }
             mesh_ui_click(N_STR[lang][N_CHAN_DEFAULT]);
             mesh_ui_click(N_STR[lang][N_CHAN_GENERATE]);
-            step("new channel saves", name && mesh_ui_click(N_STR[lang][N_CHAN_SAVE]));
+            step("new channel saves", name && mesh_ui_click(os_word(OS_W_SAVE)));
             mesh_config_load(&cfg);
             step("new private channel gets a key", cfg.channels[1].enabled &&
                                                        !strcmp(cfg.channels[1].name, "Local") &&

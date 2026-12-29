@@ -2,6 +2,8 @@
 #include "settings_internal.h"
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_box.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_palette.h"
 #include "os_ui.h"
@@ -40,26 +42,6 @@ static settings_page_t *page_root(lv_obj_t *o)
     settings_page_t *p = page_for(o);
     return p && p->root == o ? p : NULL;
 }
-static lv_obj_t *plain(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_size(o, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(o, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_clickable(o, false);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
-static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, text);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(OS_C_TEXT), 0);
-    return l;
-}
 static void schedule(settings_page_t *p)
 {
     if (p && !p->pending) {
@@ -69,8 +51,7 @@ static void schedule(settings_page_t *p)
 }
 static void new_group(settings_page_t *p)
 {
-    p->group = plain(p->grid);
-    lv_obj_set_style_pad_row(p->group, 16, 0);
+    p->group = os_column(p->grid, 16);
     p->heading = p->card = NULL;
 }
 lv_obj_t *settings_page_parent(lv_obj_t *root)
@@ -80,7 +61,7 @@ lv_obj_t *settings_page_parent(lv_obj_t *root)
 }
 lv_obj_t *settings_note_create(lv_obj_t *parent)
 {
-    lv_obj_t *l = label(settings_page_parent(parent), "", &aether_font_26);
+    lv_obj_t *l = os_label_wrap(settings_page_parent(parent), "", &aether_font_26, OS_C_TEXT);
     lv_obj_set_style_text_color(l, lv_color_hex(OS_C_DIM), 0);
     return l;
 }
@@ -98,7 +79,7 @@ lv_obj_t *settings_group_head(lv_obj_t *root, const char *text)
         }
         parent = p->group;
     }
-    lv_obj_t *h = label(parent, text, &aether_font_20);
+    lv_obj_t *h = os_label_wrap(parent, text, &aether_font_20, OS_C_TEXT);
     lv_obj_set_style_text_color(h, lv_color_hex(OS_C_DIM), 0);
     if (p) {
         p->heading = h;
@@ -116,7 +97,7 @@ lv_obj_t *settings_card(lv_obj_t *root)
         }
         root = p->group;
     }
-    lv_obj_t *c = plain(root);
+    lv_obj_t *c = os_column(root, 0);
     bool detail = page_for(c) != NULL;
     lv_obj_set_style_text_font(c, &aether_font_20, 0);
     uint32_t color;
@@ -217,8 +198,8 @@ lv_obj_t *settings_detail_root(lv_obj_t *root, const char *title)
     lv_obj_set_style_pad_row(root, 24, 0);
     lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
-    label(root, title, &aether_font_32);
-    p->grid = plain(root);
+    os_label_wrap(root, title, &aether_font_32, OS_C_TEXT);
+    p->grid = os_column(root, 0);
     lv_obj_set_flex_align(p->grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     new_group(p);
     lv_obj_add_event_cb(root, page_gone, LV_EVENT_DELETE, p);
@@ -308,31 +289,29 @@ static void row_layout(lv_obj_t *r)
 }
 lv_obj_t *settings_row(lv_obj_t *parent, const char *text)
 {
-    lv_obj_t *r = plain(parent);
+    lv_obj_t *r = os_column(parent, 0);
     lv_obj_set_height(r, OS_ROW_MIN);
     lv_obj_set_clickable(r, true);
     lv_obj_set_style_pad_ver(r, 16, 0);
-    lv_obj_set_style_pad_column(r, 16, 0);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *l = label(r, text, &aether_font_26);
+    lv_obj_t *l = os_label_wrap(r, text, &aether_font_26, OS_C_TEXT);
     lv_obj_set_width(l, LV_SIZE_CONTENT);
     lv_obj_add_event_cb(r, row_resized, LV_EVENT_SIZE_CHANGED, NULL);
     return r;
 }
 lv_obj_t *settings_stacked(lv_obj_t *parent, const char *text)
 {
-    lv_obj_t *r = plain(parent);
+    lv_obj_t *r = os_column(parent, 8);
     lv_obj_set_style_min_height(r, OS_ROW_MIN, 0);
     lv_obj_set_style_pad_ver(r, 16, 0);
-    lv_obj_set_style_pad_row(r, 8, 0);
-    label(r, text, &aether_font_26);
+    os_label_wrap(r, text, &aether_font_26, OS_C_TEXT);
     return r;
 }
 lv_obj_t *settings_value_row(lv_obj_t *card, const char *key, const char *value)
 {
     lv_obj_t *r = settings_row(card, key);
-    lv_obj_t *v = label(r, value, &aether_font_20);
+    lv_obj_t *v = os_label_wrap(r, value, &aether_font_20, OS_C_TEXT);
     lv_obj_set_style_text_color(v, lv_color_hex(OS_C_DIM), 0);
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
     return v;
@@ -341,45 +320,8 @@ void settings_info_row(lv_obj_t *card, const char *k, const char *v)
 {
     (void)settings_value_row(card, k, v);
 }
-void settings_style_button(lv_obj_t *b)
-{
-    int32_t h = lv_obj_get_style_height(b, 0);
-    /* Compact selectors retain their drawing and the existing extended target. */
-    if (h == OS_CHIP_H) {
-        return;
-    }
-    if (h < OS_TOUCH_FLOOR || h == LV_SIZE_CONTENT) {
-        h = OS_ROW_MIN;
-    }
-    lv_obj_set_height(b, h);
-    lv_obj_set_style_min_width(b, OS_TOUCH_FLOOR, 0);
-    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_set_style_pad_hor(b, 24, 0);
-    for (uint32_t i = 0; i < lv_obj_get_child_count(b); ++i) {
-        lv_obj_t *l = lv_obj_get_child(b, i);
-        if (!lv_obj_check_type(l, &lv_label_class)) {
-            continue;
-        }
-        const lv_font_t *font = lv_obj_get_style_text_font(l, 0);
-        if (font != &aether_icons_20 && font != &aether_icons_28) {
-            lv_obj_set_style_text_font(l, &aether_font_26, 0);
-        }
-        lv_obj_set_width(l, LV_PCT(100));
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_center(l);
-    }
-}
 static void style_tree(lv_obj_t *o)
 {
-    if (lv_obj_check_type(o, &lv_button_class)) {
-        settings_style_button(o);
-    }
-    if (lv_obj_check_type(o, &lv_switch_class)) {
-        lv_obj_set_size(o, 52, 30);
-        os_touch_reach(o, 52, 30);
-    }
     if (lv_obj_check_type(o, &lv_dropdown_class)) {
         lv_obj_set_height(o, OS_ROW_MIN);
         lv_obj_set_style_text_font(o, &aether_font_20, 0);
@@ -423,12 +365,12 @@ void settings_feedback(lv_obj_t *origin, const char *text, bool error)
         return;
     }
     if (!p->feedback) {
-        p->feedback = plain(p->root);
+        p->feedback = os_column(p->root, 0);
         lv_obj_set_floating(p->feedback, true);
         lv_obj_set_style_bg_opa(p->feedback, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(p->feedback, 16, 0);
         lv_obj_set_style_pad_all(p->feedback, 24, 0);
-        label(p->feedback, text, &aether_font_26);
+        os_label_wrap(p->feedback, text, &aether_font_26, OS_C_TEXT);
     } else {
         lv_label_set_text(lv_obj_get_child(p->feedback, 0), text);
     }

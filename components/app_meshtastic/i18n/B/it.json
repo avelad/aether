@@ -1,7 +1,6 @@
 {
   "B_BUSY": "La coda radio è piena. Riprova tra poco.",
   "B_BYTE_COUNT": "%u / 60 byte",
-  "B_CANCEL": "Annulla",
   "B_CHANNEL": "Canale proposto",
   "B_CONFIRM_BODY": "L'invito include il nome e la chiave di %s. Chi può aprire l'annuncio potrà unirsi.",
   "B_CONFIRM_ONCE": "Condividi e trasmetti",

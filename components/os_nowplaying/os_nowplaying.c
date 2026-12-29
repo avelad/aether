@@ -1,4 +1,6 @@
 /* Shared system card; playback and file decoding stay with their owners. */
+#include "os_box.h"
+#include "os_button.h"
 #include "os_label.h"
 #include "os_nowplaying.h"
 
@@ -381,41 +383,6 @@ static void release_cb(lv_event_t *e)
     lv_async_call(open_async, NULL);
 }
 
-static lv_obj_t *flat_box(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_scrollable(o, false);
-    lv_obj_set_clickable(o, false);
-    return o;
-}
-
-static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, "");
-    lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
-    return l;
-}
-
-static lv_obj_t *round_button(
-    lv_obj_t *parent, const char *symbol, int side, uint32_t color, lv_event_cb_t callback)
-{
-    lv_obj_t *button = lv_button_create(parent);
-    lv_obj_set_size(button, side, side);
-    lv_obj_set_style_bg_color(button, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_all(button, 0, 0);
-    lv_obj_set_style_shadow_width(button, 0, 0);
-    lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *glyph = label(button, side == OS_TOUCH_COMFY ? &aether_font_32 : &aether_font_26,
-        side == OS_TOUCH_COMFY ? 0x291b16 : NP_INK);
-    lv_label_set_text(glyph, symbol);
-    lv_obj_center(glyph);
-    return button;
-}
-
 static void layout_card(card_binding_t *b)
 {
     bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
@@ -500,51 +467,40 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent, bool compact)
     lv_obj_add_event_cb(b->card, release_cb, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(b->card, press_lost_cb, LV_EVENT_PRESS_LOST, NULL);
 
-    b->head = flat_box(b->card);
+    b->head = os_box(b->card);
     lv_obj_set_width(b->head, LV_PCT(100));
     lv_obj_set_flex_flow(b->head, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(b->head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(b->head, 0, 0);
-    b->art = flat_box(b->head);
+    b->art = os_box(b->head);
     lv_obj_set_style_margin_right(b->art, 24, 0);
     lv_obj_set_style_bg_color(b->art, lv_color_hex(0x44383f), 0);
     lv_obj_set_style_bg_opa(b->art, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b->art, 14, 0);
     lv_obj_set_style_clip_corner(b->art, true, 0);
-    b->note = label(b->art, &aether_icons_28, NP_MUTED);
+    b->note = os_label(b->art, "", &aether_icons_28, NP_MUTED);
     lv_label_set_text(b->note, AETHER_SYM_MUSIC);
     lv_obj_center(b->note);
     b->image = lv_image_create(b->art);
     lv_obj_set_hidden(b->image, true);
 
-    b->copy = flat_box(b->head);
+    b->copy = os_box(b->head);
     lv_obj_set_style_margin_right(b->copy, 16, 0);
     lv_obj_set_width(b->copy, 0);
     lv_obj_set_height(b->copy, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(b->copy, 1);
     lv_obj_set_flex_flow(b->copy, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(b->copy, 8, 0);
-    b->title = label(b->copy, &aether_font_32, NP_INK);
-    b->artist = label(b->copy, &aether_font_26, NP_MUTED);
+    b->title = os_label(b->copy, "", &aether_font_32, NP_INK);
+    b->artist = os_label_wrap(b->copy, "", &aether_font_26, NP_MUTED);
     lv_obj_set_width(b->title, LV_PCT(100));
-    lv_obj_set_width(b->artist, LV_PCT(100));
     os_label_scroll(b->title);
     os_label_scroll(b->artist);
 
-    b->stop = round_button(b->head, LV_SYMBOL_STOP, OS_ROW_MIN, NP_ACTION, stop_cb);
-    lv_obj_set_style_bg_opa(b->stop, LV_OPA_TRANSP, 0);
-    /* A small visible circle inside the full 96 px target. */
-    lv_obj_t *mark = flat_box(b->stop);
-    lv_obj_set_size(mark, 64, 64);
-    lv_obj_set_style_bg_color(mark, lv_color_hex(NP_ACTION), 0);
-    lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(mark, LV_RADIUS_CIRCLE, 0);
-    lv_obj_center(mark);
-    lv_obj_t *stop_glyph = lv_obj_get_child(b->stop, 0);
-    lv_obj_set_parent(stop_glyph, mark);
-    lv_obj_center(stop_glyph);
+    b->stop = os_button_icon_small(b->head, OS_FACE_LVGL, LV_SYMBOL_STOP, NP_ACTION, stop_cb, NULL);
+    lv_obj_set_style_margin_right(b->stop, (OS_ROW_MIN - OS_CHIP_H) / 2, 0);
 
-    b->progress = flat_box(b->card);
+    b->progress = os_box(b->card);
     lv_obj_set_width(b->progress, LV_PCT(100));
     lv_obj_set_style_pad_top(b->progress, 5, 0);
     lv_obj_set_style_pad_hor(b->progress, 5, 0);
@@ -566,17 +522,18 @@ lv_obj_t *os_nowplaying_bar(lv_obj_t *parent, bool compact)
     lv_obj_set_style_transform_width(b->track, 0, LV_PART_KNOB | LV_STATE_PRESSED);
     lv_obj_set_style_transform_height(b->track, 0, LV_PART_KNOB | LV_STATE_PRESSED);
     lv_slider_set_range(b->track, 0, 1000);
-    b->elapsed = label(b->progress, &aether_font_20, NP_MUTED);
-    b->remaining = label(b->progress, &aether_font_20, NP_MUTED);
-    b->transport = flat_box(b->card);
+    b->elapsed = os_label(b->progress, "", &aether_font_20, NP_MUTED);
+    b->remaining = os_label(b->progress, "", &aether_font_20, NP_MUTED);
+    b->transport = os_box(b->card);
     lv_obj_set_size(b->transport, LV_PCT(100), OS_TOUCH_COMFY);
     lv_obj_set_flex_flow(b->transport, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(b->transport, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(b->transport, OS_TOUCH_GAP, 0);
-    b->prev = round_button(b->transport, LV_SYMBOL_PREV, OS_ROW_MIN, NP_ACTION, prev_cb);
-    b->play = round_button(b->transport, LV_SYMBOL_PAUSE, OS_TOUCH_COMFY, NP_ACCENT, toggle_cb);
+    b->prev = os_button_icon(b->transport, OS_FACE_LVGL, LV_SYMBOL_PREV, NP_ACTION, prev_cb, NULL);
+    b->play = os_button_icon(b->transport, OS_FACE_LVGL, LV_SYMBOL_PAUSE, NP_ACCENT, toggle_cb, NULL);
+    lv_obj_set_size(b->play, OS_TOUCH_COMFY, OS_TOUCH_COMFY);
     b->glyph = lv_obj_get_child(b->play, 0);
-    b->forward = round_button(b->transport, LV_SYMBOL_NEXT, OS_ROW_MIN, NP_ACTION, next_cb);
+    b->forward = os_button_icon(b->transport, OS_FACE_LVGL, LV_SYMBOL_NEXT, NP_ACTION, next_cb, NULL);
     available(b->prev, s_prev != NULL);
     available(b->forward, s_next != NULL);
     available(b->stop, s_stop != NULL);

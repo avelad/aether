@@ -10,40 +10,6 @@ static unsigned s_discovery_page, s_discovery_detail;
 EXT_RAM_BSS_ATTR static mesh_config_t s_discovery_latest, s_discovery_next;
 static void discovery_view_render(void);
 
-static void discovery_button_layout(lv_event_t *event)
-{
-    lv_obj_t *button = lv_event_get_target(event);
-    lv_obj_t *label = lv_obj_get_child(button, 0);
-    if (!label) {
-        return;
-    }
-    const int32_t width = lv_obj_get_content_width(button);
-    if (width <= 0) {
-        return;
-    }
-    lv_point_t size;
-    lv_text_get_size(&size, lv_label_get_text(label), &aether_font_26, 0, 0, width, LV_TEXT_FLAG_NONE);
-    const int32_t height = size.y + 40 > OS_ROW_MIN ? size.y + 40 : OS_ROW_MIN;
-    if (lv_obj_get_height(button) != height) {
-        lv_obj_set_height(button, height);
-    }
-}
-static lv_obj_t *discovery_button(
-    lv_obj_t *parent, const char *label, bool primary, lv_event_cb_t cb, void *data)
-{
-    lv_obj_t *b = config_button(parent, NULL, label, primary, cb, data);
-    /* A content-sized flex track can stay above a minimum-height button's
-     * centre. Use one centred label and a measured, explicit touch height. */
-    lv_obj_set_layout(b, LV_LAYOUT_NONE);
-    lv_obj_set_height(b, OS_ROW_MIN);
-    lv_obj_set_style_pad_all(b, 20, 0);
-    lv_obj_t *caption = lv_obj_get_child(b, 0);
-    lv_obj_set_flex_grow(caption, 0);
-    lv_obj_set_width(caption, LV_PCT(100));
-    lv_obj_align(caption, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_add_event_cb(b, discovery_button_layout, LV_EVENT_SIZE_CHANGED, NULL);
-    return b;
-}
 static lv_obj_t *discovery_card(lv_obj_t *parent)
 {
     lv_obj_t *card = group_card(parent);
@@ -163,8 +129,8 @@ static void discovery_stop_clicked(lv_event_t *event)
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
     config_caption(card, J(J_STOP_TITLE));
     config_caption(card, J(J_STOP_NOTE));
-    discovery_button(card, J(J_STOP), true, discovery_stop_confirmed, NULL);
-    discovery_button(card, J(J_CANCEL), false, discovery_cancel_modal, NULL);
+    os_button_main(card, J(J_STOP), C_ACC, discovery_stop_confirmed, NULL);
+    os_button(card, os_word(OS_W_CANCEL), discovery_cancel_modal, NULL);
 }
 static void discovery_repeat(lv_event_t *event)
 {
@@ -226,22 +192,18 @@ static void discovery_apply_clicked(lv_event_t *event)
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
     config_caption(card, title);
     config_caption(card, J(J_APPLY_NOTE));
-    discovery_button(card, J(J_CHANGE), true, discovery_apply_confirmed, NULL);
-    discovery_button(card, J(J_CANCEL), false, discovery_cancel_modal, NULL);
+    os_button_main(card, J(J_CHANGE), C_ACC, discovery_apply_confirmed, NULL);
+    os_button(card, os_word(OS_W_CANCEL), discovery_cancel_modal, NULL);
 }
 static void discovery_metric_row(lv_obj_t *card, const char *label, const char *value)
 {
-    lv_obj_t *row = box(card);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *row = os_row(card, 20);
     lv_obj_set_style_pad_ver(row, 8, 0);
-    lv_obj_set_style_pad_column(row, 20, 0);
-    lv_obj_t *name = text(row, label, &aether_font_26, OS_C_DIM);
+    lv_obj_t *name = os_label(row, label, &aether_font_26, OS_C_DIM);
     lv_obj_set_width(name, 0);
     lv_obj_set_flex_grow(name, 1);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *number = text(row, value, &aether_font_26, OS_C_TEXT);
+    lv_obj_t *number = os_label(row, value, &aether_font_26, OS_C_TEXT);
     lv_obj_set_style_max_width(number, LV_PCT(45), 0);
     lv_label_set_long_mode(number, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(number, LV_TEXT_ALIGN_RIGHT, 0);
@@ -289,13 +251,9 @@ static void discovery_progress_update(void)
 }
 static void discovery_target_row(lv_obj_t *card, unsigned i, const mesh_discovery_target_t *target)
 {
-    lv_obj_t *row = box(card);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_t *row = os_row(card, 16);
     lv_obj_set_style_min_height(row, OS_ROW_MIN, 0);
     lv_obj_set_style_pad_ver(row, 16, 0);
-    lv_obj_set_style_pad_column(row, 16, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t *cb = lv_checkbox_create(row);
     lv_checkbox_set_text(cb, "");
     lv_obj_set_style_pad_all(cb, 0, 0);
@@ -305,14 +263,12 @@ static void discovery_target_row(lv_obj_t *card, unsigned i, const mesh_discover
         lv_obj_add_state(cb, LV_STATE_CHECKED);
     }
     lv_obj_add_event_cb(cb, discovery_checkbox, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)i);
-    lv_obj_t *middle = box(row);
+    lv_obj_t *middle = os_box(row);
     lv_obj_set_size(middle, 0, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(middle, 1);
     lv_obj_set_flex_flow(middle, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(middle, 4, 0);
-    lv_obj_t *name = text(middle, discovery_name(target), &aether_font_26, OS_C_TEXT);
-    lv_obj_set_width(name, LV_PCT(100));
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
+    os_label_wrap(middle, discovery_name(target), &aether_font_26, OS_C_TEXT);
     char note[112];
     discovery_target_text(target, note, sizeof note);
     config_caption(middle, note);
@@ -352,7 +308,7 @@ static void discovery_setup_render(lv_obj_t *left, lv_obj_t *right, const svc_me
     config_caption(right, J(J_LISTEN_ONLY));
     s_discovery_error = config_caption(right, "");
     lv_obj_set_style_text_color(s_discovery_error, lv_color_hex(OS_C_WARN), 0);
-    s_discovery_start = discovery_button(right, J(J_START), true, discovery_start_clicked, NULL);
+    s_discovery_start = os_button_main(right, J(J_START), C_ACC, discovery_start_clicked, NULL);
     config_caption(right, J(J_BRIEF));
     discovery_setup_update();
 }
@@ -369,7 +325,7 @@ static void discovery_progress_render(lv_obj_t *left, lv_obj_t *right, const svc
     char text[96];
     snprintf(text, sizeof text, J(J_RETURN), session->home);
     config_caption(card, text);
-    discovery_button(right, J(J_STOP), false, discovery_stop_clicked, NULL);
+    os_button(right, J(J_STOP), discovery_stop_clicked, NULL);
     config_caption(right, J(J_BACKGROUND));
     discovery_progress_update();
 }
@@ -410,15 +366,14 @@ static void discovery_results_render(lv_obj_t *left, lv_obj_t *right, const svc_
         const bool current = target.kind == MESH_DISCOVERY_CURRENT;
         snprintf(label, sizeof label, "%s\n%s%s%s", discovery_name(&target), summary, current ? "\n" : "",
             current ? J(J_CURRENT) : "");
-        lv_obj_t *result_button =
-            discovery_button(left, label, false, discovery_detail_clicked, (void *)(uintptr_t)i);
+        lv_obj_t *result_button = os_button(left, label, discovery_detail_clicked, (void *)(uintptr_t)i);
         lv_obj_set_style_text_align(lv_obj_get_child(result_button, 0), LV_TEXT_ALIGN_LEFT, 0);
     }
     if (!packets) {
         config_caption(right, J(J_QUIET));
     }
     config_caption(right, J(J_LAST));
-    discovery_button(right, J(J_REPEAT), true, discovery_repeat, NULL);
+    os_button_main(right, J(J_REPEAT), C_ACC, discovery_repeat, NULL);
     s_discovery_error = config_caption(right, "");
     lv_obj_set_hidden(s_discovery_error, true);
 }
@@ -431,7 +386,7 @@ static bool discovery_detail_render(lv_obj_t *left, lv_obj_t *right)
         return false;
     }
     lv_obj_t *card = discovery_card(left);
-    text(card, discovery_name(&target), &aether_font_32, OS_C_TEXT);
+    os_label(card, discovery_name(&target), &aether_font_32, OS_C_TEXT);
     char note[128];
     discovery_target_text(&target, note, sizeof note);
     config_caption(card, note);
@@ -452,13 +407,13 @@ static bool discovery_detail_render(lv_obj_t *left, lv_obj_t *right)
     if (target.kind == MESH_DISCOVERY_CURRENT) {
         config_caption(right, J(J_CURRENT_NOTE));
     } else if (result.packets) {
-        s_discovery_apply = discovery_button(right, J(J_CHANGE), true, discovery_apply_clicked, NULL);
+        s_discovery_apply = os_button_main(right, J(J_CHANGE), C_ACC, discovery_apply_clicked, NULL);
     } else if (result.failed) {
         config_caption(right, J(J_TUNE_FAILED));
     } else {
         config_caption(right, J(result.started ? J_QUIET : J_NOT_SCANNED));
     }
-    discovery_button(right, J(J_RESULTS), false, discovery_results_clicked, NULL);
+    os_button(right, J(J_RESULTS), discovery_results_clicked, NULL);
     s_discovery_error = config_caption(right, "");
     lv_obj_set_style_text_color(s_discovery_error, lv_color_hex(OS_C_WARN), 0);
     lv_obj_set_hidden(s_discovery_error, true);
@@ -521,9 +476,7 @@ static void discovery_view_destroy(void)
 static void discovery_view_create(lv_obj_t *root)
 {
     s_discovery_body = config_body_section(root, J(J_TITLE), SEC_OWN);
-    s_discovery_content = box(s_discovery_body);
-    lv_obj_set_size(s_discovery_content, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(s_discovery_content, LV_FLEX_FLOW_COLUMN);
+    s_discovery_content = os_column(s_discovery_body, 0);
     discovery_view_render();
     s_discovery_timer = lv_timer_create(discovery_view_tick, 500, NULL);
 }

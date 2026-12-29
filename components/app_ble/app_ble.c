@@ -10,6 +10,8 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_sort.h"
 #include "os_core.h"
@@ -24,6 +26,7 @@
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_signal.h"
+#include "os_words.h"
 #include "scan_metrics.h"
 #include "svc_gatt.h"
 #include "svc_scan.h"
@@ -274,7 +277,7 @@ static size_t s_row_n;
 
 /* One item owns one fresh read. Layout changes never restart the request. */
 static lv_obj_t *s_detail_root, *s_detail_scroll, *s_detail_status;
-static lv_obj_t *s_detail_bar, *s_detail_action, *s_detail_action_label, *s_detail_scan_note;
+static lv_obj_t *s_detail_bar, *s_detail_action, *s_detail_scan_note;
 static lv_obj_t *s_detail_info, *s_detail_no_info, *s_detail_error;
 static lv_obj_t *s_detail_fields[7], *s_detail_battery;
 static lv_obj_t *s_detail_services, *s_detail_service_title;
@@ -303,14 +306,8 @@ static lv_obj_t *detail_label(lv_obj_t *parent, const char *text, uint32_t color
 
 static lv_obj_t *detail_column(lv_obj_t *parent, int32_t width)
 {
-    lv_obj_t *obj = lv_obj_create(parent);
-    lv_obj_set_size(obj, width, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(obj, 0, 0);
-    lv_obj_set_style_pad_all(obj, 0, 0);
-    lv_obj_set_style_pad_row(obj, 12, 0);
-    lv_obj_set_scrollable(obj, false);
-    lv_obj_set_flex_flow(obj, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *obj = os_column(parent, 12);
+    lv_obj_set_width(obj, width);
     return obj;
 }
 
@@ -420,7 +417,7 @@ static void detail_status_paint(const gatt_result_t *g)
                   g->state == GATT_LIVE;
     const char *status;
     if (g->state == GATT_CONNECTING) {
-        status = T(T_CONNECTING);
+        status = os_word(OS_W_CONNECTING);
     } else if (g->state == GATT_DISCOVERING) {
         status = T(T_DISCOVERING);
     } else {
@@ -577,17 +574,9 @@ static void detail_build(lv_obj_t *root)
     s_detail_status = detail_label(bar, "", OS_C_GOOD);
     lv_obj_set_width(s_detail_status, 0);
     lv_obj_set_flex_grow(s_detail_status, 1);
-    s_detail_action = lv_button_create(bar);
-    lv_obj_set_size(s_detail_action, 188, OS_ROW_MIN);
-    lv_obj_set_style_bg_color(s_detail_action, lv_color_hex(OS_C_BLUE_DIM), 0);
-    lv_obj_set_style_shadow_width(s_detail_action, 0, 0);
-    lv_obj_add_event_cb(s_detail_action, detail_action_cb, LV_EVENT_CLICKED, NULL);
-    s_detail_action_label = lv_label_create(s_detail_action);
-    lv_obj_set_width(s_detail_action_label, LV_PCT(100));
-    lv_label_set_long_mode(s_detail_action_label, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_align(s_detail_action_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(s_detail_action_label, T(T_CANCEL));
-    lv_obj_center(s_detail_action_label);
+    s_detail_action = os_button(bar, os_word(OS_W_CANCEL), detail_action_cb, NULL);
+    lv_obj_set_flex_grow(s_detail_action, 0);
+    lv_obj_set_width(s_detail_action, 188);
     s_detail_scroll = lv_obj_create(root);
     lv_obj_set_size(s_detail_scroll, LV_PCT(100), 0);
     lv_obj_set_flex_grow(s_detail_scroll, 1);

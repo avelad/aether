@@ -7,6 +7,7 @@
  * shared, so recording and playback are mutually exclusive (the UI enforces it).
  * Runtime-gated on board_info()->has_mic.
  */
+#include "os_button.h"
 #include "os_empty.h"
 #include "os_palette.h"
 #include "os_storage.h"
@@ -29,6 +30,7 @@
 #include "os_label.h"
 #include "os_swipe.h"
 #include "os_ui.h"
+#include "os_words.h"
 #include "esp_attr.h"
 
 #define REC_DIR      "/sdcard/recordings"
@@ -441,7 +443,7 @@ static void ui_tick(lv_timer_t *t)
     if (strcmp(lv_label_get_text(s_timer_lbl), b) != 0) {
         lv_label_set_text(s_timer_lbl, b);
     }
-    const char *action = s_recording ? T(R_STOP) : T(R_REC);
+    const char *action = s_recording ? os_word(OS_W_STOP) : T(R_REC);
     if (strcmp(lv_label_get_text(s_reclbl), action) != 0) {
         lv_label_set_text(s_reclbl, action);
     }
@@ -557,20 +559,8 @@ static void rebuild_list(void)
         lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-        lv_obj_t *pb = lv_button_create(row);
-        /* THE ROW'S FONT REACHES IN HERE. Putting §7's `body` on the row grew
-         * the play glyph with the name beside it, and a 26 px symbol does not
-         * fit a 34 px circle — it spilled over the blue. The circle is now a
-         * chip: 64 px drawn, 88 px reached (os_metrics.h), which fixes both the
-         * spill and the 2.7 mm target it was underneath. */
-        lv_obj_set_size(pb, OS_CHIP_H, OS_CHIP_H);
-        lv_obj_set_ext_click_area(pb, OS_CHIP_EXT);
-        lv_obj_set_style_radius(pb, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(pb, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(pb, 0, LV_PART_MAIN);
-        lv_obj_add_event_cb(pb, play_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        s_play_lbl[i] = lv_label_create(pb);
-        lv_obj_center(s_play_lbl[i]);
+        lv_obj_t *pb = os_button_icon_small(row, OS_FACE_LVGL, "", OS_C_BLUE, play_cb, (void *)(intptr_t)i);
+        s_play_lbl[i] = lv_obj_get_child(pb, 0);
 
         lv_obj_t *col = lv_obj_create(row);
         lv_obj_set_height(col, LV_SIZE_CONTENT);
@@ -594,10 +584,7 @@ static void rebuild_list(void)
 
         char dur[16];
         mmss(secs_of(s_sizes[i]), dur, sizeof(dur));
-        lv_obj_t *dl = lv_label_create(col);
-        lv_obj_set_style_text_font(dl, &aether_font_20, LV_PART_MAIN);   /* §7: caption */
-        lv_label_set_text(dl, dur);
-        lv_obj_set_style_text_color(dl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+        os_label(col, dur, &aether_font_20, OS_C_DIM); /* §7: caption */
     }
     refresh_play_icons();
 }
@@ -627,7 +614,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     if (!board_info()->sd_mounted) {
-        message(root, T(R_NOSD));
+        message(root, os_word(OS_W_CARD_NOT_MOUNTED));
         return;
     }
     if (!board_info()->has_mic) {
@@ -647,11 +634,8 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(s_header, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(s_header, false);
 
-    s_timer_lbl = lv_label_create(s_header);
-    lv_label_set_text(s_timer_lbl, "0:00");
+    s_timer_lbl = os_label(s_header, "0:00", &aether_display_28, OS_C_WHITE);
     lv_obj_set_style_text_align(s_timer_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_timer_lbl, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_timer_lbl, &aether_display_28, LV_PART_MAIN);
 
     s_wave = lv_obj_create(s_header);
     lv_obj_set_size(s_wave, LV_PCT(100), 146);
@@ -673,17 +657,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(s_action, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(s_action, false);
 
-    s_recbtn = lv_button_create(s_action);
-    lv_obj_set_size(s_recbtn, 84, 84);
-
-    os_touch_reach(s_recbtn, 84, 84);   /* §2: drawing stays, target reaches */
-    lv_obj_set_style_radius(s_recbtn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_recbtn, lv_color_hex(OS_C_BAD_FILL), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(s_recbtn, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_recbtn, recbtn_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *mic = lv_label_create(s_recbtn);
-    lv_label_set_text(mic, LV_SYMBOL_AUDIO);
-    lv_obj_center(mic);
+    s_recbtn = os_button_icon(s_action, OS_FACE_LVGL, LV_SYMBOL_AUDIO, OS_C_BAD_FILL, recbtn_cb, NULL);
 
     s_reclbl = lv_label_create(s_action);
     lv_label_set_text(s_reclbl, T(R_REC));

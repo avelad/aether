@@ -23,15 +23,19 @@
 #include "nvs.h"
 #include "os_appdata.h"
 #include "os_audio.h"
+#include "os_box.h"
+#include "os_button.h"
 #include "os_chips.h"
 #include "os_core.h"
 #include "os_fmt.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_palette.h"
 #include "os_power.h"
+#include "os_words.h"
 #include "walkie_engine.h"
 #include "walkie_radio.h"
 
@@ -236,21 +240,9 @@ static const char *sq_label(int sq)
 
 /* ------------------------------------------------------------------ widgets */
 
-static lv_obj_t *plain(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    lv_obj_set_clickable(o, false);
-    return o;
-}
-
 static lv_obj_t *card_make(lv_obj_t *parent)
 {
-    lv_obj_t *o = plain(parent);
+    lv_obj_t *o = os_box(parent);
     lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(o, 2, LV_PART_MAIN);
@@ -260,23 +252,9 @@ static lv_obj_t *card_make(lv_obj_t *parent)
     return o;
 }
 
-static lv_obj_t *label(lv_obj_t *parent, const char *txt, const lv_font_t *font, uint32_t col)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, txt);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(col), LV_PART_MAIN);
-    return l;
-}
-
 static lv_obj_t *button(lv_obj_t *parent, uint32_t bg, int radius)
 {
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, radius, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_width(b, 0, LV_PART_MAIN);
+    lv_obj_t *b = os_button_bare(parent, bg, radius, NULL, NULL);
     lv_obj_set_style_pad_all(b, 0, LV_PART_MAIN);
     return b;
 }
@@ -370,7 +348,7 @@ static void step_cb(lv_event_t *ev)
 
 static void sheet_title(lv_obj_t *card, const char *txt)
 {
-    lv_obj_t *l = label(card, txt, &aether_font_32, OS_C_TEXT);
+    lv_obj_t *l = os_label(card, txt, &aether_font_32, OS_C_TEXT);
     lv_obj_set_style_pad_bottom(l, 8, LV_PART_MAIN);
 }
 
@@ -399,7 +377,7 @@ static void channel_open(lv_event_t *ev)
     }
     row_dsc[rows] = LV_GRID_TEMPLATE_LAST;
 
-    lv_obj_t *grid = plain(card);
+    lv_obj_t *grid = os_box(card);
     lv_obj_set_width(grid, LV_PCT(100));
     lv_obj_set_height(grid, LV_SIZE_CONTENT);
     lv_obj_set_layout(grid, LV_LAYOUT_GRID);
@@ -416,12 +394,12 @@ static void channel_open(lv_event_t *ev)
         lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         char t[16];
         snprintf(t, sizeof t, "%d", n);
-        label(b, t, &aether_font_32, OS_C_WHITE);
+        os_label(b, t, &aether_font_32, OS_C_WHITE);
         freq_text(t, sizeof t, n);
-        label(b, t, &aether_font_16, sel ? 0xd8e4fb : OS_C_DIM);
+        os_label(b, t, &aether_font_16, sel ? 0xd8e4fb : OS_C_DIM);
         lv_obj_add_event_cb(b, chan_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)n);
     }
-    label(card, T(T_CH_FOOT), &aether_font_20, OS_C_DIM);
+    os_label(card, T(T_CH_FOOT), &aether_font_20, OS_C_DIM);
 }
 
 static void code_pick_cb(lv_event_t *ev)
@@ -460,25 +438,18 @@ static void code_open(lv_event_t *ev)
     lv_obj_set_height(hr, 96);
     lv_obj_set_style_pad_all(hr, 12, LV_PART_MAIN);
     row(hr, 12, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *col = plain(hr);
+    lv_obj_t *col = os_box(hr);
     lv_obj_set_flex_grow(col, 1);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
     column(col, 2);
-    label(col, T(T_HEARD), &aether_font_20, OS_C_DIM);
-    s_heard_lbl = label(col, "–", &aether_font_26, OS_C_GOOD);
+    os_label(col, T(T_HEARD), &aether_font_20, OS_C_DIM);
+    s_heard_lbl = os_label(col, "–", &aether_font_26, OS_C_GOOD);
     lv_obj_add_event_cb(hr, heard_gone, LV_EVENT_DELETE, NULL);
-    lv_obj_t *use = button(hr, OS_C_BTN, 38);
-    lv_obj_set_size(use, 170, 72);
-    lv_obj_t *ul = label(use, T(T_USE_IT), &aether_font_26, OS_C_TEXT);
-    lv_obj_center(ul);
-    lv_obj_add_event_cb(use, code_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+    os_button_fit(os_button(hr, T(T_USE_IT), code_pick_cb, (void *)(intptr_t)-1));
 
-    lv_obj_t *list = plain(card);
-    lv_obj_set_width(list, LV_PCT(100));
+    lv_obj_t *list = os_scroller(card, 6);
+    lv_obj_set_flex_grow(list, 0);
     lv_obj_set_height(list, s_wide ? 200 : 480);
-    lv_obj_set_scrollable(list, true);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    column(list, 6);
 
     for (int n = 0; n <= WALKIE_CTCSS_TONES; n++) {
         const bool sel = n == s_cfg.ctcss;
@@ -489,25 +460,25 @@ static void code_open(lv_event_t *ev)
         lv_obj_set_style_pad_hor(b, 24, LV_PART_MAIN);
         char t[32];
         if (n == 0) {
-            label(b, T(T_OFF), &aether_font_26, OS_C_TEXT);
+            os_label(b, T(T_OFF), &aether_font_26, OS_C_TEXT);
         } else {
             snprintf(t, sizeof t, "%02d", n);
-            label(b, t, &aether_font_26, OS_C_TEXT);
+            os_label(b, t, &aether_font_26, OS_C_TEXT);
             os_fmt_unit(t, sizeof t, walkie_ctcss_dhz(n) / 10.0, 1, "Hz");
-            label(b, t, &aether_font_26, sel ? OS_C_TEXT : OS_C_DIM);
+            os_label(b, t, &aether_font_26, sel ? OS_C_TEXT : OS_C_DIM);
         }
         if (sel) {
-            lv_obj_t *sp = plain(b);
+            lv_obj_t *sp = os_box(b);
             lv_obj_set_flex_grow(sp, 1);
             lv_obj_set_height(sp, 1);
-            label(b, AETHER_SYM_CHECK, &aether_icons_28, C_BLUE);
+            os_label(b, AETHER_SYM_CHECK, &aether_icons_28, C_BLUE);
         }
         lv_obj_add_event_cb(b, code_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)n);
         if (sel) {
             lv_obj_scroll_to_view(b, LV_ANIM_OFF);
         }
     }
-    label(card, T(T_CODE_FOOT), &aether_font_20, OS_C_DIM);
+    os_label(card, T(T_CODE_FOOT), &aether_font_20, OS_C_DIM);
 }
 
 /* The options sheet: one row of chips per setting, the way Espectro does it. */
@@ -588,7 +559,7 @@ static void chips_gone(lv_event_t *ev)
 static void chip_group(
     lv_obj_t *card, const char *title, uint8_t grp, const char *const *labels, const int *vals, int n)
 {
-    label(card, title, &aether_font_20, OS_C_DIM);
+    os_label(card, title, &aether_font_20, OS_C_DIM);
     lv_obj_t *r = os_chips(card);
     for (int i = 0; i < n && s_nchips < CHIPS_MAX; i++) {
         lv_obj_t *c = os_chip(r, labels[i], chip_on(grp, vals[i]), C_BLUE, chip_cb,
@@ -673,8 +644,8 @@ static lv_obj_t *tile_make(lv_obj_t *parent, const char *cap, lv_obj_t **val, in
     lv_obj_set_style_pad_hor(b, 20, LV_PART_MAIN);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    label(b, cap, &aether_font_20, OS_C_DIM);
-    *val = label(b, "", &aether_font_26, OS_C_TEXT);
+    os_label(b, cap, &aether_font_20, OS_C_DIM);
+    *val = os_label(b, "", &aether_font_26, OS_C_TEXT);
     lv_label_set_long_mode(*val, LV_LABEL_LONG_CLIP);
     return b;
 }
@@ -683,7 +654,7 @@ static lv_obj_t *arrow_make(lv_obj_t *parent, const char *glyph, int dir, int h)
 {
     lv_obj_t *b = button(parent, OS_C_BTN, 28);
     lv_obj_set_size(b, 96, h);
-    lv_obj_t *g = label(b, glyph, &aether_icons_40, OS_C_TEXT);
+    lv_obj_t *g = os_label(b, glyph, &aether_icons_40, OS_C_TEXT);
     lv_obj_center(g);
     lv_obj_add_event_cb(b, step_cb, LV_EVENT_CLICKED, (void *)(intptr_t)dir);
     return b;
@@ -704,8 +675,8 @@ static void stepper_make(lv_obj_t *parent, int h)
     lv_obj_set_height(mid, h - 24 - 4);
     lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    s_chan_num = label(mid, "", &aether_display_64, OS_C_TEXT);
-    s_chan_freq = label(mid, "", &aether_font_20, OS_C_DIM);
+    s_chan_num = os_label(mid, "", &aether_display_64, OS_C_TEXT);
+    s_chan_freq = os_label(mid, "", &aether_font_20, OS_C_DIM);
     lv_obj_add_event_cb(mid, channel_open, LV_EVENT_CLICKED, NULL);
 
     arrow_make(c, AETHER_SYM_CHEVRON, 1, h - 24 - 4);
@@ -719,23 +690,21 @@ static void status_make(lv_obj_t *parent, int h)
     lv_obj_set_style_pad_all(c, 20, LV_PART_MAIN);
     column(c, 6);
 
-    lv_obj_t *top = plain(c);
+    lv_obj_t *top = os_box(c);
     lv_obj_set_width(top, LV_PCT(100));
     lv_obj_set_height(top, LV_SIZE_CONTENT);
     row(top, 14, LV_FLEX_ALIGN_CENTER);
-    s_dot = plain(top);
+    s_dot = os_box(top);
     lv_obj_set_size(s_dot, 22, 22);
     lv_obj_set_style_radius(s_dot, 11, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_dot, LV_OPA_COVER, LV_PART_MAIN);
-    s_name = label(top, "", &aether_font_32, OS_C_TEXT);
+    s_name = os_label(top, "", &aether_font_32, OS_C_TEXT);
     lv_obj_set_flex_grow(s_name, 1);
     lv_label_set_long_mode(s_name, LV_LABEL_LONG_CLIP);
-    s_big = label(top, "", &aether_display_28, OS_C_TEXT);
-    s_unit = label(top, "", &aether_font_20, OS_C_DIM);
+    s_big = os_label(top, "", &aether_display_28, OS_C_TEXT);
+    s_unit = os_label(top, "", &aether_font_20, OS_C_DIM);
 
-    s_sub = label(c, "", &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(s_sub, LV_PCT(100));
-    lv_label_set_long_mode(s_sub, LV_LABEL_LONG_WRAP);
+    s_sub = os_label_wrap(c, "", &aether_font_20, OS_C_DIM);
 
     s_bar = lv_bar_create(c);
     lv_obj_set_width(s_bar, LV_PCT(100));
@@ -748,9 +717,7 @@ static void status_make(lv_obj_t *parent, int h)
 
     s_foot = NULL;
     if (!s_wide) {
-        s_foot = label(c, "", &aether_font_20, OS_C_DIM);
-        lv_obj_set_width(s_foot, LV_PCT(100));
-        lv_label_set_long_mode(s_foot, LV_LABEL_LONG_WRAP);
+        s_foot = os_label_wrap(c, "", &aether_font_20, OS_C_DIM);
     }
 }
 
@@ -763,9 +730,9 @@ static void ptt_make(lv_obj_t *parent)
     lv_obj_set_flex_align(s_ptt, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_ptt, 6, LV_PART_MAIN);
     lv_obj_set_scroll_chain(s_ptt, false);
-    label(s_ptt, AETHER_SYM_RECORDER, &aether_icons_40, OS_C_WHITE);
-    s_ptt_title = label(s_ptt, "", &aether_font_32, OS_C_WHITE);
-    s_ptt_sub = label(s_ptt, "", &aether_font_20, 0xd8e4fb);
+    os_label(s_ptt, AETHER_SYM_RECORDER, &aether_icons_40, OS_C_WHITE);
+    s_ptt_title = os_label(s_ptt, "", &aether_font_32, OS_C_WHITE);
+    s_ptt_sub = os_label(s_ptt, "", &aether_font_20, 0xd8e4fb);
     lv_obj_add_event_cb(s_ptt, ptt_cb, LV_EVENT_ALL, NULL);
 }
 
@@ -787,10 +754,10 @@ static void build_face(lv_obj_t *root)
     if (s_wide) {
         lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(root, 16, LV_PART_MAIN);
-        left = plain(root);
+        left = os_box(root);
         lv_obj_set_flex_grow(left, 3);
         lv_obj_set_height(left, LV_PCT(100));
-        right = plain(root);
+        right = os_box(root);
         lv_obj_set_flex_grow(right, 2);
         lv_obj_set_height(right, LV_PCT(100));
         column(left, 12);
@@ -801,7 +768,7 @@ static void build_face(lv_obj_t *root)
 
     stepper_make(left, s_wide ? 168 : 200);
 
-    lv_obj_t *tiles = plain(left);
+    lv_obj_t *tiles = os_box(left);
     lv_obj_set_width(tiles, LV_PCT(100));
     lv_obj_set_height(tiles, s_wide ? 96 : 112);
     row(tiles, 12, LV_FLEX_ALIGN_CENTER);
@@ -1020,27 +987,15 @@ static void notice_cancel(lv_event_t *ev)
 static void notice_open(void)
 {
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
-    label(card, T(T_NOTICE_TITLE), &aether_font_32, OS_C_TEXT);
-    lv_obj_t *body = label(card, T(T_NOTICE_BODY), &aether_font_20, OS_C_DIM);
-    lv_obj_set_width(body, LV_PCT(100));
-    lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+    os_label(card, T(T_NOTICE_TITLE), &aether_font_32, OS_C_TEXT);
+    os_label_wrap(card, T(T_NOTICE_BODY), &aether_font_20, OS_C_DIM);
 
-    lv_obj_t *r = plain(card);
+    lv_obj_t *r = os_box(card);
     lv_obj_set_width(r, LV_PCT(100));
     lv_obj_set_height(r, 96);
     row(r, 16, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *no = button(r, OS_C_CARD, 48);
-    lv_obj_set_flex_grow(no, 1);
-    lv_obj_set_height(no, 88);
-    lv_obj_set_style_border_width(no, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(no, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-    lv_obj_center(label(no, T(T_CANCEL), &aether_font_26, OS_C_DIM));
-    lv_obj_add_event_cb(no, notice_cancel, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *ok = button(r, C_BLUE, 48);
-    lv_obj_set_flex_grow(ok, 1);
-    lv_obj_set_height(ok, 88);
-    lv_obj_center(label(ok, T(T_NOTICE_OK), &aether_font_26, OS_C_WHITE));
-    lv_obj_add_event_cb(ok, notice_go, LV_EVENT_CLICKED, NULL);
+    os_button(r, os_word(OS_W_CANCEL), notice_cancel, NULL);
+    os_button_main(r, T(T_NOTICE_OK), C_BLUE, notice_go, NULL);
 }
 
 /* --------------------------------------------------------------- lifecycle */

@@ -6,11 +6,8 @@
   "T_LEAVES": "Pausiert beim Verlassen der App",
   "T_NAME": "Stoppuhr",
   "T_PARTIAL": "Rundenzeit",
-  "T_PAUSED": "Pausiert",
   "T_RESET": "Zurücksetzen",
   "T_RESUME": "Weiter",
   "T_RUNNING": "Läuft",
-  "T_START": "Starten",
-  "T_STOP": "Stopp",
   "T_TOTAL": "Gesamt"
 }

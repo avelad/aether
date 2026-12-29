@@ -55,7 +55,6 @@ enum {
     D_RESET_WARN,
     D_RESET_BTN,
     D_RESET_CONFIRM,
-    D_RESET_CANCEL,
     D_RESET_CONFIRM_WARN,
     D_RESET_DO,
     D_RESET_GROUP,
@@ -182,7 +181,6 @@ enum {
     D_MESH_ANT_EXT,
     D_MESH_CHAN_NEW,
     D_MESH_CHAN_NAME,
-    D_MESH_CHAN_SAVE,
     D_MESH_CHAN_NEW_NOTE,
     D_MESH_LONG,
     D_MESH_SHORT,
@@ -219,7 +217,6 @@ enum {
     D_MESH_CHAN_PREVIEW,
     D_MESH_CHAN_INVALID,
     D_MESH_CHAN_FULL,
-    D_MESH_CHAN_CANCEL,
     D_MESH_CHAN_PRIMARY_NOTE,
     D_MESH_CHAN_SAVE_ERROR,
     D_MESH_CHAN_NAME_ERROR,
@@ -244,7 +241,6 @@ enum {
     D_RESTART_COLD,
     D_RESTART_FACTORY,
     D_SIGNAL,
-    D_NOW,
     D_LAST60,
     D_NET,
     D_SECURITY,
@@ -352,7 +348,6 @@ enum {
     D_VDB_SIZE,
     D_VDB_INSTALLED,
     D_VDB_ABSENT,
-    D_VDB_NEVER,
     D_VDB_UNDATED,
     D_VDB_CHECKING,
     D_VDB_FETCH_OUI,
@@ -361,8 +356,6 @@ enum {
     D_VDB_DONE,
     D_VDB_CANCELLED,
     D_VDB_UPDATE,
-    D_VDB_CANCEL,
-    D_VDB_DELETE,
     D_VDB_DELETE_ASK,
     D_VDB_DELETE_SUB,
     D_VDB_NEED_NET,
@@ -371,7 +364,6 @@ enum {
     D_VDB_E_HTTP,
     D_VDB_E_FORMAT,
     D_VDB_E_SPACE,
-    D_VDB_E_MEMORY,
     D_VDB_E_WRITE,
     /* --- the ADS-B aircraft database, settings_aircraft.c (LR2021 only) --- */
     D_ADB,
@@ -409,7 +401,6 @@ enum {
     D_BLE_CONNECTED,
     D_BLE_CONNECTED_BODY,
     D_BLE_CONNECTED_TO,
-    D_BLE_CONNECTING,
     D_BLE_CONNECT_NOTE,
     D_BLE_EXPIRED,
     D_BLE_EXPIRED_BODY,
@@ -565,7 +556,6 @@ void settings_gnss_create(lv_obj_t *root, const char *title);
 const char *settings_page_name(void (*build)(lv_obj_t *));
 lv_obj_t *settings_page_parent(lv_obj_t *root);
 lv_obj_t *settings_note_create(lv_obj_t *parent);
-void settings_style_button(lv_obj_t *button);
 void settings_feedback(lv_obj_t *origin, const char *text, bool error);
 void settings_refresh(lv_obj_t *origin);
 

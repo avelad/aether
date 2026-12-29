@@ -2,7 +2,6 @@
   "N_ARP_HINT": "ARP e MAC descrivono solo questo segmento locale. Nessuna risposta ICMP non significa che un dispositivo sia spento.",
   "N_AVG": "media",
   "N_BACKGROUND": "Altri strumenti di rete sono in esecuzione",
-  "N_CANCEL": "Annulla",
   "N_CLOSED": "rifiutato",
   "N_ERR_ADDRESS": "Indirizzo IPv4 o maschera non valido.",
   "N_ERR_ICMP": "ICMP non disponibile.",

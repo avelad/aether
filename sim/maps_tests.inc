@@ -91,6 +91,23 @@ static bool maps_test_visible(const char *text)
     return true;
 }
 
+/* The cross of the layers panel, not the one of a node's card. */
+static lv_obj_t *maps_test_layers_cross(const char *title)
+{
+    lv_obj_t *label = maps_test_visible(title) ? find_by_text(lv_screen_active(), title) : NULL;
+    lv_obj_t *cross = label ? find_by_text(lv_obj_get_parent(label), AETHER_SYM_CLOSE) : NULL;
+    return cross ? lv_obj_get_parent(cross) : NULL;
+}
+static bool maps_test_layers_close(const char *title)
+{
+    lv_obj_t *button = maps_test_layers_cross(title);
+    if (!button) {
+        return false;
+    }
+    lv_obj_send_event(button, LV_EVENT_CLICKED, NULL);
+    return !maps_test_visible(title);
+}
+
 static lv_obj_t *maps_test_node_card(lv_obj_t *root, const char *name)
 {
     if (lv_obj_check_type(root, &lv_label_class) && !strcmp(lv_label_get_text(root), name)) {
@@ -575,11 +592,15 @@ static int run_maps_test(void)
             lv_obj_get_coords(layers, &layer_area);
             int x = (layer_area.x1 + layer_area.x2) / 2, y = (layer_area.y1 + layer_area.y2) / 2;
             tap(x, y, 60);
-            step("layers have a title and visible close icon",
-                maps_test_visible("Layers") && maps_test_visible(AETHER_SYM_CLOSE));
+            step("layers have a title and visible close icon", maps_test_layers_cross("Layers") != NULL);
             step("layers omit the explanatory footer",
                 !maps_test_visible("Layers only change what is shown."));
-            step("layers close target meets the touch floor", maps_test_target(AETHER_SYM_CLOSE));
+            lv_area_t cross = {0};
+            if (maps_test_layers_cross("Layers")) {
+                lv_obj_get_click_area(maps_test_layers_cross("Layers"), &cross);
+            }
+            step("layers close target meets the touch floor",
+                lv_area_get_width(&cross) >= OS_TOUCH_FLOOR && lv_area_get_height(&cross) >= OS_TOUCH_FLOOR);
             step("all layer rows fit without scrolling", maps_test_layer_fits("Air traffic") &&
                                                              maps_test_layer_fits("Mesh nodes") &&
                                                              maps_test_layer_fits("Waypoints"));
@@ -602,7 +623,7 @@ static int run_maps_test(void)
             tap(x, y, 60);
             step("same layers target closes without toggling", !maps_test_visible("Layers"));
             tap(x, y, 60);
-            step("close icon dismisses layers", click_text(AETHER_SYM_CLOSE) && !maps_test_visible("Layers"));
+            step("close icon dismisses layers", maps_test_layers_close("Layers"));
         } else {
             step("layers control exists", false);
         }
@@ -817,6 +838,7 @@ static int run_maps_test(void)
     }
     /* On-demand text is not covered by opening just each app's main screen. */
     const char *view[] = {"View node", "Ver nodo", "Voir le nœud", "Knoten ansehen", "Vedi nodo", "Ver nó"};
+    const char *layers_title[] = {"Layers", "Capas", "Calques", "Ebenen", "Livelli", "Camadas"};
     const char *langs[] = {"EN", "ES", "FR", "DE", "IT", "PT"};
     for (int l = 0; l < OS_LANG_COUNT; l++) {
         os_app_home();
@@ -847,7 +869,7 @@ static int run_maps_test(void)
             char shot[48];
             snprintf(shot, sizeof shot, "layers-%s", langs[l]);
             maps_test_shot(shot);
-            step("localized layers close icon works", click_text(AETHER_SYM_CLOSE));
+            step("localized layers close icon works", maps_test_layers_close(layers_title[l]));
         } else {
             step("localized layers reachable", false);
         }

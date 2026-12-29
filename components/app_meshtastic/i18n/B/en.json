@@ -1,7 +1,6 @@
 {
   "B_BUSY": "The radio queue is full. Try again shortly.",
   "B_BYTE_COUNT": "%u / 60 bytes",
-  "B_CANCEL": "Cancel",
   "B_CHANNEL": "Offered channel",
   "B_CONFIRM_BODY": "The invitation includes the name and key of %s. Receivers who can open the announcement can join.",
   "B_CONFIRM_ONCE": "Share and broadcast",

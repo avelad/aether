@@ -19,13 +19,17 @@
 
 #include "aether_font.h"
 #include "app_maps.h"
+#include "os_box.h"
+#include "os_button.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_notify.h"
 #include "os_metrics.h"
 #include "os_fmt.h"
 #include "os_palette.h"
+#include "os_words.h"
 #include "rid_table.h"
 #include "svc_scan.h"
 #include "adsb.h"
@@ -37,6 +41,9 @@
 
 static const char *T(int id)
 {
+    if (id >= OS_W_FIRST) {
+        return os_word(id);
+    }
     const char *s = R_STR[os_i18n_lang()][id];
     return s ? s : R_STR[OS_LANG_EN][id];
 }
@@ -157,20 +164,6 @@ static const char *time_acc_str(int v)
 
 /* ---------------------------------------------------------- small pieces */
 
-static lv_obj_t *plain(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    /* lv_obj_create hands out CLICKABLE by default, and a clickable child eats
-     * the press its parent wanted. app_ble lost most of its taps to this. */
-    lv_obj_set_clickable(o, false);
-    return o;
-}
-
 /* Cards keep their own caption and a two-column grid of labelled values. */
 static const int32_t s_field_cols[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
 static const int32_t s_field_rows[] = {LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT, LV_GRID_CONTENT,
@@ -180,24 +173,15 @@ static bool s_field_position;
 
 static lv_obj_t *group(lv_obj_t *parent, const char *title)
 {
-    lv_obj_t *card = plain(parent);
-    lv_obj_set_width(card, LV_PCT(100));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
+    lv_obj_t *card = os_column(parent, 18);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
     lv_obj_set_style_pad_all(card, 18, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(card, 18, LV_PART_MAIN);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
 
-    lv_obj_t *caption = lv_label_create(card);
-    lv_label_set_text(caption, title);
-    lv_obj_set_width(caption, LV_PCT(100));
-    lv_obj_set_style_text_font(caption, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(caption, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
-    lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_WRAP);
+    os_label_wrap(card, title, &aether_font_20, OS_C_DIM);
 
-    lv_obj_t *fields = plain(card);
+    lv_obj_t *fields = os_box(card);
     lv_obj_set_width(fields, LV_PCT(100));
     lv_obj_set_height(fields, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_column(fields, 16, LV_PART_MAIN);
@@ -233,7 +217,7 @@ static lv_obj_t *kv(lv_obj_t *parent, int key, const char *value, uint32_t color
     if (full && (s_field_slot & 1)) {
         s_field_slot++;
     }
-    lv_obj_t *field = plain(parent);
+    lv_obj_t *field = os_box(parent);
     lv_obj_set_height(field, LV_SIZE_CONTENT);
     lv_obj_set_grid_cell(field, LV_GRID_ALIGN_STRETCH, full ? 0 : s_field_slot % 2, full ? 2 : 1,
         LV_GRID_ALIGN_START, s_field_slot / 2, 1);
@@ -241,19 +225,9 @@ static lv_obj_t *kv(lv_obj_t *parent, int key, const char *value, uint32_t color
     lv_obj_set_style_pad_row(field, 6, LV_PART_MAIN);
     lv_obj_set_flex_flow(field, LV_FLEX_FLOW_COLUMN);
 
-    lv_obj_t *label = lv_label_create(field);
-    lv_label_set_text(label, T(key));
-    lv_obj_set_width(label, LV_PCT(100));
-    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_font(label, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(label, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    os_label_wrap(field, T(key), &aether_font_20, OS_C_DIM);
 
-    lv_obj_t *vl = lv_label_create(field);
-    lv_label_set_text(vl, value);
-    lv_obj_set_width(vl, LV_PCT(100));
-    lv_obj_set_style_text_font(vl, s_field_position ? &aether_font_32 : &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(vl, lv_color_hex(color), LV_PART_MAIN);
-    lv_label_set_long_mode(vl, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *vl = os_label_wrap(field, value, s_field_position ? &aether_font_32 : &aether_font_26, color);
     return vl;
 }
 
@@ -354,14 +328,14 @@ static void map_open(lv_event_t *ev)
 static void columns_build(lv_obj_t *root)
 {
     if (!s_detail_updating) {
-        s_detail_columns = plain(root);
+        s_detail_columns = os_box(root);
         lv_obj_set_width(s_detail_columns, LV_PCT(100));
         lv_obj_set_height(s_detail_columns, LV_SIZE_CONTENT);
         lv_obj_set_style_pad_row(s_detail_columns, 18, LV_PART_MAIN);
         lv_obj_set_flex_align(
             s_detail_columns, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        s_detail_left = plain(s_detail_columns);
-        s_detail_right = plain(s_detail_columns);
+        s_detail_left = os_box(s_detail_columns);
+        s_detail_right = os_box(s_detail_columns);
         lv_obj_t *columns[] = {s_detail_left, s_detail_right};
         for (size_t i = 0; i < 2; i++) {
             lv_obj_set_height(columns[i], LV_SIZE_CONTENT);
@@ -478,16 +452,7 @@ static void map_button(lv_obj_t *root, const rid_aircraft_t *a, const ODID_UAS_D
         /* Opened from the map's card, "Back to map" at the top is already
          * the way there: a second map button would be the same place twice. */
         if (!s_detail_updating && !(s_map_origin && app_maps_has_return())) {
-            lv_obj_t *b = lv_button_create(root);
-            lv_obj_set_width(b, LV_PCT(100));
-            lv_obj_set_height(b, 50);
-            lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BLUE_DIM), LV_PART_MAIN);
-            lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-            lv_obj_add_event_cb(b, map_open, LV_EVENT_CLICKED, NULL);
-            lv_obj_t *bl = lv_label_create(b);
-            lv_label_set_text(bl, T(T_VIEW_MAP));
-            lv_obj_set_style_text_color(bl, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
-            lv_obj_center(bl);
+            os_button(root, T(T_VIEW_MAP), map_open, NULL);
         }
     }
 }
@@ -504,12 +469,7 @@ static void detail_build(lv_obj_t *root)
         lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
     }
     if (!s_detail_updating && s_map_origin && app_maps_has_return()) {
-        lv_obj_t *back = lv_button_create(root);
-        lv_obj_set_size(back, LV_PCT(100), OS_ROW_MIN);
-        lv_obj_add_event_cb(back, return_map_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *label = lv_label_create(back);
-        lv_label_set_text(label, T(T_RETURN_MAP));
-        lv_obj_center(label);
+        os_button(root, T(T_RETURN_MAP), return_map_cb, NULL);
     }
 
     const rid_aircraft_t *a = detail_find();

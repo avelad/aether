@@ -239,9 +239,9 @@ static void beacon_tx_request(bool periodic)
     snprintf(value, sizeof value, B(B_CONFIRM_BODY),
         mesh_channel_effective_name(&s_beacon_tx_next.channels[s_beacon_tx_next.beacon_channel]));
     modal_caption(card, value);
-    config_button(card, AETHER_SYM_SEND, B(periodic ? B_CONFIRM_PERIODIC : B_CONFIRM_ONCE), true,
+    wide_button(card, AETHER_SYM_SEND, B(periodic ? B_CONFIRM_PERIODIC : B_CONFIRM_ONCE), true,
         beacon_tx_confirm, NULL);
-    config_button(card, NULL, B(B_CANCEL), false, beacon_tx_cancel_confirm, NULL);
+    os_button(card, os_word(OS_W_CANCEL), beacon_tx_cancel_confirm, NULL);
     beacon_tx_update(NULL);
 }
 
@@ -415,7 +415,7 @@ static void beacon_tx_create(lv_obj_t *root)
     snprintf(transport, sizeof transport, B(B_TRANSPORT),
         mesh_channel_effective_name(&s_beacon_tx_edit.channels[0]));
     config_caption(right, transport);
-    s_beacon_tx_send = config_button(right, AETHER_SYM_SEND, B(B_EMIT), true, beacon_tx_send_clicked, NULL);
+    s_beacon_tx_send = wide_button(right, AETHER_SYM_SEND, B(B_EMIT), true, beacon_tx_send_clicked, NULL);
     s_beacon_tx_runtime = config_caption(right, "");
     config_caption(right, B(B_LOCAL_NOTE));
     beacon_tx_update(NULL);

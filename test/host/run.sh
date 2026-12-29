@@ -383,9 +383,11 @@ for p in $dect_pids; do wait "$p"; done
 
 mkdir -p /tmp/aether-fmt-i18n
 python3 tools/gen-i18n.py components/os_fmt/i18n/T T /tmp/aether-fmt-i18n/os_fmt_i18n_T.inc
+python3 tools/gen-i18n.py components/os_words/i18n/OS_W OS_W /tmp/aether-fmt-i18n/os_words_i18n_OS_W.inc
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
-   -I components/os_fmt/include -I components/os_i18n/include -I /tmp/aether-fmt-i18n \
-   test/host/test_os_fmt.c components/os_fmt/os_fmt.c \
+   -I components/os_fmt/include -I components/os_words/include -I components/os_i18n/include \
+   -I /tmp/aether-fmt-i18n \
+   test/host/test_os_fmt.c components/os_fmt/os_fmt.c components/os_words/os_words.c \
    -o /tmp/aether_osfmt_test -lm
 /tmp/aether_osfmt_test
 

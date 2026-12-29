@@ -75,7 +75,11 @@ def main():
     # A table whose ids are declared in a header somewhere else — the converter
     # categories come from conv_engine.h — must not redeclare them. The marker
     # file says so where somebody reading the folder will see it.
-    external = os.path.exists(os.path.join(src, "external-enum"))
+    # A line "base: NAME" in it says the ids start at NAME and not at 0.
+    marker = os.path.join(src, "external-enum")
+    external = os.path.exists(marker)
+    base = re.search(r"^base: (\w+)$", open(marker, encoding="utf-8").read(), re.M) if external else None
+    index = "%%s - %s" % base[1] if base else "%s"
 
     rows, problems = {}, []
     for lang in LANGS:
@@ -118,7 +122,7 @@ def main():
             f.write("    [OS_LANG_%s] = {\n" % lang.upper())
             for k in keys:
                 if k in rows[lang]:
-                    f.write("        [%s] = %s,\n" % (k, c_string(rows[lang][k])))
+                    f.write("        [%s] = %s,\n" % (index % k, c_string(rows[lang][k])))
             f.write("    },\n")
         f.write("};\n\n")
         f.write("/* The accessor stays in the .c: a file with two tables cannot have\n"

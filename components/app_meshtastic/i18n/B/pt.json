@@ -1,7 +1,6 @@
 {
   "B_BUSY": "A fila do rádio está cheia. Tenta novamente dentro de instantes.",
   "B_BYTE_COUNT": "%u / 60 bytes",
-  "B_CANCEL": "Cancelar",
   "B_CHANNEL": "Canal anunciado",
   "B_CONFIRM_BODY": "O convite inclui o nome e a chave de %s. Quem conseguir abrir o anúncio poderá aderir.",
   "B_CONFIRM_ONCE": "Partilhar e emitir",

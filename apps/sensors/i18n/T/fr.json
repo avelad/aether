@@ -22,7 +22,6 @@
   "T_MOD_TURNS": "(OOK et FSK à tour de rôle)",
   "T_NAME": "Nom",
   "T_NAME_HELP": "Un capteur nommé est épinglé : son nom sera encore là la prochaine fois.",
-  "T_NAME_HINT": "Sans nom",
   "T_NOTHING_ON": "Aucune radio n'écoute",
   "T_NOT_HEARD": "pas encore entendu",
   "T_NOT_LISTENING": "N'écoute pas : la radio est occupée",

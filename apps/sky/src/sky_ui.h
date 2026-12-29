@@ -90,21 +90,14 @@ typedef enum {
 void act_cb(lv_event_t *e);
 
 lv_obj_t *picture(lv_obj_t *parent, int w, int h, uint32_t bg, sky_pic_t *out);
-lv_obj_t *box(lv_obj_t *parent, uint32_t bg, int radius);
-lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour);
-lv_obj_t *wrap_text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour);
 lv_obj_t *fit_text(lv_obj_t *parent, const char *s, const lv_font_t *font, uint32_t colour);
 void set_text(lv_obj_t *l, const char *s);
-lv_obj_t *row(lv_obj_t *parent, int gap);
-lv_obj_t *col(lv_obj_t *parent, int gap);
 lv_obj_t *grow_col(lv_obj_t *parent, int gap);
 lv_obj_t *card(lv_obj_t *parent, uint32_t bg, int pad_hor, int pad_ver, int gap);
 void rule_above(lv_obj_t *parent);
-lv_obj_t *button(lv_obj_t *parent, int h, uint32_t bg, action_t a, int v);
 lv_obj_t *chip(lv_obj_t *parent, const char *sym, const char *s, const lv_font_t *font, bool on, action_t a, int v);
 lv_obj_t *wide_button(lv_obj_t *parent, const char *s, bool on, action_t a, int v);
 void big_button(lv_obj_t *parent, const char *s, bool on, action_t a, int v);
-lv_obj_t *toggle(lv_obj_t *parent, bool on, action_t a, int v);
 lv_obj_t *fact(lv_obj_t *parent, const char *k, const char *v, const char *where, bool hot);
 lv_obj_t *scroller(lv_obj_t *parent, int gap);
 void split(lv_obj_t *body, int left, lv_obj_t **a, lv_obj_t **b);

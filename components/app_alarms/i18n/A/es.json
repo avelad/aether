@@ -1,10 +1,8 @@
 {
   "A_ALARM": "Alarma",
   "A_ALL": "Todos",
-  "A_CANCEL": "Cancelar",
   "A_DELETE_QUESTION": "¿Eliminar esta alarma?",
   "A_DISMISS": "Descartar",
-  "A_DONE": "Hecho",
   "A_EMPTY_HINT": "Programa tu primera alarma",
   "A_EVERY": "Todos los días",
   "A_FULL": "El límite son 24 alarmas",
@@ -19,7 +17,6 @@
   "A_NO_ENABLED": "Sin alarmas activas",
   "A_ONCE": "Una vez",
   "A_REPEAT": "Repetir",
-  "A_SAVE": "Guardar",
   "A_SNOOZE": "Posponer",
   "A_VIBRATE": "Vibración",
   "A_WEEKDAYS": "L–V"

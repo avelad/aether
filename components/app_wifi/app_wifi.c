@@ -23,6 +23,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_box.h"
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_core.h"
@@ -36,6 +37,7 @@
 #include "os_loading.h"
 #include "os_signal.h"
 #include "os_tabs.h"
+#include "os_words.h"
 #include "scan_metrics.h"
 #include "svc_net.h"
 #include "svc_scan.h"
@@ -148,17 +150,6 @@ static void build_body(void);
 /* ------------------------------------------------------------ formatting */
 
 /* --------------------------------------------------------------- helpers */
-
-static lv_obj_t *plain(lv_obj_t *parent)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
 
 static lv_obj_t *small_label(lv_obj_t *parent, const char *text, uint32_t color)
 {
@@ -297,22 +288,18 @@ static void view_list(lv_obj_t *parent)
             continue;
         }
 
-        lv_obj_t *row = plain(parent);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_t *row = os_row(parent, 12);
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
         lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
         lv_obj_set_style_border_color(row, lv_color_hex(OS_C_SHEET), LV_PART_MAIN);
         lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
 
-        lv_obj_t *left = plain(row);
+        lv_obj_t *left = os_box(row);
         lv_obj_set_height(left, LV_SIZE_CONTENT);
         lv_obj_set_flex_grow(left, 1);
         lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(left, 10, LV_PART_MAIN);
 
         lv_obj_t *ssid = lv_label_create(left);
         lv_label_set_text(ssid, w->hidden ? T(T_HIDDEN) : w->ssid);
@@ -586,7 +573,7 @@ static void view_channels(lv_obj_t *parent)
     band_chips(parent);
     bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 
-    lv_obj_t *cv = plain(parent);
+    lv_obj_t *cv = os_box(parent);
     lv_obj_set_width(cv, LV_PCT(100));
     lv_obj_set_height(cv, wide ? 300 : 380);
     lv_obj_add_event_cb(cv, draw_channels, LV_EVENT_DRAW_MAIN, NULL);
@@ -666,27 +653,21 @@ static void view_time(lv_obj_t *parent)
 {
     bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 
-    lv_obj_t *cv = plain(parent);
+    lv_obj_t *cv = os_box(parent);
     lv_obj_set_width(cv, LV_PCT(100));
     lv_obj_set_height(cv, wide ? 280 : 340);
     lv_obj_add_event_cb(cv, draw_time, LV_EVENT_DRAW_MAIN, NULL);
 
-    lv_obj_t *axis = plain(parent);
-    lv_obj_set_width(axis, LV_PCT(100));
-    lv_obj_set_height(axis, LV_SIZE_CONTENT);
+    lv_obj_t *axis = os_flex(parent, LV_FLEX_FLOW_ROW, 0);
     lv_obj_set_style_pad_hor(axis, OS_MARGIN, LV_PART_MAIN);
-    lv_obj_set_flex_flow(axis, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(axis, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     small_label(axis, T(T_WINDOW), OS_C_FAINT);
-    small_label(axis, T(T_NOW), OS_C_FAINT);
+    small_label(axis, os_word(OS_W_NOW), OS_C_FAINT);
 
     /* The legend is what makes two graphs one dataset: same colour, same AP. */
     const scan_net_table_t *t = svc_scan_networks();
-    lv_obj_t *legend = plain(parent);
-    lv_obj_set_width(legend, LV_PCT(100));
-    lv_obj_set_height(legend, LV_SIZE_CONTENT);
+    lv_obj_t *legend = os_flex(parent, LV_FLEX_FLOW_ROW_WRAP, 10);
     lv_obj_set_style_pad_all(legend, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(legend, LV_FLEX_FLOW_ROW_WRAP);
     for (size_t i = 0; i < t->n; i++) {
         lv_obj_t *chip = small_label(legend, t->e[i].hidden ? T(T_HIDDEN) : t->e[i].ssid, series_color(i));
         lv_obj_set_style_pad_hor(chip, 6, LV_PART_MAIN);
@@ -749,13 +730,9 @@ static void rating_row(lv_obj_t *parent, const scan_ap_t *aps, size_t n, int ch,
         col = OS_C_BAD;
     }
 
-    lv_obj_t *row = plain(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_t *row = os_row(parent, 10);
     lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 7, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     snprintf(buf, sizeof buf, "%2d", ch);
     lv_obj_t *cl = small_label(row, buf, OS_C_WHITE);
@@ -850,12 +827,9 @@ static void view_rating(lv_obj_t *parent)
     small_label(best, buf, OS_C_GOOD);
 
     /* Header row. */
-    lv_obj_t *hdr = plain(parent);
-    lv_obj_set_width(hdr, LV_PCT(100));
-    lv_obj_set_height(hdr, LV_SIZE_CONTENT);
+    lv_obj_t *hdr = os_flex(parent, LV_FLEX_FLOW_ROW, 0);
     lv_obj_set_style_pad_hor(hdr, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_style_pad_top(hdr, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     small_label(hdr, T(T_CHANNEL), OS_C_DIM);
     small_label(hdr, T(T_LOAD), OS_C_DIM);
@@ -1011,14 +985,11 @@ static void build_face(lv_obj_t *root)
         os_tab(s_tabs, T(TAB_STR[i]), i == (int)s_view, tab_clicked, (void *)(intptr_t)i);
     }
 
-    lv_obj_t *sub = plain(root);
-    lv_obj_set_width(sub, LV_PCT(100));
-    lv_obj_set_height(sub, LV_SIZE_CONTENT);
+    lv_obj_t *sub = os_flex(root, LV_FLEX_FLOW_ROW, 0);
     lv_obj_set_style_bg_color(sub, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(sub, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(sub, 7, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(sub, OS_MARGIN, LV_PART_MAIN);
-    lv_obj_set_flex_flow(sub, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(sub, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_count = small_label(sub, "", OS_C_DIM);
     /* The band is stated, not implied — and so is what was left out of it. */

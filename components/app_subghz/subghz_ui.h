@@ -43,10 +43,7 @@ static inline lv_obj_t *sg_box(lv_obj_t *parent, lv_flex_flow_t flow, bool solid
 
 static inline lv_obj_t *sg_label(lv_obj_t *p, const char *s, const lv_font_t *font, uint32_t color)
 {
-    lv_obj_t *l = lv_label_create(p);
-    lv_label_set_text(l, s);
-    lv_obj_set_style_text_font(l, font, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_obj_t *l = os_label(p, s, font, color);
     return l;
 }
 
@@ -58,46 +55,10 @@ static inline lv_obj_t *sg_prose(lv_obj_t *p, const char *s, const lv_font_t *fo
     return l;
 }
 
-static inline lv_obj_t *sg_button(
-    lv_obj_t *p, const char *s, int height, uint32_t color, lv_event_cb_t cb, uintptr_t data)
-{
-    lv_obj_t *b = lv_button_create(p);
-    lv_obj_remove_style_all(b);
-    lv_obj_set_size(b, LV_SIZE_CONTENT, height);
-    lv_obj_set_style_pad_hor(b, 16, 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_80, LV_STATE_PRESSED);
-    lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);
-    lv_obj_set_style_radius(b, 16, 0);
-    lv_obj_set_style_border_color(b, lv_color_hex(OS_C_LINE), 0);
-    lv_obj_set_style_border_width(b, color == OS_C_CARD || color == OS_C_WELL ? 1 : 0, 0);
-    if (height == OS_CHIP_H) {
-        lv_obj_set_ext_click_area(b, OS_CHIP_EXT);
-    }
-    if (cb) {
-        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)data);
-    }
-    lv_obj_t *l = sg_label(b, s, &aether_font_26, OS_C_TEXT);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(l);
-    return b;
-}
-
 static inline void sg_grow(lv_obj_t *o)
 {
     lv_obj_set_width(o, 0);
     lv_obj_set_flex_grow(o, 1);
-}
-
-static inline lv_obj_t *sg_full(lv_obj_t *p, const char *s, uint32_t color, lv_event_cb_t cb, uintptr_t data)
-{
-    lv_obj_t *b = sg_button(p, s, OS_ROW_MIN, color, cb, data);
-    lv_obj_set_width(b, LV_PCT(100));
-    lv_obj_t *l = lv_obj_get_child(b, 0);
-    lv_obj_set_width(l, LV_PCT(100));
-    os_label_cut(l);
-    return b;
 }
 
 static inline lv_obj_t *sg_row(lv_obj_t *p, int height)

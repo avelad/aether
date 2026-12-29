@@ -8,6 +8,7 @@ endif()
 idf_component_register(
     SRCS ${NOTIFY_SRCS}
     INCLUDE_DIRS "include"
+    PRIV_REQUIRES os_button os_box
     REQUIRES ${NOTIFY_REQUIRES}
 )
 

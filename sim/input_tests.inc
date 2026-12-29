@@ -582,7 +582,7 @@ static int run_input_test(void)
         }
         os_app_open("alarms");
         settle(50);
-        step("open alarm editor", input_test_click(LV_SYMBOL_PLUS));
+        step("open alarm editor", input_test_click(AETHER_SYM_ADD));
         settle(50);
         step("alarm editor is visible", find_by_text(input_test_foreground(), "Save") != NULL);
         input_test_shot("alarm-after-new", wide);

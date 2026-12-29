@@ -60,7 +60,9 @@
 #include "nvs.h"
 #include "os_appload.h"
 #include "os_busy.h"
+#include "os_button.h"
 #include "os_i18n.h"
+#include "os_label.h"
 #include "os_lock.h"
 #include "os_metrics.h"
 #include "os_modal.h"
@@ -68,6 +70,7 @@
 #include "os_power.h"
 #include "os_ui.h"
 #include "os_update.h"
+#include "os_words.h"
 #ifdef ESP_PLATFORM
 #include "svc_periph.h"
 #endif
@@ -292,12 +295,7 @@ static uint8_t errno_status(void)
 
 static lv_obj_t *label(lv_obj_t *parent, const char *str, const lv_font_t *font, uint32_t colour)
 {
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, str);
-    lv_obj_set_style_text_font(l, font, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_t *l = os_label_wrap(parent, str, font, colour);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     return l;
 }
@@ -306,26 +304,6 @@ static void answer_cb(lv_event_t *e)
 {
     s_answer = (int)(intptr_t)lv_event_get_user_data(e);
     os_modal_close();
-}
-
-static lv_obj_t *button(lv_obj_t *parent, const char *str, bool primary, int answer)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_size(b, LV_PCT(100), primary ? OS_TOUCH_COMFY : OS_ROW_MIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    if (primary) {
-        lv_obj_set_style_bg_color(b, lv_color_hex(C_ACCENT), LV_PART_MAIN);
-    } else {
-        lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
-    }
-    lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, str);
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(primary ? OS_C_WHITE : OS_C_LINK), LV_PART_MAIN);
-    lv_obj_center(l);
-    lv_obj_add_event_cb(b, answer_cb, LV_EVENT_CLICKED, (void *)(intptr_t)answer);
-    return b;
 }
 
 /* Set when the person presses the scrim around the card: os_modal closes on
@@ -370,8 +348,8 @@ static void question_install(lv_obj_t *c)
     label(c, AETHER_SYM_UPDATE, &aether_icons_40, OS_C_LINK);
     label(c, title, &aether_font_32, OS_C_TEXT);
     label(c, body, &aether_font_20, OS_C_DIM);
-    button(c, T(F_INSTALL), true, 1);
-    button(c, T(F_CANCEL), false, 0);
+    os_button_main(c, os_word(OS_W_INSTALL), C_ACCENT, answer_cb, (void *)(intptr_t)1);
+    os_button_quiet(c, os_word(OS_W_CANCEL), answer_cb, (void *)(intptr_t)0);
 }
 
 static void show_question(void)
@@ -387,8 +365,8 @@ static void show_question(void)
     label(c, AETHER_SYM_SDCARD, &aether_icons_40, OS_C_LINK);
     label(c, T(F_ASK_TITLE), &aether_font_32, OS_C_TEXT);
     label(c, T(F_ASK_BODY), &aether_font_20, OS_C_DIM);
-    button(c, T(F_ALLOW), true, 1);
-    button(c, T(F_DENY), false, 0);
+    os_button_main(c, T(F_ALLOW), C_ACCENT, answer_cb, (void *)(intptr_t)1);
+    os_button_quiet(c, T(F_DENY), answer_cb, (void *)(intptr_t)0);
 }
 
 static void ask_cb(void *arg)

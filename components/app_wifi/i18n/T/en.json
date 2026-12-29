@@ -8,7 +8,6 @@
   "T_JOINING_WHY": "The list comes back once the device has joined.",
   "T_LOAD": "load",
   "T_NAME": "Wi-Fi",
-  "T_NOW": "now",
   "T_NO_RX": "No receiver",
   "T_NO_RX_WHY": "The co-processor is busy or does not answer. The list fills in when it is back.",
   "T_OPEN_WARN": "open network",
