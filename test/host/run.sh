@@ -87,6 +87,12 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
 /tmp/aether_filesvc_proto_test
 python3 test/host/test_coproc_image.py
 python3 test/host/run_board_battery.py
+# The AIR's clock chip: LILYGO's driver over a register model.
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I test/host/rtc_stubs -I sim/shims \
+    -I components/board -I components/board/include -I libraries/cpp_bus_driver/src \
+    test/host/test_board_rtc_rx8130ce.cpp components/board/board_rtc_rx8130ce.cpp \
+    libraries/cpp_bus_driver/src/chip/i2c/rx8130ce.cpp -o /tmp/aether_rtc_rx8130ce_test
+/tmp/aether_rtc_rx8130ce_test
 python3 test/host/run_nfc_transport.py
 cc -std=c11 -Wall -Wextra -Werror -I components/app_nfc test/host/test_nfc_name.c components/app_nfc/nfc_name.c -o /tmp/aether-nfc-name-test
 /tmp/aether-nfc-name-test
