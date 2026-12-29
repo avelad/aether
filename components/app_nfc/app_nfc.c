@@ -37,6 +37,7 @@
 #include "os_power.h"
 #include "os_tabs.h"
 #include "os_ui.h"
+#include "os_save.h"
 #include "os_words.h"
 #include "esp_attr.h"
 #include "lvgl.h"
@@ -3549,18 +3550,15 @@ static void delete_yes(void *arg)
 {
     (void)arg;
     char path[128];
-    char backup[140];
     card_path(path, sizeof path);
     if ((s_tag.type == BOARD_NFC_T_CLASSIC &&
             ((__atomic_load_n(&s_snapshot_state, __ATOMIC_ACQUIRE) == SNAPSHOT_PENDING &&
                  !strcmp(path, s_snapshot_path)) ||
                 !nfc_shadow_discard(path))) ||
-        remove(path)) {
+        !os_save_remove(path)) {
         os_confirm_failed(T(T_DELETE_ERR), NULL);
         return;
     }
-    snprintf(backup, sizeof backup, "%s.bak", path);
-    remove(backup);
     nfc_name_remove(path);
     s_have_tag = s_saved = false;
     s_alias[0] = 0;

@@ -181,6 +181,7 @@ static lv_obj_t *s_row_sub[SENSORS_MAX];
 #define SETTINGS_FILE    "settings"
 #define SETTINGS_VERSION 1
 #define PINNED_FILE      "pinned.txt"
+#define PINNED_BYTES     4096 /* PINNED_MAX lines of at most 113 */
 #define SENSOR_NAME_MAX         24
 
 static pref_t *pref_for(os_rf_chip_t chip)
@@ -243,22 +244,15 @@ static sensor_t *sensor_add(sn_kind_t kind, const char *model, uint32_t id, bool
  * (and absent in a file from before names). */
 static void pinned_load(void)
 {
-    char path[160];
-    if (os_appdata_path(PINNED_FILE, path, sizeof path) < 0) {
+    char *text = malloc(PINNED_BYTES);
+    const int got = text ? os_appdata_read(PINNED_FILE, text, PINNED_BYTES - 1) : -1;
+    if (got < 0) {
+        free(text);
         return;
     }
-    FILE *fp = fopen(path, "r");
-    if (!fp) {
-        return;
-    }
-    char line[192];
-    while (fgets(line, sizeof line, fp)) {
-        for (char *p = line; *p; p++) {
-            if (*p == '\r' || *p == '\n') {
-                *p = '\0';
-                break;
-            }
-        }
+    text[got] = '\0';
+    char *rest = NULL;
+    for (char *line = strtok_r(text, "\r\n", &rest); line; line = strtok_r(NULL, "\r\n", &rest)) {
         char *f[6] = {line};
         int n = 1;
         for (char *p = line; *p && n < 6; p++) {
@@ -279,27 +273,28 @@ static void pinned_load(void)
             }
         }
     }
-    fclose(fp);
+    free(text);
 }
 
 static void pinned_save(void)
 {
-    char path[160];
-    if (os_appdata_path(PINNED_FILE, path, sizeof path) < 0) {
+    char *text = malloc(PINNED_BYTES);
+    if (!text) {
         return;
     }
-    FILE *fp = fopen(path, "w");
-    if (!fp) {
-        return;
-    }
-    for (int i = 0; i < s_sensor_count; i++) {
+    size_t n = 0;
+    for (int i = 0; i < s_sensor_count && n < PINNED_BYTES; i++) {
         const sensor_t *x = &s_sensors[i];
         if (x->pinned) {
-            fprintf(fp, "%c|%s|%lu|%d|%u|%s\n", x->kind == SN_TYRE ? 'T' : 'W', x->model, (unsigned long)x->id,
-                    x->has_id ? 1 : 0, x->channel, x->name);
+            n += (size_t)snprintf(text + n, PINNED_BYTES - n, "%c|%s|%lu|%d|%u|%s\n",
+                                  x->kind == SN_TYRE ? 'T' : 'W', x->model, (unsigned long)x->id, x->has_id ? 1 : 0,
+                                  x->channel, x->name);
         }
     }
-    fclose(fp);
+    if (n < PINNED_BYTES) {
+        os_appdata_write(PINNED_FILE, text, n);
+    }
+    free(text);
 }
 
 static int pinned_count(void)

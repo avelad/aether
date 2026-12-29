@@ -15,6 +15,7 @@
 #include "esp_log.h"
 #include "mbedtls/sha256.h"
 
+#include "os_save.h"
 #include "svc_net.h"
 
 #ifdef ESP_PLATFORM
@@ -228,8 +229,7 @@ os_fetch_err_t os_fetch_file(
     }
     f = NULL;
     if (err == OS_FETCH_OK) {
-        remove(req->path);
-        if (rename(part, req->path) != 0) {
+        if (!os_save_replace(part, req->path)) {
             err = OS_FETCH_E_CARD;
         }
     }

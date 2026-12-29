@@ -1934,6 +1934,7 @@ static void type_keys(const char *keys)
 #include "music_tests.inc"
 #include "nowplaying_seek_tests.inc"
 #include "files_tests.inc"
+#include "notes_tests.inc"
 #include "subghz_tests.inc"
 #include "infrared_tests.inc"
 #include "appload_tests.inc"
@@ -2000,6 +2001,7 @@ int main(int argc, char **argv)
     bool music_test = false;
     bool nowplaying_seek_test = false;
     bool files_test = false;
+    bool notes_test = false;
     bool maps_test = false;
     bool settings_test = false, settings_personal_test = false, settings_details_test = false;
     bool control_test = false;
@@ -2119,6 +2121,9 @@ int main(int argc, char **argv)
         }
         if (!strcmp(argv[i], "--test-files")) {
             files_test = true;
+        }
+        if (!strcmp(argv[i], "--test-notes")) {
+            notes_test = true;
         }
         if (!strcmp(argv[i], "--test-maps")) {
             maps_test = true;
@@ -2479,6 +2484,9 @@ int main(int argc, char **argv)
     }
     if (files_test) {
         return run_files_test();
+    }
+    if (notes_test) {
+        return run_notes_test();
     }
     if (maps_test) {
         return run_maps_test();

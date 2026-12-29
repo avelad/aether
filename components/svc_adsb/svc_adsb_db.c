@@ -25,6 +25,7 @@
 
 #include "adsb_db.h"
 #include "esp_http_client.h"
+#include "os_save.h"
 #include "svc_net.h"
 
 #ifdef ESP_PLATFORM
@@ -131,7 +132,8 @@ bool svc_adsb_db_delete(void)
         return false;
     }
     const bool ok = remove(SVC_ADSB_DB_PATH) == 0;
-    remove(SVC_ADSB_OPS_PATH);
+    os_save_remove(SVC_ADSB_DB_PATH); /* and what a cut left beside it */
+    os_save_remove(SVC_ADSB_OPS_PATH);
     svc_adsb_db_changed();
     memset((void *)&s_job, 0, sizeof s_job);
     return ok;
@@ -341,8 +343,7 @@ static bool tmp_commit(writer_t *w, const uint8_t *header, const char *tmp, cons
         fail(SVC_ADSB_DB_ERR_WRITE);
         return false;
     }
-    remove(path); /* FAT will not rename over a file */
-    if (rename(tmp, path) != 0) {
+    if (!os_save_replace(tmp, path)) {
         fail(SVC_ADSB_DB_ERR_WRITE);
         return false;
     }

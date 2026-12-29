@@ -1,23 +1,8 @@
 /*
- * The files under an app's data directory (os_appdata.h): name checks and the
- * atomic whole-file replace. Pure POSIX, with no idea which app is running --
- * os_appload.c supplies the directory -- so host tests run it against a real
- * temporary directory.
- *
- * THE REPLACE, ON A FILESYSTEM WHOSE RENAME REFUSES AN EXISTING TARGET.
- * FatFs's f_rename returns FR_EXIST when the destination is there, so
- * "write <f>.tmp, rename it over <f>" fails on the card. The old file is moved
- * aside first:
- *
- *   1. write <f>.tmp, flush, fsync, close
- *   2. if <f> exists: remove <f>.bak, rename <f> -> <f>.bak
- *   3. rename <f>.tmp -> <f>
- *   4. remove <f>.bak
- *
- * A cut after any step leaves a state appload_data_read_file() resolves:
- * during 1, <f> is the old file (the partial .tmp is ignored); after 2,
- * only <f>.bak and <f>.tmp exist, and the read takes <f>.bak, the old file;
- * after 3, <f> is the new file. The next write tidies whatever was left.
+ * The files under an app's data directory (os_appdata.h): name checks, and
+ * whole files replaced through os_save.h, whose .tmp and .bak no name may
+ * carry. Pure POSIX, with no idea which app is running -- os_appload.c supplies
+ * the directory -- so host tests run it against a real temporary directory.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -27,6 +12,7 @@
 #include <unistd.h>
 
 #include "appload_data.h"
+#include "os_save.h"
 #include "os_storage.h"
 
 #define SUFFIX_MAX sizeof ".tmp"
@@ -92,48 +78,7 @@ bool appload_data_write_file(const char *path, const void *data, size_t len)
     if (!path || (!data && len)) {
         return false;
     }
-    char tmp[APPLOAD_DATA_PATH_MAX];
-    char bak[APPLOAD_DATA_PATH_MAX];
-    if ((size_t)snprintf(tmp, sizeof tmp, "%s.tmp", path) >= sizeof tmp ||
-        (size_t)snprintf(bak, sizeof bak, "%s.bak", path) >= sizeof bak) {
-        return false;
-    }
-    if (!os_storage_ensure_parent(path)) {
-        return false;
-    }
-
-    FILE *f = fopen(tmp, "wb");
-    if (!f) {
-        return false;
-    }
-    bool ok = len == 0 || fwrite(data, 1, len, f) == len;
-    ok = fflush(f) == 0 && ok;
-    ok = fsync(fileno(f)) == 0 && ok;
-    ok = fclose(f) == 0 && ok;
-    if (!ok) {
-        remove(tmp);
-        return false;
-    }
-
-    /* Step 2. Without <f>, a .bak is the last good copy: keep it until the
-     * new file is in place. */
-    if (exists(path)) {
-        remove(bak);
-        if (rename(path, bak) != 0) {
-            remove(tmp);
-            return false;
-        }
-    }
-    if (rename(tmp, path) != 0) {
-        /* Put the old one back, so a read finds it under its own name. */
-        if (!exists(path)) {
-            rename(bak, path);
-        }
-        remove(tmp);
-        return false;
-    }
-    remove(bak);
-    return true;
+    return os_storage_ensure_parent(path) && os_save_file(path, data, len);
 }
 
 static int read_whole(const char *path, void *out, size_t max)
@@ -171,18 +116,7 @@ int appload_data_read_file(const char *path, void *out, size_t max)
 
 bool appload_data_remove_file(const char *path)
 {
-    if (!path) {
-        return false;
-    }
-    char side[APPLOAD_DATA_PATH_MAX];
-    static const char *const SIDES[] = {".tmp", ".bak"};
-    for (size_t i = 0; i < sizeof SIDES / sizeof *SIDES; i++) {
-        if ((size_t)snprintf(side, sizeof side, "%s%s", path, SIDES[i]) < sizeof side) {
-            remove(side);
-        }
-    }
-    remove(path);
-    return !exists(path);
+    return os_save_remove(path);
 }
 
 /* Depth-first, bounded: an app's tree is its names (one level) plus whatever

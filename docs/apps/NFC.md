@@ -862,9 +862,8 @@ imported directory whose access flags alone cannot establish completeness.
 `Aether empty files` records application/file identities for authenticated,
 zero-length reads. These optional fields carry no credentials.
 
-Saving checks writes, flush, sync and close before publication. FAT cannot
-rename over an existing file, so replacement keeps the prior file as `.bak`
-between the two renames. Loading, including the Saved list, recovers a backup
+Saving goes through `os_save.h`: writes, flush, sync and close are checked before
+publication, and the prior file stays as `.bak` between the two renames. Loading, including the Saved list, recovers a backup
 when publication is interrupted. A successful save opens the card library;
 failures keep the name form open with an error.
 

@@ -40,6 +40,7 @@
 #include "mesh_router.h"
 #include "mesh_url.h"
 #include "os_notify.h"
+#include "os_save.h"
 #include "os_storage.h"
 #include "os_i18n.h"
 #include "os_svc.h"
@@ -5192,10 +5193,7 @@ static void geofence_history_load(void)
         return;
     }
     loaded = true;
-    FILE *f = fopen(GEOFENCE_EVENTS, "r");
-    if (!f) {
-        f = fopen(GEOFENCE_EVENTS ".bak", "r");
-    }
+    FILE *f = os_save_recover(GEOFENCE_EVENTS) ? fopen(GEOFENCE_EVENTS, "r") : NULL;
     if (!f) {
         return;
     }
@@ -5235,7 +5233,7 @@ static void geofence_history_save(void)
     if (!board_sd_mounted() || !os_storage_ensure_parent(GEOFENCE_EVENTS)) {
         return;
     }
-    FILE *f = fopen(GEOFENCE_EVENTS ".tmp", "w");
+    FILE *f = os_save_begin(GEOFENCE_EVENTS);
     if (!f) {
         return;
     }
@@ -5253,30 +5251,7 @@ static void geofence_history_save(void)
             ok = false;
         }
     }
-    if (fclose(f) != 0) {
-        ok = false;
-    }
-    if (ok) {
-        FILE *current = fopen(GEOFENCE_EVENTS, "r");
-        if (current) {
-            fclose(current);
-            if (remove(GEOFENCE_EVENTS ".bak") != 0 && errno != ENOENT) {
-                ok = false;
-            }
-            if (ok && rename(GEOFENCE_EVENTS, GEOFENCE_EVENTS ".bak") != 0) {
-                ok = false;
-            }
-        } else if (errno != ENOENT) {
-            ok = false;
-        }
-        if (ok && rename(GEOFENCE_EVENTS ".tmp", GEOFENCE_EVENTS) != 0) {
-            rename(GEOFENCE_EVENTS ".bak", GEOFENCE_EVENTS);
-            ok = false;
-        }
-    }
-    if (!ok) {
-        remove(GEOFENCE_EVENTS ".tmp");
-    }
+    os_save_end(f, GEOFENCE_EVENTS, ok);
 }
 
 static void geofence_tick(void)

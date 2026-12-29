@@ -46,6 +46,17 @@ static lv_obj_t *volume_test_slider(lv_obj_t *obj, int value)
     return NULL;
 }
 
+static int volume_count_sliders(lv_obj_t *obj)
+{
+    int count = lv_obj_check_type(obj, &lv_slider_class) ? 1 : 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+        count += volume_count_sliders(lv_obj_get_child(obj, i));
+    }
+    return count;
+}
+
+/* The control centre's rows of an icon and a slider: brightness, and volume where
+ * there are no keys. The media block's position is not one of them. */
 static int volume_control_sliders(void)
 {
     lv_obj_t *icon = find_by_text(lv_layer_top(), LV_SYMBOL_EYE_OPEN);
@@ -56,12 +67,18 @@ static int volume_control_sliders(void)
     int count = 0;
     for (uint32_t i = 0; i < lv_obj_get_child_count(box); ++i) {
         lv_obj_t *row = lv_obj_get_child(box, i);
-        if (lv_obj_get_child_count(row) >= 2 &&
-            lv_obj_check_type(lv_obj_get_child(row, 1), &lv_slider_class)) {
-            ++count;
+        if (lv_obj_get_child_count(row) && lv_obj_check_type(lv_obj_get_child(row, 0), &lv_label_class)) {
+            count += volume_count_sliders(row);
         }
     }
     return count;
+}
+
+static lv_obj_t *volume_readout(int value)
+{
+    char text[16];
+    os_fmt_percent(text, sizeof text, value, 0);
+    return find_by_text(lv_layer_top(), text);
 }
 
 static int volume_stored(void)
@@ -141,7 +158,7 @@ static int run_volume_test(void)
         step("short press adjusts by two and shows the lateral panel",
             os_audio_volume() == 52 && os_volume_panel_visible());
         volume_shot("panel");
-        lv_obj_t *readout = find_by_text(lv_layer_top(), "52 %");
+        lv_obj_t *readout = volume_readout(52);
         lv_obj_t *mute = NULL;
         if (readout) {
             lv_obj_t *panel = lv_obj_get_parent(readout);
@@ -234,7 +251,7 @@ static int run_volume_test(void)
         step("locked volume changes without unlocking",
             os_lock_is_locked() && os_audio_volume() == 52 && os_volume_panel_visible());
         volume_shot("locked");
-        readout = find_by_text(lv_layer_top(), "52 %");
+        readout = volume_readout(52);
         if (readout) {
             lv_area_t bounds;
             lv_obj_get_coords(lv_obj_get_parent(readout), &bounds);

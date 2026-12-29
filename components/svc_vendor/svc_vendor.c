@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 
 #include "esp_vfs_fat.h"
+#include "os_save.h"
 #include "os_storage.h"
 #include "svc_net.h"
 #include "vendor_build.h"
@@ -83,10 +84,8 @@ static void ext_free(void *p)
 /* ------------------------------------------------------------------ files
  *
  * THE TABLES LIVE ON THE microSD (vendor_db.h), so these are plain stdio on
- * FAT. A write goes to `<path>.tmp` and is renamed over the old file once it
- * is complete: FAT will not rename onto an existing name, so the old one is
- * removed first, and a power cut in that instant leaves no table rather than
- * half of one -- which reads as "not installed", never as wrong names. */
+ * FAT, replaced whole through os_save.h: a cut leaves the old table or the new
+ * one, never half of one. */
 
 static int file_read(const char *path, void *buf, size_t len)
 {
@@ -104,20 +103,7 @@ static bool file_write(const char *path, const void *data, size_t len)
     if (!os_storage_ensure_parent(path)) {
         return false;
     }
-    char tmp[64];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
-    if (f == NULL) {
-        return false;
-    }
-    const size_t w = fwrite(data, 1, len, f);
-    const bool ok = (fclose(f) == 0) && (w == len);
-    if (!ok) {
-        remove(tmp);
-        return false;
-    }
-    remove(path);
-    return rename(tmp, path) == 0;
+    return os_save_file(path, data, len);
 }
 
 /* Free bytes on the card, or 0 with no card. */
@@ -138,6 +124,8 @@ static void meta_read(vendor_installed_t *out)
     memset(out, 0, sizeof *out);
 
     struct stat sb;
+    os_save_recover(VENDOR_DB_OUI_PATH);
+    os_save_recover(VENDOR_DB_COMPANY_PATH);
     out->present = (stat(VENDOR_DB_OUI_PATH, &sb) == 0);
     if (!out->present) {
         return;
@@ -455,6 +443,9 @@ bool svc_vendor_delete(void)
     }
     const bool a = remove(VENDOR_DB_OUI_PATH) == 0;
     const bool b = remove(VENDOR_DB_COMPANY_PATH) == 0;
+    /* And what a cut left beside them, which would come back. */
+    os_save_remove(VENDOR_DB_OUI_PATH);
+    os_save_remove(VENDOR_DB_COMPANY_PATH);
     remove(META_PATH);
     vendor_db_init();                   /* forget what it cached */
     memset(&s_job, 0, sizeof s_job);

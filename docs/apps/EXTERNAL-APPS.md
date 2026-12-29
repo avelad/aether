@@ -552,7 +552,8 @@ when no card app runs.
 subdirectory; never a leading `.`, `..`, or a `.tmp` or `.bak` ending. Lower
 case only, because FAT folds case.
 
-**The replace survives a cut.** FatFs's `f_rename` refuses an existing
+**The replace survives a cut** (`components/os_storage/os_save.c`, the same the
+system uses). FatFs's `f_rename` refuses an existing
 target (`FR_EXIST`), so writing a `.tmp` and renaming it over the file does
 not work on the card. The write moves the old file aside instead:
 
@@ -563,9 +564,9 @@ not work on the card. The write moves the old file aside instead:
 
 A read takes `<name>`, or `<name>.bak` when `<name>` is missing — the state a
 cut between steps 2 and 3 leaves. A cut anywhere else leaves `<name>` whole,
-old or new. `test/host/test_appdata.c` checks each state, set up by hand, with
-POSIX `rename` and with one that refuses an existing target as FatFs does; the
-plain `.tmp`-and-rename write fails the second.
+old or new. `test/host/test_os_save.c` and `test_appdata.c` check each state, set
+up by hand, with POSIX `rename` and with one that refuses an existing target as
+FatFs does; the plain `.tmp`-and-rename write fails the second.
 
 **Each call is card I/O on the calling task.** Write on a change that matters
 (a game ends, the app closes), not on every frame.

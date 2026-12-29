@@ -66,7 +66,7 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
 # test, built as for the device; then os_http.h, what an app sees of it.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -DESP_PLATFORM -I components/os_fetch/include \
    -I test/host/fetch_stubs -I test/host/tiles_stubs test/host/test_os_fetch.c components/os_fetch/os_fetch.c \
-   -o /tmp/aether_os_fetch_test
+   -I components/os_storage/include components/os_storage/os_save.c -o /tmp/aether_os_fetch_test
 /tmp/aether_os_fetch_test
 for san in address,undefined thread; do
   cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=$san -I components/os_appload -I components/os_appload/include \
@@ -94,7 +94,8 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I test/host/r
     libraries/cpp_bus_driver/src/chip/i2c/rx8130ce.cpp -o /tmp/aether_rtc_rx8130ce_test
 /tmp/aether_rtc_rx8130ce_test
 python3 test/host/run_nfc_transport.py
-cc -std=c11 -Wall -Wextra -Werror -I components/app_nfc test/host/test_nfc_name.c components/app_nfc/nfc_name.c -o /tmp/aether-nfc-name-test
+cc -std=c11 -Wall -Wextra -Werror -I components/app_nfc -I components/os_storage/include \
+    test/host/test_nfc_name.c components/app_nfc/nfc_name.c components/os_storage/os_save.c -o /tmp/aether-nfc-name-test
 /tmp/aether-nfc-name-test
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -I sim/shims -I components/app_nfc -I components/board/include \
     test/host/test_nfc_ndef.c components/app_nfc/nfc_ndef.c -o /tmp/aether-nfc-ndef-test
@@ -795,6 +796,19 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    -o /tmp/aether_storage_test -lm
 /tmp/aether_storage_test
 
+# Replacing a file without losing it (os_save.h), under POSIX rename() and
+# FatFs's, and what is there after a cut at each step.
+for mode in posix fat; do
+  rn=""; extra=""
+  if [ "$mode" = fat ]; then rn="-Drename=fat_rename"; extra="test/host/appdata_fat_rename.c"; fi
+  cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_storage/include \
+     -c components/os_storage/os_save.c $rn -o /tmp/aether_save_$mode.o
+  cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -DSAVE_RENAME="\"$mode\"" \
+     -I components/os_storage/include test/host/test_os_save.c /tmp/aether_save_$mode.o $extra \
+     -o /tmp/aether_save_test_$mode
+  /tmp/aether_save_test_$mode
+done
+
 # An app's data files (os_appdata.h): names, and the atomic replace with what
 # a read returns after a cut at each step. Twice: POSIX rename(), and FatFs's,
 # which refuses an existing target, as the card's does.
@@ -803,10 +817,10 @@ for mode in posix fat; do
   if [ "$mode" = fat ]; then rn="-Drename=fat_rename"; extra="test/host/appdata_fat_rename.c"; fi
   cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -DAPPDATA_RENAME="\"$mode\"" \
      -I components/os_appload -I components/os_appload/include -I components/os_storage/include -I sim/shims \
-     -c components/os_appload/appload_data.c $rn -o /tmp/aether_appdata_$mode.o
+     -c components/os_storage/os_save.c $rn -o /tmp/aether_appdata_$mode.o
   cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -DAPPDATA_RENAME="\"$mode\"" \
      -I components/os_appload -I components/os_appload/include -I components/os_storage/include -I sim/shims \
-     test/host/test_appdata.c /tmp/aether_appdata_$mode.o components/os_storage/os_storage.c \
+     test/host/test_appdata.c components/os_appload/appload_data.c /tmp/aether_appdata_$mode.o components/os_storage/os_storage.c \
      sim/shims/idf_shim.c $extra -o /tmp/aether_appdata_test_$mode -lm
   /tmp/aether_appdata_test_$mode
 done
@@ -900,17 +914,18 @@ cc -std=c11 -Wall -Wextra -O1 \
    test/host/test_subghz_detection.c components/app_subghz/subghz_detection.c \
    -o /tmp/aether_subghz_detection_test
 /tmp/aether_subghz_detection_test
-cc -std=c11 -Wall -Wextra -Werror -O1 -I components/subghz_library/include \
-   components/subghz_library/subghz_library.c test/host/test_subghz_library.c \
+cc -std=c11 -Wall -Wextra -Werror -O1 -I components/subghz_library/include -I components/os_storage/include \
+   components/subghz_library/subghz_library.c components/os_storage/os_save.c test/host/test_subghz_library.c \
    -o /tmp/aether_subghz_library_test
 /tmp/aether_subghz_library_test
 
 # Run the same independently authored index vectors against FAT rename rules.
-cc -std=c11 -Wall -Wextra -Werror -O1 -I components/subghz_library/include \
-   -Drename=sg_test_fat_rename -c components/subghz_library/subghz_library.c \
+cc -std=c11 -Wall -Wextra -Werror -O1 -I components/os_storage/include \
+   -Drename=sg_test_fat_rename -c components/os_storage/os_save.c \
    -o /tmp/aether_subghz_library_fat.o
 cc -std=c11 -Wall -Wextra -Werror -O1 -I components/subghz_library/include \
-   /tmp/aether_subghz_library_fat.o test/host/test_subghz_library.c \
+   -I components/os_storage/include \
+   components/subghz_library/subghz_library.c /tmp/aether_subghz_library_fat.o test/host/test_subghz_library.c \
    -o /tmp/aether_subghz_library_fat_test
 /tmp/aether_subghz_library_fat_test
 

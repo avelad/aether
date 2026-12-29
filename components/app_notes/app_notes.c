@@ -57,6 +57,8 @@
 #include "os_modal.h"
 #include "os_swipe.h"
 #include "os_text.h"
+#include "os_notice.h"
+#include "os_save.h"
 #include "os_time.h"
 #include "os_words.h"
 #include "esp_attr.h"
@@ -65,7 +67,10 @@
 #define PATHBUF   320
 #define TITLE_MAX 96
 #define SNIP_MAX  128
-#define NOTE_MAX  8192          /* a note is typed on a touch keyboard */
+/* What the editor takes, in characters. Every key lays the whole text out
+ * again, so a longer note opens as its beginning, to be read and copied. */
+#define NOTE_CHARS 32768
+#define NOTE_BYTES (NOTE_CHARS * 4)   /* UTF-8, at its widest */
 #define QUERY_MAX 48
 
 /* CONTENT IS 90 % OF THE AVAILABLE WIDTH, and the margin is the other 10 %
@@ -116,6 +121,8 @@ static lv_obj_t *s_root;
 static lv_obj_t *s_list;
 static lv_obj_t *s_editor;      /* the textarea, when a note is open */
 static lv_obj_t *s_toolbar;
+static lv_obj_t *s_wrap;        /* what holds the open note, where a notice goes */
+static lv_obj_t *s_unsaved;     /* the notice that it could not be saved */
 static lv_obj_t *s_paste_btn;
 static lv_obj_t *s_undo_btn;
 static lv_obj_t *s_search;
@@ -123,6 +130,7 @@ static lv_obj_t *s_view_root;   /* the pushed editor's root, while it is up */
 
 static char s_query[QUERY_MAX];
 static char s_open[64];        /* file name of the open note, "" for none */
+static char *s_saved;           /* the open note as the card has it; NULL: not to be written */
 static char *s_undo;            /* snapshot before the last destructive edit */
 static bool s_selecting;
 static bool s_was_wide;
@@ -237,6 +245,33 @@ static void filter(void)
     }
 }
 
+/* A note a power cut left as "<name>.txt.bak" goes back to its name before the
+ * list is read. One per pass, because the directory changes under readdir(). */
+static void recover_notes(void)
+{
+    for (bool again = true; again;) {
+        again = false;
+        DIR *d = opendir(NOTES_DIR);
+        if (!d) {
+            return;
+        }
+        char path[PATHBUF];
+        struct dirent *e;
+        while (!again && (e = readdir(d)) != NULL) {
+            const size_t l = strlen(e->d_name);
+            if (l < 9 || strcmp(e->d_name + l - 8, ".txt.bak") != 0) {
+                continue;
+            }
+            note_path(e->d_name, path, sizeof path);
+            path[strlen(path) - 4] = '\0';
+            struct stat st;
+            again = stat(path, &st) != 0;
+        }
+        closedir(d);
+        again = again && os_save_recover(path);
+    }
+}
+
 static void scan(void)
 {
     free(s_all);
@@ -244,6 +279,7 @@ static void scan(void)
     s_acount = 0;
 
     ensure_dir();
+    recover_notes();
     DIR *d = opendir(NOTES_DIR);
     if (!d) {
         filter();
@@ -284,39 +320,59 @@ static void scan(void)
     filter();
 }
 
-static bool load_note(const char *name, char *out, size_t n)
+typedef enum {
+    NOTE_OK,
+    NOTE_CUT,        /* only its beginning is in *out: longer than the editor takes, or not all text */
+    NOTE_UNREADABLE, /* *out is "" */
+} note_state_t;
+
+/* *out is the caller's to free, and NULL only without memory. */
+static note_state_t load_note(const char *name, char **out)
 {
     char path[PATHBUF];
     note_path(name, path, sizeof path);
-    out[0] = '\0';
-
-    FILE *f = fopen(path, "r");
-    if (!f) {
-        return false;
+    char *text = malloc(NOTE_BYTES + 1);
+    *out = text;
+    if (!text) {
+        return NOTE_UNREADABLE;
     }
-    size_t got = fread(out, 1, n - 1, f);
-    out[got] = '\0';
+    text[0] = '\0';
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return NOTE_UNREADABLE;
+    }
+    const size_t got = fread(text, 1, NOTE_BYTES, f);
+    const bool failed = ferror(f) != 0;
+    const bool more = !failed && fgetc(f) != EOF;
     fclose(f);
-    return true;
+    text[failed ? 0 : got] = '\0';
+    if (failed) {
+        return NOTE_UNREADABLE;
+    }
+    const bool cut = more || strlen(text) != got || os_text_char_count(text) > NOTE_CHARS;
+    if (cut) {
+        text[os_text_byte_offset(text, NOTE_CHARS)] = '\0';
+    }
+    /* The rest of the 128 KB, back: a note is usually a few lines. */
+    char *fit = realloc(text, strlen(text) + 1);
+    if (fit) {
+        *out = fit;
+    }
+    return cut ? NOTE_CUT : NOTE_OK;
 }
 
-static void save_note(const char *name, const char *text)
+static bool save_note(const char *name, const char *text)
 {
     char path[PATHBUF];
     note_path(name, path, sizeof path);
-    FILE *f = fopen(path, "w");
-    if (!f) {
-        return;
-    }
-    fwrite(text, 1, strlen(text), f);
-    fclose(f);
+    return os_save_file(path, text, strlen(text));
 }
 
 static void delete_note(const char *name)
 {
     char path[PATHBUF];
     note_path(name, path, sizeof path);
-    remove(path);
+    os_save_remove(path);
 }
 
 /* --- "when", the way a person says it ---------------------------------- */
@@ -560,6 +616,11 @@ static void editor_long_cb(lv_event_t *ev)
     refresh_tools();
 }
 
+static void forget_editor(void)
+{
+    s_editor = s_toolbar = s_paste_btn = s_undo_btn = s_wrap = s_unsaved = NULL;
+}
+
 /* --- small builders --------------------------------------------------- */
 
 /* MEASURED OFF THE ROOT, not off the panel: sideways the shell keeps a 96 px
@@ -576,30 +637,33 @@ static void set_edge(lv_obj_t *root)
 
 /* --- editor ----------------------------------------------------------- */
 
-static void autosave(void)
+/* Writes the open note when it differs from the card, and only then. False when
+ * there was something to save and it is not saved. */
+static bool autosave(void)
 {
-    if (!s_open[0] || !s_editor) {
-        return;
-    }
-    const char *txt = lv_textarea_get_text(s_editor);
+    const char *txt = s_open[0] && s_editor && s_saved ? lv_textarea_get_text(s_editor) : NULL;
     if (!txt) {
-        return;
+        return true;
     }
 
     /* Decided: a note emptied of all text is removed rather than left as a
      * blank entry cluttering the list. */
-    bool blank = true;
-    for (const char *p = txt; *p; p++) {
-        if (*p != ' ' && *p != '\n' && *p != '\r' && *p != '\t') {
-            blank = false;
-            break;
-        }
-    }
-    if (blank) {
+    if (txt[strspn(txt, " \n\r\t")] == '\0') {
         delete_note(s_open);
-    } else {
-        save_note(s_open, txt);
+        return true;
     }
+    if (strcmp(txt, s_saved) == 0) {
+        return true;
+    }
+    if (!save_note(s_open, txt)) {
+        return false;
+    }
+    char *now = strdup(txt);
+    if (now) {
+        free(s_saved);
+        s_saved = now;
+    }
+    return true;
 }
 
 static void hide_kb_cb(lv_event_t *ev)
@@ -666,21 +730,16 @@ static void editor_changed_cb(lv_event_t *ev)
     /* The first edit is what there is to go back to. Typing itself does not
      * snapshot again — undo is one step, and the step people want is "before I
      * started", not "before the last letter". */
-    if (!s_undo && s_editor) {
-        s_undo = strdup(lv_textarea_get_text(s_editor));
+    if (!s_undo && s_saved) {
+        s_undo = strdup(s_saved);
         refresh_tools();
     }
 }
 
-/* Builds the editor INTO a parent, so the pushed view and any future pane are
- * the same code. */
-static void build_editor(lv_obj_t *parent, const char *name)
+/* The open note, into `parent`: from the card, or `draft` when the screen turned
+ * with it open. */
+static void build_editor(lv_obj_t *parent, const char *draft)
 {
-    /* rebuild_editor_async() passes s_open straight back in, and a strlcpy of a
-     * buffer onto itself is undefined — _FORTIFY_SOURCE aborts on it. */
-    if (name != s_open) {
-        strlcpy(s_open, name, sizeof s_open);
-    }
     s_selecting = false;
 
     lv_obj_t *col = os_box(parent);
@@ -688,8 +747,21 @@ static void build_editor(lv_obj_t *parent, const char *name)
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(col, 10, LV_PART_MAIN);
 
-    EXT_RAM_BSS_ATTR static char body[NOTE_MAX];
-    load_note(name, body, sizeof body);
+    note_state_t state = NOTE_OK;
+    char *loaded = NULL;
+    if (!draft) {
+        state = load_note(s_open, &loaded);
+        free(s_saved);
+        s_saved = loaded && state == NOTE_OK ? strdup(loaded) : NULL;
+        if (state == NOTE_OK && !s_saved) {
+            state = NOTE_UNREADABLE; /* without memory for the copy, nothing may be written */
+        }
+    }
+    const char *body = draft ? draft : loaded;
+    if (!body) {
+        body = "";
+    }
+    const bool editable = s_saved != NULL;
 
     /* --- what you can do with it ------------------------------------- */
     lv_obj_t *bar = os_box(col);
@@ -707,9 +779,13 @@ static void build_editor(lv_obj_t *parent, const char *name)
     lv_obj_set_size(lead, 1, 1);
     lv_obj_set_flex_grow(lead, 1);
 
-    s_undo_btn = os_button_icon_small(bar, OS_FACE_LVGL, LV_SYMBOL_REFRESH, OS_C_BTN, undo_cb, NULL);
+    if (editable) {
+        s_undo_btn = os_button_icon_small(bar, OS_FACE_LVGL, LV_SYMBOL_REFRESH, OS_C_BTN, undo_cb, NULL);
+    }
     os_button_icon_small(bar, OS_FACE_AETHER, AETHER_SYM_QR, OS_C_BTN, share_cb, NULL);
-    os_button_icon_small(bar, OS_FACE_AETHER, AETHER_SYM_KEYBOARD, OS_C_BTN, hide_kb_cb, NULL);
+    if (editable) {
+        os_button_icon_small(bar, OS_FACE_AETHER, AETHER_SYM_KEYBOARD, OS_C_BTN, hide_kb_cb, NULL);
+    }
 
     /* The trash sat 6 px from undo in a row of four identical icons. §2 puts
      * the point at which two targets stop merging under a thumb at 16 px, and
@@ -733,24 +809,36 @@ static void build_editor(lv_obj_t *parent, const char *name)
     char m[96];
     long long mt = 0;
     for (int i = 0; i < s_acount; i++) {
-        if (strcmp(s_all[i].name, name) == 0) {
+        if (strcmp(s_all[i].name, s_open) == 0) {
             mt = s_all[i].mtime;
         }
     }
     when_label(mt, when, sizeof when);
-    int words = word_count(body);
+    const int words = word_count(body);
     char wbuf[32];
     if (words == 1) {
         snprintf(wbuf, sizeof wbuf, "%s", T(T_WORDS_ONE));
     } else {
         snprintf(wbuf, sizeof wbuf, T(T_WORDS_FMT), words);
     }
-    snprintf(m, sizeof m, "%s · %s", when, wbuf);
+    if (editable) {
+        snprintf(m, sizeof m, "%s · %s", when, wbuf);
+    } else {
+        snprintf(m, sizeof m, "%s", when); /* the words of a part are not the note's */
+    }
     lv_label_set_text(meta, m);
     lv_obj_set_width(meta, LV_PCT(CONTENT_PCT));
     lv_obj_set_style_pad_bottom(meta, 12, LV_PART_MAIN);
     lv_obj_set_style_text_font(meta, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(meta, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+
+    if (state != NOTE_OK) {
+        lv_obj_t *say = os_box(wrap);
+        lv_obj_set_width(say, LV_PCT(CONTENT_PCT));
+        os_notice(say, state == NOTE_CUT ? OS_NOTICE_WARN : OS_NOTICE_BAD,
+            T(state == NOTE_CUT ? T_READ_ONLY : T_UNREADABLE));
+    }
+    s_wrap = wrap;
 
     /* ui-ok(fields): the page itself, not a field on one */
     s_editor = lv_textarea_create(wrap);
@@ -758,7 +846,6 @@ static void build_editor(lv_obj_t *parent, const char *name)
     lv_obj_set_flex_grow(s_editor, 1);
     lv_textarea_set_one_line(s_editor, false);
     lv_textarea_set_cursor_click_pos(s_editor, true);
-    lv_textarea_set_max_length(s_editor, NOTE_MAX - 1);
     lv_obj_set_style_bg_opa(s_editor, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_editor, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(s_editor, 0, LV_PART_MAIN);
@@ -766,9 +853,19 @@ static void build_editor(lv_obj_t *parent, const char *name)
     lv_obj_set_style_text_color(s_editor, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
     lv_obj_set_style_text_line_space(s_editor, 8, LV_PART_MAIN);
     lv_obj_add_event_cb(s_editor, editor_long_cb, LV_EVENT_LONG_PRESSED, NULL);
-    lv_obj_add_event_cb(s_editor, editor_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    os_input_bind_multiline(s_editor);
+    if (editable) {
+        os_input_bind_multiline(s_editor);
+    }
     lv_textarea_set_text(s_editor, body);
+    /* After the text: with a limit set, LVGL adds it one character at a time. */
+    lv_textarea_set_max_length(s_editor, NOTE_CHARS);
+    free(loaded);
+    if (!editable) {
+        lv_textarea_set_cursor_pos(s_editor, 0);
+        lv_obj_update_layout(s_editor);
+        lv_obj_scroll_to_y(s_editor, 0, LV_ANIM_OFF);
+    }
+    lv_obj_add_event_cb(s_editor, editor_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     /* --- the selection toolbar, at the end of the reach --------------- */
     s_toolbar = os_box(col);
@@ -792,6 +889,9 @@ static void build_editor(lv_obj_t *parent, const char *name)
         {OS_W_DONE, end_selection},
     };
     for (int i = 0; i < 5; i++) {
+        if (!editable && (tools[i].id == T_CUT || tools[i].id == T_PASTE)) {
+            continue;
+        }
         lv_obj_t *b = os_button_bare(s_toolbar, OS_C_BG, 0, NULL, NULL);
         lv_obj_set_height(b, OS_CHIP_H);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -817,16 +917,31 @@ static void editor_view_create(lv_obj_t *root)
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(root, false);
     lv_obj_add_event_cb(root, size_cb, LV_EVENT_SIZE_CHANGED, NULL);
-    build_editor(root, s_open);
+    build_editor(root, NULL);
+}
+
+/* A note the card did not take is not lost by going back: it says so and asks. */
+static bool editor_view_back(void)
+{
+    const bool saved = autosave();
+    if (!saved && !s_unsaved && s_wrap) {
+        s_unsaved = os_box(s_wrap);
+        lv_obj_set_width(s_unsaved, LV_PCT(CONTENT_PCT));
+        lv_obj_move_to_index(s_unsaved, 0);
+        os_notice(s_unsaved, OS_NOTICE_BAD, os_word(OS_W_CARD_WRITE_FAILED));
+    }
+    return os_view_ask(!saved);
 }
 
 static void editor_view_destroy(void)
 {
     autosave();
     s_view_root = NULL;
-    s_editor = s_toolbar = s_paste_btn = s_undo_btn = NULL;
+    forget_editor();
     free(s_undo);
     s_undo = NULL;
+    free(s_saved);
+    s_saved = NULL;
     s_open[0] = '\0';
     s_selecting = false;
 }
@@ -834,6 +949,7 @@ static void editor_view_destroy(void)
 static const os_view_t EDITOR_VIEW = {
     .on_create = editor_view_create,
     .on_destroy = editor_view_destroy,
+    .on_back = editor_view_back,
 };
 
 static void show_list_async(void *unused)
@@ -848,11 +964,17 @@ static void rebuild_editor_async(void *unused)
     if (!s_view_root || !s_open[0]) {
         return;
     }
-    autosave();
+    /* What is on the screen, not what the card has: it may not take the save.
+     * A note that is only shown is read again. */
+    char *draft = s_saved && s_editor ? strdup(lv_textarea_get_text(s_editor)) : NULL;
+    if (s_saved && !draft) {
+        return; /* no memory: the old layout keeps the text */
+    }
     lv_obj_clean(s_view_root);
-    s_editor = s_toolbar = s_paste_btn = s_undo_btn = NULL;
+    forget_editor();
     set_edge(s_view_root);
-    build_editor(s_view_root, s_open);
+    build_editor(s_view_root, draft);
+    free(draft);
 }
 
 /* --- list ------------------------------------------------------------- */
@@ -935,7 +1057,10 @@ static void new_cb(lv_event_t *ev)
     ensure_dir();
     char name[64];
     snprintf(name, sizeof name, "%lld.txt", (long long)time(NULL));
-    save_note(name, "");
+    if (!save_note(name, "")) {
+        os_confirm_failed(os_word(OS_W_CARD_WRITE_FAILED), NULL);
+        return;
+    }
     scan();
     strlcpy(s_open, name, sizeof s_open);
     os_view_push(&EDITOR_VIEW);
@@ -954,7 +1079,7 @@ static void show_list(void)
     os_swipe_close_open();
     lv_obj_clean(s_root);
     s_list = s_search = NULL;
-    s_editor = s_toolbar = s_paste_btn = s_undo_btn = NULL;
+    forget_editor();
     s_was_wide = os_wide();
     set_edge(s_root);
     scan();
@@ -1098,8 +1223,10 @@ static void on_destroy(void)
     s_scount = 0;
     free(s_undo);
     s_undo = NULL;
-    s_root = s_list = s_editor = s_toolbar = s_paste_btn = NULL;
-    s_undo_btn = s_search = s_view_root = NULL;
+    free(s_saved);
+    s_saved = NULL;
+    forget_editor();
+    s_root = s_list = s_search = s_view_root = NULL;
     s_open[0] = '\0';
     s_query[0] = '\0';
 }

@@ -182,6 +182,22 @@ echo "$files_log" | grep -E '^  |^E harness:|^Files:'
 [ "$files_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "Notes keeps every byte it does not change, on both panels:"
+notes_log=$(python3 "$ROOT/test/host/run_notes.py")
+notes_rc=$?
+echo "$notes_log" | grep -E '^  |^Notes:'
+[ "$notes_rc" -eq 0 ] || fail=$((fail+1))
+
+echo
+echo "Volume keys, lateral panel and control centre on the three boards:"
+for board in v1 v2 air; do
+  volume_log=$(AETHER_SIM_BOARD=$board AETHER_SCAN_FEED=/nonexistent-volume-test run_apart --test-volume)
+  volume_rc=$?
+  echo "$volume_log" | grep -E 'FAIL|^volume:' | sed "s/^/  $board: /"
+  [ "$volume_rc" -eq 0 ] || fail=$((fail+1))
+done
+
+echo
 echo "Files scroll does not activate a row:"
 FILES_SCROLL_OUT=$(mktemp -d /tmp/aether-ui-files-scroll.XXXXXX)
 mkdir -p "$FILES_SCROLL_OUT/sdcard"

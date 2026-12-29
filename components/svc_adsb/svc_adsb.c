@@ -7,6 +7,7 @@
 #include "adsb.h"
 #include "adsb_db.h"
 #include "board.h"
+#include "os_save.h"
 #include "os_svc.h"
 #include "svc_gnss.h"
 #include "esp_attr.h"
@@ -300,7 +301,7 @@ void svc_adsb_db_changed(void)
 
 static FILE *db_open(uint32_t *count)
 {
-    FILE *f = fopen(SVC_ADSB_DB_PATH, "rb");
+    FILE *f = os_save_recover(SVC_ADSB_DB_PATH) ? fopen(SVC_ADSB_DB_PATH, "rb") : NULL;
     if (!f) {
         return NULL;
     }
@@ -330,7 +331,7 @@ static uint32_t s_ops_count;
 
 static FILE *ops_open(uint32_t *count)
 {
-    FILE *f = fopen(SVC_ADSB_OPS_PATH, "rb");
+    FILE *f = os_save_recover(SVC_ADSB_OPS_PATH) ? fopen(SVC_ADSB_OPS_PATH, "rb") : NULL;
     if (!f) {
         return NULL;
     }
