@@ -817,7 +817,7 @@ void os_notify_open_shade(void)
     lv_obj_add_event_cb(s_shade, backdrop_cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *panel = lv_obj_create(s_shade);
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     lv_obj_set_size(panel, LV_PCT(100), LV_PCT(74));
     lv_obj_align(panel, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(OS_C_WELL), LV_PART_MAIN);

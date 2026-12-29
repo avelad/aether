@@ -100,28 +100,22 @@ so a later release can read an older file or ignore it
 ([EXTERNAL-APPS §11](apps/EXTERNAL-APPS.md)). NVS opens only the namespace
 named as the app's id.
 
-**Text is typed into an `lv_textarea` bound with `os_input.h`**.
-Binding registers the field; a tap or `os_input_focus()` opens the shared
-keyboard on it, and the keyboard accessory types into the same field:
+**Text is typed into an `os_field()`**. A tap or `os_input_focus()` opens the
+shared keyboard on it, and the keyboard accessory types into the same field:
 
 ```c
-#include "os_input.h"
+#include "os_field.h"
 
-lv_obj_t *name = lv_textarea_create(root);
-lv_textarea_set_one_line(name, true);
-lv_textarea_set_max_length(name, 24);
-os_input_bind(name);                 /* os_input_bind_multiline(), _number() */
-os_input_set_autocap(name, true);    /* after the last bind: a label is prose */
+lv_obj_t *name = os_field(root, T(T_NAME), OS_FIELD_NAME, "", 24, C_ACCENT);
 lv_obj_add_event_cb(name, saved, LV_EVENT_READY, NULL);   /* OK or Enter */
 ...
 const char *text = lv_textarea_get_text(name);
 ```
 
-Turn capitalization on for names, labels and messages and leave it off for
-passwords, addresses, keys and search queries; a multiline field has it on
-and no OK key, so its app calls `os_input_hide()` when the person is done
-([APP-PATTERN §Text input and focus](APP-PATTERN.md)). A field needs no
-unbinding: deleting it, or closing the app, releases it.
+The kind decides the keyboard and the capitals
+([COMPONENTS §8](COMPONENTS.md)). A field on several lines (`OS_FIELD_LONG`) has
+no OK key, so its app calls `os_input_hide()` when the person is done. A field
+needs no unbinding: deleting it, or closing the app, releases it.
 
 **Where the board is** comes from `os_location.h`. The manifest names
 `gps`: in `requires` when the app is nothing without a position, or in `uses`

@@ -24,11 +24,14 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
+#include "os_core.h"
 #include "os_empty.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_palette.h"
+#include "os_power.h"
 #include "os_rf.h"
 #include "os_svc.h"
 #include "os_tabs.h"
@@ -60,6 +63,7 @@ static const char *T(int id)
 #define NETS_MAX   24
 #define TURN_US    (30 * 1000000LL)
 #define TICK_MS    200
+#define ROW_H        112             /* a signal, its figure and a word at its end */
 #define REORDER_US (5 * 1000000LL) /* the list moves no more often than this */
 
 #define BW_HZ     125000u
@@ -173,7 +177,6 @@ static int64_t s_ordered_us;
 
 static lv_obj_t *s_root;
 static lv_timer_t *s_tick;
-static bool s_pending;
 static bool s_wide;
 static int s_tab = TAB_DEVICES;
 static int s_detail = -1;  /* the device open, or -1 for the tabs */
@@ -654,31 +657,16 @@ static void set_text(lv_obj_t *l, const char *s)
 
 static void row_create(row_t *r, int slot)
 {
-    lv_obj_t *row = os_button_bare(s_list, OS_C_CARD, 16, act_cb, ACT(A_DEVICE, slot));
-    lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_set_style_pad_left(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(row, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *row = os_item(
+        s_list, &(os_item_t){.title = "", .note = "", .clicked = act_cb, .user_data = ACT(A_DEVICE, slot)});
     lv_obj_add_event_cb(row, act_cb, LV_EVENT_PRESSED, ACT(A_DEVICE, slot));
-
+    lv_obj_set_height(row, ROW_H);
     r->bar = os_box_fill(row, 0, 4);
     lv_obj_set_size(r->bar, 8, 64);
-
-    lv_obj_t *mid = os_column(row, 4);
-    lv_obj_set_width(mid, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(mid, 1);
-    r->title = os_label_wrap(mid, "", &aether_font_26, OS_C_TEXT);
-    os_label_scroll(r->title);
-    r->sub = os_label_wrap(mid, "", &aether_font_20, OS_C_DIM);
-
-    lv_obj_t *right = os_column(row, 4);
-    lv_obj_set_width(right, LV_SIZE_CONTENT);
-    lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_move_to_index(r->bar, 0);
+    r->title = os_item_title(row);
+    r->sub = os_item_note(row);
+    lv_obj_t *right = os_item_side(row);
     r->signal = os_signal_create(right);
     r->state = os_label(right, "", &aether_font_20, OS_C_DIM);
     r->row = row;
@@ -742,7 +730,7 @@ static void list_chips(lv_obj_t *r)
 
 static void build_devices(lv_obj_t *page)
 {
-    lv_obj_t *list = os_scroller(page, OS_TOUCH_GAP);
+    lv_obj_t *list = os_scroller(page, 0);
     if (s_dev_count == 0) {
         os_loading_page(
             list, T(T_LISTENING), T(s_hear == LW_HEAR_UP ? T_LISTENING_UP : T_LISTENING_SUB), C_ACCENT);
@@ -756,8 +744,7 @@ static void build_devices(lv_obj_t *page)
     list_fill();
     for (int i = 0; i < s_shown && s_return_to >= 0; i++) {
         if (s_order[i] == s_return_to) {
-            lv_obj_update_layout(list);
-            lv_obj_scroll_to_view(s_rows[i].row, LV_ANIM_OFF);
+            os_scroll_to(s_rows[i].row);
         }
     }
     s_return_to = -1;
@@ -1139,7 +1126,6 @@ static void build_detail(lv_obj_t *page, const device_t *d)
 
 static void render(void)
 {
-    s_pending = false;
     s_dirty = false;
     s_last_render_us = esp_timer_get_time();
     if (!s_root) {
@@ -1193,18 +1179,9 @@ static void render(void)
     }
 }
 
-static void render_async(void *arg)
-{
-    (void)arg;
-    render();
-}
-
 static void request_render(void)
 {
-    if (!s_pending) {
-        s_pending = true;
-        lv_async_call(render_async, NULL);
-    }
+    os_view_redraw(render);
 }
 
 /* Each second: the turn, the count, the ages, the signals and the devices
@@ -1302,7 +1279,7 @@ static void on_resize(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_pending = false;
+    os_power_wake_lock(); /* it listens for minutes with nobody touching it */
     s_tab = TAB_DEVICES;
     s_detail = -1;
     s_dev_count = 0;
@@ -1330,13 +1307,10 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_wake_unlock();
     if (s_tick) {
         lv_timer_delete(s_tick);
         s_tick = NULL;
-    }
-    if (s_pending) {
-        lv_async_call_cancel(render_async, NULL);
-        s_pending = false;
     }
     radio_close();
     free(s_devs);

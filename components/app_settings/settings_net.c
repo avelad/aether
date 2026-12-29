@@ -201,23 +201,6 @@ static void open_aircraft(lv_event_t *e)
     os_view_push(&v);
 }
 
-/* The mark that says a row goes somewhere. Same glyph and same grey the
- * settings list itself uses, so a row here reads as navigable for the same
- * reason those do -- a row with no affordance is a row people do not press. */
-static void chevron(lv_obj_t *row)
-{
-    lv_obj_t *ch = lv_label_create(row);
-    lv_label_set_text(ch, LV_SYMBOL_RIGHT);
-    lv_obj_set_style_text_color(ch, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
-    /* OUT OF THE FLOW, OR FLEX PLACES IT. The two transport rows are flex
-     * COLUMNS -- a name with a live line under it -- so a chevron added to one
-     * became a third line, left-aligned under the status text, and lv_obj_align
-     * did nothing because a flex parent positions its children itself.
-     * IGNORE_LAYOUT is what takes it out of that and lets the align stand. */
-    lv_obj_set_ignore_layout(ch, true);
-    lv_obj_align(ch, LV_ALIGN_RIGHT_MID, 0, 0);
-}
-
 /* One row: a name, a live line under it, and a chevron. */
 static lv_obj_t *link_row(lv_obj_t *card, const char *name, lv_event_cb_t cb)
 {
@@ -231,7 +214,7 @@ static lv_obj_t *link_row(lv_obj_t *card, const char *name, lv_event_cb_t cb)
 
     lv_obj_set_clickable(r, true);
     lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
-    chevron(r);
+    settings_arrow(r);
     return st;
 }
 
@@ -253,14 +236,14 @@ void settings_net_detail(lv_obj_t *root)
     lv_obj_t *r2 = settings_row(c2, settings_d(D_VDB));
     lv_obj_set_clickable(r2, true);
     lv_obj_add_event_cb(r2, open_vendors, LV_EVENT_CLICKED, NULL);
-    chevron(r2);
+    settings_arrow(r2);
     /* The ADS-B aircraft database is the same kind of table, fetched the same
      * way -- and only where an LR2021 can hear 1090 MHz. */
     if (svc_adsb_available()) {
         lv_obj_t *r3 = settings_row(c2, settings_d(D_ADB));
         lv_obj_set_clickable(r3, true);
         lv_obj_add_event_cb(r3, open_aircraft, LV_EVENT_CLICKED, NULL);
-        chevron(r3);
+        settings_arrow(r3);
     }
 
     list_tick(NULL);

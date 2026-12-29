@@ -121,7 +121,7 @@ LILYGO released together for the AIR's LR2021).
 |---|---|---|
 | App framework (`os_core`) | ✅ | Registry, lifecycle, navigation stack with Back/Home controls (no global back gesture), gates (`needs_*`, `wants_*`, `needs_keyboard`, `present`) |
 | Shell layout (UI-DESIGN §4) | ✅ | 48 px status bar with title, 96 px navigation bar in portrait, 96 px rail in landscape, rounded-corner safe area; V1 TFT camera hole handled |
-| Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy` |
+| Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy`, `os_item` (rows), `os_field`, `os_dropdown`, `os_slider`, `os_notice`, `os_copy`; the whole list is [COMPONENTS](COMPONENTS.md) |
 | Home | ✅ | Grid sized per orientation (four columns portrait, eight landscape), paged when it overflows, drag to rearrange (order stored by app id), status-bar date |
 | Notifications | ✅ | Shade, banners with body, per-app mute, aggregated per-app cards, sound and vibration by ringer mode (four modes) |
 | Control centre | 🟢 | Round quick-control buttons; Settings editor for persistent visibility, drag/tap order, optional brightness/volume/media blocks and reset; default order starts with Sound, all controls selected except Screenshot, with microSD gate; host simulator coverage, physical-board interaction check owed |

@@ -84,7 +84,8 @@ docs hold the *why*.
   changes, rewrite the paragraph to describe the new state; do not append to it.
 - **Mockups never go into the repo** — show them in the chat or keep them in a scratch
   dir; no `docs/mockups/`, no links to mock files from the docs.
-- **Choose text capitalization by the field's meaning.** After `os_input_bind()`,
+- **Choose text capitalization by the field's meaning.** `os_field()` sets it by
+  its kind. A textarea bound by hand does it after `os_input_bind()`:
   enable `os_input_set_autocap(textarea, true)` for human names, labels, messages,
   descriptions and other prose. `os_input_bind_multiline()` enables it by default;
   turn it off explicitly for multiline code or other literal text. Keep it off for

@@ -17,6 +17,10 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
+#include "os_copy.h"
+#include "os_dropdown.h"
+#include "os_field.h"
+#include "os_item.h"
 #include "os_sort.h"
 #include "os_palette.h"
 #include "os_swipe.h"
@@ -510,16 +514,12 @@ static void hops_text(char *out, size_t cap, int hops)
 #define ROW_H  112        /* §2 "comfortable": a list row with an avatar */
 #define AVATAR 72
 #define RAIL_W 112
+#define RAIL_ITEM_W (RAIL_W - 2) /* all but the border: "Discussions" needs it */
 
 static uint32_t c_s2(void)
 {
     return os_ui_panel_amoled() ? OS_C_CARD : OS_C_BTN;
 }
-static bool screen_wide(void)
-{
-    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-}
-
 /* A glyph from our Material set. The text faces do not carry them. */
 static lv_obj_t *glyph(lv_obj_t *parent, const char *sym, const lv_font_t *font, uint32_t colour)
 {
@@ -965,7 +965,7 @@ static void rail_build(lv_obj_t *root, mesh_sec_t sel)
     for (int s = 0; s < SEC_COUNT; s++) {
         const bool on = (s == (int)sel);
         lv_obj_t *it = os_box(rail);
-        lv_obj_set_size(it, RAIL_W - 8, 104);
+        lv_obj_set_size(it, RAIL_ITEM_W, 104);
         lv_obj_set_clickable(it, true);
         lv_obj_add_event_cb(it, rail_cb, LV_EVENT_CLICKED, (void *)(intptr_t)s);
         lv_obj_set_flex_flow(it, LV_FLEX_FLOW_COLUMN);
@@ -979,13 +979,13 @@ static void rail_build(lv_obj_t *root, mesh_sec_t sel)
         lv_obj_center(glyph(pill, sec_icon((mesh_sec_t)s), &aether_icons_28, on ? C_ACC_TXT : OS_C_DIM));
         lv_obj_t *l = os_label(it, sec_label((mesh_sec_t)s), &aether_font_20, on ? OS_C_TEXT : OS_C_DIM);
         os_label_cut(l);
-        lv_obj_set_width(l, RAIL_W - 8);
+        lv_obj_set_width(l, RAIL_ITEM_W);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         /* A single long word needs one ellipsized line; multiword labels may
          * use two lines without splitting a trailing letter onto its own. */
         lv_point_t label_size;
         lv_text_get_size(
-            &label_size, sec_label((mesh_sec_t)s), &aether_font_20, 0, 0, RAIL_W - 8, LV_TEXT_FLAG_NONE);
+            &label_size, sec_label((mesh_sec_t)s), &aether_font_20, 0, 0, RAIL_ITEM_W, LV_TEXT_FLAG_NONE);
         const int32_t label_height =
             strchr(sec_label((mesh_sec_t)s), ' ') ? label_size.y : aether_font_20.line_height;
         lv_obj_set_height(
@@ -1016,7 +1016,7 @@ static void frame_layout(lv_obj_t *root)
     if (lv_obj_get_child_count(root) < 2) {
         return;
     }
-    const bool wide = screen_wide();
+    const bool wide = os_wide();
     lv_obj_t *rail = lv_obj_get_child(root, 0);
     lv_obj_t *body = lv_obj_get_child(root, 1);
     lv_obj_set_flex_flow(root, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
@@ -1076,7 +1076,7 @@ static void split_layout(lv_obj_t *split)
     if (lv_obj_get_child_count(split) < 2) {
         return;
     }
-    const bool wide = screen_wide();
+    const bool wide = os_wide();
     lv_obj_t *a = lv_obj_get_child(split, 0);
     lv_obj_t *b = lv_obj_get_child(split, 1);
     lv_obj_set_flex_flow(split, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
@@ -3379,6 +3379,7 @@ static void thread_create(lv_obj_t *root)
         s_share_btn = os_button_icon(bar, OS_FACE_AETHER, AETHER_SYM_PIN, OS_C_BTN, share_open_cb, NULL);
     }
 
+    /* ui-ok(fields): grows with the message, beside its send button */
     s_compose = lv_textarea_create(bar);
     /* A one-line textarea is content-high, and its height is worked out from
      * the placeholder wrapped at the width it has BEFORE the row hands it the
@@ -4146,7 +4147,7 @@ static void react_build(lv_obj_t *view)
 {
     s_react_error = s_react_quote = NULL;
     lv_obj_clean(view);
-    const bool wide = screen_wide();
+    const bool wide = os_wide();
     lv_obj_t *root = frame(view, SEC_CHATS, false);
     /* Sideways the rail and the shell's corner inset take 152 px of the width;
      * at 32 px a side the TFT fits seven 96 px columns instead of eight. */
@@ -4326,7 +4327,7 @@ static void press_copy_cb(lv_event_t *e)
     (void)e;
     const mesh_hist_t *m = mesh_msgs_find(&s_open, s_press_msg_id);
     if (m) {
-        os_clipboard_set(m->text);
+        os_copy(m->text);
     }
     os_modal_close();
 }
@@ -4401,7 +4402,7 @@ static void press_options_layout(lv_event_t *e)
 {
     lv_obj_t *card = lv_event_get_target(e);
     lv_obj_t *actions = lv_event_get_user_data(e);
-    const bool wide = screen_wide();
+    const bool wide = os_wide();
     lv_obj_set_style_max_height(card, lv_display_get_vertical_resolution(NULL) - OS_STATUSBAR_H, 0);
     const int32_t width = lv_obj_get_content_width(actions);
     lv_obj_set_flex_flow(actions, wide ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
@@ -4713,33 +4714,16 @@ static lv_obj_t *info_row(
     lv_obj_t *card, const char *sym, const char *label, const char *sub, uint32_t colour, lv_event_cb_t cb)
 {
     if (lv_obj_get_child_count(card) > 0) {
-        hairline(card, 76);
+        hairline(card, 20);
     }
-    lv_obj_t *r = lv_obj_create(card);
-    /* Flex packs content-height tracks at the top, even with a minimum
-     * height. Give this single-line/two-line row its actual touch height so
-     * icons, text and trailing controls share the row's vertical centre. */
-    lv_obj_set_size(r, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
-    row_style(r);
-    lv_obj_set_style_pad_column(r, 24, LV_PART_MAIN);
-    if (cb) {
-        lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
-    } else {
-        lv_obj_set_clickable(r, false);
-    }
-    glyph(r, sym, &aether_icons_28, colour == OS_C_TEXT ? OS_C_DIM : colour);
-    lv_obj_t *mid = row_middle(r);
-    lv_obj_set_style_pad_row(mid, 0, LV_PART_MAIN);
-    lv_obj_t *l = os_label_wrap(mid, label, &aether_font_26, colour);
-    os_label_cut(l);
-    if (sub) {
-        lv_obj_t *s2 = os_label_wrap(mid, sub, &aether_font_20, OS_C_DIM);
-        os_label_cut(s2);
-    }
+    lv_obj_t *r = os_item(card,
+        &(os_item_t){
+            .icon = sym, .tint = colour == OS_C_TEXT ? 0 : colour, .title = label, .note = sub, .clicked = cb});
+    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(r, 20, LV_PART_MAIN);
+    lv_obj_set_style_text_color(os_item_title(r), lv_color_hex(colour), LV_PART_MAIN);
     if (cb && colour == OS_C_TEXT) {
-        glyph(r, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_FAINT);
+        os_item_arrow(r);
     }
     return r;
 }
@@ -4953,7 +4937,7 @@ static void grid_fill(lv_obj_t *grid)
      * is too narrow for three labels, so at most two per row, each row
      * centred: a lone action sits half-width in the middle of its row. */
     const uint32_t n = lv_obj_get_child_count(grid);
-    const bool wide = screen_wide();
+    const bool wide = os_wide();
     if (wide) {
         lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
         lv_obj_set_style_pad_column(grid, 12, LV_PART_MAIN);
@@ -5031,6 +5015,19 @@ static void sensor_summary(uint32_t num, sensor_sum_t *out)
 
 #include "meshtastic_remote.inc"
 
+static void node_id_held(lv_event_t *e)
+{
+    char id[16];
+    snprintf(id, sizeof id, "!%08x", (unsigned)(uintptr_t)lv_event_get_user_data(e));
+    os_copy(id);
+}
+/* Holding the line with the short name and the id copies the id alone. */
+static void copy_node_id(lv_obj_t *line, uint32_t num)
+{
+    lv_obj_set_clickable(line, true);
+    lv_obj_add_event_cb(line, node_id_held, LV_EVENT_LONG_PRESSED, (void *)(uintptr_t)num);
+}
+
 /* Who: the avatar, both names, the id, the role and when it was last heard. */
 static void node_hero(lv_obj_t *colA, const mesh_node_t *n)
 {
@@ -5039,7 +5036,7 @@ static void node_hero(lv_obj_t *colA, const mesh_node_t *n)
     char nm[48];
     snprintf(id, sizeof id, "!%08x", (unsigned)n->num);
     lv_obj_t *hero = os_row(colA, 24);
-    node_avatar(hero, n->num, screen_wide() ? 96 : 112);
+    node_avatar(hero, n->num, os_wide() ? 96 : 112);
     lv_obj_t *hm = row_middle(hero);
     lv_obj_t *nr = os_row(hm, 10);
     /* BOTH NAMES. The long one heads the screen; the short one, which is what
@@ -5069,6 +5066,7 @@ static void node_hero(lv_obj_t *colA, const mesh_node_t *n)
     }
     lv_obj_t *idl = os_label_wrap(hm, v, &aether_font_20, OS_C_DIM);
     os_label_cut(idl);
+    copy_node_id(idl, n->num);
     if (role) {
         os_label(hm, role, &aether_font_20, OS_C_DIM);
     }
@@ -6011,7 +6009,7 @@ static void node_row(lv_obj_t *parent, int index, void *user)
     }
 
     /* Sideways there is room for the battery as its own column. */
-    if (screen_wide() && n->has_battery) {
+    if (os_wide() && n->has_battery) {
         char bat[16];
         if (n->battery_pct > 100) {
             snprintf(bat, sizeof bat, "%s", AETHER_SYM_PLUG);
@@ -6621,14 +6619,9 @@ static lv_obj_t *e_caption(lv_obj_t *parent, const char *text, lv_obj_t **counte
 
 static lv_obj_t *e_textarea(lv_obj_t *parent, const char *text, const char *placeholder)
 {
-    lv_obj_t *ta = lv_textarea_create(parent);
-    lv_textarea_set_one_line(ta, true);
+    lv_obj_t *ta = os_field(parent, NULL, OS_FIELD_NAME, text, 0, C_ACC);
     lv_textarea_set_placeholder_text(ta, placeholder);
-    lv_textarea_set_text(ta, text);
-    lv_obj_set_height(ta, OS_ROW_MIN);
     lv_obj_add_event_cb(ta, e_text_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    os_input_bind(ta);
-    os_input_set_autocap(ta, true);
     return ta;
 }
 
@@ -6639,18 +6632,6 @@ static lv_obj_t *e_column(lv_obj_t *parent)
     lv_obj_set_width(c, 0);
     lv_obj_set_flex_grow(c, 1);
     return c;
-}
-
-static lv_obj_t *zone_dropdown(lv_obj_t *parent)
-{
-    lv_obj_t *dd = lv_dropdown_create(parent);
-    lv_obj_set_style_text_font(dd, &aether_font_26, 0);
-    lv_obj_t *list = lv_dropdown_get_list(dd);
-    lv_obj_set_style_text_font(list, &aether_font_26, 0);
-    lv_obj_set_style_text_font(list, &aether_font_26, LV_PART_SELECTED);
-    lv_obj_set_style_text_line_space(list, OS_ROW_MIN - aether_font_26.line_height, 0);
-    lv_obj_set_style_text_line_space(list, OS_ROW_MIN - aether_font_26.line_height, LV_PART_SELECTED);
-    return dd;
 }
 
 static void wp_editor_create(lv_obj_t *view);
@@ -6808,21 +6789,15 @@ static void wp_editor_create(lv_obj_t *view)
     s_e_icon_img = wp_icon_image(s_e_icon_btn, s_e.icon, 42);
     lv_obj_center(s_e_icon_img);
     s_e_name = e_textarea(nrow, s_e.name, M(M_WP_NAME));
-    lv_obj_set_width(s_e_name, 0);
-    lv_obj_set_flex_grow(s_e_name, 1);
 
     e_caption(colA, M(M_WP_DESC), &s_e_desc_cnt);
     s_e_desc = e_textarea(colA, s_e.desc, M(M_WP_DESC));
-    lv_obj_set_width(s_e_desc, LV_PCT(100));
 
     lv_obj_set_style_pad_row(colA, OS_TOUCH_GAP, 0);
     e_caption(colA, G(G_SHAPE), NULL);
-    s_e_shape = zone_dropdown(colA);
     char shapes[220];
     snprintf(shapes, sizeof shapes, "%s\n%s\n%s%s%s", G(G_POINT), G(G_CIRCLE), G(G_BOX),
         s_e.radius_m && s_e.has_box ? "\n" : "", s_e.radius_m && s_e.has_box ? G(G_COMBINED) : "");
-    lv_dropdown_set_options(s_e_shape, shapes);
-    lv_obj_set_size(s_e_shape, LV_PCT(100), OS_ROW_MIN);
     uint32_t shape;
     if (s_e.has_box) {
         if (s_e.radius_m) {
@@ -6835,19 +6810,11 @@ static void wp_editor_create(lv_obj_t *view)
     } else {
         shape = 0;
     }
-    lv_dropdown_set_selected(s_e_shape, shape);
-    lv_obj_add_event_cb(s_e_shape, e_shape_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    s_e_radius_row = e_column(colA);
-    lv_obj_set_width(s_e_radius_row, LV_PCT(100));
-    lv_obj_set_flex_grow(s_e_radius_row, 0);
-    e_caption(s_e_radius_row, G(G_RADIUS), NULL);
+    s_e_shape = os_dropdown(colA, shapes, shape, e_shape_cb, NULL);
     char radius[16];
     snprintf(radius, sizeof radius, "%u", (unsigned)(s_e.radius_m ? s_e.radius_m : 250));
-    s_e_radius = lv_textarea_create(s_e_radius_row);
-    lv_textarea_set_one_line(s_e_radius, true);
-    lv_textarea_set_text(s_e_radius, radius);
-    lv_obj_set_size(s_e_radius, LV_PCT(100), OS_ROW_MIN);
-    os_input_bind_number(s_e_radius);
+    s_e_radius = os_field(colA, G(G_RADIUS), OS_FIELD_NUMBER, radius, 0, C_ACC);
+    s_e_radius_row = lv_obj_get_parent(s_e_radius);
     lv_obj_set_hidden(s_e_radius_row, !s_e.radius_m);
     s_e_corners = e_column(colA);
     lv_obj_set_style_pad_row(s_e_corners, OS_TOUCH_GAP, 0);
@@ -7724,7 +7691,7 @@ static void radio_line(lv_obj_t *body)
 {
     lv_obj_t *r = os_row(body, 10);
     lv_obj_set_style_pad_hor(r, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_top(r, screen_wide() ? 20 : 4, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(r, os_wide() ? 20 : 4, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(r, 4, LV_PART_MAIN);
     const bool on = svc_mesh_running();
     lv_obj_t *dot = os_box(r);
@@ -7765,37 +7732,12 @@ static void nodes_build(lv_obj_t *body)
         empty(body, M(M_NONODES), M(M_QUIET));
         return;
     }
-    const bool wide = screen_wide();
+    const bool wide = os_wide();
     lv_obj_t *bar = os_row(body, 16);
     lv_obj_set_style_pad_top(bar, wide ? 4 : 8, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(bar, 8, LV_PART_MAIN);
 
-    /* The search as a pill with its glyph inside it. */
-    lv_obj_t *pill = os_box(bar);
-    lv_obj_set_size(pill, 0, 88);
-    lv_obj_set_flex_grow(pill, 1);
-    lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(pill, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_pad_left(pill, 28, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(pill, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(pill, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(pill, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(pill, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    glyph(pill, AETHER_SYM_SEARCH, &aether_icons_28, OS_C_FAINT);
-    s_search_ta = lv_textarea_create(pill);
-    lv_obj_set_width(s_search_ta, 0);
-    lv_obj_set_flex_grow(s_search_ta, 1);
-    lv_textarea_set_one_line(s_search_ta, true);
-    lv_obj_set_scrollbar_mode(s_search_ta, LV_SCROLLBAR_MODE_OFF);   /* as the compose field */
-    lv_obj_set_style_bg_opa(s_search_ta, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_search_ta, 0, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_search_ta, lv_color_hex(OS_C_FAINT), LV_PART_TEXTAREA_PLACEHOLDER);
-    lv_textarea_set_placeholder_text(s_search_ta, M(M_SEARCH));
-    lv_textarea_set_max_length(s_search_ta, (uint32_t)sizeof s_search - 1);
-    lv_textarea_set_text(s_search_ta, s_search);
-    lv_obj_add_event_cb(s_search_ta, search_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    os_input_bind(s_search_ta);
+    s_search_ta = os_search(bar, M(M_SEARCH), s_search, (uint32_t)sizeof s_search - 1, C_ACC, search_cb, NULL);
 
     lv_obj_t *row = wide ? bar : os_chips(body);
     os_chip_filter(row, s_fav_only ? M(M_FAV_ONLY) : NULL, C_ACC, filter_cb, NULL);

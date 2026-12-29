@@ -11,12 +11,15 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--shots', type=Path)
 parser.add_argument('--case-only', action='store_true', help='run only the sentence-casing scenarios')
+parser.add_argument('--panel', choices=('tft', 'amoled', 'both'), default='both')
 args = parser.parse_args()
 
-for panel in ('tft', 'amoled'):
+for panel in ('tft', 'amoled') if args.panel == 'both' else (args.panel,):
     with tempfile.TemporaryDirectory(prefix='aether-input-') as directory:
         work = Path(directory)
-        (work / 'sdcard').mkdir()
+        (work / 'sdcard/notes').mkdir(parents=True)
+        # Notes has a search field only when there is a note to find.
+        (work / 'sdcard/notes/1784600000.txt').write_text('First note\n')
         (work / 'store').mkdir()
         shutil.copyfile(ROOT / 'test/ui/maps-nvs.txt', work / 'sim_nvs.txt')
         env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',

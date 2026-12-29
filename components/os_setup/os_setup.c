@@ -2,6 +2,8 @@
 #include "aether_icons.h"
 #include "os_box.h"
 #include "os_button.h"
+#include "os_dropdown.h"
+#include "os_field.h"
 #include "os_label.h"
 #include "os_palette.h"
 #include "os_setup.h"
@@ -189,7 +191,7 @@ static void layout(lv_event_t *e)
     if (!s_active || !s_body || !s_nav) {
         return;
     }
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     lv_obj_set_flex_flow(s_band, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_height(s_band, lv_display_get_vertical_resolution(NULL) - s_keyboard_height);
     lv_obj_set_size(s_surface, wide ? 0 : LV_PCT(100), wide ? LV_PCT(100) : 0);
@@ -318,22 +320,9 @@ static void text_changed(lv_event_t *e)
     }
 }
 
-static lv_obj_t *field(lv_obj_t *p, const char *text, int max, bool number, bool password)
+static lv_obj_t *field(lv_obj_t *p, os_field_kind_t kind, const char *text, uint32_t max)
 {
-    lv_obj_t *ta = lv_textarea_create(p);
-    lv_obj_set_size(ta, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_text_font(ta, &aether_font_26, 0);
-    lv_textarea_set_one_line(ta, true);
-    lv_obj_set_height(ta, OS_ROW_MIN);
-    lv_textarea_set_max_length(ta, max);
-    lv_textarea_set_password_mode(ta, password);
-    lv_textarea_set_text(ta, text);
-    if (number) {
-        lv_textarea_set_accepted_chars(ta, "0123456789");
-        os_input_bind_number(ta);
-    } else {
-        os_input_bind(ta);
-    }
+    lv_obj_t *ta = os_field(p, NULL, kind, text, max, OS_C_BLUE);
     lv_obj_add_event_cb(ta, text_changed, LV_EVENT_VALUE_CHANGED, NULL);
     return ta;
 }
@@ -511,22 +500,6 @@ static lv_obj_t *group(lv_obj_t *parent, const char *caption, bool half)
     return g;
 }
 
-static lv_obj_t *dropdown(lv_obj_t *p, const char *options, int selected, lv_event_cb_t cb)
-{
-    lv_obj_t *dd = lv_dropdown_create(p);
-    lv_obj_set_size(dd, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_text_font(dd, &aether_font_26, 0);
-    lv_dropdown_set_options(dd, options);
-    lv_dropdown_set_selected(dd, selected);
-    lv_obj_t *list = lv_dropdown_get_list(dd);
-    lv_obj_set_style_text_font(list, &aether_font_26, 0);
-    lv_obj_set_style_text_font(list, &aether_font_26, LV_PART_SELECTED);
-    lv_obj_set_style_text_line_space(list, OS_ROW_MIN - aether_font_26.line_height, 0);
-    lv_obj_set_style_text_line_space(list, OS_ROW_MIN - aether_font_26.line_height, LV_PART_SELECTED);
-    lv_obj_add_event_cb(dd, cb, LV_EVENT_VALUE_CHANGED, NULL);
-    return dd;
-}
-
 /* The band's header: the brand, the step counter and the rotation button. */
 static void step_header(lv_obj_t *scr, step_t step)
 {
@@ -567,14 +540,14 @@ static void clock_fields(void)
         }
         strlcat(opts, os_time_zone_label(i), sizeof(opts));
     }
-    dropdown(group(s_fields, W(W_ZONE), true), opts, s_zone, zone_choice);
+    os_dropdown(group(s_fields, W(W_ZONE), true), opts, s_zone, zone_choice, NULL);
     char modes[256];
     snprintf(modes, sizeof(modes), "%s\n%s", W(W_AUTO), W(W_MANUAL));
-    dropdown(group(s_fields, W(W_CLOCK), true), modes, s_manual ? 1 : 0, clock_choice);
+    os_dropdown(group(s_fields, W(W_CLOCK), true), modes, s_manual ? 1 : 0, clock_choice, NULL);
     if (s_manual) {
-        s_date_ta = field(group(s_fields, W(W_DATE), true), s_date, 10, false, false);
+        s_date_ta = field(group(s_fields, W(W_DATE), true), OS_FIELD_TEXT, s_date, 10);
         lv_textarea_set_accepted_chars(s_date_ta, "0123456789-");
-        s_clock_ta = field(group(s_fields, W(W_CLOCK_FORMAT), true), s_clock, 5, false, false);
+        s_clock_ta = field(group(s_fields, W(W_CLOCK_FORMAT), true), OS_FIELD_TEXT, s_clock, 5);
         lv_textarea_set_accepted_chars(s_clock_ta, "0123456789:");
     } else {
         os_label_wrap(s_fields, W(os_time_is_set() ? W_CLOCK_VALID : W_WAIT), &aether_font_26, OS_C_DIM);
@@ -583,7 +556,7 @@ static void clock_fields(void)
 static void lock_fields(void)
 {
     if (s_pin_phase) {
-        s_pin_ta = field(s_fields, "", PIN_LEN, true, true);
+        s_pin_ta = field(s_fields, OS_FIELD_PIN, NULL, PIN_LEN);
         lv_textarea_set_placeholder_text(s_pin_ta, W(W_PIN_LENGTH));
     } else {
         os_button_main(s_fields, W(W_PIN), OS_C_BLUE, choose_pin, (void *)1);
@@ -610,8 +583,7 @@ static void step_fields(step_t step)
         language_fields();
         break;
     case NAME:
-        s_name_ta = field(s_fields, s_draft_name, 31, false, false);
-        os_input_set_autocap(s_name_ta, true);
+        s_name_ta = field(s_fields, OS_FIELD_NAME, s_draft_name, 31);
         os_label_wrap(s_fields, W(W_NAME_LIMIT), &aether_font_20, OS_C_DIM);
         break;
     case CLOCK:

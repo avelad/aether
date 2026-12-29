@@ -23,6 +23,17 @@ os_lang_t os_i18n_lang(void)
 void os_haptic_tick(void)
 {
 }
+void os_haptic_click(void)
+{
+}
+void os_touch_exempt(lv_obj_t *obj)
+{
+    (void)obj;
+}
+const char *os_word(int id)
+{
+    return id == OS_W_NOW ? "now" : "";
+}
 void os_view_push(const os_view_t *view)
 {
     (void)view;

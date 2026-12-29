@@ -385,7 +385,7 @@ static void release_cb(lv_event_t *e)
 
 static void layout_card(card_binding_t *b)
 {
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     int pad = wide || b->compact ? 16 : 20;
     /* Move 5 px from each row gap into progress so the knob fits without
      * increasing the card's height on the landscape control centre. */

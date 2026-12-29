@@ -477,11 +477,10 @@ down.
 
 **Swipe-to-delete belongs to `os_swipe`, not to your app.** A swipe that
 deletes on its own loses an item to one careless flick while scrolling.
-`os_swipe_row_create()` gives a row that slides aside to reveal a
-trash button; deleting takes a second, deliberate tap on it, and swiping back
-puts it away. Build the row's contents into what it returns, and call
-`os_swipe_close_open()` before rebuilding the list so nothing animates a freed
-object.
+`.deleted` in `os_item()` gives a row that slides aside to reveal a trash button;
+deleting takes a second, deliberate tap on it, and swiping back puts it away. A
+row that is not an `os_item` builds its contents into what
+`os_swipe_row_create()` returns.
 
 One trap it already handles, and which any gesture code will hit: **LVGL raises
 `LV_EVENT_CLICKED` on the release that ends a swipe**, because press and release
@@ -606,6 +605,11 @@ asked for and still leave a band of screen empty. Verify the thing the user
 would notice.
 
 ## Text input and focus
+
+A field is `os_field()` or `os_search()` ([COMPONENTS §8](COMPONENTS.md)), which
+bind it, set its capitals by its kind and give it its look. What follows is what
+they stand on, and what an editor that is not a field (Notes' page, Meshtastic's
+composer) does itself.
 
 Register each textarea with `os_input_bind()`, `os_input_bind_number()` or
 `os_input_bind_multiline()`. Registration does not begin editing. Rebinding

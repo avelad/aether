@@ -22,7 +22,6 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_core.h"
-#include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_label.h"
 #include "os_metrics.h"
@@ -271,7 +270,6 @@ static void tick_cb(lv_timer_t *t)
 static void map_open(lv_event_t *e)
 {
     (void)e;
-    os_haptic_tick();
     app_maps_focus_air(s_proto, s_addr, s_map_lat, s_map_lon);
     os_app_open("maps");
 }

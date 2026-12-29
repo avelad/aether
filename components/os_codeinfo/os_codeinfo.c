@@ -11,6 +11,7 @@
 #include "lvgl.h"
 #include "os_clipboard.h"
 #include "aether_font.h"
+#include "os_copy.h"
 #include "os_fmt.h"
 #include "os_label.h"
 #include "os_metrics.h"
@@ -189,7 +190,7 @@ static lv_obj_t *card_of(lv_obj_t *root)
 
 static void copy_cb(lv_event_t *e)
 {
-    os_clipboard_set(lv_event_get_user_data(e));
+    os_copy(lv_event_get_user_data(e));
 }
 
 static void maps_cb(lv_event_t *e)

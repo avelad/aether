@@ -24,11 +24,15 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
+#include "os_core.h"
 #include "os_empty.h"
+#include "os_field.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_item.h"
 #include "os_metrics.h"
 #include "os_palette.h"
+#include "os_power.h"
 #include "os_rf.h"
 #include "os_svc.h"
 #include "os_fmt.h"
@@ -160,11 +164,11 @@ static sess_t *s_feeding;   /* whose burst the decoder callback is in */
 
 static lv_obj_t *s_root;
 static lv_timer_t *s_tick;
-static bool s_pending;
 static bool s_editing; /* the name field has the keyboard */
 static bool s_wide;
 static int s_tab = TAB_SENSORS;
 static int s_detail = -1;
+static int s_return_to = -1; /* the one that was open, for the list to come back to */
 static bool s_dirty;
 static int64_t s_last_render_us;
 static char s_saved[48];    /* the last .sub written, for the Signals tab */
@@ -898,7 +902,8 @@ static void row_values(lv_obj_t *right, const sensor_t *x)
 
 static void build_sensors(lv_obj_t *page)
 {
-    lv_obj_t *list = os_scroller(page, OS_TOUCH_GAP);
+    lv_obj_t *list = os_scroller(page, 0);
+    lv_obj_t *back = NULL;
     memset(s_row_sub, 0, sizeof s_row_sub);
     if (s_sensor_count == 0) {
         char s[96] = "";
@@ -925,36 +930,26 @@ static void build_sensors(lv_obj_t *page)
             if (x->pinned != (pass == 0)) {
                 continue;
             }
-            lv_obj_t *row = os_button_bare(list, OS_C_CARD, 16, act_cb, ACT(A_SENSOR, idx, 0));
-            lv_obj_set_width(row, lv_pct(100));
-            lv_obj_set_height(row, LV_SIZE_CONTENT);
-            lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
-            lv_obj_set_style_pad_left(row, 0, LV_PART_MAIN);
-            lv_obj_set_style_pad_right(row, 24, LV_PART_MAIN);
-            lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
-            lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
-            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
+            char s[96];
+            char sub[96];
+            display_title(x, s, sizeof s);
+            row_sub_text(x, sub, sizeof sub);
+            lv_obj_t *row = os_item(list,
+                &(os_item_t){.title = s, .note = sub, .clicked = act_cb, .user_data = ACT(A_SENSOR, idx, 0)});
             lv_obj_t *bar = os_box_fill(row, x->kind == SN_TYRE ? C_TYRE : C_STATION, 4);
             lv_obj_set_size(bar, 8, 64);
-
-            lv_obj_t *mid = os_column(row, 4);
-            lv_obj_set_width(mid, LV_SIZE_CONTENT);
-            lv_obj_set_flex_grow(mid, 1);
-            char s[96];
-            display_title(x, s, sizeof s);
-            lv_obj_t *t = os_label_wrap(mid, s, &aether_font_26, OS_C_TEXT);
-            os_label_scroll(t);
-            row_sub_text(x, s, sizeof s);
-            s_row_sub[idx] = os_label_wrap(mid, s, &aether_font_20, OS_C_DIM);
-
-            lv_obj_t *right = os_column(row, 4);
-            lv_obj_set_width(right, LV_SIZE_CONTENT);
-            lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-            row_values(right, x);
+            lv_obj_move_to_index(bar, 0);
+            s_row_sub[idx] = os_item_note(row);
+            row_values(os_item_side(row), x);
+            if (idx == s_return_to) {
+                back = row;
+            }
         }
     }
+    if (back) {
+        os_scroll_to(back);
+    }
+    s_return_to = -1;
 }
 
 static void build_signals(lv_obj_t *page)
@@ -1182,19 +1177,8 @@ static void name_cb(lv_event_t *e)
 
 static void name_field(lv_obj_t *parent, sensor_t *x)
 {
-    os_label(parent, T(T_NAME), &aether_font_20, OS_C_DIM);
-    lv_obj_t *ta = lv_textarea_create(parent);
-    lv_obj_set_width(ta, lv_pct(100));
-    lv_textarea_set_one_line(ta, true);
-    lv_textarea_set_max_length(ta, SENSOR_NAME_MAX);
+    lv_obj_t *ta = os_field(parent, T(T_NAME), OS_FIELD_NAME, x->name, SENSOR_NAME_MAX, C_ACCENT);
     lv_textarea_set_placeholder_text(ta, os_word(OS_W_NO_NAME));
-    lv_textarea_set_text(ta, x->name);
-    lv_obj_set_style_text_font(ta, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_height(ta, OS_ROW_MIN); /* the whole field is the target */
-    /* One line of aether_font_26 (32 px high), centred inside the border. */
-    lv_obj_set_style_pad_ver(ta, (OS_ROW_MIN - 32) / 2 - 6, LV_PART_MAIN);
-    os_input_bind(ta);
-    os_input_set_autocap(ta, true); /* after the bind: a name is prose */
     lv_obj_add_event_cb(ta, name_cb, LV_EVENT_ALL, NULL);
 }
 
@@ -1287,7 +1271,6 @@ static void build_detail(lv_obj_t *page, sensor_t *x)
 
 static void render(void)
 {
-    s_pending = false;
     s_dirty = false;
     s_last_render_us = esp_timer_get_time();
     if (!s_root) {
@@ -1332,18 +1315,9 @@ static void render(void)
     }
 }
 
-static void render_async(void *arg)
-{
-    (void)arg;
-    render();
-}
-
 static void request_render(void)
 {
-    if (!s_pending) {
-        s_pending = true;
-        lv_async_call(render_async, NULL);
-    }
+    os_view_redraw(render);
 }
 
 /* Each second: the ages in place; a rebuild when something new came (not
@@ -1442,7 +1416,7 @@ static void on_resize(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_pending = false;
+    os_power_wake_lock(); /* it listens for minutes with nobody touching it */
     s_editing = false;
     s_tab = TAB_SENSORS;
     s_detail = -1;
@@ -1467,13 +1441,10 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_wake_unlock();
     if (s_tick) {
         lv_timer_delete(s_tick);
         s_tick = NULL;
-    }
-    if (s_pending) {
-        lv_async_call_cancel(render_async, NULL);
-        s_pending = false;
     }
     radios_stop();
     for (int i = 0; i < KEEP_MAX; i++) {
@@ -1494,6 +1465,7 @@ static bool on_back(void)
     if (s_detail < 0) {
         return false;
     }
+    s_return_to = s_detail;
     s_detail = -1;
     s_editing = false;
     request_render();

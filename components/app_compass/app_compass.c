@@ -27,6 +27,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "os_box.h"
 #include "os_core.h"
 #include "os_fmt.h"
 #include "os_i18n.h"
@@ -170,7 +171,7 @@ static void build_face(lv_obj_t *root);
 static void on_resize(lv_event_t *ev)
 {
     (void)ev;
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     if (wide == s_was_wide || !s_croot) {
         return;
     }
@@ -190,7 +191,7 @@ static void on_create(lv_obj_t *root)
     /* The motion service holds the IMU awake while anyone acquires it. */
     svc_motion_acquire();
     s_croot = root;
-    s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_was_wide = os_wide();
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
     build_face(root);
 }
@@ -203,7 +204,7 @@ static void build_face(lv_obj_t *root)
      * receiver at all -- position is a bonus that simply stays blank. */
     svc_gnss_acquire();
 
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     const int dial_size = wide ? 300 : 360;
     const int pivot = dial_size / 2;
 

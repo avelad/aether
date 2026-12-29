@@ -26,7 +26,10 @@
 #include "os_box.h"
 #include "os_core.h"
 #include "os_ctrl.h"
+#include "os_dropdown.h"
+#include "os_field.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_magcal.h"
 #include "app_contacts.h"
 #include "os_haptic.h"
@@ -34,6 +37,7 @@
 #include "esp_timer.h"
 #include "os_metrics.h"
 #include "os_palette.h"
+#include "os_slider.h"
 #include "os_storage.h"
 #include "os_store.h"
 #include "svc_calendar.h"
@@ -102,20 +106,10 @@ static void slider_readout(lv_event_t *e)
 
 static lv_obj_t *settings_slider(lv_obj_t *row, int32_t min, int32_t value, lv_event_cb_t changed)
 {
-    const int32_t width = 150;
-    const int32_t height = 13;
-    lv_obj_t *slider = lv_slider_create(row);
-    lv_obj_set_size(slider, width, height);
-    /* Keep the slim track and give a finger room to land above or below it.
-     * The row bounds limit the hit area to this setting. */
-    os_touch_reach(slider, width, height);
-    /* Include the knob overhang and its pressed-state growth. */
-    lv_obj_set_style_margin_hor(slider, 16, LV_PART_MAIN);
-    lv_slider_set_range(slider, min, 100);
-    lv_slider_set_value(slider, value, LV_ANIM_OFF);
-    lv_obj_add_event_cb(slider, changed, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_t *value_label = lv_label_create(row);
-    lv_obj_set_style_text_font(value_label, &aether_font_20, 0);
+    lv_obj_t *slider = os_slider(row, min, 100, value, OS_C_BLUE, changed, NULL);
+    lv_obj_set_flex_grow(slider, 0);
+    lv_obj_set_width(slider, 150);
+    lv_obj_t *value_label = os_label(row, "", &aether_font_20, OS_C_TEXT);
     lv_obj_set_width(value_label, 64);
     lv_obj_set_style_text_align(value_label, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_user_data(slider, value_label);
@@ -374,24 +368,22 @@ static void display_detail(lv_obj_t *root)
     settings_group_head(root, settings_q(Q_BEHAVIOR));
     c = settings_card(root);
     lv_obj_t *to = settings_row(c, T(T_SCREEN_OFF));
-    lv_obj_t *dd = settings_dropdown(to, 130);
+    lv_obj_t *dd = settings_dropdown(to, timeout_cb);
     char opts[128];
     join_labels(opts, sizeof(opts), OS_POWER_TIMEOUT_LABELS, OS_POWER_TIMEOUT_COUNT);
-    settings_dropdown_options(dd, opts);
+    os_dropdown_set(dd, opts, 0);
     for (int i = 0; i < OS_POWER_TIMEOUT_COUNT; i++) {
         if (OS_POWER_TIMEOUTS[i] == os_power_screen_timeout()) {
             lv_dropdown_set_selected(dd, i);
             break;
         }
     }
-    lv_obj_add_event_cb(dd, timeout_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *ro = settings_row(c, T(T_ROTATION));
-    lv_obj_t *rot = settings_dropdown(ro, 130);
+    lv_obj_t *rot = settings_dropdown(ro, rotation_cb);
     char ropts[96];
     snprintf(ropts, sizeof(ropts), "%s (0°)\n%s (90°)", T(T_ROT_PORTRAIT), T(T_ROT_LANDSCAPE));
-    settings_dropdown_options(rot, ropts);
-    lv_obj_add_event_cb(rot, rotation_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    os_dropdown_set(rot, ropts, 0);
     settings_mirror_add(rot, MIRROR_DROPDOWN, rd_rotation);
 
     settings_mirror_start(root);
@@ -426,10 +418,10 @@ static void notifs_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root, T(T_NOTIFS));
     lv_obj_t *r = settings_row(c, T(T_BANNER));
 
-    lv_obj_t *dd = settings_dropdown(r, 150);
+    lv_obj_t *dd = settings_dropdown(r, banner_cb);
     /* "Off" first, then durations. Zero seconds is a real choice -- some people
      * want the shade and nothing popping over their work. */
-    settings_dropdown_options(dd, T(T_BANNER_OFF));
+    os_dropdown_set(dd, T(T_BANNER_OFF), 0);
 
     int cur = os_notify_banner_seconds();
     for (int i = 0; i < BANNER_OPTS; i++) {
@@ -442,7 +434,6 @@ static void notifs_detail(lv_obj_t *root)
             lv_dropdown_set_selected(dd, (uint32_t)i);
         }
     }
-    lv_obj_add_event_cb(dd, banner_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *help = settings_note_create(c);
     lv_label_set_text(help, T(T_BANNER_HELP));
@@ -483,11 +474,10 @@ static void language_detail(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root, T(T_LANGUAGE));
     lv_obj_t *r = settings_row(c, T(T_LANGUAGE));
-    lv_obj_t *lang = settings_dropdown(r, 150);
+    lv_obj_t *lang = settings_dropdown(r, NULL);
     char lopts[128];
     join_labels(lopts, sizeof(lopts), OS_LANG_LABELS, OS_LANG_COUNT);
-    settings_dropdown_options(lang, lopts);
-    lv_dropdown_set_selected(lang, (uint32_t)os_i18n_lang());
+    os_dropdown_set(lang, lopts, (uint32_t)os_i18n_lang());
     settings_hint(root, settings_q(Q_RESTART_NOTE));
     lv_obj_t *apply =
         os_button_main(settings_page_parent(root), settings_q(Q_APPLY), OS_C_BLUE, language_cb, lang);
@@ -495,122 +485,11 @@ static void language_detail(lv_obj_t *root)
     lv_obj_add_event_cb(lang, language_selection, LV_EVENT_VALUE_CHANGED, apply);
 }
 
-/* Keep an opened dropdown list inside the screen. Deferred: LV_EVENT_READY
- * fires near the TOP of lv_dropdown_open(), before the list has been sized or
- * positioned, so measuring there measures nothing. By the time the async runs
- * the list is laid out and can be corrected. */
-static void dd_fit_cb(void *p)
+lv_obj_t *settings_dropdown(lv_obj_t *row, lv_event_cb_t changed)
 {
-    lv_obj_t *list = (lv_obj_t *)p;
-    if (list == NULL || !lv_obj_is_in_widget_tree(list)) {
-        return;
-    }
-
-    lv_obj_update_layout(list);
-    const int32_t sw = lv_display_get_horizontal_resolution(NULL);
-    const int32_t margin = 8;
-
-    int32_t w = lv_obj_get_width(list);
-    if (w > sw - 2 * margin) {
-        w = sw - 2 * margin;
-        lv_obj_set_width(list, w);
-        lv_obj_update_layout(list);
-    }
-    int32_t x = lv_obj_get_x(list);
-    if (x + w > sw - margin) {
-        x = sw - margin - w;
-    }
-    if (x < margin) {
-        x = margin;
-    }
-    lv_obj_set_x(list, x);
-}
-
-static void dd_ready_cb(lv_event_t *e)
-{
-    lv_async_call(dd_fit_cb, lv_dropdown_get_list(lv_event_get_target(e)));
-}
-
-lv_obj_t *settings_dropdown(lv_obj_t *parent, int32_t width)
-{
-    lv_obj_t *dd = lv_dropdown_create(parent);
-    /* A floor, not the answer: settings_dropdown_options() widens it to fit
-     * whatever it is given. A dropdown that is never given options keeps
-     * this. */
-    lv_obj_set_width(dd, width);
-    lv_obj_add_event_cb(dd, dd_ready_cb, LV_EVENT_READY, NULL);
+    lv_obj_t *dd = os_dropdown(row, NULL, 0, changed, NULL);
+    os_dropdown_fit(dd);
     return dd;
-}
-
-/* THE ARROW AND THE TEXT SHARE A RIGHT EDGE, so the box must fit the text.
- *
- * lv_dropdown draws its symbol at `coords.x2 - pad_right` and its text out to
- * exactly the same x -- lv_dropdown.c, draw_main(). They are not laid out
- * against each other at all, so the arrow always sits on top of the last
- * glyphs of a value too long for the box, and increasing pad_right moves BOTH
- * inward and separates nothing. Reported as "Automático" and "31/12/2026"
- * with a chevron through their tails.
- *
- * There is no ellipsis to turn on and no reserved space to ask for, so the
- * only honest fix is a box wide enough for its own contents. Measured rather
- * than guessed, which is also what makes it survive a language change -- the
- * objection that made the previous fixed widths wrong. */
-void settings_dropdown_options(lv_obj_t *dd, const char *opts)
-{
-    lv_dropdown_set_options(dd, opts);
-    if (opts == NULL) {
-        return;
-    }
-
-    /* MEASURED WITH A THROWAWAY LABEL, not with lv_text_get_width(): that one
-     * lives in lv_text_private.h, and reaching into LVGL's internals to lay
-     * out a settings screen is a dependency nobody would expect to have. A
-     * label parented to the dropdown inherits the same face this widget will
-     * draw with, which is the property that has to match. */
-    lv_obj_t *probe = lv_label_create(lv_obj_get_parent(dd));
-    lv_obj_set_hidden(probe, true);
-    lv_obj_set_width(probe, LV_SIZE_CONTENT);
-
-    int32_t widest = 0;
-    const char *p = opts;
-    while (*p) {
-        const char *nl = strchr(p, '\n');
-        const size_t len = nl ? (size_t)(nl - p) : strlen(p);
-        char one[96];
-        size_t n = len < sizeof one - 1 ? len : sizeof one - 1;
-        memcpy(one, p, n);
-        one[n] = '\0';
-        lv_label_set_text(probe, one);
-        lv_obj_update_layout(probe);
-        const int32_t w = lv_obj_get_width(probe);
-        if (w > widest) {
-            widest = w;
-        }
-        if (!nl) {
-            break;
-        }
-        p = nl + 1;
-    }
-
-    /* The arrow, measured the same way and in the same face. */
-    lv_label_set_text(probe, LV_SYMBOL_DOWN);
-    lv_obj_update_layout(probe);
-    const int32_t arrow = lv_obj_get_width(probe);
-    lv_obj_delete(probe);
-
-    const int32_t pad =
-        lv_obj_get_style_pad_left(dd, LV_PART_MAIN) + lv_obj_get_style_pad_right(dd, LV_PART_MAIN);
-    int32_t want = widest + arrow + 12 + pad;
-
-    /* Never past half the screen: beyond that the row's label has nowhere to
-     * go, and a value that long belongs on its own line. */
-    const int32_t cap = lv_display_get_horizontal_resolution(NULL) / 2;
-    if (want > cap) {
-        want = cap;
-    }
-    if (want > lv_obj_get_width(dd)) {
-        lv_obj_set_width(dd, want);
-    }
 }
 
 static lv_obj_t *s_name_ta;
@@ -636,14 +515,7 @@ static void about_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root, T(T_ABOUT));
     char line[48];
 
-    lv_obj_t *nr = settings_row(c, T(T_DEVNAME));
-    s_name_ta = lv_textarea_create(nr);
-    lv_obj_set_width(s_name_ta, 180);
-    lv_textarea_set_one_line(s_name_ta, true);
-    lv_textarea_set_max_length(s_name_ta, 24);
-    lv_textarea_set_text(s_name_ta, os_setup_device_name());
-    os_input_bind(s_name_ta);
-    os_input_set_autocap(s_name_ta, true);
+    s_name_ta = os_field(c, T(T_DEVNAME), OS_FIELD_NAME, os_setup_device_name(), 24, OS_C_BLUE);
 
     os_button_main(c, os_word(OS_W_SAVE), OS_C_BLUE, name_save_cb, NULL);
 
@@ -752,7 +624,7 @@ static void datetime_detail(lv_obj_t *root)
     os_switch_in(cr, os_time_is_24h(), OS_C_BLUE, clock24_cb, NULL);
 
     lv_obj_t *tr = settings_row(c, settings_d(D_TIMEZONE));
-    lv_obj_t *tz = settings_dropdown(tr, 150);
+    lv_obj_t *tz = settings_dropdown(tr, tz_cb);
     char zopts[512];
     zopts[0] = '\0';
     for (int i = 0; i < os_time_zone_count(); i++) {
@@ -761,25 +633,22 @@ static void datetime_detail(lv_obj_t *root)
             strlcat(zopts, "\n", sizeof(zopts));
         }
     }
-    settings_dropdown_options(tz, zopts);
+    os_dropdown_set(tz, zopts, 0);
     for (int i = 0; i < os_time_zone_count(); i++) {
         if (strcmp(os_time_zone_label(i), os_time_tz_label()) == 0) {
             lv_dropdown_set_selected(tz, i);
             break;
         }
     }
-    lv_obj_add_event_cb(tz, tz_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     settings_group_head(root, settings_d(D_DATEFMT));
     c = settings_card(root);
     lv_obj_t *dr = settings_row(c, settings_d(D_DATEFMT));
-    lv_obj_t *df = settings_dropdown(dr, 150);
-    settings_dropdown_options(df, "31/12/2026\n12/31/2026\n2026-12-31\n31 Dec 2026");
-    lv_dropdown_set_selected(df, (uint32_t)os_time_date_fmt());
-    lv_obj_add_event_cb(df, datefmt_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *df = settings_dropdown(dr, datefmt_cb);
+    os_dropdown_set(df, "31/12/2026\n12/31/2026\n2026-12-31\n31 Dec 2026", (uint32_t)os_time_date_fmt());
 
     lv_obj_t *wr = settings_row(c, settings_d(D_WEEKSTART));
-    lv_obj_t *ws = settings_dropdown(wr, 150);
+    lv_obj_t *ws = settings_dropdown(wr, NULL);
     char wopts[160];
     /* The weekday names come from os_time, so they are already localized and
      * already agree with whatever the calendar draws in its header. They arrive
@@ -798,7 +667,7 @@ static void datetime_detail(lv_obj_t *root)
         sun[0] = (char)(sun[0] - 'a' + 'A');
     }
     snprintf(wopts, sizeof(wopts), "%s\n%s\n%s", settings_d(D_WK_AUTO), mon, sun);
-    settings_dropdown_options(ws, wopts);
+    os_dropdown_set(ws, wopts, 0);
     int pref = os_time_week_start_pref();
     uint32_t selected;
     if (pref == 0) {
@@ -1224,16 +1093,15 @@ static void keyboard_detail(lv_obj_t *root)
      * "physical only" is a thing you may want to set BEFORE plugging one in,
      * and a control that appears and disappears is one nobody finds twice. */
     lv_obj_t *mr = settings_row(c, settings_d(D_KBD_MODE));
-    lv_obj_t *md = settings_dropdown(mr, 170);
+    lv_obj_t *md = settings_dropdown(mr, kbd_mode_cb);
     {
         char opts[128];
         const char *items[3] = {
             settings_d(D_KBD_M_SCREEN), settings_d(D_KBD_M_PHYS), settings_d(D_KBD_M_BOTH)};
         join_labels(opts, sizeof opts, items, 3);
-        settings_dropdown_options(md, opts);
+        os_dropdown_set(md, opts, 0);
     }
     lv_dropdown_set_selected(md, (uint32_t)os_input_kb_mode());
-    lv_obj_add_event_cb(md, kbd_mode_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *rr = settings_row(c, settings_d(D_KBD_ROT));
     os_switch_in(rr, os_ui_keyboard_landscape(), OS_C_BLUE, kbd_rot_cb, NULL);
@@ -1246,15 +1114,14 @@ static void keyboard_detail(lv_obj_t *root)
      * they mean. Three switches of their own would be overwritten by the next
      * radio that woke up. */
     lv_obj_t *lr = settings_row(s_kbd_card, settings_d(D_KBD_LEDS));
-    lv_obj_t *ld = settings_dropdown(lr, 170);
+    lv_obj_t *ld = settings_dropdown(lr, kbd_led_cb);
     {
         char opts[128];
         const char *items[3] = {settings_d(D_KBD_L_RADIO), settings_d(D_KBD_L_KEYS), settings_d(D_KBD_L_OFF)};
         join_labels(opts, sizeof opts, items, 3);
-        settings_dropdown_options(ld, opts);
+        os_dropdown_set(ld, opts, 0);
     }
     lv_dropdown_set_selected(ld, (uint32_t)os_kbdled_mode());
-    lv_obj_add_event_cb(ld, kbd_led_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     /* The legend, right-aligned under the choice it explains: a dot in each
      * LED's colour, left to right as they sit on the accessory. */
@@ -1417,7 +1284,6 @@ static void prune_cutoff_cb(lv_event_t *e)
 static void prune_cb(lv_event_t *e)
 {
     (void)e;
-    os_haptic_click();
     int days = PRUNE_DAYS[lv_dropdown_get_selected(s_prune_dd)];
 
     if (s_prune_n < 0) {
@@ -1497,11 +1363,9 @@ static void internal_storage(lv_obj_t *root)
         }
         strncat(opts, settings_d(PRUNE_IDS[i]), sizeof opts - strlen(opts) - 1);
     }
-    s_prune_dd = settings_dropdown(rowo, 150);
-    settings_dropdown_options(s_prune_dd, opts);
-    lv_dropdown_set_selected(s_prune_dd, 0);      /* one month, as asked for */
+    s_prune_dd = settings_dropdown(rowo, prune_cutoff_cb);
+    os_dropdown_set(s_prune_dd, opts, 0);      /* one month, as asked for */
     lv_obj_align(s_prune_dd, LV_ALIGN_RIGHT_MID, 0, 0);
-    lv_obj_add_event_cb(s_prune_dd, prune_cutoff_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     s_prune_n = -1;
     s_prune_btn = os_button(pc, "", prune_cb, NULL);
@@ -1646,7 +1510,7 @@ static void sound_detail(lv_obj_t *root)
     /* Wider than the other dropdowns: "Sonido y vibración" is the longest
      * value on this screen and it is the default one, so a box sized for
      * "Sonido" would show the default clipped. */
-    lv_obj_t *rd = settings_dropdown(rr, 220);
+    lv_obj_t *rd = settings_dropdown(rr, ringer_cb);
     /* WHAT EACH MODE ACTUALLY DOES, in the order they are worth reading. The
      * fourth was the one somebody asked for -- a notification that makes a
      * sound and does not buzz -- and it is only expressible because the sound
@@ -1654,9 +1518,7 @@ static void sound_detail(lv_obj_t *root)
     char opts[192];
     snprintf(opts, sizeof(opts), "%s\n%s\n%s\n%s", settings_d(D_R_SOUND), settings_d(D_R_SOUND_ONLY),
         settings_d(D_R_VIB), settings_d(D_R_SIL));
-    settings_dropdown_options(rd, opts);
-    lv_dropdown_set_selected(rd, (uint32_t)os_ringer_rank(os_audio_ringer()));
-    lv_obj_add_event_cb(rd, ringer_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    os_dropdown_set(rd, opts, (uint32_t)os_ringer_rank(os_audio_ringer()));
     settings_mirror_add(rd, MIRROR_DROPDOWN, rd_ringer);
 
     settings_group_head(root, settings_d(D_HAPTIC));
@@ -1735,8 +1597,7 @@ static void sensors_detail(lv_obj_t *root)
     lv_obj_set_width(s_cal_state, 180);
     lv_label_set_long_mode(s_cal_state, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_font(s_cal_state, &aether_font_20, 0);
-    lv_obj_t *arrow = lv_label_create(r);
-    lv_label_set_text(arrow, LV_SYMBOL_RIGHT);
+    os_item_arrow(r);
     lv_obj_add_event_cb(s_cal_state, cal_row_gone, LV_EVENT_DELETE, NULL);
     cal_state_paint();
     lv_obj_set_clickable(r, true);
@@ -1953,10 +1814,8 @@ static void maps_detail(lv_obj_t *root)
     }
 
     lv_obj_t *sr = settings_row(c, settings_d(D_TILE_SRC));
-    lv_obj_t *dd = settings_dropdown(sr, 150);
-    settings_dropdown_options(dd, sources);
-    lv_dropdown_set_selected(dd, selected);
-    lv_obj_add_event_cb(dd, tile_source_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *dd = settings_dropdown(sr, tile_source_cb);
+    os_dropdown_set(dd, sources, selected);
 
     lv_obj_t *used = settings_value_row(c, settings_d(D_TILE_USED), tile_used_text());
     settings_mirror_add_text(used, tile_used_text);
@@ -1977,28 +1836,10 @@ static void maps_detail(lv_obj_t *root)
     settings_mirror_start(root);
     settings_group_head(root, settings_q(Q_PROVIDER));
     c = settings_card(root);
-    lv_obj_t *ul = settings_note_create(c);
-    lv_label_set_text(ul, settings_d(D_DL_URL));
-    lv_obj_set_style_text_color(ul, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
-    lv_obj_set_style_pad_top(ul, 6, LV_PART_MAIN);
-
-    s_url_ta = lv_textarea_create(c);
-    lv_obj_set_width(s_url_ta, LV_PCT(100));
-    lv_textarea_set_one_line(s_url_ta, true);
+    s_url_ta = os_field(c, settings_d(D_DL_URL), OS_FIELD_TEXT, svc_tiles_url(), 0, OS_C_BLUE);
     lv_textarea_set_placeholder_text(s_url_ta, "https://…/{z}/{x}/{y}.jpg");
-    lv_textarea_set_text(s_url_ta, svc_tiles_url());
-    os_input_bind(s_url_ta);
-
-    lv_obj_t *kl = settings_note_create(c);
-    lv_label_set_text(kl, settings_d(D_DL_KEY));
-    lv_obj_set_style_text_color(kl, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
-
-    s_key_ta = lv_textarea_create(c);
-    lv_obj_set_width(s_key_ta, LV_PCT(100));
-    lv_textarea_set_one_line(s_key_ta, true);
+    s_key_ta = os_field(c, settings_d(D_DL_KEY), OS_FIELD_TEXT, svc_tiles_apikey(), 0, OS_C_BLUE);
     lv_textarea_set_placeholder_text(s_key_ta, "{apikey}");
-    lv_textarea_set_text(s_key_ta, svc_tiles_apikey());
-    os_input_bind(s_key_ta);
 
     os_button_main(c, os_word(OS_W_SAVE), OS_C_BLUE, provider_save_cb, NULL);
     settings_hint(root, settings_q(Q_MAP_NOTE));
@@ -2157,48 +1998,23 @@ void app_settings_open_section(const char *name)
 
 static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
 {
-    lv_obj_t *r = lv_obj_create(card);
-    lv_obj_set_size(r, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_scrollable(r, false);
-    if (!s->inline_toggle) {
-        lv_obj_add_event_cb(r, section_cb, LV_EVENT_CLICKED, (void *)s);
-    }
-    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
+    lv_obj_t *r = os_item(card, &(os_item_t){.title = T(s->title),
+                                    .note = s->status ? s->status() : NULL,
+                                    .clicked = s->inline_toggle ? NULL : section_cb,
+                                    .user_data = (void *)s});
     lv_obj_set_style_border_width(r, last ? 0 : 1, 0);
-    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_color(r, lv_color_hex(OS_C_BTN), 0);
-    lv_obj_set_style_radius(r, 0, 0);
-    lv_obj_set_style_pad_hor(r, 4, 0);
-    lv_obj_set_style_pad_ver(r, 8, 0);
-    lv_obj_set_style_pad_column(r, 20, 0);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *icon = lv_obj_create(r);
+    lv_obj_t *icon = os_box_fill(r, s->color, 16);
     lv_obj_set_size(icon, 56, 56);
-    lv_obj_set_scrollable(icon, false);
-    lv_obj_set_clickable(icon, false);
-    lv_obj_set_style_bg_color(icon, lv_color_hex(s->color), 0);
-    lv_obj_set_style_border_width(icon, 0, 0);
-    lv_obj_set_style_radius(icon, 14, 0);
-    lv_obj_t *glyph = os_label(icon, s->icon, &aether_icons_28, OS_C_WHITE);
-    lv_obj_center(glyph);
-    lv_obj_t *copy = os_box(r);
-    lv_obj_set_size(copy, 0, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(copy, 1);
-    lv_obj_set_style_pad_row(copy, 4, 0);
-    lv_obj_set_flex_flow(copy, LV_FLEX_FLOW_COLUMN);
-    lv_obj_t *label = os_label_wrap(copy, T(s->title), &aether_font_26, OS_C_TEXT);
-    os_label_cut(label);
+    lv_obj_center(os_label(icon, s->icon, &aether_icons_28, OS_C_WHITE));
+    lv_obj_move_to_index(icon, 0);
     if (s->status) {
-        lv_obj_t *status = os_label_wrap(copy, s->status(), &aether_font_20, OS_C_DIM);
-        os_label_cut(status);
-        settings_mirror_add_text(status, s->status);
+        settings_mirror_add_text(os_item_note(r), s->status);
     }
     if (s->inline_toggle) {
         lv_obj_t *sw = os_switch(r, false, OS_C_BLUE, settings_airplane_cb, NULL);
         settings_mirror_add(sw, MIRROR_SWITCH, settings_rd_air);
     } else {
-        os_label(r, LV_SYMBOL_RIGHT, &aether_font_26, OS_C_FAINT);
+        os_item_arrow(r);
     }
     return r;
 }
@@ -2206,7 +2022,7 @@ static lv_obj_t *add_list_row(lv_obj_t *card, const section_t *s, bool last)
 static void home_card_layout(lv_event_t *e)
 {
     lv_obj_t *card = lv_event_get_current_target(e);
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     int count = (int)lv_obj_get_child_count(card);
     int width = lv_obj_get_content_width(card);
     if (width <= 0) {

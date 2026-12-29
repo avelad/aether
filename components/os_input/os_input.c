@@ -1,4 +1,5 @@
 #include "os_input.h"
+#include "lvgl_private.h" /* what an event handler listens to */
 
 #include "board.h"
 #include "nvs.h"
@@ -1208,6 +1209,18 @@ static bool nav_covered(lv_obj_t *o)
     return false;
 }
 
+/* Whether it does something other than answer a hold: Enter is a tap, so a value
+ * that is copied by holding it has nothing for the ring. */
+static bool nav_answers(lv_obj_t *o)
+{
+    for (uint32_t i = 0; i < lv_obj_get_event_count(o); i++) {
+        if ((lv_obj_get_event_dsc(o, i)->filter & ~(uint32_t)LV_EVENT_PREPROCESS) != LV_EVENT_LONG_PRESSED) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Something a finger could press: clickable, with a handler of its own (LVGL
  * makes every container clickable, and a bare one does nothing), or a field,
  * and not hidden under something else. */
@@ -1219,7 +1232,7 @@ static bool nav_candidate(lv_obj_t *o)
     if (lv_obj_get_width(o) <= 0 || lv_obj_get_height(o) <= 0) {
         return false;
     }
-    if (!find_field(o) && lv_obj_get_event_count(o) == 0) {
+    if (!find_field(o) && !nav_answers(o)) {
         return false;
     }
     return eligible(o) && !nav_covered(o);

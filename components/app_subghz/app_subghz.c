@@ -23,6 +23,7 @@
 #include "os_empty.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_metrics.h"
@@ -268,11 +269,6 @@ static void wake_sync(void)
 }
 
 /* --- helpers -------------------------------------------------------------- */
-
-static bool wide(void)
-{
-    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-}
 
 static lv_obj_t *card(lv_obj_t *parent)
 {
@@ -660,7 +656,7 @@ static void saved_raw(lv_event_t *e)
 static void focus_resize(lv_event_t *e)
 {
     (void)e;
-    if (s_focus_root && wide() != s_focus_wide) {
+    if (s_focus_root && os_wide() != s_focus_wide) {
         s_focus_relayout = true;
     }
 }
@@ -674,7 +670,7 @@ static void focus_root(lv_obj_t *root, bool file)
     }
     s_focus_root = root;
     s_focus_file = file;
-    s_focus_wide = wide();
+    s_focus_wide = os_wide();
     s_focus_relayout = false;
     sg_root_style(root);
 }
@@ -683,13 +679,13 @@ static void detail_build(lv_obj_t *root)
 {
     focus_root(root, false);
     workbench_chrome(root, SG_CAPTURE);
-    lv_obj_t *body = sg_box(root, wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, false);
+    lv_obj_t *body = sg_box(root, os_wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, false);
     lv_obj_set_height(body, 0);
     lv_obj_set_flex_grow(body, 1);
     lv_obj_set_style_pad_column(body, 24, 0);
     lv_obj_t *left = sg_box(body, LV_FLEX_FLOW_COLUMN, false);
     lv_obj_t *right = sg_box(body, LV_FLEX_FLOW_COLUMN, false);
-    if (wide()) {
+    if (os_wide()) {
         lv_obj_set_size(left, LV_PCT(47), LV_PCT(100));
         lv_obj_set_size(right, 0, LV_PCT(100));
         sg_grow(right);
@@ -767,23 +763,20 @@ static void signal_clicked(lv_event_t *e)
 
 static void list_row(lv_obj_t *parent, const board_subghz_signal_t *sig, int idx)
 {
-    lv_obj_t *c = card(parent);
-    lv_obj_set_clickable(c, true);
-    lv_obj_set_height(c, 112);
-    lv_obj_add_event_cb(c, signal_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
-    lv_obj_t *name = sg_prose(c, sig->protocol[0] ? sig->protocol : T(T_RAW), &aether_font_26, OS_C_TEXT);
-    os_label_scroll(name);
     char summary[96];
     char repeats[24];
     first_line(sig->text, summary, sizeof(summary));
     snprintf(repeats, sizeof(repeats), T(T_REPEATS), (unsigned)sig->count);
     char meta[128];
     snprintf(meta, sizeof(meta), "%s · %s", summary, repeats);
-    lv_obj_t *l = muted(c, sig->rolling ? T(T_ROLLING) : meta);
-    os_label_cut(l);
+    lv_obj_t *row = os_item(parent, &(os_item_t){.title = sig->protocol[0] ? sig->protocol : T(T_RAW),
+                                        .note = sig->rolling ? T(T_ROLLING) : meta,
+                                        .clicked = signal_clicked,
+                                        .user_data = (void *)(intptr_t)idx});
     if (sig->rolling) {
-        lv_obj_set_style_text_color(l, lv_color_hex(OS_C_WARN), 0);
+        lv_obj_set_style_text_color(os_item_note(row), lv_color_hex(OS_C_WARN), 0);
     }
+    os_item_arrow(row);
 }
 
 static void listen_refresh(void)
@@ -851,6 +844,7 @@ static void build_listen(lv_obj_t *left, lv_obj_t *right)
     s_count_lbl = muted(left, "");
     s_list = sg_scroll(left);
     os_corner_list_end(s_list, 0);
+    lv_obj_set_style_pad_row(s_list, 0, 0);
     listen_refresh();
     lv_obj_t *live = card(right);
     lv_obj_set_height(live, 0);
@@ -939,7 +933,7 @@ static void file_detail_create(lv_obj_t *root)
 static void saved_clicked(lv_event_t *e)
 {
     s_saved_sel = (int)(intptr_t)lv_event_get_user_data(e);
-    if (wide()) {
+    if (os_wide()) {
         saved_detail();
     } else {
         static const os_view_t v = {.on_create = file_detail_create, .on_destroy = detail_destroy};
@@ -954,7 +948,6 @@ static void saved_delete(lv_event_t *e)
         return;
     }
     store_delete(s_saved_names[idx]);
-    os_haptic_click();
     s_saved_sel = -1;
     build_body();
 }
@@ -1024,7 +1017,6 @@ static void build_saved(lv_obj_t *left, lv_obj_t *right)
     lv_obj_set_style_border_width(list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(list, 0, LV_PART_MAIN);
     os_corner_list_end(list, 0);
-    lv_obj_set_style_pad_row(list, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
 
@@ -1032,30 +1024,19 @@ static void build_saved(lv_obj_t *left, lv_obj_t *right)
         os_empty(list, T(T_EMPTY_SAVED), T(T_EMPTY_SAVED_HINT));
     } else {
         for (int i = 0; i < s_saved_count; i++) {
-            /* os_swipe owns swipe-to-delete: the gesture only OFFERS, a second
-             * deliberate tap deletes. See APP-PATTERN §4. */
-            lv_obj_t *front = os_swipe_row_create(list, saved_delete, saved_clicked, (void *)(intptr_t)i);
-            lv_obj_set_style_bg_color(front, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-            lv_obj_set_style_pad_all(front, 20, LV_PART_MAIN);
-            lv_obj_set_height(front, 112);
-            lv_obj_set_style_pad_row(front, 8, 0);
-            lv_obj_set_style_radius(front, 20, 0);
-            lv_obj_set_flex_flow(front, LV_FLEX_FLOW_COLUMN);
-            lv_obj_set_flex_align(front, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-
-            lv_obj_t *nm = lv_label_create(front);
-            lv_label_set_text(nm, s_saved_names[i]);
-            os_label_scroll(nm);
-            lv_obj_set_width(nm, LV_PCT(100));
-            lv_obj_set_style_text_font(nm, &aether_font_26, LV_PART_MAIN);
-            lv_obj_t *meta = muted(front, s_saved_meta[i]);
-            os_label_cut(meta);
+            lv_obj_t *row = os_item(list, &(os_item_t){.title = s_saved_names[i],
+                                              .note = s_saved_meta[i],
+                                              .chosen = os_wide() && i == s_saved_sel,
+                                              .clicked = saved_clicked,
+                                              .deleted = saved_delete,
+                                              .user_data = (void *)(intptr_t)i});
+            os_item_arrow(row);
         }
     }
 
     sg_heading(left, T(T_SIGNAL_FILES), NULL);
     lv_obj_move_to_index(lv_obj_get_child(left, -1), 0);
-    if (wide()) {
+    if (os_wide()) {
         s_detail_pane = right;
         saved_detail();
     } else {
@@ -1221,7 +1202,6 @@ static void analyse_pick(lv_event_t *e)
         return;
     }
 
-    os_haptic_click();
     freq_set(hz);
     s_rssi_floor = 0;
     s_rssi_peak = -127;
@@ -1241,41 +1221,21 @@ static void peak_meta(const board_subghz_peak_t *p, char *out, size_t cap)
 static void peak_row(lv_obj_t *parent, const board_subghz_peak_t *p, int idx)
 {
     const bool keep = idx >= 0 && idx < AN_ROWS_MAX;
-    lv_obj_t *c = card(parent);
-    lv_obj_set_clickable(c, true);
-    lv_obj_add_event_cb(c, analyse_pick, LV_EVENT_CLICKED, (void *)(uintptr_t)p->frequency);
-    if (idx == 0) {
-        lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
-        lv_obj_set_style_border_width(c, 3, LV_PART_MAIN);
-        lv_obj_set_style_border_color(c, lv_color_hex(OS_C_BLUE), LV_PART_MAIN);
-    }
-
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(c, 12, LV_PART_MAIN);
-
-    lv_obj_t *left = os_box(c);
-    lv_obj_set_height(left, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(left, 1);
-    lv_obj_set_style_pad_row(left, 4, LV_PART_MAIN);
-    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
-
     char hz[24];
-    os_fmt_mhz(hz, sizeof(hz), p->frequency, 2, 3);
-    lv_obj_t *l = lv_label_create(left);
-    lv_label_set_text(l, hz);
-    lv_obj_set_style_text_font(l, &aether_font_26, LV_PART_MAIN);
-
     char meta[64];
+    os_fmt_mhz(hz, sizeof(hz), p->frequency, 2, 3);
     peak_meta(p, meta, sizeof(meta));
-    lv_obj_t *m = muted(left, meta);
-    lv_obj_set_width(m, LV_PCT(100));
-
-    lv_obj_t *signal = os_signal_create(c);
+    /* The strongest is the one shown at the side. */
+    lv_obj_t *row = os_item(parent, &(os_item_t){.title = hz,
+                                        .note = meta,
+                                        .chosen = idx == 0,
+                                        .clicked = analyse_pick,
+                                        .user_data = (void *)(uintptr_t)p->frequency});
+    lv_obj_t *signal = os_signal_create(row);
     os_signal_set(signal, OS_SIGNAL_OOK, p->peak_dbm);
     if (keep) {
         s_an_row_signal[idx] = signal;
-        s_an_row_meta[idx] = m;
+        s_an_row_meta[idx] = os_item_note(row);
     }
 }
 
@@ -1374,6 +1334,7 @@ static void build_analyse(lv_obj_t *left, lv_obj_t *right)
     s_an_count = muted(left, "");
     s_an_list = sg_scroll(left);
     os_corner_list_end(s_an_list, 0);
+    lv_obj_set_style_pad_row(s_an_list, 0, 0);
     lv_obj_t *live = card(right);
     lv_obj_set_height(live, 0);
     lv_obj_set_flex_grow(live, 1);
@@ -1406,7 +1367,7 @@ static void build_capture(lv_obj_t *left, lv_obj_t *right)
     sg_heading(c, T(T_DETECT_REMOTE), T(T_DETECT_HINT));
     os_button_main(c, T(T_START_DETECTION), SG_ACCENT, detect_clicked, NULL);
     sg_heading(right, T(T_MANUAL_CAPTURE), T(T_MANUAL_HINT));
-    lv_obj_t *r = wide() ? sg_row(right, OS_ROW_MIN) : right;
+    lv_obj_t *r = os_wide() ? sg_row(right, OS_ROW_MIN) : right;
     os_button(r, T(T_LISTEN), mode_clicked, (void *)(uintptr_t)MODE_LISTEN);
     os_button(r, T(T_RECORD_RAW), mode_clicked, (void *)(uintptr_t)MODE_RECORD);
     os_button(right, T(T_SEARCH_FREQUENCY), mode_clicked, (void *)(uintptr_t)MODE_ANALYSE);
@@ -1430,7 +1391,7 @@ static void build_body(void)
         wake_sync();
         return;
     }
-    const bool w = wide();
+    const bool w = os_wide();
     lv_obj_set_flex_flow(s_body, w ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_t *left = sg_box(s_body, LV_FLEX_FLOW_COLUMN, false);
     lv_obj_t *right = sg_box(s_body, LV_FLEX_FLOW_COLUMN, false);
@@ -1619,7 +1580,7 @@ static void tick(lv_timer_t *t)
     }
     if (s_relayout_pending) {
         s_relayout_pending = false;
-        s_was_wide = wide();
+        s_was_wide = os_wide();
         header_layout();
         build_body();
     }
@@ -1638,7 +1599,7 @@ static void tick(lv_timer_t *t)
 static void on_resize(lv_event_t *e)
 {
     (void)e;
-    if (s_root && wide() != s_was_wide) {
+    if (s_root && os_wide() != s_was_wide) {
         s_relayout_pending = true;
     }
 }
@@ -1648,7 +1609,7 @@ static lv_obj_t *chrome(lv_obj_t *root, int active, bool main)
     lv_obj_t *nav = sg_row(root, 96);
     lv_obj_set_style_pad_column(nav, 32, 0);
     lv_obj_t *tabs = os_tabs(nav, SG_ACCENT);
-    lv_obj_set_width(tabs, wide() ? LV_PCT(60) : LV_PCT(100));
+    lv_obj_set_width(tabs, os_wide() ? LV_PCT(60) : LV_PCT(100));
     static const int ids[] = {T_LIBRARY, T_CAPTURE, T_FILES};
     for (int i = 0; i < 3; i++) {
         os_tab(tabs, T(ids[i]), active == i, tab_clicked, (void *)(intptr_t)i);
@@ -1656,7 +1617,7 @@ static lv_obj_t *chrome(lv_obj_t *root, int active, bool main)
     if (main) {
         s_tabs = tabs;
     }
-    if (wide() && main) {
+    if (os_wide() && main) {
         lv_obj_t *gap = sg_box(nav, LV_FLEX_FLOW_COLUMN, false);
         sg_grow(gap);
         if (s_mode == MODE_LISTEN || s_mode == MODE_RECORD) {
@@ -1682,7 +1643,7 @@ static void header_layout(void)
     lv_obj_clean(s_bar);
     s_freq_chip = NULL;
     chrome(s_bar, section(), true);
-    if (!wide() && (s_mode == MODE_LISTEN || s_mode == MODE_RECORD)) {
+    if (!os_wide() && (s_mode == MODE_LISTEN || s_mode == MODE_RECORD)) {
         lv_obj_t *row = sg_row(s_bar, 96);
         s_freq_chip = os_chip(row, "", false, SG_ACCENT, freq_sheet, NULL);
         sg_grow(s_freq_chip);
@@ -1699,7 +1660,7 @@ static void saved_to_remote(void)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_was_wide = wide();
+    s_was_wide = os_wide();
     s_relayout_pending = false;
     s_next_mode = -1;
     s_signal_count = s_drawn_count = 0;
@@ -1736,7 +1697,7 @@ static void on_resume(void)
         return;
     }
     s_relayout_pending = false;
-    s_was_wide = wide();
+    s_was_wide = os_wide();
     if (s_mode == MODE_ANALYSE) {
         board_subghz_analyse_start();
     } else if (s_mode == MODE_LISTEN || s_mode == MODE_RECORD) {

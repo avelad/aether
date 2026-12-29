@@ -644,11 +644,11 @@ built somewhere unusual.
 ## 16. Rows, keys and grids
 
 **List rows have a minimum height of 96 px**, not a fixed one, so a two-line row
-gets its second line. `os_swipe_row_create()` applies it to every swipe row —
-Contacts, Files, Gallery, Notes, the Recorder — including the delete button it
-reveals, which takes the height of the row it hangs off. Content is centred per
-caller, not inside `os_swipe`: lists that flow as **columns** (Notes,
-Meshtastic) centre on the main axis, the others on the cross axis.
+gets its second line. `os_item` is that row in every list: an icon in 56 px, the
+name and its line, and the readings at the right, with 12 px left clear there for
+the list's scroll bar. Rows are parted by a line and not boxed: a 12 px
+gap costs one row in nine, and boxes that all look alike part nothing. `os_swipe`, under it, gives a row its delete button, which takes the height
+of the row it hangs off.
 
 **Tab bars and chip rows** are `os_tabs` (§32) and `os_chips` (§31).
 

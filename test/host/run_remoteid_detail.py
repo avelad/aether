@@ -14,10 +14,9 @@ args = ['cc'] + shlex.split(' '.join(variables[k] for k in
                                    ('C_DEFINES', 'C_INCLUDES', 'C_FLAGS')))
 args += ['-Wl,-dead_strip', str(root / 'test/host/test_remoteid_detail.c')]
 objects = (build / 'CMakeFiles/aether_sim.dir').rglob('*.o')
+PARTS = ('assets', 'odid', 'os_box', 'os_button', 'os_clipboard', 'os_copy', 'os_empty', 'os_fmt', 'os_label', 'os_metrics', 'os_notice', 'os_signal', 'rid_table')
 args += [str(p) for p in objects if '/lvgl__lvgl/' in str(p)
-         or '/components/assets/' in str(p)
-         or '/components/os_fmt/' in str(p) or '/components/os_signal/' in str(p) or '/components/rid_table/' in str(p)
-         or '/components/odid/' in str(p) or '/components/os_empty/' in str(p)]
+         or any(f'/components/{part}/' in str(p) for part in PARTS)]
 # Reuse the simulator's SDL library path (the harness does not open a window).
 link = shlex.split((build / 'CMakeFiles/aether_sim.dir/link.txt').read_text())
 args += [part for part in link if part.startswith('-L') or 'libSDL2' in part]

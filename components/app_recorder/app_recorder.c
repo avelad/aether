@@ -9,6 +9,7 @@
  */
 #include "os_button.h"
 #include "os_empty.h"
+#include "os_item.h"
 #include "os_palette.h"
 #include "os_storage.h"
 #include "aether_font.h"
@@ -545,46 +546,16 @@ static void rebuild_list(void)
     }
 
     for (int i = 0; i < s_count; i++) {
-        /* Swipe reveals a trash button; deleting is a second, deliberate tap on
-         * it. Same component as Notes. */
-        lv_obj_t *row = os_swipe_row_create(s_list, del_cb, NULL, (void *)(intptr_t)i);
-        lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(row, 10, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
-        lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        /* §7's `body`: the take's name at reading size, its length below it
-         * one step down. */
-        lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-        lv_obj_t *pb = os_button_icon_small(row, OS_FACE_LVGL, "", OS_C_BLUE, play_cb, (void *)(intptr_t)i);
-        s_play_lbl[i] = lv_obj_get_child(pb, 0);
-
-        lv_obj_t *col = lv_obj_create(row);
-        lv_obj_set_height(col, LV_SIZE_CONTENT);
-        lv_obj_set_flex_grow(col, 1);
-        lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_border_width(col, 0, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(col, 0, LV_PART_MAIN);
-        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-        /* lv_obj_create() makes this clickable, and LVGL hit-tests children
-         * before their parent -- so this column sat on top of the row and ate
-         * every press aimed at the title. Only the icon at the left edge, the
-         * one strip of row this box does not cover, actually opened anything. */
-        lv_obj_set_clickable(col, false);
-        lv_obj_set_scrollable(col, false);
-
-        lv_obj_t *nm = lv_label_create(col);
-        lv_label_set_text(nm, s_items[i]);
-        os_label_scroll(nm);
-        lv_obj_set_width(nm, LV_PCT(100));
-        lv_obj_set_style_text_color(nm, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
-
         char dur[16];
         mmss(secs_of(s_sizes[i]), dur, sizeof(dur));
-        os_label(col, dur, &aether_font_20, OS_C_DIM); /* §7: caption */
+        lv_obj_t *row = os_item(s_list, &(os_item_t){.title = s_items[i],
+                                            .note = dur,
+                                            .clicked = play_cb,
+                                            .deleted = del_cb,
+                                            .user_data = (void *)(intptr_t)i});
+        lv_obj_t *pb = os_button_icon_small(row, OS_FACE_LVGL, "", OS_C_BLUE, play_cb, (void *)(intptr_t)i);
+        lv_obj_move_to_index(pb, 0);
+        s_play_lbl[i] = lv_obj_get_child(pb, 0);
     }
     refresh_play_icons();
 }
@@ -672,7 +643,6 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_border_width(s_list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_list, 0, LV_PART_MAIN);
     os_corner_list_end(s_list, 0);
-    lv_obj_set_style_pad_row(s_list, 8, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
 
     rebuild_list();

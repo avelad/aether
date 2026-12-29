@@ -1,6 +1,10 @@
 {
   "T_CLEAR": "Limpar",
+  "T_DISCARD": "Descartar",
   "T_FORGET": "Esquecer",
   "T_FOR_GOOD": "Não é possível anular.",
+  "T_KEEP": "Continuar",
+  "T_LEAVE": "Descartar as alterações?",
+  "T_LOST": "O que alterou será perdido.",
   "T_REMOVE": "Remover"
 }

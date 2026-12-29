@@ -20,6 +20,8 @@
 #include "os_button.h"
 #include "os_chips.h"
 #include "os_confirm.h"
+#include "os_field.h"
+#include "os_item.h"
 #include "os_sort.h"
 #include "os_core.h"
 #include "os_dirwalk.h"
@@ -38,7 +40,6 @@
 #include "os_loading.h"
 #include "os_words.h"
 
-#define ROW_HEIGHT  112
 #define THUMB_SIDE  80
 #define CACHE_SLOTS 24
 #define IMAGE_LIMIT (4 * 1024 * 1024)
@@ -96,10 +97,6 @@ static void open_entry(int index);
 static void show_item_menu(int index);
 static void filter_entries(bool preserve_scroll);
 static void preview_clear(void);
-static int row_height(void)
-{
-    return s_wide ? 104 : ROW_HEIGHT;
-}
 static void path_caption(char *out, size_t cap)
 {
     if (!strcmp(s_path, OS_SD_ROOT)) {
@@ -435,32 +432,44 @@ static void row_more_cb(lv_event_t *event)
     }
     show_item_menu((int)(intptr_t)lv_event_get_user_data(event));
 }
+static void delete_cb(lv_event_t *event);
+static void delete_yes(void *arg);
+/* A row swiped aside. A folder asks: it takes with it what the row does not show. */
+static void row_delete_cb(lv_event_t *event)
+{
+    const int index = (int)(intptr_t)lv_event_get_user_data(event);
+    if (s_loading || s_busy || index < 0 || index >= s_count) {
+        return;
+    }
+    int error = full_path(index, s_menu_path);
+    if (error) {
+        show_error(error, 0);
+        return;
+    }
+    if (s_entries[index].directory) {
+        delete_cb(event);
+    } else {
+        delete_yes(NULL);
+    }
+}
 static void build_row(lv_obj_t *parent, int row_index, void *user)
 {
     (void)user;
-    int index = s_visible[row_index];
+    const int index = s_visible[row_index];
     files_entry_t *entry = &s_entries[index];
-    lv_obj_t *row = lv_obj_create(parent);
-    plain(row);
-    lv_obj_set_size(row, LV_PCT(100), row_height());
-    bool selected = entry->selected || (!s_selecting && s_wide && !strcmp(entry->name, s_focus));
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(selected ? 0x17332a : OS_C_CARD), 0);
-    lv_obj_set_style_radius(row, 16, 0);
-    lv_obj_set_style_pad_column(row, 0, 0);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_t *main = os_button_bare(row, OS_C_BG, 0, row_cb, (void *)(intptr_t)index);
-    plain(main);
-    lv_obj_set_clickable(main, true);
-    lv_obj_set_height(main, row_height());
-    lv_obj_set_flex_grow(main, 1);
-    lv_obj_set_style_pad_hor(main, 16, 0);
-    lv_obj_set_style_pad_column(main, 16, 0);
-    lv_obj_set_flex_flow(main, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(main, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    char name[OS_DIR_NAME_MAX];
+    char meta[128];
+    os_text_label(entry->name, name, sizeof name);
+    metadata(entry, meta, sizeof meta);
+    lv_obj_t *row = os_item(parent, &(os_item_t){.title = name,
+                                        .note = meta,
+                                        .chosen = entry->selected || (!s_selecting && s_wide &&
+                                                                         !strcmp(entry->name, s_focus)),
+                                        .clicked = row_cb,
+                                        .deleted = s_selecting ? NULL : row_delete_cb,
+                                        .user_data = (void *)(intptr_t)index});
     if (s_selecting) {
-        lv_obj_t *check = lv_obj_create(main);
-        plain(check);
+        lv_obj_t *check = os_box(row);
         lv_obj_set_size(check, 40, 40);
         lv_obj_set_style_radius(check, 8, 0);
         lv_obj_set_style_border_width(check, 1, 0);
@@ -469,23 +478,9 @@ static void build_row(lv_obj_t *parent, int row_index, void *user)
             lv_obj_center(os_label(check, AETHER_SYM_CHECK, &aether_icons_40, OS_C_GOOD));
         }
     } else {
-        row_icon(main, index);
+        row_icon(row, index);
     }
-    lv_obj_t *copy = lv_obj_create(main);
-    plain(copy);
-    lv_obj_set_width(copy, 0);
-    lv_obj_set_height(copy, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(copy, 1);
-    lv_obj_set_flex_flow(copy, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(copy, 6, 0);
-    char name[OS_DIR_NAME_MAX];
-    char meta[128];
-    os_text_label(entry->name, name, sizeof name);
-    metadata(entry, meta, sizeof meta);
-    lv_obj_t *title = os_label_wrap(copy, name, &aether_font_26, OS_C_TEXT);
-    os_label_scroll(title);
-    lv_obj_t *sub = os_label_wrap(copy, meta, &aether_font_20, OS_C_DIM);
-    os_label_cut(sub);
+    lv_obj_move_to_index(lv_obj_get_child(row, -1), 0);
     if (!s_selecting) {
         lv_obj_t *more =
             os_button_icon(row, OS_FACE_LVGL, "…", OS_C_BTN, row_more_cb, (void *)(intptr_t)index);
@@ -973,18 +968,9 @@ static void name_cb(lv_event_t *event)
     s_new_folder = lv_event_get_user_data(event) != NULL;
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
     os_label(card, T(s_new_folder ? T_NEW_FOLDER : T_RENAME), &aether_font_32, OS_C_TEXT);
-    s_name_input = lv_textarea_create(card);
-    lv_obj_set_width(s_name_input, LV_PCT(100));
-    lv_obj_set_height(s_name_input, OS_ROW_MIN);
-    lv_textarea_set_one_line(s_name_input, true);
-    lv_textarea_set_max_length(s_name_input, 255);
-    lv_textarea_set_placeholder_text(s_name_input, T(T_NAME));
-    lv_obj_set_style_text_font(s_name_input, &aether_font_26, 0);
-    if (!s_new_folder) {
-        const char *leaf = strrchr(s_menu_path, '/');
-        lv_textarea_set_text(s_name_input, leaf ? leaf + 1 : s_menu_path);
-    }
-    os_input_bind(s_name_input);
+    const char *leaf = strrchr(s_menu_path, '/');
+    const char *now = leaf ? leaf + 1 : s_menu_path;
+    s_name_input = os_field(card, T(T_NAME), OS_FIELD_TEXT, s_new_folder ? NULL : now, 255, OS_C_BLUE);
     os_button(card, T(s_new_folder ? T_CREATE : T_SAVE), save_name_cb, NULL);
     os_button(card, os_word(OS_W_CANCEL), close_modal, NULL);
 }
@@ -1113,7 +1099,7 @@ static void build_browser(void)
     }
     s_list = s_search = s_title = s_count_label = s_progress = s_subtitle = NULL;
     lv_obj_clean(s_root);
-    s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_wide = os_wide();
     lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_hor(s_root, s_wide ? 32 : 24, 0);
     lv_obj_set_style_pad_ver(s_root, 16, 0);
@@ -1148,15 +1134,7 @@ static void build_browser(void)
         os_button_icon(head, OS_FACE_LVGL, "…", OS_C_BTN, global_menu_cb, NULL);
     }
     if (s_searching && !s_selecting && !s_busy) {
-        s_search = lv_textarea_create(s_root);
-        lv_obj_set_size(s_search, LV_PCT(100), OS_ROW_MIN);
-        lv_textarea_set_one_line(s_search, true);
-        lv_textarea_set_max_length(s_search, QUERY_MAX - 1);
-        lv_textarea_set_placeholder_text(s_search, T(T_SEARCH));
-        lv_textarea_set_text(s_search, s_query);
-        lv_obj_set_style_text_font(s_search, &aether_font_26, 0);
-        os_input_bind(s_search);
-        lv_obj_add_event_cb(s_search, search_changed, LV_EVENT_VALUE_CHANGED, NULL);
+        s_search = os_search(s_root, T(T_SEARCH), s_query, QUERY_MAX - 1, OS_C_BLUE, search_changed, NULL);
     }
     if (s_busy) {
         lv_obj_t *busy = lv_obj_create(s_root);
@@ -1197,7 +1175,7 @@ static void build_browser(void)
     lv_obj_set_width(s_list, 0);
     lv_obj_set_height(s_list, LV_PCT(100));
     lv_obj_set_flex_grow(s_list, 1);
-    os_list_set_virtual(s_list, row_height());
+    os_list_set_virtual(s_list, OS_ROW_MIN);
     if (s_loading) {
         os_loading_page(s_list, os_word(OS_W_LOADING), NULL, OS_C_BLUE);
     } else if (s_read_error) {
@@ -1376,7 +1354,7 @@ static void resized(lv_event_t *event)
     if (lv_event_get_target(event) != s_root) {
         return;
     }
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     if (wide != s_wide && !s_resize) {
         s_resize = lv_timer_create(resize_later, 0, NULL);
         lv_timer_set_repeat_count(s_resize, 1);
@@ -1445,7 +1423,7 @@ static void on_create(lv_obj_t *root)
 }
 static void on_resume(void)
 {
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     if (wide != s_wide) {
         build_browser();
     } else if (s_wide) {

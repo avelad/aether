@@ -30,7 +30,6 @@
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_core.h"
-#include "os_haptic.h"
 #include "os_label.h"
 #include "os_modal.h"
 #include "os_i18n.h"
@@ -634,7 +633,6 @@ static void press_key(const char *k)
         cv_on_key(k);
         return;
     }
-    os_haptic_tick();
 
     if (!strcmp(k, "2ⁿᵈ")) {
         s_second = !s_second;
@@ -823,7 +821,7 @@ static void rebuild_keys(void)
     }
     lv_obj_clean(s_keys);
 
-    bool landscape = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool landscape = os_wide();
 
     /* Landscape basic is the one layout that is genuinely its own shape. */
     if (landscape && !s_scientific) {
@@ -895,7 +893,6 @@ static void hist_pick(lv_event_t *ev)
 static void open_history(lv_event_t *ev)
 {
     (void)ev;
-    os_haptic_click();
     if (s_histpanel) {
         close_history(NULL);
         return;
@@ -972,7 +969,7 @@ static void open_history(lv_event_t *ev)
 static void on_resize(lv_event_t *ev)
 {
     (void)ev;
-    bool landscape = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool landscape = os_wide();
     if (landscape == s_was_landscape) {
         return;
     }
@@ -1032,7 +1029,6 @@ static void cv_recompute(void)
 
 static void cv_on_key(const char *k)
 {
-    os_haptic_tick();
     size_t len = strlen(s_cvin);
 
     if (!strcmp(k, "AC")) {
@@ -1069,7 +1065,6 @@ static void cv_on_key(const char *k)
 static void cv_swap_cb(lv_event_t *e)
 {
     (void)e;
-    os_haptic_click();
     int t = s_cvfrom;
     s_cvfrom = s_cvto;
     s_cvto = t;
@@ -1093,7 +1088,6 @@ static void cv_pick_unit_cb(lv_event_t *e)
     int packed = (int)(intptr_t)lv_event_get_user_data(e);
     int which = packed >> 16;
     int unit = packed & 0xffff;
-    os_haptic_tick();
     if (which == 0) {
         s_cvfrom = unit;
     } else {
@@ -1214,7 +1208,6 @@ static void cv_fill_list(void)
 static void cv_pick_cat_cb(lv_event_t *e)
 {
     int c = (int)(intptr_t)lv_event_get_user_data(e);
-    os_haptic_tick();
     if (c == s_cvcat) {
         return;
     }
@@ -1352,7 +1345,6 @@ static void menu_close(void)
 static void menu_pick_cb(lv_event_t *e)
 {
     calc_mode_t m = (calc_mode_t)(intptr_t)lv_event_get_user_data(e);
-    os_haptic_click();
     menu_close();
     set_mode(m);
 }
@@ -1360,7 +1352,6 @@ static void menu_pick_cb(lv_event_t *e)
 static void open_mode_menu(lv_event_t *e)
 {
     (void)e;
-    os_haptic_click();
     menu_close();
 
     /* Reuse the selection sheet: width, safe insets and scrolling adapt to
@@ -1464,7 +1455,7 @@ static void on_create(lv_obj_t *root)
     s_root = root;
     s_histpanel = NULL;
     os_input_set_key_sink(calculator_key);
-    s_was_landscape = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_was_landscape = os_wide();
 
     lv_obj_set_scrollable(root, false);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);

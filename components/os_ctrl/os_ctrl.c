@@ -9,11 +9,13 @@
 #include "os_audio.h"
 #include "os_i18n.h"
 #include "os_label.h"
+#include "os_metrics.h"
 #include "os_notify.h"
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_screenshot.h"
 #include "os_nowplaying.h"
+#include "os_slider.h"
 #include "os_ui.h"
 #ifdef OS_CTRL_VOLUME_KEYS
 #include "os_volume.h"
@@ -197,7 +199,7 @@ static lv_obj_t *make_grid(lv_obj_t *box)
 static void size_tiles(lv_obj_t *grid)
 {
     const uint32_t count = lv_obj_get_child_count(grid);
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
     /* Fit all nine controls in two portrait rows or one landscape row. */
     const int cols = (wide ? 8 : 4) + (count > 8);
     for (uint32_t i = 0; i < count; i++) {
@@ -285,19 +287,19 @@ static void volume_cb(lv_event_t *e)
     os_audio_set_volume((int)lv_slider_get_value(lv_event_get_target(e)));
 }
 
+#define SLIDER_ROW 52 /* sideways, the shade has to fit the music under two of them */
+
 static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_event_cb_t cb)
 {
     lv_obj_t *r = lv_obj_create(box);
     lv_obj_set_width(r, LV_PCT(100));
-    lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_height(r, SLIDER_ROW);
+    lv_obj_set_overflow_visible(r, true); /* the slider answers to more than the row */
     lv_obj_set_style_bg_color(r, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(r, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(r, 11, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(r, 26, LV_PART_MAIN);
-    /* Leave 10 px of visible gap after the knob's 25 px pressed overhang. */
-    lv_obj_set_style_pad_column(r, 36, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(r, 11, LV_PART_MAIN);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(r, false);
@@ -306,24 +308,10 @@ static lv_obj_t *make_slider(lv_obj_t *box, const char *icon, int value, lv_even
     lv_label_set_text(ic, icon);
     lv_obj_set_style_text_color(ic, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
 
-    lv_obj_t *sl = lv_slider_create(r);
-    lv_obj_set_flex_grow(sl, 1);
-    /* LVGL'S DEFAULT SLIDER IS ABOUT TEN PIXELS TALL, which on a 2x display is
-     * five device-independent pixels of target. Reported as the sliders being
-     * slow and often ignoring a touch: they were not slow, they were being
-     * missed. A taller track, a knob big enough to see, and an extended click
-     * area so the grab does not have to be precise. */
-    lv_obj_set_height(sl, 28);
-    lv_obj_set_style_radius(sl, 14, LV_PART_MAIN);
-    lv_obj_set_style_radius(sl, 14, LV_PART_INDICATOR);
-    lv_obj_set_style_pad_all(sl, 8, LV_PART_KNOB);   /* knob grows with padding */
-    /* The knob extends 14 + 8 px past either track endpoint, plus 3 px
-     * while pressed. The row padding reserves the horizontal overhang. */
-    lv_obj_set_style_margin_ver(sl, 12, LV_PART_MAIN);
-    lv_obj_set_ext_click_area(sl, 20);
-    lv_slider_set_range(sl, 0, 100);
-    lv_slider_set_value(sl, value, LV_ANIM_OFF);
-    lv_obj_add_event_cb(sl, cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *rest = os_column(r, 0);
+    os_fill_width(rest);
+    lv_obj_set_overflow_visible(rest, true);
+    os_slider(rest, 0, 100, value, OS_C_BLUE, cb, NULL);
     return r;
 }
 

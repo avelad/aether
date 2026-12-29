@@ -22,6 +22,8 @@ typedef enum {
     OS_CONFIRM_REMOVE, /* it leaves this list; what it stands for stays */
     OS_CONFIRM_FORGET, /* a network, a device, a profile */
     OS_CONFIRM_CLEAR,  /* the contents go, the thing stays */
+    OS_CONFIRM_DISCARD, /* what was typed and not saved; question and detail may be NULL.
+                         * An editor asks it with os_view_ask() */
 } os_confirm_verb_t;
 
 typedef struct {

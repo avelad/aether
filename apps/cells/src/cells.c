@@ -23,10 +23,13 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
+#include "os_core.h"
 #include "os_empty.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_metrics.h"
 #include "os_modal.h"
+#include "os_notice.h"
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_rf.h"
@@ -81,7 +84,9 @@ static lv_obj_t *s_root;
 static lv_timer_t *s_tick;
 static cl_state_t s;
 static uint32_t s_gen_seen, s_signature;
-static bool s_pending, s_wide;
+static bool s_wide;
+static int s_return_to = -1;     /* the cell that was open, for the list to come back to */
+static lv_obj_t *s_return_row;
 static view_t s_view;
 static unsigned s_want; /* what to search: CL_WANT_* */
 static bool s_nag;      /* a search was asked for with nothing chosen */
@@ -193,8 +198,6 @@ static int seconds(void)
 static const char *error_text(void)
 {
     switch (s.err) {
-    case CL_WIFI_ON:
-        return T(T_WIFI_ON);
     case CL_NO_RADIO:
         return T(T_NO_RADIO);
     case CL_NO_MEMORY:
@@ -299,11 +302,26 @@ static bool wifi_stops(void)
     return s.err == CL_WIFI_ON && s_want & CL_WANT_WIDE;
 }
 
+/* The same, for the screen that is open. */
+static bool wifi_in_way(void)
+{
+    switch (s_view) {
+    case V_LIST:
+        return wifi_stops();
+    case V_CELL:
+        return s.err == CL_WIFI_ON && !cl_by_lora(&s.cells[s_cell]);
+    case V_SPECTRUM:
+        return s.err == CL_WIFI_ON && s_band < CL_BAND_2G;
+    default:
+        return false;
+    }
+}
+
 /* What the task is at; the line under each screen's title. */
 static void status_text(char *out, size_t cap)
 {
     out[0] = '\0';
-    if (s.err != CL_OK) {
+    if (s.err != CL_OK && s.err != CL_WIFI_ON) { /* a notice says that one */
         snprintf(out, cap, "%s", error_text());
     } else if (s.job == CL_SCAN) {
         snprintf(out, cap, T(s.naming ? T_NAMING : T_SEARCHING), percent());
@@ -366,27 +384,12 @@ static void cell_row(lv_obj_t *list, int i)
     const int tech = cl_tech(c);
     char line[160] = "";
     char t[64];
-    lv_obj_t *row = os_button_bare(list, OS_C_CARD, 16, act_cb, ACT(A_CELL, i));
-    lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    tag(row, tech, true);
-
-    lv_obj_t *mid = os_column(row, 4);
-    lv_obj_set_width(mid, 0);
-    lv_obj_set_flex_grow(mid, 1);
     uint32_t centre;
     uint32_t width;
     const bool span = cl_cell_span(c, &centre, &width);
     os_fmt_num(t, sizeof t, (span ? centre : c->khz) / 1000.0, 0, 2);
-    snprintf(line, sizeof line, "%s MHz", t);
-    os_label(mid, line, &aether_font_26, OS_C_TEXT);
-    line[0] = '\0';
+    char title[80];
+    snprintf(title, sizeof title, "%s MHz", t);
     if (c->gsm) {
         snprintf(line, sizeof line, T(T_CHANNEL_N), cl_arfcn_900(c->khz));
         line[0] = (char)(line[0] == 'c' ? 'C' : line[0]);
@@ -420,14 +423,19 @@ static void cell_row(lv_obj_t *list, int i)
     if (!line[0]) {
         snprintf(line, sizeof line, "PCI %u", c->pci);
     }
-    os_label_wrap(mid, line, &aether_font_20, OS_C_DIM);
+    lv_obj_t *row =
+        os_item(list, &(os_item_t){.title = title, .note = line, .clicked = act_cb, .user_data = ACT(A_CELL, i)});
     if (c->old) {
         fmt_seen(c->seen, t, sizeof t);
-        os_label_wrap(mid, t, &aether_font_20, OS_C_DIM);
+        os_item_more(row, t);
     }
-
+    tag(row, tech, true);
+    lv_obj_move_to_index(lv_obj_get_child(row, -1), 0);
     os_fmt_unit(t, sizeof t, c->level, 0, "dB");
     os_signal_set_level(os_signal_create(row), level_bars(c->level), t);
+    if (i == s_return_to) {
+        s_return_row = row;
+    }
 }
 
 /* What is not received here: what the 4G cells that were read announce of it,
@@ -452,31 +460,24 @@ static int announced(lv_obj_t *list, int tech)
             char b[24];
             char name[32];
             char line[64];
+            char title[64];
             char sub[128];
-            lv_obj_t *row = os_card(list);
-            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            lv_obj_set_style_pad_all(row, 20, LV_PART_MAIN);
-            lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
-            tag(row, tech, false);
-            lv_obj_t *mid = os_column(row, 4);
-            lv_obj_set_width(mid, 0);
-            lv_obj_set_flex_grow(mid, 1);
             os_fmt_num(a, sizeof a, x->khz / 1000.0, 0, 2);
             os_fmt_num(b, sizeof b, x->khz_top / 1000.0, 0, 2);
             if (x->khz == x->khz_top) {
-                snprintf(line, sizeof line, "%s MHz", a);
+                snprintf(title, sizeof title, "%s MHz", a);
             } else {
-                snprintf(line, sizeof line, "%s–%s MHz", a, b);
+                snprintf(title, sizeof title, "%s–%s MHz", a, b);
             }
-            os_label_wrap(mid, line, &aether_font_26, OS_C_TEXT);
             fmt_operator(&s.cells[i], 0, name, sizeof name);
             snprintf(sub, sizeof sub, T(T_BY), name);
             if (tech == 2) {
                 snprintf(line, sizeof line, T(x->channels == 1 ? T_CHANNELS_ONE : T_CHANNELS), x->channels);
                 add(sub, sizeof sub, line);
             }
-            os_label_wrap(mid, sub, &aether_font_20, OS_C_DIM);
+            lv_obj_t *row = os_item(list, &(os_item_t){.title = title, .note = sub});
+            tag(row, tech, false);
+            lv_obj_move_to_index(lv_obj_get_child(row, -1), 0);
             shown++;
         }
     }
@@ -642,7 +643,7 @@ static void list_rows(lv_obj_t *list)
                     char name[40];
                     fmt_operator(&s.cells[i], 0, name, sizeof name);
                     lv_obj_t *l = os_label(list, name, &aether_font_26, OS_C_TEXT);
-                    lv_obj_set_style_pad_top(l, 8, LV_PART_MAIN);
+                    lv_obj_set_style_pad_top(l, 24, LV_PART_MAIN);
                     head = true;
                 }
                 cell_row(list, j);
@@ -659,6 +660,11 @@ static void build_list(lv_obj_t *list)
     }
     if (asking()) {
         build_want(list);
+        return;
+    }
+    if (!s.count && wifi_stops()) {
+        lv_obj_set_height(list, lv_pct(100));
+        os_wifi_busy_page(list, T(T_WIFI_WHY), C_ACCENT, act_cb, ACT(A_WIFI, 0));
         return;
     }
     if (!s.count) {
@@ -678,6 +684,7 @@ static void build_list(lv_obj_t *list)
         }
         return;
     }
+    s_return_row = NULL;
     list_rows(list);
 }
 
@@ -1374,8 +1381,10 @@ static bool busy(void)
 }
 static void footer(lv_obj_t *page)
 {
-    if (asking() && !wifi_stops()) {
-        want_foot(page);
+    if (asking()) {
+        if (!wifi_stops()) {
+            want_foot(page);
+        }
         return;
     }
     lv_obj_t *r = buttons(page);
@@ -1383,9 +1392,7 @@ static void footer(lv_obj_t *page)
     case V_LIST:
         if (busy()) {
             button(r, os_word(OS_W_STOP), A_STOP, 0, false);
-        } else if (wifi_stops()) {
-            button(r, T(T_WIFI_TURN_OFF), A_WIFI, 0, true);
-        } else {
+        } else if (!wifi_stops()) {
             button(r, os_word(OS_W_SEARCH), A_SCAN, 0, true);
         }
         if (s.count) {
@@ -1396,9 +1403,7 @@ static void footer(lv_obj_t *page)
         }
         break;
     case V_CELL:
-        if (s.err == CL_WIFI_ON && !cl_by_lora(&s.cells[s_cell])) {
-            button(r, T(T_WIFI_TURN_OFF), A_WIFI, 0, true);
-        } else if (!busy()) {
+        if (!busy() && !wifi_in_way()) {
             button(r, T(T_AGAIN), A_AGAIN, 0, s.cells[s_cell].weak);
         }
         if (s.cells[s_cell].info.nb_count) {
@@ -1408,9 +1413,7 @@ static void footer(lv_obj_t *page)
     case V_SPECTRUM:
         if (busy()) {
             button(r, os_word(OS_W_STOP), A_STOP, 0, false);
-        } else if (s.err == CL_WIFI_ON && s_band < CL_BAND_2G) {
-            button(r, T(T_WIFI_TURN_OFF), A_WIFI, 0, true);
-        } else {
+        } else if (!wifi_in_way()) {
             button(r, T(s.spec_ok[s_band] ? T_MEASURE : T_MEASURE_FIRST), A_MEASURE, 0, !s.spec_ok[s_band]);
         }
         break;
@@ -1484,6 +1487,12 @@ static void status(lv_obj_t *page)
     if (seeking()) {
         return; /* the list says it */
     }
+    if (wifi_in_way()) {
+        if (s_view != V_LIST || s.count || asking()) { /* else it is all the list says */
+            os_wifi_busy_notice(page, T(T_WIFI_WHY), C_ACCENT, act_cb, ACT(A_WIFI, 0));
+        }
+        return;
+    }
     char t[256];
     status_text(t, sizeof t);
     s_status = os_label_wrap(page, t, &aether_font_20, s.err != CL_OK ? OS_C_WARN : OS_C_DIM);
@@ -1492,7 +1501,6 @@ static void status(lv_obj_t *page)
 
 static void render(void)
 {
-    s_pending = false;
     if (!s_root) {
         return;
     }
@@ -1539,7 +1547,7 @@ static void render(void)
     head(s_head);
     status(s_head);
     lv_obj_t *old = s_body;
-    s_body = os_column(s_scroll, OS_TOUCH_GAP);
+    s_body = os_column(s_scroll, s_view == V_LIST && s.count ? 0 : OS_TOUCH_GAP);
     if (s_view == V_LIST) {
         build_list(s_body);
     } else {
@@ -1549,22 +1557,20 @@ static void render(void)
         lv_obj_delete(old);
     }
     footer(s_foot);
+    if (s_view == V_LIST && s_return_to >= 0) {
+        if (s_return_row) {
+            os_scroll_to(s_return_row);
+        }
+        s_return_to = -1;
+    }
     if (s_sheet) {
         sheet_fill();
     }
 }
 
-static void render_async(void *arg)
-{
-    (void)arg;
-    render();
-}
 static void request_render(void)
 {
-    if (!s_pending) {
-        s_pending = true;
-        lv_async_call(render_async, NULL);
-    }
+    os_view_redraw(render);
 }
 
 static void tick_cb(lv_timer_t *t)
@@ -1587,10 +1593,10 @@ static void tick_cb(lv_timer_t *t)
         request_render();
         return;
     }
-    if (!s_pending) {
+    if (!os_view_redraw_pending()) {
         os_loading_set(s_ring, percent());
     }
-    if (s_status && !s_pending) {
+    if (s_status && !os_view_redraw_pending()) {
         char l[256];
         status_text(l, sizeof l);
         lv_label_set_text(s_status, l);
@@ -1697,7 +1703,6 @@ static void on_resize(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_pending = false;
     s_view = V_LIST;
     s_filter = s_cell = s_band = 0;
     s_pick = -1;
@@ -1724,10 +1729,6 @@ static void on_destroy(void)
         lv_timer_delete(s_tick);
         s_tick = NULL;
     }
-    if (s_pending) {
-        lv_async_call_cancel(render_async, NULL);
-        s_pending = false;
-    }
     if (s_sheet) {
         os_modal_close();
     }
@@ -1747,6 +1748,7 @@ static bool on_back(void)
     if (s_view == V_MAP) {
         s_view = V_CELL;
     } else {
+        s_return_to = s_view == V_CELL ? s_cell : -1;
         s_view = V_LIST;
         /* A search or a round of readings goes on; one cell's ends with its screen. */
         if (s.job == CL_WATCH || (s.job == CL_READ && !s.all)) {

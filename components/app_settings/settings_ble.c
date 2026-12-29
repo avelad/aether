@@ -335,11 +335,7 @@ void settings_ble_section(lv_obj_t *root)
     lv_obj_t *r = settings_row(c, settings_d(D_BLE_CONNECT));
     lv_obj_set_clickable(r, true);
     lv_obj_add_event_cb(r, open_connect, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *ch = lv_label_create(r);
-    lv_label_set_text(ch, LV_SYMBOL_RIGHT);
-    lv_obj_set_style_text_color(ch, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
-    lv_obj_set_ignore_layout(ch, true);
-    lv_obj_align(ch, LV_ALIGN_RIGHT_MID, 0, 0);
+    settings_arrow(r);
     settings_hint(root, settings_d(D_BLE_CONNECT_NOTE));
 
     settings_group_head(root, settings_d(D_BLE_REMEMBERED));

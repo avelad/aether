@@ -17,11 +17,6 @@ enum {
     SG_FILES
 };
 
-static inline bool sg_wide(void)
-{
-    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-}
-
 static inline lv_obj_t *sg_box(lv_obj_t *parent, lv_flex_flow_t flow, bool solid)
 {
     lv_obj_t *o = lv_obj_create(parent);

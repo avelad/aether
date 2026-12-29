@@ -5,13 +5,16 @@
 #include "svc_infrared.h"
 #include "../app_subghz/subghz_ui.h"
 #include "aether_icons.h"
+#include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
 #include "os_confirm.h"
 #include "os_empty.h"
+#include "os_field.h"
 #include "os_fmt.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_item.h"
 #include "os_label.h"
 #include "os_loading.h"
 #include "os_modal.h"
@@ -107,7 +110,7 @@ typedef enum {
     M_NOTICE
 } modal_t;
 static lv_obj_t *root, *body, *status_label, *count_label, *progress_ring, *wave, *graph, *axis_end;
-static lv_obj_t *remote_field, *button_field, *error_label, *favorite_switch;
+static lv_obj_t *remote_field, *button_field, *favorite_switch;
 static lv_obj_t *lib_wait; /* the libraries' download */
 static lv_timer_t *timer;
 static ir_model_t *model, *fresh;
@@ -178,7 +181,7 @@ static void close_modal(void)
     os_input_hide();
     os_modal_close();
     modal_kind = M_NONE;
-    remote_field = button_field = error_label = favorite_switch = NULL;
+    remote_field = button_field = favorite_switch = NULL;
 }
 static sg_remote_t *remote(uint32_t id)
 {
@@ -246,11 +249,11 @@ static void chrome(void)
     lv_obj_t *nav = sg_row(root, 96);
     lv_obj_set_style_pad_column(nav, 32, 0);
     lv_obj_t *tabs = os_tabs(nav, SG_ACCENT);
-    lv_obj_set_width(tabs, sg_wide() ? LV_PCT(60) : LV_PCT(100));
+    lv_obj_set_width(tabs, os_wide() ? LV_PCT(60) : LV_PCT(100));
     os_tab(tabs, T(T_MANDOS), section == 0, action, (void *)token(A_MANDOS, 0));
     os_tab(tabs, T(T_CAPTURE), section == 1, action, (void *)token(A_CAPTURE, 0));
     os_tab(tabs, T(T_FILES), section == 2, action, (void *)token(A_FILES, 0));
-    if (sg_wide()) {
+    if (os_wide()) {
         lv_obj_t *gap = sg_box(nav, LV_FLEX_FLOW_COLUMN, false);
         sg_grow(gap);
         os_chip(nav, T(T_ADD_REMOTE), true, SG_ACCENT, action, (void *)token(A_ADD_REMOTE, 0));
@@ -258,10 +261,10 @@ static void chrome(void)
 }
 static void panes(lv_obj_t **left, lv_obj_t **right, int percent, int portrait_bottom)
 {
-    lv_obj_set_flex_flow(body, sg_wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_flow(body, os_wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     *left = sg_box(body, LV_FLEX_FLOW_COLUMN, false);
     *right = sg_box(body, LV_FLEX_FLOW_COLUMN, false);
-    if (sg_wide()) {
+    if (os_wide()) {
         lv_obj_set_size(*left, LV_PCT(percent), LV_PCT(100));
         lv_obj_set_size(*right, 0, LV_PCT(100));
         sg_grow(*right);
@@ -271,33 +274,28 @@ static void panes(lv_obj_t **left, lv_obj_t **right, int percent, int portrait_b
         lv_obj_set_height(*right, portrait_bottom);
     }
 }
+static void remote_swiped(lv_event_t *event);
 static lv_obj_t *item(
     lv_obj_t *parent, const char *title, const char *meta, int a, size_t index, bool selected, bool favorite)
 {
-    lv_obj_t *r = sg_box(parent, LV_FLEX_FLOW_ROW, true);
-    lv_obj_set_height(r, 112);
-    lv_obj_set_clickable(r, true);
-    lv_obj_set_style_pad_all(r, 20, 0);
-    lv_obj_set_style_border_width(r, selected ? 2 : 0, 0);
-    lv_obj_set_style_border_color(r, lv_color_hex(SG_ACCENT), 0);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *g = sg_box(r, LV_FLEX_FLOW_COLUMN, false);
-    sg_grow(g);
-    lv_obj_set_style_pad_row(g, 6, 0);
-    lv_obj_t *l = label(g, title, &aether_font_26, OS_C_TEXT);
-    os_label_scroll(l);
-    if (meta) {
-        l = label(g, meta, &aether_font_20, OS_C_DIM);
-        os_label_cut(l);
+    lv_obj_t *r = os_item(parent, &(os_item_t){.icon = AETHER_SYM_INFRARED,
+                                      .tint = SG_LILAC,
+                                      .title = title,
+                                      .note = meta,
+                                      .chosen = selected,
+                                      .clicked = action,
+                                      .deleted = a == A_REMOTE ? remote_swiped : NULL,
+                                      .user_data = (void *)token(a, index)});
+    if (favorite) {
+        os_label(r, AETHER_SYM_STAR, &aether_icons_28, SG_LILAC);
     }
-    sg_label(r, favorite ? "FAV" : "›", &aether_font_26, SG_LILAC);
-    lv_obj_add_event_cb(r, action, LV_EVENT_CLICKED, (void *)token(a, index));
+    os_item_arrow(r);
     return r;
 }
 static lv_obj_t *key_grid(lv_obj_t *parent, size_t count)
 {
     lv_obj_t *grid = sg_scroll(parent);
-    if (!sg_wide()) {
+    if (!os_wide()) {
         size_t rows = (count + 1) / 2;
         lv_obj_set_flex_grow(grid, 0);
         int32_t grid_h;
@@ -316,7 +314,7 @@ static lv_obj_t *key_grid(lv_obj_t *parent, size_t count)
 }
 static void key(lv_obj_t *grid, lv_obj_t **row, size_t n, const char *name, int a, size_t data)
 {
-    int height = sg_wide() ? OS_ROW_MIN : 144;
+    int height = os_wide() ? OS_ROW_MIN : 144;
     if (!(n & 1)) {
         *row = sg_row(grid, height);
     }
@@ -336,7 +334,7 @@ static void remote_controls(lv_obj_t *parent)
     }
     lv_obj_t *panel = sg_box(parent, LV_FLEX_FLOW_COLUMN, true);
     lv_obj_set_style_pad_row(panel, 8, 0);
-    if (sg_wide()) {
+    if (os_wide()) {
         lv_obj_set_height(panel, 0);
         lv_obj_set_flex_grow(panel, 1);
     }
@@ -354,7 +352,7 @@ static void remote_controls(lv_obj_t *parent)
     lv_obj_set_style_pad_column(row, 32, 0);
     os_button_main(row, T(T_ADD_BUTTON), SG_ACCENT, action, (void *)token(A_ADD_BUTTON, 0));
     os_button(row, T(T_DETAILS), action, (void *)token(A_DETAILS, 0));
-    if (!sg_wide()) {
+    if (!os_wide()) {
         os_button(parent, T(T_EDIT_REMOTE), action, (void *)token(A_EDIT_REMOTE, 0));
     }
 }
@@ -387,6 +385,7 @@ static void remote_list(lv_obj_t *left, uint32_t first)
     os_button(left, T(T_UNIVERSALS), action, (void *)token(A_UNIVERSALS, 0));
     lv_obj_t *list = sg_scroll(left);
     os_corner_list_end(list, 0);
+    lv_obj_set_style_pad_row(list, 0, 0);
     for (int fav = 1; fav >= 0; fav--) {
         for (size_t i = 0; i < model->library.remote_count; i++) {
             sg_remote_t *r = &model->library.remotes[i];
@@ -394,7 +393,7 @@ static void remote_list(lv_obj_t *left, uint32_t first)
                 continue;
             }
             count_text(sg_library_button_count(&model->library, r->id), text, sizeof(text));
-            item(list, r->name, text, A_REMOTE, r->id, sg_wide() && r->id == selected_remote, r->favorite);
+            item(list, r->name, text, A_REMOTE, r->id, os_wide() && r->id == selected_remote, r->favorite);
         }
     }
     if (!first) {
@@ -411,10 +410,10 @@ static void library_view(void)
         selected_remote = first;
         remote_detail = false;
     }
-    bool controls = !sg_wide() && remote_detail && first;
+    bool controls = !os_wide() && remote_detail && first;
     lv_obj_t *left;
     lv_obj_t *right = NULL;
-    if (sg_wide()) {
+    if (os_wide()) {
         panes(&left, &right, 37, 0);
     } else {
         left = sg_box(body, LV_FLEX_FLOW_COLUMN, false);
@@ -424,7 +423,7 @@ static void library_view(void)
     int32_t head_h;
     if (controls) {
         head_h = 64;
-    } else if (sg_wide()) {
+    } else if (os_wide()) {
         head_h = 72;
     } else {
         head_h = 96;
@@ -439,10 +438,10 @@ static void library_view(void)
     sg_grow(title);
     os_label_scroll(title);
     if (!controls) {
-        os_chip(h, T(sg_wide() ? OS_W_SEARCH : T_ADD), !sg_wide(), SG_ACCENT, action,
-            (void *)token(sg_wide() ? A_SEARCH : A_ADD_REMOTE, 0));
+        os_chip(h, T(os_wide() ? OS_W_SEARCH : T_ADD), !os_wide(), SG_ACCENT, action,
+            (void *)token(os_wide() ? A_SEARCH : A_ADD_REMOTE, 0));
     }
-    if (!controls && !sg_wide()) {
+    if (!controls && !os_wide()) {
         os_button(left, os_word(OS_W_SEARCH), action, (void *)token(A_SEARCH, 0));
         h = os_chips(left);
         os_chip(h, T(T_ALL), !favorites, SG_ACCENT, action, (void *)token(A_ALL, 0));
@@ -487,7 +486,7 @@ static void capture_view(void)
     lv_obj_t *left;
     lv_obj_t *right;
     panes(&left, &right, 48, 256);
-    if (!sg_wide()) {
+    if (!os_wide()) {
         lv_obj_set_height(left, LV_SIZE_CONTENT);
         lv_obj_set_flex_grow(left, 0);
         lv_obj_set_height(right, 0);
@@ -641,7 +640,7 @@ static void files_view(void)
     }
     lv_obj_t *left;
     lv_obj_t *right = NULL;
-    if (sg_wide()) {
+    if (os_wide()) {
         panes(&left, &right, 37, 0);
     } else {
         left = sg_box(body, LV_FLEX_FLOW_COLUMN, false);
@@ -651,10 +650,11 @@ static void files_view(void)
     label(left, T(T_IR_FILES), &aether_font_32, OS_C_TEXT);
     lv_obj_t *list = sg_scroll(left);
     os_corner_list_end(list, 0);
+    lv_obj_set_style_pad_row(list, 0, 0);
     for (size_t i = 0; i < model->file_count; i++) {
         char text[48];
         count_text(model->files[i].buttons, text, sizeof(text));
-        item(list, model->files[i].name, text, A_FILE, i, sg_wide() && i == selected_file, false);
+        item(list, model->files[i].name, text, A_FILE, i, os_wide() && i == selected_file, false);
     }
     if (!model->file_count) {
         /* ui-ok(empty): the capture button or the search box is on the same screen */
@@ -748,7 +748,7 @@ static void universal_controls(lv_obj_t *parent)
 {
     lv_obj_t *panel = sg_box(parent, LV_FLEX_FLOW_COLUMN, true);
     lv_obj_set_style_pad_row(panel, 8, 0);
-    if (sg_wide()) {
+    if (os_wide()) {
         lv_obj_set_height(panel, 0);
         lv_obj_set_flex_grow(panel, 1);
     }
@@ -774,7 +774,7 @@ static void universals_view(void)
     }
     lv_obj_t *left;
     lv_obj_t *right = NULL;
-    if (sg_wide()) {
+    if (os_wide()) {
         panes(&left, &right, 37, 0);
     } else {
         left = sg_box(body, LV_FLEX_FLOW_COLUMN, false);
@@ -788,9 +788,10 @@ static void universals_view(void)
     }
     lv_obj_t *list = sg_scroll(left);
     os_corner_list_end(list, 0);
+    lv_obj_set_style_pad_row(list, 0, 0);
     for (unsigned i = 0; i < IR_UNIVERSAL_COUNT; i++) {
         item(list, T(category_names[i]), device_ready(i) ? NULL : T(T_NOT_DOWNLOADED), A_DEVICE, i,
-            sg_wide() && device == i, false);
+            os_wide() && device == i, false);
     }
     if (right) {
         if (device_ready(device) && model->universals.state == IR_LIB_IDLE) {
@@ -890,16 +891,17 @@ static void build(void)
 }
 static lv_obj_t *field(lv_obj_t *parent, const char *name, const char *value, size_t maximum)
 {
-    label(parent, name, &aether_font_20, OS_C_DIM);
-    lv_obj_t *f = lv_textarea_create(parent);
-    lv_textarea_set_one_line(f, true);
-    lv_textarea_set_max_length(f, maximum - 1);
-    lv_obj_set_size(f, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_text_font(f, &aether_font_26, 0);
-    lv_textarea_set_text(f, value ? value : "");
-    os_input_bind(f);
-    os_input_set_autocap(f, modal_kind != M_SEARCH);
-    return f;
+    return os_field(
+        parent, name, modal_kind == M_SEARCH ? OS_FIELD_TEXT : OS_FIELD_NAME, value, maximum - 1, SG_ACCENT);
+}
+/* Under the field it is about; the button's name is the last one asked. */
+static void form_error(int why)
+{
+    lv_obj_t *about = button_field ? button_field : remote_field;
+    if (why == T_NAME_ERROR && remote_field && !*lv_textarea_get_text(remote_field)) {
+        about = remote_field;
+    }
+    os_field_error(about, T(why));
 }
 static void choose_content(lv_obj_t *content)
 {
@@ -916,16 +918,16 @@ static void save_content(lv_obj_t *content, const char *remote_name, const char 
     if (form_remote && remote(form_remote)) {
         label(content, remote(form_remote)->name, &aether_font_26, OS_C_DIM);
     }
-    lv_obj_t *fields = sg_box(content, sg_wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, false);
+    lv_obj_t *fields = sg_box(content, os_wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, false);
     if (!form_remote) {
         lv_obj_t *column = sg_box(fields, LV_FLEX_FLOW_COLUMN, false);
-        if (sg_wide()) {
+        if (os_wide()) {
             sg_grow(column);
         }
         remote_field = field(column, T(T_REMOTE_NAME), remote_name, SG_REMOTE_NAME);
     }
     lv_obj_t *column = sg_box(fields, LV_FLEX_FLOW_COLUMN, false);
-    if (sg_wide()) {
+    if (os_wide()) {
         sg_grow(column);
     }
     const char *initial;
@@ -937,7 +939,6 @@ static void save_content(lv_obj_t *content, const char *remote_name, const char 
         initial = "A";
     }
     button_field = field(column, T(T_BUTTON_NAME), initial, SG_BUTTON_NAME);
-    error_label = label(content, "", &aether_font_20, OS_C_BAD);
 }
 
 /* False when the remote is gone. */
@@ -951,7 +952,6 @@ static bool remote_content(lv_obj_t *content, const char *remote_name, bool favo
     favorite_switch = os_switch_row(
         content, T(T_FAVORITE), NULL, remote_name ? favorite : r->favorite, SG_ACCENT, NULL, NULL);
     os_button_danger(content, T(T_REMOVE_REMOTE), action, (void *)token(A_REMOTE_REMOVE, 0));
-    error_label = label(content, "", &aether_font_20, OS_C_BAD);
     return true;
 }
 
@@ -965,7 +965,6 @@ static bool button_content(lv_obj_t *content, const char *button_name)
         button_name ? button_name : model->library.buttons[form_button].name, SG_BUTTON_NAME);
     os_button_danger(content, T(T_REMOVE_BUTTON), action, (void *)token(A_BUTTON_REMOVE, 0));
     label(content, T(T_FILE_KEPT), &aether_font_20, OS_C_DIM);
-    error_label = label(content, "", &aether_font_20, OS_C_BAD);
     return true;
 }
 
@@ -1021,11 +1020,11 @@ static void modal_build(modal_t kind, const char *remote_name, const char *butto
     os_input_hide();
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
     modal_kind = kind;
-    lv_obj_set_height(card, sg_wide() ? lv_display_get_vertical_resolution(NULL) - 32 : 780);
+    lv_obj_set_height(card, os_wide() ? lv_display_get_vertical_resolution(NULL) - 32 : 780);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_set_style_pad_row(card, 16, 0);
     lv_obj_set_scrollable(card, false);
-    remote_field = button_field = error_label = favorite_switch = NULL;
+    remote_field = button_field = favorite_switch = NULL;
     int title;
     if (kind == M_CHOOSE || kind == M_SAVE) {
         title = T_SAVE_BUTTON;
@@ -1089,12 +1088,19 @@ static void remove_ask(bool whole)
     if (whole ? !r : form_button >= model->library.button_count) {
         return;
     }
-    error_label = NULL;
     os_confirm(&(os_confirm_t){.question = T(whole ? T_REMOVE_REMOTE_ASK : T_REMOVE_BUTTON_ASK),
         .name = whole ? r->name : model->library.buttons[form_button].name,
         .detail = whole ? NULL : T(T_FILE_KEPT),
         .verb = OS_CONFIRM_REMOVE,
         .yes = whole ? remote_remove_yes : button_remove_yes});
+}
+/* A remote's row, swiped aside. */
+static void remote_swiped(lv_event_t *event)
+{
+    if (!save_request) {
+        selected_remote = (uint32_t)((uintptr_t)lv_event_get_user_data(event) & 65535);
+        remote_remove_yes(NULL);
+    }
 }
 static void action(lv_event_t *event)
 {
@@ -1172,12 +1178,12 @@ static void action(lv_event_t *event)
         }
         snprintf(request.button, sizeof(request.button), "%s", lv_textarea_get_text(button_field));
         if (!*request.button || (!request.id && !*request.name)) {
-            lv_label_set_text(error_label, T(T_NAME_ERROR));
+            form_error(T_NAME_ERROR);
             break;
         }
         save_request = submit(request);
         if (!save_request) {
-            lv_label_set_text(error_label, T(T_BUSY));
+            form_error(T_BUSY);
         }
         break;
     case A_CLOSE:
@@ -1235,7 +1241,7 @@ static void action(lv_event_t *event)
         selected_file = index;
         file_button = 0;
         submit((ir_request_t){.command = IR_FILE_OPEN, .index = index});
-        if (!sg_wide()) {
+        if (!os_wide()) {
             go(P_FILE, false);
         }
         break;
@@ -1279,7 +1285,7 @@ static void action(lv_event_t *event)
         break;
     case A_DEVICE:
         device = (unsigned)index;
-        if (!sg_wide()) {
+        if (!os_wide()) {
             go(P_UNIVERSAL, false);
         } else {
             dirty = true;
@@ -1321,7 +1327,7 @@ static void action(lv_event_t *event)
 static void resize(lv_event_t *event)
 {
     (void)event;
-    if (root && sg_wide() != was_wide) {
+    if (root && os_wide() != was_wide) {
         dirty = true;
     }
 }
@@ -1344,8 +1350,8 @@ static void completion_handle(uint32_t previous_sent)
             favorites = false;
             next_page = P_MANDOS;
             dirty = true;
-        } else if (error_label && os_modal_is_open()) {
-            lv_label_set_text(error_label, T(model->name_error ? T_NAME_ERROR : T_ERROR));
+        } else if ((remote_field || button_field) && os_modal_is_open()) {
+            form_error(model->name_error ? T_NAME_ERROR : T_ERROR);
         } else {
             notice(T(T_ERROR));
         }
@@ -1407,7 +1413,7 @@ static void rebuild(bool wide_changed)
         fav = favorite_switch && lv_obj_has_state(favorite_switch, LV_STATE_CHECKED);
     }
     dirty = false;
-    was_wide = sg_wide();
+    was_wide = os_wide();
     build();
     if (wide_changed && os_modal_is_open()) {
         modal_build(m, rn, bn, fav);
@@ -1464,7 +1470,7 @@ static void tick(lv_timer_t *unused)
         (page == P_SEARCH && (state_changed || paused_changed))) {
         dirty = true;
     }
-    bool wide_changed = was_wide != sg_wide();
+    bool wide_changed = was_wide != os_wide();
     if (dirty) {
         rebuild(wide_changed);
     }
@@ -1506,7 +1512,7 @@ static bool on_back(void)
     }
     switch (page) {
     case P_MANDOS:
-        if (!sg_wide() && remote_detail) {
+        if (!os_wide() && remote_detail) {
             remote_detail = false;
             dirty = true;
             return true;
@@ -1543,7 +1549,7 @@ static void on_create(lv_obj_t *parent)
     page = next_page = P_MANDOS;
     filter[0] = 0;
     dirty = true;
-    was_wide = sg_wide();
+    was_wide = os_wide();
     model = heap_caps_calloc(1, sizeof(*model), MALLOC_CAP_SPIRAM);
     fresh = heap_caps_calloc(1, sizeof(*fresh), MALLOC_CAP_SPIRAM);
     timings = heap_caps_malloc(IR_TIMINGS_MAX * sizeof(*timings), MALLOC_CAP_SPIRAM);

@@ -163,6 +163,26 @@ export const RULES = [
     },
   },
   {
+    id: "fields",
+    applies: inApp,
+    find: (line) => {
+      if (/\blv_textarea_create\(/.test(line)) return "a text field is os_field(), one that searches os_search()";
+      if (/\blv_dropdown_create\(/.test(line)) return "a list of values that drops down is os_dropdown()";
+      if (/\blv_slider_create\(/.test(line)) return "a quantity to drag is os_slider()";
+    },
+  },
+  {
+    id: "wide",
+    applies: (f) => !/components\/os_(box|metrics|ui)\//.test(f),
+    find: (line) => (/\blv_display_get_horizontal_resolution\(NULL\)\s*>=?\s*lv_display_get_vertical_resolution\(NULL\)/.test(line)
+      ? "whether the screen is sideways is os_wide()" : undefined),
+  },
+  {
+    id: "copy",
+    applies: (f) => !/components\/os_(copy|clipboard|input|field)\//.test(f),
+    find: (line) => (/\bos_clipboard_set\(/.test(line) ? "a copy says so: os_copy(), or os_copy_on_hold() a value" : undefined),
+  },
+  {
     id: "touch",
     applies: () => true,
     // LVGL scrolls only what a press lands on, and it does not land on these.

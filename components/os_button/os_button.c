@@ -1,7 +1,5 @@
 #include "os_button.h"
 
-#include <stdbool.h>
-
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_box.h"
@@ -11,14 +9,6 @@
 #define RADIUS   16
 #define PAD      16
 #define ICON_GAP 12
-
-static bool in_a_row(const lv_obj_t *button)
-{
-    const lv_obj_t *p = lv_obj_get_parent(button);
-    const lv_flex_flow_t f = lv_obj_get_style_flex_flow(p, LV_PART_MAIN);
-    return lv_obj_get_style_layout(p, LV_PART_MAIN) == LV_LAYOUT_FLEX &&
-           (f == LV_FLEX_FLOW_ROW || f == LV_FLEX_FLOW_ROW_REVERSE);
-}
 
 lv_obj_t *os_button_bare(
     lv_obj_t *parent, uint32_t fill, int32_t radius, lv_event_cb_t clicked, void *user_data)
@@ -42,11 +32,8 @@ static lv_obj_t *words(
     lv_obj_t *parent, const char *text, uint32_t fill, lv_event_cb_t clicked, void *user_data)
 {
     lv_obj_t *b = os_button_bare(parent, fill, RADIUS, clicked, user_data);
-    lv_obj_set_size(b, LV_PCT(100), LV_SIZE_CONTENT);
-    if (in_a_row(b)) {
-        lv_obj_set_width(b, 0);
-        lv_obj_set_flex_grow(b, 1);
-    }
+    lv_obj_set_height(b, LV_SIZE_CONTENT);
+    os_fill_width(b);
     lv_obj_set_style_min_height(b, OS_ROW_MIN, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(b, PAD, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(b, PAD / 2, LV_PART_MAIN);

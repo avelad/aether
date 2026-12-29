@@ -2392,6 +2392,7 @@ int main(int argc, char **argv)
     if (os_ui_init() != ESP_OK) {
         return 1;
     }
+    os_haptic_watch_taps();
 
     os_power_init();
     os_notify_set_wake(os_power_wake);   /* as app_main does */

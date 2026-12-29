@@ -1690,7 +1690,7 @@ static void build_face(lv_obj_t *root)
 static void on_resize(lv_event_t *ev)
 {
     (void)ev;
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
     if (wide == s_wide || !s_root) {
         return;
     }
@@ -1790,7 +1790,7 @@ static const char *espectro_name(void)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_wide = os_wide();
     s_cursor = -1;
     s_paused = false;
     s_seen_rows = 0;

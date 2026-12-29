@@ -442,13 +442,9 @@ static void gf_create(lv_obj_t *view)
         s_gf_switches[i] = gf_toggle(card, G(labels[i]), w->alerts & GF_FLAGS[i]);
     }
     modal_caption(a, G(G_TARGET));
-    s_gf_target = zone_dropdown(a);
     char options[240];
     snprintf(options, sizeof options, "%s\n%s\n%s", G(G_BOTH), G(G_SELF), G(G_OTHERS));
-    lv_dropdown_set_options(s_gf_target, options);
-    lv_dropdown_set_selected(s_gf_target, w->target);
-    lv_obj_set_size(s_gf_target, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_add_event_cb(s_gf_target, gf_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    s_gf_target = os_dropdown(a, options, w->target, gf_changed, NULL);
     gf_wrap(a, G(G_GPS_NOTE), OS_C_DIM);
     s_gf_status = gf_wrap(b, "", OS_C_TEXT);
     s_gf_gps_button = wide_button(b, NULL, G(G_ENABLE_GPS), false, gf_gps_cb, NULL);

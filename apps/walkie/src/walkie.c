@@ -28,8 +28,8 @@
 #include "os_chips.h"
 #include "os_core.h"
 #include "os_fmt.h"
-#include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_label.h"
 #include "os_metrics.h"
 #include "os_modal.h"
@@ -341,7 +341,6 @@ static void channel_set(int ch)
 static void step_cb(lv_event_t *ev)
 {
     channel_set(s_cfg.channel + (int)(intptr_t)lv_event_get_user_data(ev));
-    os_haptic_click();
 }
 
 /* ----------------------------------------------------------------- sheets */
@@ -447,33 +446,22 @@ static void code_open(lv_event_t *ev)
     lv_obj_add_event_cb(hr, heard_gone, LV_EVENT_DELETE, NULL);
     os_button_fit(os_button(hr, T(T_USE_IT), code_pick_cb, (void *)(intptr_t)-1));
 
-    lv_obj_t *list = os_scroller(card, 6);
+    lv_obj_t *list = os_scroller(card, 0);
     lv_obj_set_flex_grow(list, 0);
     lv_obj_set_height(list, s_wide ? 200 : 480);
 
     for (int n = 0; n <= WALKIE_CTCSS_TONES; n++) {
         const bool sel = n == s_cfg.ctcss;
-        lv_obj_t *b = button(list, sel ? OS_C_BLUE_DIM : OS_C_CARD, 24);
-        lv_obj_set_width(b, LV_PCT(100));
-        lv_obj_set_height(b, 88);
-        row(b, 16, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_hor(b, 24, LV_PART_MAIN);
         char t[32];
-        if (n == 0) {
-            os_label(b, T(T_OFF), &aether_font_26, OS_C_TEXT);
-        } else {
-            snprintf(t, sizeof t, "%02d", n);
-            os_label(b, t, &aether_font_26, OS_C_TEXT);
+        snprintf(t, sizeof t, "%02d", n);
+        lv_obj_t *b = os_item(list, &(os_item_t){.title = n ? t : T(T_OFF),
+                                        .chosen = sel,
+                                        .clicked = code_pick_cb,
+                                        .user_data = (void *)(intptr_t)n});
+        if (n) {
             os_fmt_unit(t, sizeof t, walkie_ctcss_dhz(n) / 10.0, 1, "Hz");
             os_label(b, t, &aether_font_26, sel ? OS_C_TEXT : OS_C_DIM);
         }
-        if (sel) {
-            lv_obj_t *sp = os_box(b);
-            lv_obj_set_flex_grow(sp, 1);
-            lv_obj_set_height(sp, 1);
-            os_label(b, AETHER_SYM_CHECK, &aether_icons_28, C_BLUE);
-        }
-        lv_obj_add_event_cb(b, code_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)n);
         if (sel) {
             lv_obj_scroll_to_view(b, LV_ANIM_OFF);
         }
@@ -546,7 +534,6 @@ static void chip_cb(lv_event_t *ev)
         }
     }
     face_values();
-    os_haptic_click();
 }
 
 static void chips_gone(lv_event_t *ev)
@@ -1006,7 +993,7 @@ static void rebuild_async(void *arg)
     if (!s_root) {
         return;
     }
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
     if (wide == s_wide) {
         return;
     }
@@ -1027,7 +1014,7 @@ static void on_resize(lv_event_t *ev)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_wide = os_wide();
     s_latched = s_down = s_radio_on = false;
 
     /* The screen stays on: this is an app you listen to with the device on the

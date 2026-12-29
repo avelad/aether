@@ -373,7 +373,6 @@
   "D_WJ_OPENNET": "Open network: anything you send is readable by anyone listening.",
   "D_WJ_OWE": "No password, but encrypted: every client negotiates its own key.",
   "D_WJ_PASS": "Password",
-  "D_WJ_SHOW": "Show",
   "D_WJ_SWITCHING": "Switching the co-processor's mode…",
   "D_WJ_USER": "Username",
   "D_WK_AUTO": "Automatic"

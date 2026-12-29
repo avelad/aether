@@ -7,6 +7,7 @@
  * lv_obj_set_clickable(): LVGL scrolls only what a finger can hit. */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "lvgl.h"
 
@@ -27,14 +28,25 @@ lv_obj_t *os_column(lv_obj_t *parent, int32_t gap);
 /* Its contents start at the left and are centred on one line. */
 lv_obj_t *os_row(lv_obj_t *parent, int32_t gap);
 
+/* As wide as its parent, or in a parent that lays its children in a row, an equal
+ * share of what is left in it. */
+void os_fill_width(lv_obj_t *o);
+
 /* A column on OS_C_CARD, with its margins. */
 lv_obj_t *os_card(lv_obj_t *parent);
 
 /* A column that takes the height left in its parent and scrolls. */
 lv_obj_t *os_scroller(lv_obj_t *parent, int32_t gap);
 
+/* Brings a row into view, a third of the way down: the one that was opened, when
+ * its screen gives way to the list again. */
+void os_scroll_to(lv_obj_t *row);
+
+/* Whether the screen is held sideways. The keyboard opening does not change it. */
+bool os_wide(void);
+
 /* A line of a card: what it is, dim, and its value at the right, which wraps
- * when it is long. Returns the value's label, for a screen that updates it. */
+ * when it is long and is copied by holding it (os_copy.h). Returns the value's label, for a screen that updates it. */
 lv_obj_t *os_pair(lv_obj_t *parent, const char *name, const char *value, uint32_t colour);
 
 #ifdef __cplusplus

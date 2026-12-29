@@ -23,13 +23,16 @@
 #include "os_button.h"
 #include "os_chips.h"
 #include "os_confirm.h"
+#include "os_core.h"
 #include "os_empty.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_location.h"
 #include "os_map.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_palette.h"
+#include "os_power.h"
 #include "os_rf.h"
 #include "os_svc.h"
 #include "os_tabs.h"
@@ -103,7 +106,7 @@ typedef enum { MODE_ALL, MODE_FM, MODE_DIGITAL, MODE_COUNT } mode_t_;
  * entry comes there, so the list grows and is put in order without moving
  * under the finger. */
 typedef struct {
-    lv_obj_t *row, *icon, *title, *sub, *right, *signal, *state;
+    lv_obj_t *row, *icon, *title, *sub, *at, *right, *signal, *state;
     int entry;
 } row_t;
 
@@ -139,7 +142,6 @@ static int64_t s_ordered_us;
 
 static lv_obj_t *s_root;
 static lv_timer_t *s_tick;
-static bool s_pending;
 static bool s_wide;
 static int s_tab;
 static int s_detail = -1;  /* the entry open, or -1 for the tabs */
@@ -835,29 +837,15 @@ static void row_texts(int i, char *title, char *sub, char *right, size_t cap)
 
 static void row_create(row_t *r, int slot)
 {
-    lv_obj_t *row = os_button_bare(s_list, OS_C_CARD, 16, act_cb, ACT(A_ENTRY, slot));
-    lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_set_style_pad_left(row, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_right(row, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *row = os_item(s_list,
+        &(os_item_t){.title = "", .note = "", .clicked = act_cb, .user_data = ACT(A_ENTRY, slot)});
     lv_obj_add_event_cb(row, act_cb, LV_EVENT_PRESSED, ACT(A_ENTRY, slot));
-
     r->icon = tile(row, "", 56, C_ACCENT);
-    lv_obj_t *mid = os_column(row, 4);
-    lv_obj_set_width(mid, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(mid, 1);
-    r->title = os_label_wrap(mid, "", &aether_font_26, OS_C_TEXT);
-    os_label_scroll(r->title);
-    r->sub = os_label_wrap(mid, "", &aether_font_20, OS_C_DIM);
-
-    lv_obj_t *right = os_column(row, 4);
-    lv_obj_set_width(right, LV_SIZE_CONTENT);
-    lv_obj_set_flex_align(right, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_move_to_index(lv_obj_get_parent(r->icon), 0);
+    r->title = os_item_title(row);
+    r->sub = os_item_note(row);
+    r->at = s_wide ? NULL : os_item_more(row, "");
+    lv_obj_t *right = os_item_side(row);
     r->right = os_label(right, "", &aether_font_26, OS_C_TEXT);
     r->signal = os_signal_create(right);
     r->state = os_label(right, "", &aether_font_20, OS_C_DIM);
@@ -875,7 +863,14 @@ static void row_fill(row_t *r, int i)
     r->entry = i;
     set_text(r->icon, kind_icon(s));
     set_text(r->title, title);
+    char *at = strchr(sub, '\n');
+    if (at) {
+        *at++ = '\0';
+    }
     set_text(r->sub, sub);
+    if (r->at) {
+        set_text(r->at, at ? at : "");
+    }
     set_text(r->right, right);
     lv_obj_set_hidden(r->right, !right[0]);
     lv_obj_set_hidden(r->signal, s_tab == TAB_REPEATERS);
@@ -987,7 +982,7 @@ static void build_entries(lv_obj_t *page)
         return;
     }
     s_scroll = list;
-    s_list = os_column(list, OS_TOUCH_GAP);
+    s_list = os_column(list, 0);
     s_more = os_label_wrap(list, "", &aether_font_20, OS_C_DIM);
     list_fill();
     if (rep) {
@@ -997,13 +992,11 @@ static void build_entries(lv_obj_t *page)
         os_label_wrap(list, T(T_LOCATION_OFF), &aether_font_20, OS_C_DIM);
     }
     if (s_return_to >= 0) {
-        lv_obj_update_layout(list);
-        int y = 0;
-        for (int i = 0; i < s_row_count && s_rows[i].entry != s_return_to; i++) {
-            y += lv_obj_get_height(s_rows[i].row) + OS_TOUCH_GAP;
+        for (int i = 0; i < s_row_count; i++) {
+            if (s_rows[i].entry == s_return_to) {
+                os_scroll_to(s_rows[i].row);
+            }
         }
-        y -= lv_obj_get_height(list) / 3;
-        lv_obj_scroll_to_y(list, y > 0 ? y : 0, LV_ANIM_OFF);
     }
     s_return_to = -1;
 }
@@ -1540,7 +1533,6 @@ static void build_detail(lv_obj_t *page, int i)
 
 static void render(void)
 {
-    s_pending = false;
     s_dirty = false;
     s_last_render_us = esp_timer_get_time();
     if (!s_root) {
@@ -1606,18 +1598,9 @@ static void render(void)
     build_entries(page);
 }
 
-static void render_async(void *arg)
-{
-    (void)arg;
-    render();
-}
-
 static void request_render(void)
 {
-    if (!s_pending) {
-        s_pending = true;
-        lv_async_call(render_async, NULL);
-    }
+    os_view_redraw(render);
 }
 
 /* Each second: the ages, the distances and what came, in place. */
@@ -1745,7 +1728,7 @@ static void on_resize(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_pending = false;
+    os_power_wake_lock(); /* it listens for minutes with nobody touching it */
     s_tab = TAB_STATIONS;
     s_detail = s_pressed = s_return_to = -1;
     s_from_map = false;
@@ -1785,13 +1768,10 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
+    os_power_wake_unlock();
     if (s_tick) {
         lv_timer_delete(s_tick);
         s_tick = NULL;
-    }
-    if (s_pending) {
-        lv_async_call_cancel(render_async, NULL);
-        s_pending = false;
     }
     if (s_store) {
         radio_close();

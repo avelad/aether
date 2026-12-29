@@ -94,8 +94,7 @@
   "T_WIDTH": "Breite",
   "T_WIDTH_2G": "%d kHz (%d Kanäle zu 200 kHz)",
   "T_WIDTH_ONE": "%d kHz (%d Kanal)",
-  "T_WIFI_ON": "Das WLAN belegt das Funkmodul. Schalten Sie es aus, um 4G und 5G zu suchen. Beim Verlassen kommt es zurück.",
-  "T_WIFI_TURN_OFF": "WLAN ausschalten",
+  "T_WIFI_WHY": "Schalten Sie es aus, um 4G und 5G zu suchen. Beim Verlassen kommt es zurück.",
   "T_WITH": "mit %s",
   "T_YES": "Ja"
 }

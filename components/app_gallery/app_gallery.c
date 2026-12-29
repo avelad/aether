@@ -19,6 +19,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
 #include "os_sort.h"
@@ -908,7 +909,7 @@ static void build_browser(void)
     }
     lv_obj_update_layout(s_root);
     int width = lv_obj_get_content_width(s_list);
-    s_columns = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL) ? 5 : 2;
+    s_columns = os_wide() ? 5 : 2;
     s_tile = (width - GAP * (s_columns - 1)) / s_columns;
     if (s_tile > THUMB_MAX) {
         s_tile = THUMB_MAX;
@@ -1067,7 +1068,7 @@ static void build_viewer(void)
     lv_obj_clean(s_view_root);
     root_style(s_view_root);
     s_header_sub = header(s_view_root, true);
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     lv_obj_t *body = lv_obj_create(s_view_root);
     plain(body);
     lv_obj_set_width(body, LV_PCT(100));

@@ -91,7 +91,7 @@ static void run_mesh_remote_ui_test(void)
                     !find_by_text(lv_screen_active(), R_STR[lang][R_EMPTY]));
                 if (k == 6) {
                     step("remote UI: host load is divided by 100",
-                        find_by_text(lv_screen_active(), "1.25") != NULL);
+                        find_by_text(lv_screen_active(), lang == OS_LANG_EN ? "1.25" : "1,25") != NULL);
                 }
                 lv_obj_t *received = find_by_text(lv_screen_active(), R_STR[lang][R_RECEIVED]);
                 if (received) {

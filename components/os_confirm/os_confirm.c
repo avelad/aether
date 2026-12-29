@@ -56,15 +56,16 @@ void os_confirm(const os_confirm_t *q)
 {
     lv_obj_t *card = os_modal_open(OS_MODAL_CENTRE);
     lv_obj_set_style_pad_row(card, 16, LV_PART_MAIN);
-    words(card, q->question, &aether_font_32, OS_C_TEXT);
+    const bool discard = q->verb == OS_CONFIRM_DISCARD;
+    words(card, discard && !q->question ? T(T_LEAVE) : q->question, &aether_font_32, OS_C_TEXT);
     words(card, q->name, &aether_font_26, OS_C_TEXT);
-    words(card, q->detail ? q->detail : T(T_FOR_GOOD), &aether_font_20, OS_C_DIM);
+    words(card, q->detail ? q->detail : T(discard ? T_LOST : T_FOR_GOOD), &aether_font_20, OS_C_DIM);
 
     lv_obj_t *row = actions(card);
     s_yes = q->yes;
     s_arg = q->arg;
-    os_button(row, os_word(OS_W_CANCEL), no_cb, NULL);
-    static const int VERB[] = {OS_W_DELETE, T_REMOVE, T_FORGET, T_CLEAR};
+    os_button(row, T(discard ? T_KEEP : OS_W_CANCEL), no_cb, NULL);
+    static const int VERB[] = {OS_W_DELETE, T_REMOVE, T_FORGET, T_CLEAR, T_DISCARD};
     os_button_danger(row, T(VERB[q->verb]), yes_cb, NULL);
 }
 

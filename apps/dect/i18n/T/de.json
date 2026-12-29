@@ -59,7 +59,6 @@
   "T_TYPE_ANTENNA": "%s, Antenne %d",
   "T_UNKNOWN": "Unbekannt",
   "T_WAITING": "Wird erwartet",
-  "T_WIFI_ON": "Das WLAN belegt das Funkmodul. Schalten Sie es aus, um DECT-Basen zu suchen. Beim Verlassen kommt es zurück.",
-  "T_WIFI_TURN_OFF": "WLAN ausschalten",
+  "T_WIFI_WHY": "Schalten Sie es aus, um DECT-Basen zu suchen. Beim Verlassen kommt es zurück.",
   "T_YES": "Ja"
 }

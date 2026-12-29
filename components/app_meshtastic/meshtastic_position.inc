@@ -40,100 +40,12 @@ static void position_precision_label(char *out, size_t cap, uint8_t bits)
     snprintf(out, cap, "~%s", size);
 }
 
-/* Dropdowns live in a detail view that can be narrower than the view they
- * cover. Fit the opened list after LVGL has positioned it, and measure the
- * closed control from its localized options so its arrow cannot cover text. */
-static void position_dropdown_fit(void *p)
-{
-    lv_obj_t *list = (lv_obj_t *)p;
-    if (list == NULL || !lv_obj_is_in_widget_tree(list)) {
-        return;
-    }
-    lv_obj_update_layout(list);
-    const int32_t width = lv_display_get_horizontal_resolution(NULL);
-    const int32_t margin = 8;
-    int32_t list_width = lv_obj_get_width(list);
-    if (list_width > width - 2 * margin) {
-        list_width = width - 2 * margin;
-        lv_obj_set_width(list, list_width);
-        lv_obj_update_layout(list);
-    }
-    int32_t x = lv_obj_get_x(list);
-    if (x + list_width > width - margin) {
-        x = width - margin - list_width;
-    }
-    if (x < margin) {
-        x = margin;
-    }
-    lv_obj_set_x(list, x);
-}
-
-static void position_dropdown_ready(lv_event_t *e)
-{
-    lv_async_call(position_dropdown_fit, lv_dropdown_get_list(lv_event_get_target(e)));
-}
-
-static void position_dropdown_options(lv_obj_t *dd, const char *options)
-{
-    lv_dropdown_set_options(dd, options);
-    if (options == NULL) {
-        return;
-    }
-
-    lv_obj_t *probe = lv_label_create(lv_obj_get_parent(dd));
-    lv_obj_set_hidden(probe, true);
-    lv_obj_set_style_text_font(probe, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_width(probe, LV_SIZE_CONTENT);
-
-    int32_t widest = 0;
-    const char *p = options;
-    while (*p) {
-        const char *newline = strchr(p, '\n');
-        const size_t length = newline ? (size_t)(newline - p) : strlen(p);
-        char option[48];
-        const size_t count = length < sizeof option - 1 ? length : sizeof option - 1;
-        memcpy(option, p, count);
-        option[count] = '\0';
-        lv_label_set_text(probe, option);
-        lv_obj_update_layout(probe);
-        const int32_t measured = lv_obj_get_width(probe);
-        if (measured > widest) {
-            widest = measured;
-        }
-        if (newline == NULL) {
-            break;
-        }
-        p = newline + 1;
-    }
-    lv_label_set_text(probe, LV_SYMBOL_DOWN);
-    lv_obj_update_layout(probe);
-    const int32_t arrow = lv_obj_get_width(probe);
-    lv_obj_delete(probe);
-
-    const int32_t padding =
-        lv_obj_get_style_pad_left(dd, LV_PART_MAIN) + lv_obj_get_style_pad_right(dd, LV_PART_MAIN);
-    int32_t desired = widest + arrow + 12 + padding;
-    const int32_t limit = lv_display_get_horizontal_resolution(NULL) / 2;
-    if (desired > limit) {
-        desired = limit;
-    }
-    if (desired > lv_obj_get_width(dd)) {
-        lv_obj_set_width(dd, desired);
-    }
-}
-
 static lv_obj_t *position_dropdown_row(
     lv_obj_t *card, const char *sym, const char *label, lv_event_cb_t callback)
 {
     lv_obj_t *row = info_row(card, sym, label, NULL, OS_C_TEXT, NULL);
-    lv_obj_t *dd = lv_dropdown_create(row);
-    lv_obj_set_width(dd, 110);
-    lv_obj_set_style_text_font(dd, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_ext_click_area(dd, 24);
-    lv_obj_add_event_cb(dd, position_dropdown_ready, LV_EVENT_READY, NULL);
-    if (callback) {
-        lv_obj_add_event_cb(dd, callback, LV_EVENT_VALUE_CHANGED, NULL);
-    }
+    lv_obj_t *dd = os_dropdown(row, NULL, 0, callback, NULL);
+    os_dropdown_fit(dd);
     return dd;
 }
 
@@ -317,6 +229,7 @@ static void position_row_wrap(lv_obj_t *row)
     lv_obj_set_scroll_dir(middle, LV_DIR_NONE);
     for (unsigned i = 0; i < lv_obj_get_child_count(middle); i++) {
         lv_label_set_long_mode(lv_obj_get_child(middle, i), LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_height(lv_obj_get_child(middle, i), LV_SIZE_CONTENT);
     }
 }
 static lv_obj_t *position_ui_switch(position_ui_t *ui, lv_obj_t *row)
@@ -329,7 +242,7 @@ static lv_obj_t *position_ui_dropdown(
 {
     lv_obj_t *dd = position_dropdown_row(card, symbol, label, NULL);
     position_row_wrap(lv_obj_get_parent(dd));
-    position_dropdown_options(dd, options);
+    os_dropdown_set(dd, options, 0);
     lv_obj_add_event_cb(dd, position_ui_changed, LV_EVENT_VALUE_CHANGED, ui);
     return dd;
 }

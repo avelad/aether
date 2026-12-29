@@ -67,6 +67,5 @@
   "T_VIDEO_LINK": "Videoverbindung",
   "T_WARN_LINKS": "Mögliche Drohnen melden",
   "T_WARN_LINKS_SUB": "Anhand der Videoverbindung, nicht identifiziert.",
-  "T_WIFI_ON": "Das WLAN belegt das Funkmodul. Schalten Sie es aus, um Drohnen zu suchen. Beim Verlassen kommt es zurück.",
-  "T_WIFI_TURN_OFF": "WLAN ausschalten"
+  "T_WIFI_WHY": "Schalten Sie es aus, um Drohnen zu suchen. Beim Verlassen kommt es zurück."
 }

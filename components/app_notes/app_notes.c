@@ -25,6 +25,9 @@
  */
 #include "os_box.h"
 #include "os_button.h"
+#include "os_copy.h"
+#include "os_field.h"
+#include "os_item.h"
 #include "os_palette.h"
 #include "os_storage.h"
 #include "app_notes.h"
@@ -79,9 +82,6 @@
 
 /* One line of `body` and one of `caption`, measured rather than derived from
  * the em: --audit-touch reports what the line box actually is. */
-#define LINE_BODY    34
-#define LINE_CAPTION 26
-#define ROW_H        112
 
 /* --- i18n ------------------------------------------------------------- */
 
@@ -464,7 +464,6 @@ static void remove_selection(void)
 static void sel_all_cb(lv_event_t *ev)
 {
     (void)ev;
-    os_haptic_tick();
     lv_obj_t *lbl = lv_textarea_get_label(s_editor);
     if (!lbl) {
         return;
@@ -484,8 +483,7 @@ static void copy_cb(lv_event_t *ev)
     }
     char buf[OS_CLIPBOARD_MAX];
     os_text_slice(lv_textarea_get_text(s_editor), from, to, buf, sizeof buf);
-    os_clipboard_set(buf);
-    os_haptic_click();
+    os_copy(buf);
     refresh_tools();
 }
 
@@ -515,7 +513,6 @@ static void paste_cb(lv_event_t *ev)
         remove_selection();
     }
     lv_textarea_add_text(s_editor, os_clipboard_get());
-    os_haptic_click();
     refresh_tools();
 }
 
@@ -529,7 +526,6 @@ static void undo_cb(lv_event_t *ev)
     s_undo = strdup(lv_textarea_get_text(s_editor));   /* undo is its own redo */
     lv_textarea_set_text(s_editor, prev);
     free(prev);
-    os_haptic_click();
     refresh_tools();
 }
 
@@ -576,11 +572,6 @@ static void set_edge(lv_obj_t *root)
         w = lv_display_get_horizontal_resolution(NULL);
     }
     s_edge = w * EDGE_PCT / 100;
-}
-
-static bool landscape(void)
-{
-    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
 }
 
 /* --- editor ----------------------------------------------------------- */
@@ -666,7 +657,6 @@ static void delete_yes(void *arg)
 static void delete_cb(lv_event_t *ev)
 {
     (void)ev;
-    os_haptic_click();
     os_confirm(&(os_confirm_t){.question = T(T_DELETE), .yes = delete_yes});
 }
 
@@ -762,6 +752,7 @@ static void build_editor(lv_obj_t *parent, const char *name)
     lv_obj_set_style_text_font(meta, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_style_text_color(meta, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
 
+    /* ui-ok(fields): the page itself, not a field on one */
     s_editor = lv_textarea_create(wrap);
     lv_obj_set_width(s_editor, LV_PCT(CONTENT_PCT));
     lv_obj_set_flex_grow(s_editor, 1);
@@ -891,7 +882,6 @@ static void open_cb(lv_event_t *ev)
     if (k < 0 || k >= s_scount) {
         return;
     }
-    os_haptic_click();
     strlcpy(s_open, s_all[s_shown[k]].name, sizeof s_open);
     /* PUSHED, not built over the list. Rebuilding the app root from inside a
      * row's own CLICKED event deletes the row the event is being dispatched on,
@@ -905,55 +895,19 @@ static void build_row(lv_obj_t *parent, int k, void *user)
     if (k < 0 || k >= s_scount) {
         return;
     }
+    /* The second line is the note, not the date: a title on its own tells you
+     * the name of a thing you already named. A note that is only a title has none. */
     const entry_t *e = &s_all[s_shown[k]];
-
-    lv_obj_t *row = os_swipe_row_create(parent, swipe_delete_cb, open_cb, (void *)(intptr_t)k);
-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-    lv_obj_set_style_border_color(row, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-    /* AN EXPLICIT HEIGHT, not a minimum. os_list lays its rows out on a pitch,
-     * so a row whose two labels may each wrap grows into the row below it —
-     * photographed: the second note overlapped the first and the third. A list
-     * row shows one line of each; the note itself shows the rest. */
-    lv_obj_set_height(row, ROW_H);
-    lv_obj_set_style_pad_ver(row, 12, LV_PART_MAIN);
-    /* The row keeps its full width so the swipe and the divider reach the
-     * glass; only its content is inset. */
+    lv_obj_t *row = os_item(parent, &(os_item_t){.title = e->title[0] ? e->title : T(T_UNTITLED),
+                                        .note = e->snip[0] ? e->snip : NULL,
+                                        .clicked = open_cb,
+                                        .deleted = swipe_delete_cb,
+                                        .user_data = (void *)(intptr_t)k});
+    /* The swipe and the line reach the glass; the words keep the margin. */
     lv_obj_set_style_pad_hor(row, s_edge, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(row, 4, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-    /* Centred on the MAIN axis, which in a column is the vertical one. The four
-     * other swipe lists flow as ROWS, where the same job is the CROSS argument
-     * — which is why this is set per caller rather than once in os_swipe. */
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-
-    lv_obj_t *top = os_row(row, 12);
-    /* Layout only. Left clickable it counted as a 34 px control of its own on
-     * top of the row. */
-    lv_obj_set_clickable(top, false);
-
-    lv_obj_t *t = os_label(
-        top, e->title[0] ? e->title : T(T_UNTITLED), &aether_font_26, e->title[0] ? OS_C_TEXT : OS_C_FAINT);
-    os_label_scroll(t);
-    lv_obj_set_flex_grow(t, 1);
-    lv_obj_set_width(t, 0);
-    lv_obj_set_height(t, LINE_BODY); /* one line, then dots */   /* §7: body */
-
     char when[40];
     when_label(e->mtime, when, sizeof when);
-    os_label(top, when, &aether_font_20, OS_C_FAINT);   /* §7: caption */
-
-    /* THE SECOND LINE IS THE NOTE, not the date. A title on its own tells you
-     * the name of a thing you already named. And no filler line for a note that
-     * is only a title: the row has a fixed height, so the title centres in it.
-     */
-    if (!e->snip[0]) {
-        return;
-    }
-
-    lv_obj_t *s = os_label_wrap(row, e->snip, &aether_font_20, OS_C_DIM);
-    os_label_cut(s);
-    lv_obj_set_height(s, LINE_CAPTION);
+    os_label(row, when, &aether_font_20, OS_C_FAINT);
 }
 
 static void fill_list(void)
@@ -978,7 +932,6 @@ static void search_cb(lv_event_t *ev)
 static void new_cb(lv_event_t *ev)
 {
     (void)ev;
-    os_haptic_click();
     ensure_dir();
     char name[64];
     snprintf(name, sizeof name, "%lld.txt", (long long)time(NULL));
@@ -990,39 +943,9 @@ static void new_cb(lv_event_t *ev)
 
 static void search_field(void)
 {
-    /* A search field, because there was no way at all to find a note and the
-     * notebook only grows. It is a band, not an icon that reveals a band: one
-     * 96 px row is cheaper than a mode. */
-    lv_obj_t *sw = os_box(s_root);
-    lv_obj_set_width(sw, LV_PCT(100));
-    /* A DEFINITE height. The wrapper was LV_SIZE_CONTENT around a textarea that
-     * is itself LV_SIZE_CONTENT and LV_PCT(100) wide — a circular measurement,
-     * which LVGL resolves to something enormous rather than to an error:
-     * --smoke reported this 96 px band as 5264 px tall. Nothing looked wrong in
-     * any screenshot. */
-    lv_obj_set_height(sw, OS_TOUCH_FLOOR + 8);
-    lv_obj_set_flex_flow(sw, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(sw, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
-
-    s_search = lv_textarea_create(sw);
-    lv_textarea_set_one_line(s_search, true);
-    lv_textarea_set_placeholder_text(s_search, os_word(OS_W_SEARCH));
-    lv_textarea_set_text(s_search, s_query);
-    lv_obj_set_width(s_search, LV_PCT(CONTENT_PCT));
-    /* Its height comes from the padding: a one-line textarea puts its label at
-     * the TOP of whatever box it is given, so an 88 px box drew the placeholder
-     * against the ceiling. 28, not 27 — --audit-touch measured 86 and said so.
-     */
-    lv_obj_set_height(s_search, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_ver(s_search, 28, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_search, 14, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_search, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_search, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(s_search, 20, LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_search, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_search, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
-    lv_obj_add_event_cb(s_search, search_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    os_input_bind(s_search);
+    lv_obj_t *band = os_row(s_root, 0);
+    lv_obj_set_style_pad_hor(band, s_edge, LV_PART_MAIN);
+    s_search = os_search(band, os_word(OS_W_SEARCH), s_query, sizeof s_query - 1, C_ACCENT, search_cb, NULL);
 }
 
 static void show_list(void)
@@ -1032,7 +955,7 @@ static void show_list(void)
     lv_obj_clean(s_root);
     s_list = s_search = NULL;
     s_editor = s_toolbar = s_paste_btn = s_undo_btn = NULL;
-    s_was_wide = landscape();
+    s_was_wide = os_wide();
     set_edge(s_root);
     scan();
 
@@ -1046,7 +969,7 @@ static void show_list(void)
      * upright there are 500 px of empty screen under the last row and the
      * button is where the thumb already is, while sideways the list is 470 px
      * tall and a 112 px circle over it costs a whole row. */
-    bool compact = landscape();
+    bool compact = os_wide();
 
     lv_obj_t *head = os_box(s_root);
     lv_obj_set_width(head, LV_PCT(100));
@@ -1091,7 +1014,7 @@ static void show_list(void)
 
     if (s_acount) {
         s_list = os_list_create(s_root);
-        os_list_set_virtual(s_list, ROW_H);
+        os_list_set_virtual(s_list, OS_ROW_MIN);
         /* os_list_create() asks for flex_grow 1, and flex_grow only resolves
          * against a definite height. */
         lv_obj_set_height(s_list, 0);
@@ -1126,10 +1049,10 @@ static void show_list(void)
 static void size_cb(lv_event_t *ev)
 {
     (void)ev;
-    if (landscape() == s_was_wide) {
+    if (os_wide() == s_was_wide) {
         return;
     }
-    s_was_wide = landscape();
+    s_was_wide = os_wide();
 
     /* The 90 % widths re-resolve on their own; the margin is a pixel count and
      * does not. Cleaning a root from inside its own size event is the same
@@ -1148,7 +1071,7 @@ static void on_create(lv_obj_t *root)
     s_root = root;
     s_open[0] = '\0';
     s_query[0] = '\0';
-    s_was_wide = landscape();
+    s_was_wide = os_wide();
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
