@@ -67,6 +67,5 @@
   "T_VIDEO_LINK": "Ligação de vídeo",
   "T_WARN_LINKS": "Avisar de possíveis drones",
   "T_WARN_LINKS_SUB": "Pela ligação de vídeo, sem identificar.",
-  "T_WIFI_ON": "O Wi-Fi está a usar o rádio. Desligue-o para procurar drones. Volta quando sair.",
-  "T_WIFI_TURN_OFF": "Desligar Wi-Fi"
+  "T_WIFI_WHY": "Desligue-o para procurar drones. Volta quando sair."
 }

@@ -1,6 +1,10 @@
 {
   "T_CLEAR": "Leeren",
+  "T_DISCARD": "Verwerfen",
   "T_FORGET": "Vergessen",
   "T_FOR_GOOD": "Das lässt sich nicht rückgängig machen.",
+  "T_KEEP": "Weiter bearbeiten",
+  "T_LEAVE": "Änderungen verwerfen?",
+  "T_LOST": "Was Sie geändert haben, geht verloren.",
   "T_REMOVE": "Entfernen"
 }

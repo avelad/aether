@@ -26,7 +26,6 @@
 #include "os_label.h"
 #include "os_palette.h"
 #include "os_power.h"
-#include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_fmt.h"
 #include "os_words.h"
@@ -236,7 +235,6 @@ static void tick_cb(lv_timer_t *t)
 static void toggle_cb(lv_event_t *ev)
 {
     (void)ev;
-    os_haptic_click();
     if (s_running) {
         s_accum_us += esp_timer_get_time() - s_start_us;
         s_running = false;
@@ -266,7 +264,6 @@ static void left_cb(lv_event_t *ev)
         if (lap <= 0) {
             return;
         }
-        os_haptic_tick();
         laps_push(lap);
         rebuild_laps();
         return;
@@ -274,7 +271,6 @@ static void left_cb(lv_event_t *ev)
     if (elapsed_ms() == 0) {
         return;
     }
-    os_haptic_click();
     s_accum_us = 0;
     s_nlaps = 0;
     rebuild_laps();
@@ -298,7 +294,7 @@ static void reflow(lv_event_t *e)
     if (!s_root || !s_primary) {
         return;
     }
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     /* Change geometry only: SIZE_CHANGED must never create or delete children. */
     lv_obj_set_flex_flow(s_root, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_size(s_primary, wide ? LV_PCT(44) : LV_PCT(100), wide ? LV_PCT(100) : LV_SIZE_CONTENT);

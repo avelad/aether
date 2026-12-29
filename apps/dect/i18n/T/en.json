@@ -59,7 +59,6 @@
   "T_TYPE_ANTENNA": "%s, antenna %d",
   "T_UNKNOWN": "Not known",
   "T_WAITING": "Waiting for it",
-  "T_WIFI_ON": "Wi-Fi is using the radio. Turn it off to look for DECT bases. It comes back when you leave.",
-  "T_WIFI_TURN_OFF": "Turn Wi-Fi off",
+  "T_WIFI_WHY": "Turn it off to look for DECT bases. It comes back when you leave.",
   "T_YES": "Yes"
 }

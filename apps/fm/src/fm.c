@@ -18,10 +18,12 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_core.h"
+#include "os_field.h"
 #include "os_fm.h"
 #include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_item.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_palette.h"
@@ -721,26 +723,25 @@ static void station_row(uint32_t hz)
     const fm_station_t *seen = fm_found(hz);
     const fm_station_t *fav = fm_fav(hz);
     const bool sel = !s_scanning && hz == g_fm.hz;
-    lv_obj_t *r = button(s_l.list, sel ? OS_C_BLUE_DIM : OS_C_BG, sel ? 20 : 0, A_PLAY, hz);
-    lv_obj_set_size(r, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_left(r, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(r, 12, LV_PART_MAIN);
-    char s[16];
-    os_fmt_num(s, sizeof s, hz / 1e6, 1, 1);
-    lv_obj_set_width(os_label(r, s, &aether_font_32, OS_C_TEXT), 100);
-    lv_obj_t *c = col(r, 2);
-    lv_obj_set_flex_grow(c, 1);
-    const char *name = name_of(hz);
-    line(c, name[0] ? name : os_word(OS_W_NO_NAME), &aether_font_26, name[0] ? OS_C_TEXT : OS_C_DIM);
     int pty = fav ? fav->pty : -1;
     if (seen && seen->pty > 0) {
         pty = seen->pty;
     }
-    if (pty_text(pty)[0]) {
-        line(c, pty_text(pty), &aether_font_20, OS_C_DIM);
+    const char *name = name_of(hz);
+    lv_obj_t *r = os_item(s_l.list, &(os_item_t){.title = name[0] ? name : os_word(OS_W_NO_NAME),
+                                        .note = pty_text(pty)[0] ? pty_text(pty) : NULL,
+                                        .chosen = sel,
+                                        .clicked = act_cb,
+                                        .user_data = (void *)(uintptr_t)A_PLAY});
+    lv_obj_set_user_data(r, (void *)(uintptr_t)hz);
+    if (!name[0]) {
+        lv_obj_set_style_text_color(os_item_title(r), lv_color_hex(OS_C_DIM), LV_PART_MAIN);
     }
+    char s[16];
+    os_fmt_num(s, sizeof s, hz / 1e6, 1, 1);
+    lv_obj_t *mhz = os_label(r, s, &aether_font_32, OS_C_TEXT);
+    lv_obj_set_width(mhz, 92);
+    lv_obj_move_to_index(mhz, 0);
     if (seen) {
         /* Green from where the player calls it good: the pilot over the noise. */
         const int db = seen->pilot_db;
@@ -750,14 +751,6 @@ static void station_row(uint32_t hz)
     lv_obj_t *star = button(r, sel ? OS_C_BLUE_DIM : OS_C_BG, 20, A_STAR, hz);
     lv_obj_set_size(star, OS_TOUCH_FLOOR, OS_ROW_MIN);
     lv_obj_center(os_label(star, AETHER_SYM_STAR, &aether_icons_40, fav ? OS_C_WARN : OS_C_FAINT));
-}
-
-static void rule(void)
-{
-    lv_obj_t *o = os_box(s_l.list);
-    lv_obj_set_size(o, LV_PCT(100), 2);
-    lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
 }
 
 static void fill_empty(void)
@@ -782,7 +775,6 @@ static void fill_list(void)
         os_label(s_l.list, T(T_FAVS), &aether_font_20, OS_C_DIM);
         for (int i = 0; i < g_fm.favs_n; i++) {
             station_row(g_fm.favs[i].hz);
-            rule();
         }
     }
     bool head = s_scanning;
@@ -796,7 +788,6 @@ static void fill_list(void)
             lv_obj_set_style_pad_top(l, 12, LV_PART_MAIN);
         }
         station_row(g_fm.found[i].hz);
-        rule();
     }
     if (!s_scanning && !g_fm.found_n && g_fm.when != -1) {
         fill_empty();
@@ -988,20 +979,7 @@ static void open_save(uint32_t hz)
     char name[FM_NAME_BYTES];
     fm_copy(name, name_of(hz), sizeof name);
     para(c, T(name[0] ? T_SAVE_RDS : T_SAVE_OWN), &aether_font_20, OS_C_DIM);
-    s_field = lv_textarea_create(c);
-    lv_textarea_set_one_line(s_field, true);
-    lv_textarea_set_max_length(s_field, 20);
-    lv_obj_set_width(s_field, LV_PCT(100));
-    lv_obj_set_style_text_font(s_field, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_height(s_field, OS_ROW_MIN);
-    lv_obj_set_style_pad_hor(s_field, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(s_field, 26, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_field, 12, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_field, 3, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_field, lv_color_hex(C_BLUE), LV_PART_MAIN);
-    lv_textarea_set_text(s_field, name);
-    os_input_bind(s_field);
-    os_input_set_autocap(s_field, true);
+    s_field = os_field(c, NULL, OS_FIELD_NAME, name, 20, C_BLUE);
     lv_obj_add_event_cb(s_field, field_cb, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(s_field, field_gone, LV_EVENT_DELETE, NULL);
     s_save_hz = hz;
@@ -1212,12 +1190,11 @@ static void act_cb(lv_event_t *ev)
     const uint32_t arg = (uint32_t)(uintptr_t)lv_obj_get_user_data(lv_event_get_target_obj(ev));
     if (act == A_STEP) {
         if (lv_event_get_code(ev) == LV_EVENT_SHORT_CLICKED) {
-            os_haptic_click();
+            os_haptic_click(); /* only a click ticks by itself */
         }
         act_step((int)arg);
         return;
     }
-    os_haptic_click();
     s_todo = (todo_t){act, arg};
     lv_async_call(act_async, NULL);
 }
@@ -1268,7 +1245,7 @@ static void resize_async(void *arg)
     if (!s_root) {
         return;
     }
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
     if (wide == s_wide) {
         return; /* the keyboard came or went */
     }
@@ -1289,7 +1266,7 @@ static void resize_cb(lv_event_t *ev)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_wide = os_wide();
     s_view = V_PLAYER;
     s_on = s_scanning = s_claimed = s_words_new = false;
     s_tune_at = 0;

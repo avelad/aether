@@ -749,6 +749,7 @@ static void now_playing(lv_obj_t *root)
     os_label_scroll(s_artist);
     s_progress = os_box(root);
     lv_obj_set_gesture_bubble(s_progress, false);
+    /* ui-ok(fields): the song, in the colours of its cover */
     s_bar = lv_slider_create(s_progress);
     lv_slider_set_range(s_bar, 0, 1000);
     lv_obj_set_gesture_bubble(s_bar, false);

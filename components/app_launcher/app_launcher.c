@@ -689,7 +689,6 @@ static void gated_cb(lv_event_t *e)
         s_drag_moved = false;
         return;
     }
-    os_haptic_tick();
     why_show((const os_app_t *)lv_event_get_user_data(e));
 }
 

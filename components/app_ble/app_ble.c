@@ -13,11 +13,13 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
+#include "os_copy.h"
+#include "os_item.h"
+#include "os_notice.h"
 #include "os_sort.h"
 #include "os_core.h"
 #include "os_palette.h"
 #include "os_power.h"
-#include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_empty.h"
 #include "os_modal.h"
@@ -156,24 +158,6 @@ static lv_obj_t *group(lv_obj_t *parent, const char *title)
     return g;
 }
 
-static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
-{
-    lv_obj_t *n = lv_obj_create(parent);
-    lv_obj_set_width(n, LV_PCT(100));
-    lv_obj_set_height(n, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(n, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_border_width(n, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(n, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(n, 12, LV_PART_MAIN);
-    lv_obj_set_scrollable(n, false);
-
-    lv_obj_t *l = lv_label_create(n);
-    lv_label_set_text(l, text);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
-}
-
 /* -------------------------------------------------------- filter and sort */
 
 static const char *sort_name(scan_sort_t how)
@@ -244,7 +228,6 @@ static void sort_cb(int group, int index, void *user_data)
     LV_UNUSED(user_data);
     s_sort = (scan_sort_t)index;
     os_sort_save("ble", index);
-    os_haptic_tick();
     os_chip_sort_set(s_sort_btn, s_sort == SCAN_SORT_SIGNAL ? NULL : sort_name(s_sort));
     svc_scan_sort_devices(s_sort);
     sync_list(s_list);
@@ -314,6 +297,7 @@ static lv_obj_t *detail_column(lv_obj_t *parent, int32_t width)
 static lv_obj_t *detail_value(lv_obj_t *parent, const char *key, const char *value)
 {
     lv_obj_t *row = kv_row(parent, key, value, OS_C_TEXT);
+    os_copy_on_hold(lv_obj_get_child(row, 1));
     if (!value[0] || strlen(value) > 24) {
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_width(lv_obj_get_child(row, 0), LV_PCT(100));
@@ -595,8 +579,8 @@ static void detail_build(lv_obj_t *root)
     char addr[24];
     fmt_addr(addr, sizeof addr, d->addr);
     if (svc_trackers_is_suspect(d->addr)) {
-        note(left, T(T_TRACKER), OS_C_BAD_DIM, OS_C_BAD);
-        note(left, T(T_TRACKER_NOTE), OS_C_SHEET, OS_C_DIM);
+        os_notice(left, OS_NOTICE_BAD, T(T_TRACKER));
+        os_notice(left, OS_NOTICE_INFO, T(T_TRACKER_NOTE));
     }
     lv_obj_t *title = detail_label(left, d->has_name ? d->name : T(T_UNNAMED), OS_C_WHITE);
     lv_obj_set_style_text_font(title, &aether_display_48, 0);
@@ -695,7 +679,6 @@ static void detail_build(lv_obj_t *root)
 static void detail_action_cb(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    os_haptic_tick();
     svc_gatt_cancel();
     detail_paint();
 }
@@ -712,7 +695,7 @@ static void detail_tick_cb(lv_timer_t *timer)
 static void detail_resize(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     if (!s_detail_root || wide == s_detail_wide) {
         return;
     }
@@ -726,7 +709,7 @@ static void detail_resize(lv_event_t *ev)
 static void detail_create(lv_obj_t *root)
 {
     s_detail_root = root;
-    s_detail_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_detail_wide = os_wide();
     s_detail_can_read = s_detail_snapshot.connectable && svc_gatt_available();
     if (s_detail_can_read) {
         svc_gatt_request(s_detail_snapshot.addr, s_detail_snapshot.addr_type);
@@ -770,7 +753,6 @@ static void row_clicked(lv_event_t *ev)
         memcpy(s_detail_addr, addr, 6);
         s_detail_snapshot = table->e[i];
         svc_gatt_discard();
-        os_haptic_tick();
         os_view_t view = {.on_create = detail_create, .on_destroy = detail_destroy};
         os_view_push(&view);
         return;
@@ -808,51 +790,11 @@ static void row_paint(row_t *r, const scan_dev_t *d)
 
 static void row_build(row_t *r, lv_obj_t *parent)
 {
-    lv_obj_t *row = lv_obj_create(parent);
-    r->row = row;
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    /* §2's floor. A device row was 77 px — close, and still under. */
-    lv_obj_set_height(row, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(row, lv_color_hex(OS_C_SHEET), LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_text_font(row, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
-    lv_obj_set_scrollable(row, false);
-    lv_obj_set_clickable(row, true);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(row, 12, LV_PART_MAIN);
-    lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *left = lv_obj_create(row);
-    lv_obj_set_height(left, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(left, 1);
-    lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(left, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(left, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(left, false);
-    /* A clickable child would swallow the press and do nothing with it. The
-     * row is the target; its columns are decoration. */
-    lv_obj_set_clickable(left, false);
-    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
-
-    r->name = lv_label_create(left);
-    lv_obj_set_style_text_color(r->name, lv_color_hex(OS_C_WHITE), LV_PART_MAIN);
-    os_label_scroll(r->name);
-    lv_obj_set_width(r->name, LV_PCT(100));
-
-    r->tag = lv_label_create(left);
-    lv_obj_set_style_text_font(r->tag, &aether_font_20, LV_PART_MAIN);
-    os_label_cut(r->tag);
-    lv_obj_set_width(r->tag, LV_PCT(100));
-    lv_obj_set_style_pad_top(r->tag, 3, LV_PART_MAIN);
-
-    r->signal = os_signal_create(row);
+    r->row = os_item(parent, &(os_item_t){.title = "", .note = "", .clicked = row_clicked});
+    lv_obj_set_style_pad_hor(r->row, OS_MARGIN, LV_PART_MAIN);
+    r->name = os_item_title(r->row);
+    r->tag = os_item_note(r->row);
+    r->signal = os_signal_create(r->row);
 }
 
 static row_t *row_find(const uint8_t addr[6])
@@ -1128,7 +1070,7 @@ static void build_face(lv_obj_t *root)
 static void on_resize(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     if (wide == s_was_wide || !s_root) {
         return;
     }
@@ -1153,7 +1095,7 @@ static void on_create(lv_obj_t *root)
     s_root = root;
     s_filter = (scan_filter_t){0};
     s_sort = (scan_sort_t)os_sort_load("ble", 3);
-    s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_was_wide = os_wide();
     build_face(root);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
 

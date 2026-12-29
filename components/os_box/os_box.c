@@ -1,6 +1,7 @@
 #include "os_box.h"
 
 #include "aether_font.h"
+#include "os_copy.h"
 #include "os_label.h"
 #include "os_metrics.h"
 #include "os_palette.h"
@@ -54,6 +55,16 @@ lv_obj_t *os_row(lv_obj_t *parent, int32_t gap)
     return o;
 }
 
+void os_fill_width(lv_obj_t *o)
+{
+    const lv_obj_t *p = lv_obj_get_parent(o);
+    const lv_flex_flow_t f = lv_obj_get_style_flex_flow(p, LV_PART_MAIN);
+    const bool row = lv_obj_get_style_layout(p, LV_PART_MAIN) == LV_LAYOUT_FLEX &&
+                     (f == LV_FLEX_FLOW_ROW || f == LV_FLEX_FLOW_ROW_REVERSE);
+    lv_obj_set_width(o, row ? 0 : LV_PCT(100));
+    lv_obj_set_flex_grow(o, row ? 1 : 0);
+}
+
 lv_obj_t *os_card(lv_obj_t *parent)
 {
     lv_obj_t *o = os_box_fill(parent, OS_C_CARD, CARD_RADIUS);
@@ -77,6 +88,29 @@ lv_obj_t *os_scroller(lv_obj_t *parent, int32_t gap)
     return o;
 }
 
+void os_scroll_to(lv_obj_t *row)
+{
+    lv_obj_t *list = lv_obj_get_parent(row);
+    while (list && !lv_obj_is_scrollable(list)) {
+        list = lv_obj_get_parent(list);
+    }
+    if (!list) {
+        return;
+    }
+    lv_obj_update_layout(list);
+    lv_area_t a;
+    lv_area_t b;
+    lv_obj_get_coords(list, &a);
+    lv_obj_get_coords(row, &b);
+    const int32_t y = lv_obj_get_scroll_y(list) + b.y1 - a.y1 - lv_area_get_height(&a) / 3;
+    lv_obj_scroll_to_y(list, y, LV_ANIM_OFF);
+}
+
+bool os_wide(void)
+{
+    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+}
+
 lv_obj_t *os_pair(lv_obj_t *parent, const char *name, const char *value, uint32_t colour)
 {
     lv_obj_t *row = os_row(parent, OS_TOUCH_GAP);
@@ -84,5 +118,6 @@ lv_obj_t *os_pair(lv_obj_t *parent, const char *name, const char *value, uint32_
     lv_obj_t *l = os_label(row, value, &aether_font_26, colour);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_set_flex_grow(l, 1);
+    os_copy_on_hold(l);
     return l;
 }

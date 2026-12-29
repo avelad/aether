@@ -315,7 +315,7 @@ static void reflow(lv_event_t *e)
     if (!s_layout) {
         return;
     }
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     lv_obj_set_style_max_width(s_card, wide ? 1104 : 640, 0);
     lv_obj_set_flex_flow(s_layout, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_width(s_text, wide ? LV_PCT(60) : LV_PCT(100));

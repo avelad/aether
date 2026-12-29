@@ -224,8 +224,10 @@ static int run_lock_test(void)
             os_notify_at(0, &note);
             step("activation is blocked until unlock", !os_notify_activate_id(note.id));
             void sim_key_push(int key, char ch);
-            sim_key_push(BOARD_KEY_LOGO, 0);
-            sim_key_push(BOARD_KEY_RECORD, 0);
+            if (accessory) { /* without one nobody reads them, and they would wait for the next round */
+                sim_key_push(BOARD_KEY_LOGO, 0);
+                sim_key_push(BOARD_KEY_RECORD, 0);
+            }
             settle(30);
             step("accessory system keys cannot bypass PIN",
                 os_lock_is_locked() && !strcmp(os_app_current(), "launcher"));

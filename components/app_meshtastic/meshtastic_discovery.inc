@@ -289,10 +289,6 @@ static void discovery_setup_render(lv_obj_t *left, lv_obj_t *right, const svc_me
     config_caption(left, J(J_TARGET_NOTE));
     card = discovery_card(right);
     config_caption(card, J(J_EVERY));
-    lv_obj_t *dd = lv_dropdown_create(card);
-    position_dropdown_options(dd, "1 min\n5 min\n10 min\n15 min");
-    lv_obj_set_width(dd, LV_PCT(100));
-    lv_obj_set_height(dd, OS_ROW_MIN);
     unsigned dwell = 3;
     if (s_discovery_dwell == 60) {
         dwell = 0;
@@ -301,8 +297,7 @@ static void discovery_setup_render(lv_obj_t *left, lv_obj_t *right, const svc_me
     } else if (s_discovery_dwell == 600) {
         dwell = 2;
     }
-    lv_dropdown_set_selected(dd, dwell);
-    lv_obj_add_event_cb(dd, discovery_dwell_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    os_dropdown(card, "1 min\n5 min\n10 min\n15 min", dwell, discovery_dwell_changed, NULL);
     s_discovery_total = config_caption(card, "");
     config_caption(right, J(J_PAUSE_NOTE));
     config_caption(right, J(J_LISTEN_ONLY));

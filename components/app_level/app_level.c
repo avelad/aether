@@ -345,7 +345,6 @@ static void tap_cb(lv_event_t *e)
         s_zeroed = true;
     }
     zero_save();
-    os_haptic_tick();
     lv_label_set_text(s_hint, T(s_zeroed ? T_ZEROED : T_TAP_ZERO));
     s_zero_since_us = 0;
     paint(false);
@@ -447,7 +446,7 @@ static bool s_was_wide;
 static void on_resize(lv_event_t *ev)
 {
     (void)ev;
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     if (wide == s_was_wide || !s_root) {
         return;
     }
@@ -467,7 +466,7 @@ static void on_create(lv_obj_t *root)
     /* The motion service holds the IMU awake while anyone acquires it. */
     svc_motion_acquire();
     s_root = root;
-    s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_was_wide = os_wide();
     s_flat = true;
     s_zero_since_us = 0;
     zero_load();

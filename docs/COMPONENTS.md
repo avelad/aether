@@ -20,6 +20,13 @@ All of it is in the app API (2.0) except where a row says *system only*.
 | Write a text | `os_label()`, `os_label_wrap()` | `lv_label_create()` and three styles |
 | Do something when tapped | `os_button()`, `os_button_main()`, `os_button_icon()` | `lv_button_create()` and six styles |
 | Turn something on or off | `os_switch_row()` | `lv_switch_create()`, a pair of chips |
+| Take a text, a number, a password | `os_field()` | `lv_textarea_create()` and `os_input_bind()` |
+| Look for something in a list | `os_search()` | a field with a magnifier of its own |
+| Choose one of many, in a form | `os_dropdown()` | `lv_dropdown_create()` |
+| Drag a quantity between two ends | `os_slider()` | `lv_slider_create()` |
+| List things, one per row | `os_item()` | a card or a flex row of its own |
+| Say something on the screen itself | `os_notice()` | a coloured label |
+| Say that the Wi-Fi has the radio | `os_wifi_busy_page()`, `os_wifi_busy_notice()` | a page of its own |
 | Say Cancel, Save, Paused, No microSD card… | `os_word()` | its own translation |
 | Switch between the sections of an app | `os_tabs()` | chips, `lv_tabview` |
 | Choose one of a few values in view | a row of `os_chip()` | a dropdown, tabs |
@@ -35,7 +42,11 @@ All of it is in the app API (2.0) except where a row says *system only*.
 | Say how much has been downloaded, and how fast | `os_fmt_transfer()` in the ring's line | its own sentence |
 | Colour a neutral or a state | `OS_C_*` | a hexadecimal |
 | List hundreds of rows | `os_list` (*system only*) | a loop that builds them all |
-| Delete a row | `os_swipe_row_create()` (*system only*) | a delete button per row |
+| Delete a row | `.deleted` in `os_item()` | a delete button per row |
+| Copy an identifier, an address, coordinates | hold the value: `os_copy_on_hold()`; `os_pair()` has it | a copy button, a silent copy |
+| Leave an editor with something typed | `os_view_ask()` in `on_back` | losing it, or always asking |
+| Draw the screen again from one of its own events | `os_view_redraw()` | an `lv_async_call` and a flag |
+| Know whether the screen is sideways | `os_wide()` | comparing the resolutions |
 | Change the volume | nothing: the control centre does | a slider |
 
 ## 2. Colours
@@ -232,25 +243,128 @@ returns needs no question. A row swiped aside shows its red button, and that
 button deletes: the swipe was the first of the two steps. Nothing asks by
 changing a button into *Tap again*.
 
+A row that takes with it what it does not show, such as a folder, still asks.
+
 A question with more than a yes in it (the Store's *Also delete its data*, a
 waypoint's three answers) is its own `os_modal_open()`, in the same order and
 colours.
 
+### Leaving an editor: `os_view_ask`
+
+Going back asks *Discard the changes?* when something was changed, and only then.
+
+```c
+static bool editor_back(void)
+{
+    return os_view_ask(changed());   /* the view's on_back */
+}
+```
+
+A form that saves ends with `os_view_close()`, which asks nothing.
+
+### Copying: `os_copy`
+
+Holding a value copies it, and a short *Copied* says so. Every `os_pair()` does it
+already; an identifier, an address or coordinates written with something else
+take `os_copy_on_hold(label)`. A text the person chose to copy with a button goes
+through `os_copy(text)`.
+
+### On the screen itself: `os_notice`
+
+What the person should know while they go on: it stays on the screen, asks
+nothing and has the colour of its kind (`OS_NOTICE_INFO`, `GOOD`, `WARN`, `BAD`).
+
+```c
+#include "os_notice.h"
+
+os_notice(page, OS_NOTICE_WARN, T(T_OLD_FIRMWARE));
+```
+
+An app that needs the radio the Wi-Fi is using says it with `os_wifi_busy_page()`
+instead of its list, or `os_wifi_busy_notice()` over one that has something in it.
+The button turns the Wi-Fi off, and the shell turns it on again when the app closes.
+
+### Vibration
+
+A tap that does something vibrates by itself, whatever it lands on. An app calls
+`os_haptic_*` only for what is not a tap: a card that was read, a bubble that
+reached the centre.
+
+### The screen kept on
+
+An app that **listens, records or measures while nobody touches it** holds the
+screen for as long as it is open: `os_power_wake_lock()` in `on_create`,
+`os_power_wake_unlock()` in `on_destroy`. One that shows what it already has
+does not. Work that has an end (a scan, a copy) holds it until that end.
+
 ## 8. Rows and margins
 
 - What a screen says starts `OS_MARGIN` (32 px) from each edge.
-- A row is at least `OS_ROW_MIN` (96 px) tall: the name at 26 px, and under it
-  one line at 20 px, dim, its parts joined with ` · `.
-- The reading (signal, distance, age) is in a column at the right.
+- A row is an `os_item()`: at least `OS_ROW_MIN` (96 px) tall, the name at 26 px,
+  and under it one line at 20 px, dim, its parts joined with ` · `.
+- The reading (signal, distance, age) is in a column at the right,
+  `os_item_side()`.
 - A **name** that does not fit moves sideways, `os_label_scroll(label)`: a
   person, a network, a file, a song; two devices often differ only in their last
   letters. The line under it, a message's preview and a button's caption are cut
   with an ellipsis, `os_label_cut(label)`, so that a row never has two things
   moving. No label sets that long mode itself.
-- **Cards** (`OS_C_CARD`, radius 12, `OS_TOUCH_GAP` between them) for rows that
-  open something or hold more than two lines. **Lines** (a 1 px `OS_C_LINE`
-  under each row, to the edge of the glass) for long lists that are skimmed:
-  Bluetooth, Wi-Fi, Notes, the Store.
+- **Rows are parted by a line**, a 1 px `OS_C_LINE` under each, so that more of
+  them fit and a long list is skimmed. **Cards** (`os_card()`) are for a block of
+  figures or settings, never for one row.
+
+### A list: `os_item`
+
+```c
+#include "os_item.h"
+
+lv_obj_t *r = os_item(list, &(os_item_t){.icon = AETHER_SYM_PERSON,
+    .tint = C_ACCENT,
+    .title = name,
+    .note = "Radio · 5 min ago",
+    .chosen = s_wide && i == s_open,   /* the one beside it, sideways */
+    .clicked = open_cb,
+    .deleted = delete_cb,              /* swiped aside: a red button, and its tap */
+    .user_data = (void *)i});
+os_signal_set(os_signal_create(os_item_side(r)), OS_SIGNAL_BLE, rssi);
+os_item_arrow(r);
+```
+
+- **The arrow only where the row leads to another screen.** One that chooses, or
+  that opens beside the list, has none.
+- **Every row that can be deleted is swiped aside** (`.deleted`), as well as from
+  its own screen.
+- **Going back leaves the list where it was**, with the row that was opened in
+  view: the app remembers which one and calls `os_scroll_to(row)`.
+- `os_item_more()` adds a third line; a row then grows with its lines.
+
+### A form: `os_field`, `os_dropdown`, `os_slider`
+
+```c
+#include "os_field.h"
+
+s_name = os_field(form, T(T_NAME), OS_FIELD_NAME, station->name, 24, C_ACCENT);
+s_freq = os_field(form, T(T_FREQUENCY), OS_FIELD_NUMBER, "98.0", 6, C_ACCENT);
+os_field_unit(s_freq, "MHz");
+if (!valid) {
+    os_field_error(s_freq, T(T_OUT_OF_BAND));   /* gone with the next letter */
+}
+```
+
+The **kind** sets the keyboard, the capitals and what is hidden, so an app never
+calls `os_input_bind()` for a field:
+
+| Kind | For |
+| --- | --- |
+| `OS_FIELD_NAME` | names, messages, descriptions: sentence capitals |
+| `OS_FIELD_TEXT` | what is taken literally: an address, a file, a user, a key |
+| `OS_FIELD_NUMBER` | the numeric keypad |
+| `OS_FIELD_SECRET` | hidden, with an eye |
+| `OS_FIELD_PIN` | digits, hidden with no eye |
+| `OS_FIELD_LONG` | prose on several lines |
+
+`os_search()` is the one over a list. `os_dropdown()` is for five answers or more;
+fewer are chips. `os_slider()` answers to 88 px though its track is 16.
 
 ### The pieces: `os_box` and `os_label`
 
@@ -265,7 +379,7 @@ start with none of that.
 | Things one under another, or side by side | `os_column(parent, gap)`, `os_row(parent, gap)` |
 | Any other flow, such as rows that wrap | `os_flex(parent, flow, gap)` |
 | A card with its margins | `os_card(parent)` |
-| What it is, dim, and its value at the right | `os_pair(parent, name, value, colour)` |
+| What it is, dim, and its value at the right; held, it is copied | `os_pair(parent, name, value, colour)` |
 | The part of a page that scrolls | `os_scroller(parent, gap)` |
 
 ```c
@@ -422,6 +536,9 @@ CI runs it on every pull request. It fails on:
 | `tabs`, `chips`, `signal` | a home-made version of the shared component |
 | `pieces` | a function that only repeats `os_label()` or `os_box()` |
 | `buttons` | a button or a switch made by hand in an app |
+| `fields` | a text field, a drop-down list or a slider made by hand in an app |
+| `wide` | the two resolutions compared instead of `os_wide()` |
+| `copy` | a copy that does not say so |
 | `touch` | a piece that scrolls and that no finger can hit |
 | `shared` | a text of an app that `os_words` already has |
 | `volume` | an app that changes the volume |

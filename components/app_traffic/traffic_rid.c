@@ -21,10 +21,11 @@
 #include "app_maps.h"
 #include "os_box.h"
 #include "os_button.h"
+#include "os_copy.h"
 #include "os_core.h"
-#include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_label.h"
+#include "os_notice.h"
 #include "os_notify.h"
 #include "os_metrics.h"
 #include "os_fmt.h"
@@ -228,24 +229,8 @@ static lv_obj_t *kv(lv_obj_t *parent, int key, const char *value, uint32_t color
     os_label_wrap(field, T(key), &aether_font_20, OS_C_DIM);
 
     lv_obj_t *vl = os_label_wrap(field, value, s_field_position ? &aether_font_32 : &aether_font_26, color);
+    os_copy_on_hold(vl);
     return vl;
-}
-
-static void note(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg)
-{
-    lv_obj_t *n = lv_obj_create(parent);
-    lv_obj_set_width(n, LV_PCT(100));
-    lv_obj_set_height(n, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(n, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_border_width(n, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(n, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(n, 12, LV_PART_MAIN);
-    lv_obj_set_scrollable(n, false);
-    lv_obj_t *l = lv_label_create(n);
-    lv_label_set_text(l, text);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_obj_set_style_text_color(l, lv_color_hex(fg), LV_PART_MAIN);
 }
 
 /* --------------------------------------------------------------- detail */
@@ -258,7 +243,7 @@ static void detail_layout(void)
     if (!s_detail_columns) {
         return;
     }
-    s_detail_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_detail_wide = os_wide();
     lv_obj_set_flex_flow(s_detail_columns, s_detail_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_width(s_detail_left, LV_PCT(s_detail_wide ? 48 : 100));
     lv_obj_set_width(s_detail_right, LV_PCT(s_detail_wide ? 48 : 100));
@@ -320,7 +305,6 @@ static lv_obj_t *detail_kv(lv_obj_t *parent, int key, const char *value, uint32_
 static void map_open(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    os_haptic_tick();
     app_maps_focus(s_map_lat, s_map_lon, s_detail_id);
     os_app_open("maps");
 }
@@ -478,7 +462,7 @@ static void detail_build(lv_obj_t *root)
         /* It aged out while the detail was open. Say so rather than freezing a
          * copy of what it was. */
         s_detail_shape = 0;
-        note(root, T(T_EMPTY), OS_C_SHEET, OS_C_DIM);
+        os_notice(root, OS_NOTICE_INFO, T(T_EMPTY));
         return;
     }
 

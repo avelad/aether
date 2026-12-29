@@ -20,6 +20,7 @@
 #include "os_chips.h"
 #include "os_http.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_label.h"
 #include "os_metrics.h"
 #include "os_palette.h"
@@ -791,25 +792,16 @@ static void group_title(lv_obj_t *parent, const char *s, const char *right)
 static void pass_row(lv_obj_t *c, int i, const char *name, const char *sub, float alt, float az, bool hot)
 {
     char s[32];
-    if (lv_obj_get_child_count(c)) {
-        rule_above(c);
-    }
-    lv_obj_t *r = os_row(c, 14);
-    lv_obj_set_height(r, s_wide ? 76 : 84);
-    lv_obj_set_clickable(r, true);
-    lv_obj_add_event_cb(r, act_cb, LV_EVENT_CLICKED, ACT(A_SAT, DO(DO_ROW, i)));
+    lv_obj_t *r = os_item(c,
+        &(os_item_t){.title = name, .note = sub, .clicked = act_cb, .user_data = ACT(A_SAT, DO(DO_ROW, i))});
     lv_obj_t *d = os_box_fill(r, hot ? C_SUN : C_SHOWER, 6);
     lv_obj_set_size(d, 12, 12);
-    lv_obj_t *k = grow_col(r, 2);
-    fit_text(os_row(k, 0), name, F26, OS_C_TEXT);
-    fit_text(os_row(k, 0), sub, F20, OS_C_DIM);
-    k = os_column(r, 2);
-    lv_obj_set_width(k, 56);
-    lv_obj_set_flex_align(k, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_move_to_index(d, 0);
+    lv_obj_t *k = os_item_side(r);
     snprintf(s, sizeof s, "%d°", (int)(alt + 0.5f));
     os_label(k, s, F26, OS_C_TEXT);
     os_label(k, fmt_dir16(az, s, sizeof s), F20, OS_C_DIM);
-    os_label(r, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM);
+    os_item_arrow(r);
 }
 
 /* "18:24 – 18:27 · ESE a SSE", with the frequency instead for the radio. */
@@ -996,7 +988,7 @@ static int rows(lv_obj_t *parent, const list_t *l, bool later, int *left_out)
             (*left_out)++;
             continue;
         }
-        c = c ? c : card(parent, OS_C_CARD, 20, 0, 0);
+        c = c ? c : os_column(parent, 0);
         name_of(sat, n, sizeof n);
         if (later) {
             char d[32];
@@ -1592,7 +1584,7 @@ static void one_list(lv_obj_t *right)
             continue;
         }
         const float alt = eye ? r->p.best_alt : r->p.alt;
-        c = c ? c : card(right, OS_C_CARD, 20, 0, 0);
+        c = c ? c : os_column(right, 0);
         row_sub(r, eye, NULL, s, sizeof s);
         pass_row(c, k, fmt_weekday(row_begins(r, eye), d, sizeof d), s, alt, eye ? r->p.best_az : r->p.az, alt >= best);
         shown++;

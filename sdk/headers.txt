@@ -19,6 +19,12 @@ os_audio.h
 os_button.h
 os_chips.h
 os_empty.h
+os_field.h
+os_dropdown.h
+os_slider.h
+os_item.h
+os_notice.h
+os_copy.h
 os_box.h
 os_label.h
 os_loading.h

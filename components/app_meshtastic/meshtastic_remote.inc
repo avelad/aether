@@ -168,7 +168,7 @@ static void remote_select(lv_event_t *e)
 static void remote_layout(lv_event_t *event)
 {
     remote_node_t *ctx = lv_event_get_user_data(event);
-    const bool wide = screen_wide();
+    const bool wide = os_wide();
     if (ctx->layout_ready && ctx->wide == wide) {
         return;
     }
@@ -218,23 +218,13 @@ static void remote_node_create(lv_obj_t *body, lv_obj_t *left, lv_obj_t *right, 
     ctx->position_button = wide_button(ctx->root, AETHER_SYM_PIN, R(R_POSITION), false, remote_query, ctx);
     ctx->position_status = os_label_wrap(ctx->root, "", &aether_font_20, OS_C_DIM);
     os_label(ctx->root, R(R_TYPE), &aether_font_20, OS_C_DIM);
-    lv_obj_t *dd = lv_dropdown_create(ctx->root);
-    lv_obj_set_width(dd, LV_PCT(100));
-    lv_obj_set_height(dd, OS_ROW_MIN);
-    lv_obj_set_style_text_font(dd, &aether_font_20, 0);
     char options[512] = "";
     size_t used = 0;
     for (unsigned k = 1; k < SVC_MESH_QUERY_COUNT; k++) {
         used +=
             snprintf(options + used, sizeof options - used, "%s%s", k > 1 ? "\n" : "", R(REMOTE_KINDS[k]));
     }
-    lv_dropdown_set_options(dd, options);
-    lv_dropdown_set_selected(dd, ctx->kind - 1);
-    lv_obj_t *list = lv_dropdown_get_list(dd);
-    lv_obj_set_style_text_font(list, &aether_font_20, 0);
-    lv_obj_set_style_text_line_space(
-        list, OS_ROW_MIN - lv_font_get_line_height(&aether_font_20), LV_PART_MAIN);
-    lv_obj_add_event_cb(dd, remote_select, LV_EVENT_VALUE_CHANGED, ctx);
+    os_dropdown(ctx->root, options, ctx->kind - 1, remote_select, ctx);
     ctx->telemetry_button =
         wide_button(ctx->root, AETHER_SYM_REFRESH, R(R_TELEMETRY), true, remote_query, ctx);
     ctx->telemetry_status = os_label_wrap(ctx->root, "", &aether_font_20, OS_C_DIM);

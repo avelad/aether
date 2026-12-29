@@ -3,6 +3,7 @@
 #include "nfc_ui.h"
 #include "os_button.h"
 #include "os_confirm.h"
+#include "os_field.h"
 #include "os_i18n.h"
 #include "os_input.h"
 #include "os_list.h"
@@ -146,18 +147,11 @@ static void add_key(lv_event_t *event)
     } else {
         nf_text(modal, family_name(s_family), &aether_font_20, OS_C_DIM);
     }
-    s_field = lv_textarea_create(modal);
-    lv_textarea_set_one_line(s_field, true);
-    lv_textarea_set_password_mode(s_field, true);
+    s_field = os_field(modal, NULL, OS_FIELD_SECRET, NULL, 3 * kind() - 1, NF_ACCENT);
     lv_textarea_set_password_show_time(s_field, 0);
-    lv_textarea_set_max_length(s_field, 3 * kind() - 1);
     lv_textarea_set_accepted_chars(s_field, "0123456789ABCDEFabcdef ");
     lv_textarea_set_placeholder_text(
         s_field, t(kind() == NFC_DICTIONARY_CLASSIC ? T_DICT_HEX_6 : T_DICT_HEX_16));
-    lv_obj_set_size(s_field, LV_PCT(100), s_wide ? OS_TOUCH_FLOOR : OS_ROW_MIN);
-    lv_obj_set_style_text_font(s_field, &aether_font_26, 0);
-    os_input_bind(s_field);
-    os_input_set_autocap(s_field, false);
     lv_obj_add_event_cb(s_field, save_key, LV_EVENT_READY, NULL);
     s_message = nf_text(modal, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_message, true);

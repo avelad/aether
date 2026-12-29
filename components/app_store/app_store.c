@@ -42,6 +42,7 @@
 #include "os_fetch.h"
 #include "os_glyph.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_palette.h"
@@ -822,30 +823,6 @@ static void build_row(lv_obj_t *list, int i)
     char missing[96];
     const state_t st = state_of(i, NULL, 0, missing, sizeof missing);
 
-    lv_obj_t *r = lv_obj_create(list);
-    lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(r, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(r, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 24, LV_PART_MAIN);
-    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-    lv_obj_set_style_border_width(r, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(r, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(r, lv_color_hex(OS_C_BTN), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(r, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-    if (st == ST_OTHER_API || st == ST_MISSING) {
-        lv_obj_set_style_opa(r, LV_OPA_60, LV_PART_MAIN);
-    }
-
-    s_glyph[i] = tile(r, i, 64, &aether_icons_28);
-
-    lv_obj_t *words = os_column(r, 2);
-    lv_obj_set_width(words, 0);
-    lv_obj_set_flex_grow(words, 1);
-    name_line(os_label(words, store_cat_name(a, lang), &aether_font_26, OS_C_TEXT));
     char cap[STORE_CAT_DESC + 64];
     if (st == ST_MISSING) {
         snprintf(cap, sizeof cap, "%s: %s", T(A_NEEDS), missing);
@@ -859,10 +836,21 @@ static void build_row(lv_obj_t *list, int i)
             snprintf(cap + n, sizeof cap - n, " · %s", d);
         }
     }
-    one_line(os_label(words, cap, &aether_font_20, OS_C_DIM));
+    lv_obj_t *r = os_item(list, &(os_item_t){.title = store_cat_name(a, lang),
+                                    .note = cap,
+                                    .clicked = row_cb,
+                                    .user_data = (void *)(intptr_t)i});
+    if (st == ST_OTHER_API || st == ST_MISSING) {
+        lv_obj_set_style_opa(r, LV_OPA_60, LV_PART_MAIN);
+    }
+    s_glyph[i] = tile(r, i, 64, &aether_icons_28);
+    lv_obj_move_to_index(lv_obj_get_parent(s_glyph[i]), 0);
     /* A failure is said whole: it is the one line here that asks for action. */
     if (atomic_load(&W.job[i]) == JOB_FAILED) {
-        os_label_wrap(words, err_text(atomic_load(&W.err[i])), &aether_font_20, OS_C_BAD);
+        lv_obj_t *why = os_item_more(r, err_text(atomic_load(&W.err[i])));
+        lv_label_set_long_mode(why, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_height(why, LV_SIZE_CONTENT);
+        lv_obj_set_style_text_color(why, lv_color_hex(OS_C_BAD), LV_PART_MAIN);
     }
 
     build_action(r, i, st);
@@ -870,7 +858,7 @@ static void build_row(lv_obj_t *list, int i)
 
 static void build_catalogue(void)
 {
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
     if (s_seen_load == LOAD_BUSY || s_seen_load == LOAD_IDLE) {
         os_loading_page(s_root, T(A_LOADING), NULL, C_ACCENT);
         return;
@@ -1330,7 +1318,7 @@ static bool s_wide;
 static void on_resize(lv_event_t *e)
 {
     (void)e;
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
     if (wide != s_wide) {
         s_wide = wide;
         build();
@@ -1349,7 +1337,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_style_pad_row(root, 16, LV_PART_MAIN);
     lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
-    s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_wide = os_wide();
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
     worker_start();
     /* A fresh catalogue each visit, unless an install is still using this

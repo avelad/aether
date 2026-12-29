@@ -1,8 +1,11 @@
 #include "os_haptic.h"
 
 #include "board.h"
+#include "lvgl.h"
+#include "lvgl_private.h" /* what an event handler listens to */
 #include "nvs.h"
 #include "os_audio.h"
+#include "os_ui.h"
 
 static bool s_enabled = true;
 static bool s_keys = true;
@@ -84,6 +87,40 @@ void os_haptic_alert(void)
         return;
     }
     board_haptic_play(BOARD_HAPTIC_ALERT, gain_for(100));
+}
+
+/* A tap lands on whatever is under the finger, and most of that is ground. What
+ * answers has a handler for the click, or is a control of LVGL's own. */
+static bool answers(lv_obj_t *o)
+{
+    if (lv_obj_check_type(o, &lv_switch_class) || lv_obj_check_type(o, &lv_dropdown_class) ||
+        lv_obj_check_type(o, &lv_checkbox_class)) {
+        return true;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_event_count(o); i++) {
+        if ((lv_obj_get_event_dsc(o, i)->filter & ~(uint32_t)LV_EVENT_PREPROCESS) == LV_EVENT_CLICKED) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void tapped(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_param(e);
+    /* The end of a scroll also comes as a click. */
+    if (o && !os_ui_was_drag() && !lv_obj_has_state(o, LV_STATE_DISABLED) && answers(o)) {
+        os_haptic_click();
+    }
+}
+
+void os_haptic_watch_taps(void)
+{
+    for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
+        if (lv_indev_get_type(in) == LV_INDEV_TYPE_POINTER) {
+            lv_indev_add_event_cb(in, tapped, LV_EVENT_CLICKED, NULL);
+        }
+    }
 }
 
 bool os_haptic_enabled(void)

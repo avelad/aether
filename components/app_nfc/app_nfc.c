@@ -17,8 +17,13 @@
 #include "nfc_ui.h"
 #include "aether_icons.h"
 #include "board.h"
+#include "os_box.h"
 #include "os_button.h"
 #include "os_confirm.h"
+#include "os_copy.h"
+#include "os_dropdown.h"
+#include "os_field.h"
+#include "os_item.h"
 #include "os_palette.h"
 #include "os_svc.h"
 #include "os_haptic.h"
@@ -222,10 +227,6 @@ static void activity(void);
 static void open_name(bool rename);
 static void sync_menu(lv_event_t *event);
 
-static bool wide(void)
-{
-    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-}
 static void wake(bool on)
 {
     if (on == s_wake) {
@@ -1213,7 +1214,7 @@ static void render_magic(void)
     small(source, T(T_MAGIC_SOURCE));
     heading(source, card_title());
     small(source, tag_name(&s_tag));
-    text(source, uid);
+    os_copy_on_hold(text(source, uid));
     nf_text(source, T(T_MAGIC_OVERWRITE), &aether_font_20, OS_C_WARN);
     if (s_operation == OP_MAGIC_DETECT || s_operation == OP_MAGIC_CLONE) {
         heading(s_right, T(s_operation == OP_MAGIC_DETECT ? T_MAGIC_DETECTING : T_MAGIC_CLONING));
@@ -1268,16 +1269,7 @@ static void render_magic(void)
     heading(s_right, T(T_MAGIC_PREPARE));
     small(s_right, T(T_MAGIC_HINT));
     small(s_right, T(T_MAGIC_PASSWORD));
-    s_magic_password_field = lv_textarea_create(s_right);
-    lv_textarea_set_one_line(s_magic_password_field, true);
-    lv_textarea_set_max_length(s_magic_password_field, 8);
-    lv_obj_set_size(s_magic_password_field, LV_PCT(100), OS_TOUCH_FLOOR);
-    lv_obj_set_style_text_font(s_magic_password_field, &aether_font_26, 0);
-    lv_obj_set_style_bg_color(s_magic_password_field, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_text_color(s_magic_password_field, lv_color_hex(OS_C_TEXT), 0);
-    lv_textarea_set_text(s_magic_password_field, s_magic_password_text);
-    os_input_bind(s_magic_password_field);
-    os_input_set_autocap(s_magic_password_field, false);
+    s_magic_password_field = os_field(s_right, NULL, OS_FIELD_TEXT, s_magic_password_text, 8, NF_ACCENT);
     s_error = nf_text(s_right, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
     button(s_right, T_MAGIC_DETECT, magic_detect, OS_C_BTN);
@@ -1421,6 +1413,7 @@ static void memory_actions(lv_obj_t *p)
 }
 
 static void delete_cb(lv_event_t *e);
+static void delete_yes(void *arg);
 
 /* Save or rename/delete, then write and emulate. */
 static void card_actions(lv_obj_t *p, bool saved)
@@ -1708,6 +1701,14 @@ static bool saved_name(const char *d_name, char (*names)[64], int count)
     return true;
 }
 
+/* The row's own button. What deletes works on the card that is loaded. */
+static void saved_delete(lv_event_t *e)
+{
+    stop_all();
+    if (load(lv_event_get_user_data(e))) {
+        delete_yes(NULL);
+    }
+}
 static void saved_row(lv_obj_t *list, char *name)
 {
     char path[128];
@@ -1725,18 +1726,15 @@ static void saved_row(lv_obj_t *list, char *name)
         imported_name(name, &tag, alias, sizeof alias);
     }
     uid_text(&tag, uid, sizeof uid, true);
-    lv_obj_t *b = os_button_bare(list, OS_C_CARD, 16, select_card, name);
-    lv_obj_set_size(b, LV_PCT(100), 112);
-    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(b, 16, 0);
-    lv_obj_set_style_pad_row(b, 8, 0);
-    lv_obj_t *nm = text(b, alias[0] ? alias : tag_name(&tag));
-    os_label_scroll(nm);
-    lv_obj_set_height(nm, lv_font_get_line_height(&aether_font_26));
     snprintf(meta, sizeof meta, "%s · %s", tag_name(&tag), uid);
-    lv_obj_t *sub = small(b, meta);
-    os_label_cut(sub);
-    lv_obj_set_height(sub, lv_font_get_line_height(&aether_font_20));
+    os_item_arrow(os_item(list, &(os_item_t){.icon = AETHER_SYM_NFC,
+                                    .tint = NF_ACCENT,
+                                    .title = alias[0] ? alias : tag_name(&tag),
+                                    .note = meta,
+                                    .chosen = s_wide && s_have_tag && s_saved && !strcmp(name, s_filename),
+                                    .clicked = select_card,
+                                    .deleted = saved_delete,
+                                    .user_data = name}));
 }
 
 /* The wide layout's preview of the chosen card, and what it can do. */
@@ -1782,6 +1780,7 @@ static void render_saved(void)
 {
     heading(s_left, T(T_SAVED));
     lv_obj_t *list = nf_scroll(s_left);
+    lv_obj_set_style_pad_row(list, 0, 0);
     EXT_RAM_BSS_ATTR static char names[64][64];
     int count = 0;
     DIR *d = opendir(NFC_DIR);
@@ -1909,7 +1908,7 @@ static void memory_scrolled(lv_event_t *e)
 {
     /* Rotation can resize and clamp the old viewport before render runs.
      * Retain the last scroll in the original orientation during that gap. */
-    if (lv_event_get_target(e) == s_memory_list && s_wide && wide()) {
+    if (lv_event_get_target(e) == s_memory_list && s_wide && os_wide()) {
         memory_remember();
     }
 }
@@ -2536,7 +2535,7 @@ static void structured_result(void)
         small(c, tag_name(&s_tag));
     }
     uid_text(&s_tag, uid, sizeof uid, true);
-    text(c, uid);
+    os_copy_on_hold(text(c, uid));
     snprintf(summary, sizeof summary, T(T_APPLICATIONS), s_tag.applications, s_tag.files);
     text(c, summary);
     snprintf(summary, sizeof summary, T(T_FILES_READ), s_tag.files_read, s_tag.files);
@@ -2866,21 +2865,11 @@ static void render_ultralight_key(void)
     lv_obj_set_scrollable(s_right, false);
     lv_obj_t *fields = nf_scroll(s_right);
     small(fields, T(felica ? T_FELICA_KEY_HINT : T_UL_KEY_HINT));
-    s_ul_key_field = lv_textarea_create(fields);
-    lv_textarea_set_one_line(s_ul_key_field, true);
-    lv_textarea_set_max_length(s_ul_key_field, 32);
-    lv_textarea_set_text(s_ul_key_field, s_ul_key_text);
-    if (felica) {
-        lv_textarea_set_password_mode(s_ul_key_field, true);
-    } else {
+    s_ul_key_field =
+        os_field(fields, NULL, felica ? OS_FIELD_SECRET : OS_FIELD_TEXT, s_ul_key_text, 32, NF_ACCENT);
+    if (!felica) {
         lv_textarea_set_placeholder_text(s_ul_key_field, T(T_UL_PUBLIC));
     }
-    lv_obj_set_size(s_ul_key_field, LV_PCT(100), OS_TOUCH_FLOOR);
-    lv_obj_set_style_text_font(s_ul_key_field, &aether_font_26, 0);
-    lv_obj_set_style_bg_color(s_ul_key_field, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_text_color(s_ul_key_field, lv_color_hex(OS_C_TEXT), 0);
-    os_input_bind(s_ul_key_field);
-    os_input_set_autocap(s_ul_key_field, false);
     small(fields, T(T_UL_PRESENT));
     s_error = nf_text(fields, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
@@ -3228,44 +3217,16 @@ static void content_cipher_changed(lv_event_t *e)
         s_content_cipher = selected;
     }
 }
-static lv_obj_t *content_dropdown(lv_obj_t *p, const char *options, unsigned selected, lv_event_cb_t cb)
-{
-    lv_obj_t *dd = lv_dropdown_create(p);
-    lv_obj_set_size(dd, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_text_font(dd, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_font(dd, &aether_icons_20, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(dd, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_text_color(dd, lv_color_hex(OS_C_TEXT), 0);
-    lv_dropdown_set_symbol(dd, AETHER_SYM_DOWN);
-    lv_dropdown_set_options(dd, options);
-    lv_dropdown_set_selected(dd, selected);
-    lv_obj_t *list = lv_dropdown_get_list(dd);
-    lv_obj_set_style_text_font(list, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_font(list, &aether_font_26, LV_PART_SELECTED);
-    lv_obj_set_style_text_line_space(list, 64, LV_PART_MAIN);
-    lv_obj_add_event_cb(dd, cb, LV_EVENT_VALUE_CHANGED, NULL);
-    return dd;
-}
 static lv_obj_t *content_field(
     lv_obj_t *p, int label, const char *value, unsigned max, bool secret, bool number)
 {
-    small(p, T(label));
-    lv_obj_t *field = lv_textarea_create(p);
-    lv_textarea_set_one_line(field, true);
-    lv_textarea_set_max_length(field, max);
-    lv_textarea_set_text(field, value);
-    lv_textarea_set_password_mode(field, secret);
-    lv_obj_set_size(field, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_text_font(field, &aether_font_26, 0);
-    lv_obj_set_style_bg_color(field, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_text_color(field, lv_color_hex(OS_C_TEXT), 0);
-    if (number) {
-        os_input_bind_number(field);
-    } else {
-        os_input_bind(field);
-        os_input_set_autocap(field, false);
+    os_field_kind_t kind = OS_FIELD_TEXT;
+    if (secret) {
+        kind = OS_FIELD_SECRET;
+    } else if (number) {
+        kind = OS_FIELD_NUMBER;
     }
-    return field;
+    return os_field(p, T(label), kind, value, max, NF_ACCENT);
 }
 static void v_fields_save(void)
 {
@@ -3404,7 +3365,7 @@ static void method_dropdown(lv_obj_t *fields, bool passport)
             selected = i;
         }
     }
-    content_dropdown(fields, options, selected, content_mode_changed);
+    os_dropdown(fields, options, selected, content_mode_changed, NULL);
 }
 static void desfire_fields(lv_obj_t *fields, bool writing, bool emulating)
 {
@@ -3420,8 +3381,8 @@ static void desfire_fields(lv_obj_t *fields, bool writing, bool emulating)
         small(fields, "AES-128 (EV2)");
     } else {
         small(fields, T(T_CONTENT_CIPHER));
-        content_dropdown(fields, "DES\n2K3DES\n3K3DES\nAES-128\nAES-128 (EV2)",
-            emulating ? s_content_emu_cipher : s_content_cipher, content_cipher_changed);
+        os_dropdown(fields, "DES\n2K3DES\n3K3DES\nAES-128\nAES-128 (EV2)",
+            emulating ? s_content_emu_cipher : s_content_cipher, content_cipher_changed, NULL);
     }
     s_content_key_field =
         content_field(fields, T_CONTENT_KEY, s_content_key_text, writing ? 32 : 48, true, false);
@@ -3547,7 +3508,6 @@ static void name_commit(lv_event_t *e)
     if (!s_renaming) {
         sync_loaded();
     }
-    os_haptic_click();
     os_input_hide();
     go(s_renaming ? s_return : SAVED);
 }
@@ -3576,18 +3536,8 @@ static void render_name(void)
         lv_obj_set_width(fields, LV_PCT(58));
         nf_grow(actions);
     }
-    small(fields, T(T_CUSTOM_NAME));
-    s_name_field = lv_textarea_create(fields);
-    lv_textarea_set_one_line(s_name_field, true);
-    lv_obj_set_size(s_name_field, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_text_font(s_name_field, &aether_font_26, 0);
-    lv_obj_set_style_bg_color(s_name_field, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_text_color(s_name_field, lv_color_hex(OS_C_TEXT), 0);
-    lv_textarea_set_max_length(s_name_field, 32);
-    lv_textarea_set_text(s_name_field, s_draft);
+    s_name_field = os_field(fields, T(T_CUSTOM_NAME), OS_FIELD_NAME, s_draft, 32, NF_ACCENT);
     lv_textarea_set_placeholder_text(s_name_field, T(T_NAME_HINT));
-    os_input_bind(s_name_field);
-    os_input_set_autocap(s_name_field, true);
     s_error = nf_text(s_root, "", &aether_font_20, OS_C_WARN);
     lv_obj_set_hidden(s_error, true);
     if (!s_wide) {
@@ -3624,7 +3574,7 @@ static void delete_cb(lv_event_t *e)
 static void on_resize(lv_event_t *e)
 {
     (void)e;
-    if (s_wide != wide()) {
+    if (s_wide != os_wide()) {
         s_relayout = true;
     }
 }
@@ -3754,14 +3704,14 @@ static void render(void)
     }
     const focus_t focus = fields_detach();
     s_status = s_progress = s_name_field = s_error = NULL;
-    if (s_memory_list && s_wide == wide()) {
+    if (s_memory_list && s_wide == os_wide()) {
         memory_remember();
     }
     s_memory_list = NULL;
     lv_obj_clean(s_root);
     s_passport_image = NULL;
     memory_clear();
-    s_wide = wide();
+    s_wide = os_wide();
     s_relayout = false;
     lv_obj_set_style_pad_all(s_root, 32, 0);
     lv_obj_set_style_pad_row(s_root, 16, 0);

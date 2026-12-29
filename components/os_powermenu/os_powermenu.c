@@ -11,7 +11,6 @@
 #ifndef AETHER_SIM
 #include "sdkconfig.h"
 #endif
-#include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_ui.h"
 
@@ -163,14 +162,12 @@ static void off_cb(lv_event_t *e)
 
     if (s_armed == row) {                       /* second tap: go */
         forget_armed();
-        os_haptic_click();
         curtain(T(P_OFFING), T(P_OFFING_SUB), OS_C_BAD);
         lv_timer_create(do_power_off, 60, NULL);
         return;
     }
 
     /* First tap: arm, and say so in the row itself. */
-    os_haptic_tick();
     s_armed = row;
     row_set(row, T(P_OFF_ARM), T(P_OFF_ARM_SUB), OS_C_BAD, OS_C_BAD_FILL);
     lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_BAD_DIM), LV_PART_MAIN);
@@ -186,7 +183,6 @@ static void restart_cb(lv_event_t *e)
 {
     (void)e;
     forget_armed();
-    os_haptic_click();
     curtain(T(P_RESTARTING), T(P_RESTARTING_SUB), OS_C_DIM);
     lv_timer_create(do_restart, 60, NULL);
 }

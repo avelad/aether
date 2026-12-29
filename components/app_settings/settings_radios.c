@@ -23,7 +23,8 @@
 #include "os_core.h"
 #include "codes.h"
 #include "os_codeview.h"
-#include "os_haptic.h"
+#include "os_dropdown.h"
+#include "os_field.h"
 #include "os_input.h"
 #include "os_codeinfo.h"
 #include "os_clipboard.h"
@@ -37,6 +38,7 @@
 #include "svc_scan.h"
 #include "board.h"
 #include "mesh_config.h"
+#include "os_item.h"
 #include "os_notify.h"
 #include "os_fmt.h"
 #include "os_label.h"
@@ -321,16 +323,6 @@ static void wj_auto_cb(lv_event_t *e)
     net_creds_save();
 }
 
-static void wj_show_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_wj_pass == NULL) {
-        return;
-    }
-    const bool hidden = lv_textarea_get_password_mode(s_wj_pass);
-    lv_textarea_set_password_mode(s_wj_pass, !hidden);
-}
-
 /* WHAT AN ENTERPRISE JOIN SENDS AS ITS USERNAME, or NULL when there is none.
  *
  * The username is what makes the join Enterprise at all (svc_net_wifi_join_eap),
@@ -563,40 +555,12 @@ static void wj_build(lv_obj_t *parent)
     lv_obj_t *c = settings_card(parent);
 
     if (s_wj_cred == SCAN_CRED_ENTERPRISE) {
-        lv_obj_t *ir = settings_row(c, settings_d(D_WJ_IDENT));
-        s_wj_ident = lv_textarea_create(ir);
-        lv_obj_set_width(s_wj_ident, 200);
-        lv_textarea_set_one_line(s_wj_ident, true);
-        lv_textarea_set_max_length(s_wj_ident, NET_IDENT_MAX - 1);
-        if (s_wj_ident_txt[0]) {
-            lv_textarea_set_text(s_wj_ident, s_wj_ident_txt);
-        }
-        os_input_bind(s_wj_ident);
-
-        lv_obj_t *ur = settings_row(c, settings_d(D_WJ_USER));
-        s_wj_user = lv_textarea_create(ur);
-        lv_obj_set_width(s_wj_user, 200);
-        lv_textarea_set_one_line(s_wj_user, true);
-        lv_textarea_set_max_length(s_wj_user, NET_IDENT_MAX - 1);
-        if (s_wj_user_txt[0]) {
-            lv_textarea_set_text(s_wj_user, s_wj_user_txt);
-        }
-        os_input_bind(s_wj_user);
+        s_wj_ident =
+            os_field(c, settings_d(D_WJ_IDENT), OS_FIELD_TEXT, s_wj_ident_txt, NET_IDENT_MAX - 1, OS_C_BLUE);
+        s_wj_user =
+            os_field(c, settings_d(D_WJ_USER), OS_FIELD_TEXT, s_wj_user_txt, NET_IDENT_MAX - 1, OS_C_BLUE);
     }
-
-    lv_obj_t *r = settings_row(c, settings_d(D_WJ_PASS));
-    s_wj_pass = lv_textarea_create(r);
-    lv_obj_set_width(s_wj_pass, 170);
-    lv_textarea_set_one_line(s_wj_pass, true);
-    lv_textarea_set_password_mode(s_wj_pass, true);
-    lv_textarea_set_max_length(s_wj_pass, NET_PASS_MAX - 1);
-    if (s_wj_typed[0]) {
-        lv_textarea_set_text(s_wj_pass, s_wj_typed);
-    }
-    os_input_bind(s_wj_pass);
-
-    os_button_fit(os_button_quiet(r, settings_d(D_WJ_SHOW), wj_show_cb, NULL));
-
+    s_wj_pass = os_field(c, settings_d(D_WJ_PASS), OS_FIELD_SECRET, s_wj_typed, NET_PASS_MAX - 1, OS_C_BLUE);
     wj_auto_row(c);
 
     if (s_wj_cred == SCAN_CRED_ENTERPRISE) {
@@ -772,17 +736,11 @@ static void net_info_create(lv_obj_t *root)
     settings_group_head(root, settings_d(D_SHARE_NET));
     lv_obj_t *sc = settings_card(root);
 
-    s_pass = lv_textarea_create(sc);
-    lv_obj_set_width(s_pass, LV_PCT(100));
-    lv_textarea_set_one_line(s_pass, true);
-    lv_textarea_set_password_mode(s_pass, true);
+    s_pass = os_field(sc, settings_d(D_WJ_PASS), OS_FIELD_SECRET, NULL, 0, OS_C_BLUE);
     lv_textarea_set_placeholder_text(s_pass, settings_d(D_PASS_HINT));
-    lv_obj_set_style_bg_color(s_pass, lv_color_hex(OS_C_WELL), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_pass, 0, LV_PART_MAIN);
-    os_input_bind(s_pass);
     /* Open networks take no password, so do not ask for one. */
     if (scan_auth_is_open((scan_auth_t)n->auth)) {
-        lv_obj_set_hidden(s_pass, true);
+        lv_obj_set_hidden(lv_obj_get_parent(s_pass), true);
     }
 
     os_button_main(sc, settings_d(D_SHARE_QR), OS_C_BLUE, share_net_cb, NULL);
@@ -834,7 +792,6 @@ static void net_clicked(lv_event_t *e)
 {
     const scan_net_t *n = lv_event_get_user_data(e);
     memcpy(s_net_bssid, n->bssid, 6);
-    os_haptic_tick();
     wifi_join_open(n);
 }
 
@@ -845,7 +802,6 @@ static void net_info_clicked(lv_event_t *e)
 {
     const scan_net_t *n = lv_event_get_user_data(e);
     memcpy(s_net_bssid, n->bssid, 6);
-    os_haptic_tick();
     os_view_t vw = {.on_create = net_info_create};
     os_view_push(&vw);
 }
@@ -911,7 +867,6 @@ static void wh_open(scan_cred_t cred);
 static void hidden_clicked(lv_event_t *e)
 {
     const scan_net_t *n = lv_event_get_user_data(e);
-    os_haptic_tick();
     wh_open(scan_auth_credentials((scan_auth_t)n->auth));
 }
 
@@ -1400,15 +1355,6 @@ static void wh_edit_cb(lv_event_t *e)
     wh_err(NULL);
 }
 
-static void wh_reveal_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_wh_pass == NULL) {
-        return;
-    }
-    lv_textarea_set_password_mode(s_wh_pass, !lv_textarea_get_password_mode(s_wh_pass));
-}
-
 static void wh_join_cb(lv_event_t *e)
 {
     (void)e;
@@ -1459,22 +1405,11 @@ static void wh_join_cb(lv_event_t *e)
     os_view_push(&v);
 }
 
-static lv_obj_t *wh_field(lv_obj_t *card, int label, int max_len, lv_obj_t **row_out)
+static lv_obj_t *wh_field(lv_obj_t *card, int label, os_field_kind_t kind, uint32_t max, lv_obj_t **box)
 {
-    lv_obj_t *r = settings_row(card, settings_d(label));
-    /* One label column for every field, so the boxes start at the same x
-     * instead of wherever each language's word ends. */
-    lv_obj_set_width(lv_obj_get_child(r, 0), 170);
-    os_label_cut(lv_obj_get_child(r, 0));
-    lv_obj_t *ta = lv_textarea_create(r);
-    lv_obj_set_flex_grow(ta, 1);
-    lv_textarea_set_one_line(ta, true);
-    lv_textarea_set_max_length(ta, (uint32_t)max_len);
-    /* Literal text: an SSID, a password, an identity. os_input_bind() leaves
-     * capitalisation off, which is what all three need. */
-    os_input_bind(ta);
-    if (row_out) {
-        *row_out = r;
+    lv_obj_t *ta = os_field(card, settings_d(label), kind, NULL, max, OS_C_BLUE);
+    if (box) {
+        *box = lv_obj_get_parent(ta);
     }
     return ta;
 }
@@ -1490,7 +1425,7 @@ static void wh_create(lv_obj_t *root)
 {
     lv_obj_t *c = settings_detail_root(root, settings_d(D_JOIN_HIDDEN));
 
-    s_wh_ssid = wh_field(c, D_WH_NAME, NET_SSID_MAX - 1, NULL);
+    s_wh_ssid = wh_field(c, D_WH_NAME, OS_FIELD_TEXT, NET_SSID_MAX - 1, NULL);
     lv_textarea_set_placeholder_text(s_wh_ssid, settings_d(D_WH_NAME_HINT));
     lv_obj_add_event_cb(s_wh_ssid, wh_edit_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
@@ -1531,11 +1466,9 @@ static void wh_create(lv_obj_t *root)
     lv_obj_set_style_text_color(s_wh_seg, lv_color_hex(OS_C_WHITE), LV_PART_ITEMS | LV_STATE_CHECKED);
     lv_obj_add_event_cb(s_wh_seg, wh_seg_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    s_wh_ident = wh_field(c, D_WJ_IDENT, NET_IDENT_MAX - 1, &s_wh_ident_row);
-    s_wh_user = wh_field(c, D_WJ_USER, NET_IDENT_MAX - 1, &s_wh_user_row);
-    s_wh_pass = wh_field(c, D_WJ_PASS, NET_PASS_MAX - 1, &s_wh_pass_row);
-    lv_textarea_set_password_mode(s_wh_pass, true);
-    os_button_fit(os_button_quiet(s_wh_pass_row, settings_d(D_WJ_SHOW), wh_reveal_cb, NULL));
+    s_wh_ident = wh_field(c, D_WJ_IDENT, OS_FIELD_TEXT, NET_IDENT_MAX - 1, &s_wh_ident_row);
+    s_wh_user = wh_field(c, D_WJ_USER, OS_FIELD_TEXT, NET_IDENT_MAX - 1, &s_wh_user_row);
+    s_wh_pass = wh_field(c, D_WJ_PASS, OS_FIELD_SECRET, NET_PASS_MAX - 1, &s_wh_pass_row);
 
     lv_obj_t *ar = settings_row(c, settings_d(D_WJ_AUTO));
     s_wh_auto = os_switch_in(ar, false, OS_C_BLUE, NULL, NULL);
@@ -1569,7 +1502,6 @@ static void wh_open(scan_cred_t cred)
 static void wh_row_cb(lv_event_t *e)
 {
     (void)e;
-    os_haptic_tick();
     wh_open(SCAN_CRED_PSK);
 }
 
@@ -1589,7 +1521,6 @@ static void away_clicked(lv_event_t *e)
     if (c == NULL) {
         return;
     }
-    os_haptic_tick();
     /* What was saved says what the form needs: an identity means enterprise,
      * a password means a key, neither means an open network. */
     int cred;
@@ -1610,7 +1541,6 @@ static void hero_clicked(lv_event_t *e)
     if (!svc_net_wifi_status(&st) || !st.connected) {
         return;
     }
-    os_haptic_tick();
     cur_open(st.ssid);
 }
 
@@ -1648,9 +1578,8 @@ static void hero_build(lv_obj_t *root)
     s_h_state = w_label(col, &aether_font_20, OS_C_GOOD);
     s_h_sub = w_label(col, &aether_font_20, OS_C_DIM);
 
-    s_h_chev = lv_label_create(r);
-    lv_label_set_text(s_h_chev, LV_SYMBOL_RIGHT);
-    lv_obj_set_style_text_color(s_h_chev, lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+    os_item_arrow(r);
+    s_h_chev = lv_obj_get_child(r, -1);
 }
 
 static void hero_tick(void)
@@ -1813,17 +1742,12 @@ void settings_wifi_detail(lv_obj_t *root)
             net_row(lc, view[i]);
         }
     }
-    lv_obj_t *hr = settings_row(lc, settings_d(D_JOIN_HIDDEN));
-    lv_obj_t *hl = lv_obj_get_child(hr, 0);
-    lv_obj_set_style_text_color(hl, lv_color_hex(OS_C_LINK), LV_PART_MAIN);
-    lv_obj_set_flex_grow(hl, 1);
-    lv_obj_t *plus = os_label(hr, AETHER_SYM_ADD, &aether_icons_28, OS_C_LINK);
-    lv_obj_move_to_index(plus, 0);
-    lv_obj_set_width(plus, 32);
-    lv_obj_set_style_pad_column(hr, 14, LV_PART_MAIN);
-    lv_obj_set_flex_align(hr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_clickable(hr, true);
-    lv_obj_add_event_cb(hr, wh_row_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *hr = os_item(lc, &(os_item_t){.icon = AETHER_SYM_ADD,
+                                   .tint = OS_C_LINK,
+                                   .title = settings_d(D_JOIN_HIDDEN),
+                                   .clicked = wh_row_cb});
+    lv_obj_set_style_border_width(hr, 0, LV_PART_MAIN);
+    os_item_arrow(hr);
 
     radio_note(root, settings_d(D_WIFI_NOTE));
 
@@ -2096,7 +2020,7 @@ static void mesh_radio_refresh_options(void)
         s_mesh_region_options[s_mesh_region_count++] = (uint8_t)r->code;
         used += (size_t)snprintf(opts + used, sizeof opts - used, "%s%s", used ? "\n" : "", r->name);
     }
-    settings_dropdown_options(s_mesh_region_dd, s_mesh_region_count ? opts : "");
+    os_dropdown_set(s_mesh_region_dd, s_mesh_region_count ? opts : "", 0);
     uint32_t region_sel = 0;
     for (size_t i = 0; i < s_mesh_region_count; i++) {
         if (s_mesh_region_options[i] == s_mesh_cfg.region) {
@@ -2120,7 +2044,7 @@ static void mesh_radio_refresh_options(void)
             (size_t)snprintf(opts + used, sizeof opts - used, "%s%s", used ? "\n" : "", mesh_presets[i].name);
     }
     community_options(opts, sizeof opts, used, region);
-    settings_dropdown_options(s_mesh_profile_dd, s_mesh_profile_count ? opts : "");
+    os_dropdown_set(s_mesh_profile_dd, s_mesh_profile_count ? opts : "", 0);
     uint32_t selected = profile_selected();
     if (s_mesh_profile_count) {
         lv_dropdown_set_selected(s_mesh_profile_dd, selected);
@@ -2392,13 +2316,11 @@ void settings_mesh_detail(lv_obj_t *root)
     settings_group_head(root, settings_d(D_MESH_RADIO));
     c = settings_card(root);
     lv_obj_t *rr = settings_row(c, settings_d(D_MESH_REGION));
-    s_mesh_region_dd = settings_dropdown(rr, 180);
-    lv_obj_add_event_cb(s_mesh_region_dd, mesh_region_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    s_mesh_region_dd = settings_dropdown(rr, mesh_region_cb);
     radio_note(c, settings_d(D_MESH_RF_NOTE));
 
     lv_obj_t *pr = settings_row(c, settings_d(D_MESH_PRESET));
-    s_mesh_profile_dd = settings_dropdown(pr, 250);
-    lv_obj_add_event_cb(s_mesh_profile_dd, mesh_profile_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    s_mesh_profile_dd = settings_dropdown(pr, mesh_profile_cb);
     mesh_radio_refresh_options();
 
     s_mesh_params = lv_label_create(c);
@@ -2411,10 +2333,8 @@ void settings_mesh_detail(lv_obj_t *root)
     radio_note(c, settings_d(D_MESH_PROFILE_KEEPS));
 
     lv_obj_t *hr = settings_row(c, settings_d(D_MESH_HOPS));
-    lv_obj_t *hd = settings_dropdown(hr, 90);
-    settings_dropdown_options(hd, "0\n1\n2\n3\n4\n5\n6\n7");
-    lv_dropdown_set_selected(hd, s_mesh_cfg.hop_limit);
-    lv_obj_add_event_cb(hd, mesh_hops_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *hd = settings_dropdown(hr, mesh_hops_cb);
+    os_dropdown_set(hd, "0\n1\n2\n3\n4\n5\n6\n7", s_mesh_cfg.hop_limit);
 
     settings_group_head(root, settings_d(D_MESH_TX_STATE));
     c = settings_card(root);

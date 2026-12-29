@@ -1,6 +1,10 @@
 {
   "T_CLEAR": "Vaciar",
+  "T_DISCARD": "Descartar",
   "T_FORGET": "Olvidar",
   "T_FOR_GOOD": "No se puede deshacer.",
+  "T_KEEP": "Seguir editando",
+  "T_LEAVE": "¿Descartar los cambios?",
+  "T_LOST": "Lo que has cambiado se perderá.",
   "T_REMOVE": "Quitar"
 }

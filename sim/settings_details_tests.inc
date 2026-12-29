@@ -62,7 +62,9 @@ static void detail_clipping(lv_obj_t *o, const char *name)
     if (lv_obj_check_type(o, &lv_label_class) || lv_obj_check_type(o, &lv_textarea_class)) {
         lv_obj_t *parent = lv_obj_get_parent(o);
         if (parent && lv_obj_get_width(o) > lv_obj_get_content_width(parent) + 2) {
-            printf("E details: %s object exceeds its container\n", name);
+            printf("E details: %s \"%s\" (%d) exceeds its container (%d)\n", name,
+                lv_obj_check_type(o, &lv_label_class) ? lv_label_get_text(o) : "field", (int)lv_obj_get_width(o),
+                (int)lv_obj_get_content_width(parent));
             s_clip_bad++;
         }
     }

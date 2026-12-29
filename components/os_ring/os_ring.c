@@ -62,11 +62,6 @@ static bool s_tone_pending;        /* waiting for the previous tone to end */
 static char s_big_txt[96], s_sub_txt[256], s_detail_txt[96], s_chip_txt[64];
 static char s_title_txt[80], s_button_txt[2][96];
 
-static bool is_wide(void)
-{
-    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-}
-
 static void close_overlay(void)
 {
     if (s_root) {
@@ -87,7 +82,6 @@ static void tick(lv_timer_t *t);
 static void button_cb(lv_event_t *e)
 {
     void (*action)(void) = (void (*)(void))lv_event_get_user_data(e);
-    os_haptic_click();
     if (action) {
         action();
     }
@@ -163,7 +157,7 @@ static lv_obj_t *ring_pane(lv_obj_t *parent)
 static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ring_desc_t *waiting)
 {
     close_overlay();
-    bool wide = is_wide();
+    bool wide = os_wide();
 
     s_root = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
@@ -351,7 +345,7 @@ static void tick(lv_timer_t *t)
         }
 
         if (s.rebuild || !s_root || s_on_screen != s.top || s_chip_src != (waiting.chip ? s.waiting : -1) ||
-            s_built_wide != is_wide()) {
+            s_built_wide != os_wide()) {
             build(s.top, &top, s.waiting, s.waiting >= 0 ? &waiting : NULL);
         }
         refresh(&top, s.waiting >= 0 ? &waiting : NULL);

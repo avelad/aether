@@ -4042,7 +4042,6 @@ static void locate_cb(lv_event_t *e)
     if (!st.valid) {
         lv_label_set_text(s_gpschip, T(M_NOFIX));
         lv_obj_set_hidden(s_gpschip, false);
-        os_haptic_tick();
         return;
     }
     help_dismiss();

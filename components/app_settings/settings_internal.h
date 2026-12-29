@@ -456,29 +456,11 @@ void settings_info_row(lv_obj_t *card, const char *k, const char *v);
  * is a label somebody wrote once and rewrites on a timer. */
 lv_obj_t *settings_value_row(lv_obj_t *card, const char *k, const char *v);
 
-/* A dropdown that behaves on this screen.
- *
- * lv_dropdown_create() alone has two faults here, both visible and both
- * LVGL's rather than ours:
- *
- *   - The arrow is drawn over the content area, so a value longer than the
- *     box runs UNDER it instead of being clipped before it.
- *   - lv_dropdown_open() sizes the open list to its content and aligns it to
- *     the dropdown's LEFT edge. It clamps vertically -- it will drop upwards
- *     when there is no room below -- and does nothing at all horizontally, so
- *     a wide list on a right-hand control runs off the side of the screen.
- *
- * Both are handled here, once, for every dropdown in Settings. `width` is the closed width; the open list sizes itself and is kept
- * on screen. */
-lv_obj_t *settings_dropdown(lv_obj_t *parent, int32_t width);
-
-/* Set a dropdown's options AND size the box to the longest of them.
- *
- * Use this instead of lv_dropdown_set_options() on this screen. A fixed width
- * cannot be right: the value has to fit in whichever language is loaded, and
- * German is not Spanish. Measuring is the only version of "wide enough" that
- * survives a translation. */
-void settings_dropdown_options(lv_obj_t *dd, const char *opts);
+/* os_dropdown at the end of a row, as wide as its longest answer. Give it the
+ * answers with os_dropdown_set(). */
+lv_obj_t *settings_dropdown(lv_obj_t *row, lv_event_cb_t changed);
+/* The arrow of a row that leads to another screen, out of the row's layout. */
+void settings_arrow(lv_obj_t *row);
 /* A small heading above a card. */
 lv_obj_t *settings_group_head(lv_obj_t *root, const char *text);
 /* The detail-screen string table (DSTR). */

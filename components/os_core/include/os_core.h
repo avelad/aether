@@ -181,6 +181,20 @@ typedef struct os_view {
 void os_view_push(const os_view_t *view);
 void os_view_pop(void);
 
+/* The same without asking on_back: for a screen that has done its work, such as
+ * an editor that has just saved. */
+void os_view_close(void);
+
+/* An editor's on_back: `return os_view_ask(changed());`. Leaving loses what was
+ * typed, so it asks first, and only when something was. */
+bool os_view_ask(bool changed);
+
+/* Draws the app again with `render` once what is running has ended: an event of an
+ * object must not delete it. However often it is asked for, it is drawn once, and
+ * not at all when the app closes first. */
+void os_view_redraw(void (*render)(void));
+bool os_view_redraw_pending(void);
+
 /* How deep the in-app stack is: 1 at an app's own root, 2+ inside a pushed
  * detail view. Exposed so the simulator's smoke run can tell when a click has
  * taken it into a subsection, walk that screen, and come back — otherwise it

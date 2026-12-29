@@ -202,7 +202,6 @@ static void trash_guard(lv_event_t *e)
     /* The row is about to be deleted by the app's handler; forget it first so
      * nothing animates a freed object afterwards. */
     s_open = NULL;
-    os_haptic_click();
 }
 
 lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete, lv_event_cb_t on_click, void *user)

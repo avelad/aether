@@ -25,8 +25,11 @@
 #include "os_button.h"
 #include "os_confirm.h"
 #include "os_core.h"
+#include "os_dropdown.h"
+#include "os_field.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_item.h"
 #include "os_list.h"
 #include "os_modal.h"
 #include "os_empty.h"
@@ -72,6 +75,7 @@ static lv_obj_t *s_root;
 static lv_obj_t *s_list;
 static int s_edit_index;    /* -1 while adding */
 static alarm_t s_draft;
+static alarm_t s_draft_was; /* as the editor opened on it */
 
 static void build_list(lv_obj_t *root);
 
@@ -173,11 +177,6 @@ static lv_timer_t *s_editor_tick, *s_list_tick;
 static bool s_editor_dirty, s_list_dirty, s_editor_wide, s_list_wide;
 static bool s_rows_dirty;
 static int s_next_index = -1, s_next_minute = -1;
-
-static bool is_wide(void)
-{
-    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-}
 
 static bool pointer_pressed(void)
 {
@@ -320,7 +319,7 @@ static void save_cb(lv_event_t *e)
     } else {
         svc_alarms_set(s_edit_index, &s_draft);
     }
-    os_view_pop();
+    os_view_close();
 }
 
 static void delete_yes(void *arg)
@@ -329,7 +328,7 @@ static void delete_yes(void *arg)
     if (s_edit_index >= 0) {
         svc_alarms_remove(s_edit_index);
     }
-    os_view_pop();
+    os_view_close();
 }
 
 static void delete_cb(lv_event_t *e)
@@ -362,12 +361,6 @@ static void label_keyboard(int32_t height)
     }
 }
 
-static void label_cancel_cb(lv_event_t *e)
-{
-    (void)e;
-    os_view_pop();
-}
-
 static void label_done_cb(lv_event_t *e)
 {
     (void)e;
@@ -383,15 +376,20 @@ static void label_done_cb(lv_event_t *e)
     memcpy(s_draft.label, value, len);
     s_draft.label[len] = '\0';
     os_input_hide();
-    os_view_pop();
+    os_view_close();
+}
+
+static bool label_back(void)
+{
+    return os_view_ask(strcmp(lv_textarea_get_text(s_label_ta), s_draft.label) != 0);
 }
 
 static void build_label(lv_obj_t *root)
 {
     s_label_root = root;
     root_style(root);
-    /* This pushed view can shrink above the keyboard. Cancel stays beside the
-     * title; the keyboard's OK accepts the label without a covered footer. */
+    /* This pushed view can shrink above the keyboard, whose OK accepts the
+     * label without a covered footer. */
     lv_obj_set_style_pad_ver(root, 16, LV_PART_MAIN);
     lv_obj_set_scrollable(root, true);
     lv_obj_set_scroll_dir(root, LV_DIR_VER);
@@ -400,17 +398,7 @@ static void build_label(lv_obj_t *root)
     lv_obj_set_size(header, LV_PCT(100), OS_ROW_MIN);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     os_label(header, T(A_LABEL), &aether_font_32, OS_C_WHITE);
-    os_button_fit(os_button(header, os_word(OS_W_CANCEL), label_cancel_cb, NULL));
-    s_label_ta = lv_textarea_create(root);
-    lv_obj_set_size(s_label_ta, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_text_font(s_label_ta, &aether_font_26, LV_PART_MAIN);
-    lv_textarea_set_one_line(s_label_ta, true);
-    lv_textarea_set_max_length(s_label_ta, ALARM_LABEL_MAX - 1);
-    lv_textarea_set_text(s_label_ta, s_draft.label);
-    /* one_line resets the height to content; restore the physical touch size. */
-    lv_obj_set_height(s_label_ta, OS_ROW_MIN);
-    os_input_bind(s_label_ta);
-    os_input_set_autocap(s_label_ta, true);
+    s_label_ta = os_field(root, NULL, OS_FIELD_NAME, s_draft.label, ALARM_LABEL_MAX - 1, OS_C_BLUE);
     lv_obj_add_event_cb(s_label_ta, label_done_cb, LV_EVENT_READY, NULL);
     s_label_done = os_button_main(root, os_word(OS_W_DONE), OS_C_BLUE, label_done_cb, NULL);
     os_input_set_kb_cb(label_keyboard);
@@ -419,38 +407,15 @@ static void build_label(lv_obj_t *root)
 static void label_cb(lv_event_t *e)
 {
     (void)e;
-    const os_view_t view = {.on_create = build_label, .on_destroy = label_destroy};
+    const os_view_t view = {.on_create = build_label, .on_destroy = label_destroy, .on_back = label_back};
     os_view_push(&view);
 }
 
-static lv_obj_t *field(
-    lv_obj_t *parent, const char *title, const char *value, lv_event_cb_t cb, lv_obj_t **preview)
+static void field(lv_obj_t *parent, const char *title, lv_event_cb_t cb, lv_obj_t **preview)
 {
-    lv_obj_t *b = os_row(parent, 16);
-    lv_obj_set_size(b, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(b, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(b, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(b, 8, LV_PART_MAIN);
-    if (cb) {
-        lv_obj_set_clickable(b, true);
-        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-    }
-    lv_obj_t *copy = os_column(b, 6);
-    lv_obj_set_width(copy, 0);
-    lv_obj_set_height(copy, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(copy, 1);
-    os_label(copy, title, &aether_font_20, OS_C_DIM);
-    lv_obj_t *v = os_label_wrap(copy, value, &aether_font_26, OS_C_WHITE);
-    os_label_cut(v);
-    if (preview) {
-        *preview = v;
-    }
-    if (cb) {
-        os_label(b, LV_SYMBOL_RIGHT, &aether_font_26, OS_C_DIM);
-    }
-    return b;
+    lv_obj_t *row = os_item(parent, &(os_item_t){.title = title, .note = "", .clicked = cb});
+    *preview = os_item_note(row);
+    os_item_arrow(row);
 }
 
 /* One of the editor's two time rollers: hours (i = 0) or minutes (i = 1). */
@@ -507,7 +472,7 @@ static void editor_time(lv_obj_t *left)
 static void editor_repeat(lv_obj_t *right)
 {
     if (!s_editor_wide) {
-        field(right, T(A_REPEAT), "", repeat_cb, &s_repeat_text);
+        field(right, T(A_REPEAT), repeat_cb, &s_repeat_text);
         return;
     }
     lv_obj_set_flex_grow(right, 1);
@@ -525,21 +490,15 @@ static void editor_repeat(lv_obj_t *right)
 
 static void snooze_dropdown(lv_obj_t *row)
 {
-    lv_obj_t *dd = lv_dropdown_create(row);
-    lv_obj_set_size(dd, 156, OS_ROW_MIN);
-    lv_obj_set_style_pad_hor(dd, 16, LV_PART_MAIN);
-    lv_obj_set_style_text_font(dd, &aether_font_26, LV_PART_MAIN);
-    lv_dropdown_set_options(dd, "5 min\n9 min\n10 min\n15 min\n20 min\n30 min");
-    lv_obj_t *list = lv_dropdown_get_list(dd);
-    lv_obj_set_style_text_font(list, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_line_space(list, 64, LV_PART_MAIN);
     static const int values[] = {5, 9, 10, 15, 20, 30};
-    for (int n = 0; n < 6; n++) {
+    uint32_t now = 0;
+    for (uint32_t n = 0; n < 6; n++) {
         if (values[n] == svc_alarms_snooze_minutes()) {
-            lv_dropdown_set_selected(dd, n);
+            now = n;
         }
     }
-    lv_obj_add_event_cb(dd, snooze_len_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    os_dropdown_fit(
+        os_dropdown(row, "5 min\n9 min\n10 min\n15 min\n20 min\n30 min", now, snooze_len_cb, NULL));
 }
 
 /* The vibrate and snooze rows. */
@@ -548,17 +507,8 @@ static void editor_options(lv_obj_t *right)
     lv_obj_t *options = os_flex(right, s_editor_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, 16);
     lv_obj_set_size(options, LV_PCT(100), s_editor_wide ? OS_ROW_MIN : LV_SIZE_CONTENT);
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *row = os_flex(options, LV_FLEX_FLOW_ROW, 16);
-        lv_obj_set_size(row, s_editor_wide ? 0 : LV_PCT(100), OS_ROW_MIN);
-        if (s_editor_wide) {
-            lv_obj_set_flex_grow(row, 1);
-        }
-        lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(row, s_editor_wide ? 8 : 16, LV_PART_MAIN);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        os_label(row, T(i ? A_SNOOZE : A_VIBRATE), &aether_font_26, OS_C_WHITE);
+        lv_obj_t *row = os_item(options, &(os_item_t){.title = T(i ? A_SNOOZE : A_VIBRATE)});
+        os_fill_width(row);
         if (i) {
             snooze_dropdown(row);
         } else {
@@ -569,7 +519,7 @@ static void editor_options(lv_obj_t *right)
 
 static void build_editor_face(lv_obj_t *root)
 {
-    s_editor_wide = is_wide();
+    s_editor_wide = os_wide();
     s_editor_dirty = false;
     s_repeat_text = s_label_text = NULL;
     memset(s_day_btn, 0, sizeof(s_day_btn));
@@ -588,7 +538,7 @@ static void build_editor_face(lv_obj_t *root)
     lv_obj_t *right = os_column(root, 16);
     lv_obj_set_size(right, s_editor_wide ? 0 : LV_PCT(100), s_editor_wide ? LV_PCT(100) : LV_SIZE_CONTENT);
     editor_repeat(right);
-    field(right, T(A_LABEL), "", label_cb, &s_label_text);
+    field(right, T(A_LABEL), label_cb, &s_label_text);
     editor_options(right);
 
     lv_obj_t *save_parent = s_editor_wide ? left : root;
@@ -606,7 +556,7 @@ static void editor_resize(lv_event_t *e)
     (void)e;
     /* The initial percentage-size layout needs no rebuild. Replacing controls
      * on that delayed notification can destroy one during its first press. */
-    if (s_editor_wide != is_wide()) {
+    if (s_editor_wide != os_wide()) {
         s_editor_dirty = true;
     }
 }
@@ -617,7 +567,7 @@ static void editor_tick(lv_timer_t *timer)
     /* Rebuilding here, outside SIZE_CHANGED, keeps LVGL's layout convergent.
      * Roller changes already live in the draft, including while another view
      * covers this editor. The label view and modal own their own input scopes. */
-    if (s_editor_root && !pointer_pressed() && (s_editor_dirty || s_editor_wide != is_wide())) {
+    if (s_editor_root && !pointer_pressed() && (s_editor_dirty || s_editor_wide != os_wide())) {
         build_editor_face(s_editor_root);
     }
 }
@@ -641,6 +591,12 @@ static void editor_destroy(void)
     memset(s_day_btn, 0, sizeof(s_day_btn));
 }
 
+static bool editor_back(void)
+{
+    // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): s_draft_was is a copy of the record
+    return os_view_ask(memcmp(&s_draft, &s_draft_was, sizeof s_draft) != 0);
+}
+
 static void open_editor(int index)
 {
     s_edit_index = index;
@@ -656,7 +612,8 @@ static void open_editor(int index)
     } else if (!svc_alarms_get(index, &s_draft)) {
         return;
     }
-    const os_view_t view = {.on_create = build_editor, .on_destroy = editor_destroy};
+    s_draft_was = s_draft;
+    const os_view_t view = {.on_create = build_editor, .on_destroy = editor_destroy, .on_back = editor_back};
     os_view_push(&view);
 }
 
@@ -785,7 +742,7 @@ static void build_list(lv_obj_t *root)
 {
     s_list_dirty = false;
     s_rows_dirty = false;
-    s_list_wide = is_wide();
+    s_list_wide = os_wide();
     s_list = s_next_text = NULL;
     root_style(root);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
@@ -827,7 +784,7 @@ static void build_list(lv_obj_t *root)
 static void list_resize(lv_event_t *e)
 {
     (void)e;
-    if (s_list_wide != is_wide()) {
+    if (s_list_wide != os_wide()) {
         s_list_dirty = true;
     }
 }
@@ -839,7 +796,7 @@ static void list_tick(lv_timer_t *timer)
     if (!s_root || os_view_depth() != 1 || pointer_pressed()) {
         return;
     }
-    if (s_list_dirty || s_list_wide != is_wide()) {
+    if (s_list_dirty || s_list_wide != os_wide()) {
         lv_obj_clean(s_root);
         build_list(s_root);
     } else if (s_rows_dirty || s_next_index != svc_alarms_next_index() ||

@@ -591,7 +591,7 @@ static int run_input_test(void)
         input_test_real("alarm-editor", wide);
         os_app_open("calendar");
         settle(50);
-        step("open calendar editor", input_test_click(LV_SYMBOL_PLUS "  add event"));
+        step("open calendar editor", input_test_click("add event"));
         settle(50);
         input_test_real("calendar-editor", wide);
         mesh_ui_seed();

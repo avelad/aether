@@ -15,6 +15,7 @@
 
 #include "aether_icons.h"
 #include "os_button.h"
+#include "os_copy.h"
 #include "os_core.h"
 #include "os_label.h"
 #include "os_metrics.h"
@@ -381,6 +382,7 @@ static lv_obj_t *status_row(lv_obj_t *card, const char *key)
     lv_obj_t *v = lv_label_create(r);
     lv_label_set_text(v, "-");
     lv_obj_set_style_text_color(v, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
+    os_copy_on_hold(v);
     return v;
 }
 

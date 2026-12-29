@@ -20,12 +20,16 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
+#include "os_core.h"
+#include "os_field.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_item.h"
 #include "os_location.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_palette.h"
+#include "os_slider.h"
 #include "os_tabs.h"
 #include "os_time.h"
 #include "os_fmt.h"
@@ -57,7 +61,6 @@ typedef enum { SHOW_MAIN, SHOW_ECLIPSES, SHOW_SHOWERS, SHOW_PHASES, SHOW_SEASONS
 
 static lv_obj_t *s_root;
 static lv_timer_t *s_tick;
-static bool s_pending;
 bool s_wide;
 static int s_rw, s_rh;     /* the root's size */
 int s_cw, s_ch;     /* what is left inside the margins */
@@ -499,6 +502,7 @@ static void scrub_cb(lv_event_t *e);
 /* An invisible slider over a drawing: where the finger is, from 0 to max. */
 static lv_obj_t *scrub(lv_obj_t *over, int w, int h, int max, int value, scrub_t what)
 {
+    /* ui-ok(fields): unseen, over a drawing that is dragged */
     lv_obj_t *s = lv_slider_create(over);
     lv_obj_set_pos(s, 0, 0);
     lv_obj_set_size(s, w, h);
@@ -516,21 +520,7 @@ static lv_obj_t *scrub(lv_obj_t *over, int w, int h, int max, int value, scrub_t
 /* The slider people see. */
 static void bar(lv_obj_t *parent, int max, int value, scrub_t what)
 {
-    lv_obj_t *r = os_row(parent, 0);
-    lv_obj_set_height(r, 36);
-    lv_obj_set_style_pad_hor(r, 14, LV_PART_MAIN);
-    lv_obj_t *s = lv_slider_create(r);
-    lv_obj_set_flex_grow(s, 1);
-    lv_obj_set_height(s, 8);
-    lv_slider_set_range(s, 0, max);
-    lv_slider_set_value(s, value, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(s, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s, lv_color_hex(C_SUN), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(s, lv_color_hex(C_SUN), LV_PART_KNOB);
-    lv_obj_set_style_pad_all(s, 12, LV_PART_KNOB);
-    lv_obj_set_ext_click_area(s, (OS_TOUCH_FLOOR - 8) / 2);
-    lv_obj_add_event_cb(s, scrub_cb, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)what);
+    os_slider(parent, 0, max, value, C_SUN, scrub_cb, (void *)(uintptr_t)what);
 }
 
 /* ---------------------------------------------------------------- the chart */
@@ -1762,28 +1752,25 @@ static void build_planets(lv_obj_t *body)
     s_live.title = os_label(r, "", F26, C_SUN);
     os_label(r, fmt_clock(n.dawn, s, sizeof s), F20, OS_C_DIM);
     bar(b, 1000, (int)((s_sky_t - n.dusk) / (n.dawn - n.dusk) * 1000), SCRUB_SKY);
-    lv_obj_t *c = card(b, OS_C_CARD, 20, 0, 0);
+    lv_obj_t *c = os_column(b, 0);
     for (int i = 0; i < PLANETS; i++) {
-        if (i) {
-            rule_above(c);
-        }
         const bool seen = n.seen_a[i] > NEVER;
-        r = os_row(c, 12);
-        lv_obj_set_height(r, s_wide ? 62 : 70);
-        lv_obj_set_clickable(r, true);
-        lv_obj_add_event_cb(r, act_cb, LV_EVENT_CLICKED, ACT(A_PLANET, i));
-        lv_obj_t *d = os_box_fill(r, seen ? PLANET_C[i] : OS_C_CARD, 12);
+        r = os_item(c, &(os_item_t){.title = T(PLANET_T[i]), .clicked = act_cb, .user_data = ACT(A_PLANET, i)});
+        lv_obj_t *d = os_box_fill(r, seen ? PLANET_C[i] : OS_C_BG, 12);
         lv_obj_set_size(d, 24, 24);
         lv_obj_set_style_border_width(d, 2, LV_PART_MAIN);
         lv_obj_set_style_border_color(d, lv_color_hex(seen ? PLANET_C[i] : 0x5b6673), LV_PART_MAIN);
-        fit_text(r, T(PLANET_T[i]), F26, seen ? OS_C_TEXT : OS_C_DIM);
+        lv_obj_move_to_index(d, 0);
+        if (!seen) {
+            lv_obj_set_style_text_color(os_item_title(r), lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+        }
         planet_when(&n, i, s, sizeof s);
         os_label(r, s, F20, seen ? OS_C_TEXT : OS_C_DIM);
         s_live.row[i] = os_label(r, "", F20, OS_C_DIM);
         lv_obj_set_width(s_live.row[i], 78);
         lv_label_set_long_mode(s_live.row[i], LV_LABEL_LONG_CLIP);
         lv_obj_set_style_text_align(s_live.row[i], LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-        os_label(r, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM);
+        os_item_arrow(r);
     }
     sky_paint();
 }
@@ -1923,29 +1910,26 @@ static void event_icon(lv_obj_t *parent, const sky_event_t *e, int size, uint32_
     sky_icon(&p, m, m, (float)size, IC[e->kind].i, IC[e->kind].c, (float)e->sub * 90);
 }
 
-static void event_row(lv_obj_t *c, int i, bool first)
+static void event_row(lv_obj_t *c, int i)
 {
     const sky_event_t *e = &s_ev[i];
     const bool past = os_time_is_set() && e->t < now_utc() - 12 * HOUR;
     char s[96];
-    if (!first) {
-        rule_above(c);
-    }
-    lv_obj_t *r = os_row(c, 14);
-    lv_obj_set_height(r, s_wide ? 76 : 84);
-    lv_obj_set_clickable(r, true);
-    lv_obj_add_event_cb(r, act_cb, LV_EVENT_CLICKED, ACT(A_EVENT, i));
+    event_line(e, s, sizeof s);
+    lv_obj_t *r = os_item(
+        c, &(os_item_t){.title = event_name(e), .note = s, .clicked = act_cb, .user_data = ACT(A_EVENT, i)});
     lv_obj_t *d = os_column(r, 0);
     lv_obj_set_width(d, 60);
     lv_obj_set_flex_align(d, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     os_label(d, fmt_day(T_FMT_DAY, e->t, s, sizeof s), F32, past ? OS_C_DIM : OS_C_TEXT);
     os_label(d, fmt_day(T_FMT_MON, e->t, s, sizeof s), F20, OS_C_DIM);
-    event_icon(r, e, 40, OS_C_CARD);
-    lv_obj_t *k = grow_col(r, 2);
-    fit_text(os_row(k, 0), event_name(e), F26, past ? OS_C_DIM : OS_C_TEXT);
-    event_line(e, s, sizeof s);
-    fit_text(os_row(k, 0), s, F20, OS_C_DIM);
-    os_label(r, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM);
+    lv_obj_move_to_index(d, 0);
+    event_icon(r, e, 40, OS_C_BG);
+    lv_obj_move_to_index(lv_obj_get_child(r, -1), 1);
+    if (past) {
+        lv_obj_set_style_text_color(os_item_title(r), lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    }
+    os_item_arrow(r);
 }
 
 static void next_card(lv_obj_t *parent, int i)
@@ -2017,12 +2001,12 @@ static void build_events(lv_obj_t *body)
         return;
     }
     const int left = s_wide ? (n - (with_card ? 2 : 0) + 1) / 2 : n;
-    lv_obj_t *c = left > 0 ? card(a, OS_C_CARD, 14, 0, 0) : NULL;
+    lv_obj_t *c = left > 0 ? os_column(a, 0) : NULL;
     for (int i = 0; i < n; i++) {
         if (i == (left > 0 ? left : 0) && s_wide) {
-            c = card(b, OS_C_CARD, 14, 0, 0);
+            c = os_column(b, 0);
         }
-        event_row(c, idx[i], i == 0 || i == left);
+        event_row(c, idx[i]);
     }
 }
 
@@ -2566,11 +2550,7 @@ static lv_obj_t *field(lv_obj_t *parent, int which, bool filled, float v)
     lv_obj_t *c = s_wide ? grow_col(parent, 6) : os_column(parent, 6);
     os_label(c, T(which ? T_LONGITUDE : T_LATITUDE), F20, OS_C_DIM);
     lv_obj_t *r = os_row(c, OS_TOUCH_GAP);
-    lv_obj_t *t = lv_textarea_create(r);
-    lv_textarea_set_one_line(t, true);
-    lv_textarea_set_max_length(t, 9);
-    lv_obj_set_flex_grow(t, 1);
-    lv_obj_set_style_text_font(t, F32, LV_PART_MAIN);
+    lv_obj_t *t = os_field(r, NULL, OS_FIELD_NUMBER, NULL, 9, C_SUN);
     char s[24];
     const char mark[2] = {os_fmt_mark(), '\0'};
     snprintf(s, sizeof s, which ? "3%s7038" : "40%s4168", mark);
@@ -2581,7 +2561,6 @@ static lv_obj_t *field(lv_obj_t *parent, int which, bool filled, float v)
         lv_textarea_set_text(t, s);
     }
     s_minus[which] = filled && v < 0;
-    os_input_bind_number(t);
     lv_obj_add_event_cb(t, typed_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(t, typed_cb, LV_EVENT_READY, NULL);
     os_button_icon_small(r, OS_FACE_LVGL, mark, OS_C_BTN, act_cb, ACT(A_POINT, which));
@@ -2644,7 +2623,6 @@ static void build_tabs(lv_obj_t *page)
 
 static void render(void)
 {
-    s_pending = false;
     if (!s_root) {
         return;
     }
@@ -2694,18 +2672,9 @@ static void render(void)
     }
 }
 
-static void render_async(void *arg)
-{
-    (void)arg;
-    render();
-}
-
 void request_render(void)
 {
-    if (!s_pending) {
-        s_pending = true;
-        lv_async_call(render_async, NULL);
-    }
+    os_view_redraw(render);
 }
 
 static void scrub_cb(lv_event_t *e)
@@ -3012,7 +2981,6 @@ static void on_resize(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_pending = false;
     s_view = V_TABS;
     s_gate = G_NONE;
     s_tab = TAB_SUN;
@@ -3038,10 +3006,6 @@ static void on_destroy(void)
     if (s_tick) {
         lv_timer_delete(s_tick);
         s_tick = NULL;
-    }
-    if (s_pending) {
-        lv_async_call_cancel(render_async, NULL);
-        s_pending = false;
     }
     gps_stop();
     sats_close();

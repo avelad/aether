@@ -37,13 +37,14 @@
 #include "os_chips.h"
 #include "os_core.h"
 #include "os_empty.h"
-#include "os_haptic.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_notify.h"
 #include "os_palette.h"
 #include "os_power.h"
+#include "os_slider.h"
 #include "os_svc.h"
 #include "os_fmt.h"
 #include "os_label.h"
@@ -232,7 +233,6 @@ static void sheet_paint(void)
 
 static void sheet_rid_cb(lv_event_t *e)
 {
-    os_haptic_tick();
     os_radio_set(OS_RADIO_RID, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
     sheet_paint();
     refresh();
@@ -240,7 +240,6 @@ static void sheet_rid_cb(lv_event_t *e)
 
 static void sheet_lr_cb(lv_event_t *e)
 {
-    os_haptic_tick();
     svc_air_set_lr((svc_air_lr_t)(intptr_t)lv_event_get_user_data(e));
     sheet_paint();
     refresh();
@@ -269,7 +268,6 @@ static lv_obj_t *sheet_caption(lv_obj_t *parent, const char *s)
 static void sheet_open(lv_event_t *e)
 {
     (void)e;
-    os_haptic_tick();
     memset(s_sheet_lr, 0, sizeof s_sheet_lr);
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
     lv_obj_set_style_pad_row(card, 8, LV_PART_MAIN);
@@ -315,7 +313,6 @@ static void sheet_open(lv_event_t *e)
 static void row_clicked(lv_event_t *e)
 {
     const trow_t *r = lv_event_get_user_data(e);
-    os_haptic_tick();
     switch (r->src) {
     case TR_RID:
         traffic_rid_open(r->key);
@@ -365,12 +362,6 @@ static void row_marker_draw(lv_event_t *e)
         r->mark, AIR_MARK_NO_TRACK, r->colour, false);
 }
 
-static lv_obj_t *row_line(lv_obj_t *row)
-{
-    lv_obj_t *line = os_row(row, 10);
-    return line;
-}
-
 static lv_obj_t *row_text(lv_obj_t *line, const lv_font_t *font, uint32_t colour)
 {
     lv_obj_t *label = os_label(line, "", font, colour);
@@ -382,47 +373,25 @@ static lv_obj_t *row_text(lv_obj_t *line, const lv_font_t *font, uint32_t colour
 
 static void row_build(trow_t *r, lv_obj_t *parent)
 {
-    lv_obj_t *row = lv_obj_create(parent);
-    r->row = row;
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(row, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
-    lv_obj_set_scrollable(row, false);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(row, row_clicked, LV_EVENT_CLICKED, r);
-
-    lv_obj_t *lines = os_box(row);
-    lv_obj_set_size(lines, 0, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(lines, 1);
-    lv_obj_set_flex_flow(lines, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(lines, 6, LV_PART_MAIN);
-
-    /* Both lines are full width. A long altitude cannot squeeze the metadata. */
-    lv_obj_t *primary = row_line(lines);
-    r->marker = os_box(primary);
+    r->row = os_item(parent, &(os_item_t){.title = "", .clicked = row_clicked, .user_data = r});
+    r->marker = os_box(r->row);
     lv_obj_set_size(r->marker, AIR_MARK_SIZE, AIR_MARK_SIZE);
-    lv_obj_set_hidden(r->marker, true);
     lv_obj_add_event_cb(r->marker, row_marker_draw, LV_EVENT_DRAW_MAIN, r);
-    r->title = row_text(primary, &aether_font_26, OS_C_WHITE);
-    os_label_scroll(r->title);
-    r->alt = os_label(primary, "", &aether_font_26, OS_C_TEXT);
+    lv_obj_move_to_index(r->marker, 0);
+    r->title = os_item_title(r->row);
 
-    lv_obj_t *line = row_line(lines);
+    lv_obj_t *line = os_row(lv_obj_get_parent(r->title), 10);
     r->tag = os_label(line, "", &aether_font_16, OS_C_WHITE);
     lv_obj_set_style_bg_opa(r->tag, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(r->tag, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(r->tag, 8, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(r->tag, 2, LV_PART_MAIN);
     r->sub = row_text(line, &aether_font_20, OS_C_DIM);
-    r->where = os_label(line, "", &aether_font_20, OS_C_DIM);
-    r->signal = os_signal_create(row);
+
+    lv_obj_t *figures = os_item_side(r->row);
+    r->alt = os_label(figures, "", &aether_font_26, OS_C_TEXT);
+    r->where = os_label(figures, "", &aether_font_20, OS_C_DIM);
+    r->signal = os_signal_create(r->row);
 }
 
 static void row_paint(trow_t *r, const tr_item_t *it)
@@ -430,7 +399,6 @@ static void row_paint(trow_t *r, const tr_item_t *it)
     if (r->mark != it->mark || r->colour != it->colour) {
         r->mark = it->mark;
         r->colour = it->colour;
-        lv_obj_set_hidden(r->marker, r->mark == AIR_MARK_UNKNOWN);
         lv_obj_invalidate(r->marker);
     }
     set_text(r->title, it->title);
@@ -453,8 +421,8 @@ static void row_paint(trow_t *r, const tr_item_t *it)
     lv_obj_set_hidden(r->where, it->where[0] == '\0');
     os_signal_set(r->signal, it->signal, it->rssi);
     lv_obj_set_style_text_color(r->where, lv_color_hex(it->where_warn ? OS_C_WARN : OS_C_DIM), LV_PART_MAIN);
-    lv_obj_set_style_border_color(r->row, lv_color_hex(it->alarm ? OS_C_BAD : OS_C_LINE), LV_PART_MAIN);
-    lv_obj_set_style_border_width(r->row, it->alarm ? 3 : 1, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(r->row, lv_color_hex(OS_C_BAD_DIM), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(r->row, it->alarm ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
 }
 
 /* Nearest first; then those with a position but no reference; then the rest,
@@ -847,7 +815,6 @@ static void mon_row(lv_obj_t *card, int slot, const char *caption)
 static void reset_cb(lv_event_t *e)
 {
     (void)e;
-    os_haptic_tick();
     svc_air_reset_stats();
     refresh();
 }
@@ -1115,22 +1082,14 @@ static void build_radar(lv_obj_t *parent)
     lv_label_set_text_fmt(s_range_value, "%d km", RANGE_KM[s_range_level]);
     lv_obj_align(s_range_value, LV_ALIGN_TOP_MID, 0, 0);
 
-    lv_obj_t *slider = lv_slider_create(range);
-    lv_obj_set_size(slider, LV_PCT(70), 12);
+    lv_obj_t *slider = os_slider(range, 0, last, s_range_level, C_ACCENT, range_cb, NULL);
+    lv_obj_set_width(slider, LV_PCT(70));
     lv_obj_center(slider);
-    os_touch_reach(slider, OS_TOUCH_FLOOR, 12);
-    lv_obj_set_style_bg_color(slider, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(slider, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(slider, lv_color_hex(C_ACCENT), LV_PART_KNOB);
-    lv_slider_set_range(slider, 0, last);
-    lv_slider_set_value(slider, s_range_level, LV_ANIM_OFF);
-    lv_obj_add_event_cb(slider, range_cb, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
 static void build_face(lv_obj_t *root)
 {
-    s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_wide = os_wide();
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_hor(root, OS_MARGIN, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(root, 24, LV_PART_MAIN);
@@ -1186,7 +1145,7 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_list, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_list, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(s_list, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_list, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
     os_corner_list_end(s_list, 0);
@@ -1234,7 +1193,7 @@ static void face_reset(void)
 static void on_resize(lv_event_t *e)
 {
     (void)e;
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
     if (wide == s_wide || !s_root) {
         return;
     }

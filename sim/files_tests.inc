@@ -31,17 +31,26 @@ static lv_obj_t *files_find_field(lv_obj_t *root)
     }
     return NULL;
 }
+/* The list over a name: four levels up, or three while rows are chosen, which are
+ * not swiped aside. */
+static lv_obj_t *files_list_of(lv_obj_t *name)
+{
+    lv_obj_t *node = name;
+    for (int i = 1; i <= 4 && node; i++) {
+        node = lv_obj_get_parent(node);
+        if (i >= 3 && node && lv_obj_is_scrollable(node) && lv_obj_get_user_data(node)) {
+            return node;
+        }
+    }
+    return NULL;
+}
 static lv_obj_t *files_find_row(lv_obj_t *root, const char *name)
 {
     if (!lv_obj_is_visible(root)) {
         return NULL;
     }
     if (lv_obj_check_type(root, &lv_label_class) && (!name || !strcmp(lv_label_get_text(root), name))) {
-        lv_obj_t *node = root;
-        for (int i = 0; i < 4 && node; i++) {
-            node = lv_obj_get_parent(node);
-        }
-        if (node && lv_obj_is_scrollable(node) && lv_obj_get_user_data(node)) {
+        if (files_list_of(root)) {
             return root;
         }
     }
@@ -56,17 +65,14 @@ static lv_obj_t *files_find_row(lv_obj_t *root, const char *name)
 static lv_obj_t *files_test_list(void)
 {
     lv_obj_t *row = files_find_row(lv_screen_active(), NULL);
-    for (int i = 0; i < 4 && row; i++) {
-        row = lv_obj_get_parent(row);
-    }
-    return row;
+    return row ? files_list_of(row) : NULL;
 }
 static lv_obj_t *files_row(const char *name)
 {
     for (int i = 0; i < 70; i++) {
         lv_obj_t *found = files_find_row(lv_screen_active(), name);
         if (found) {
-            lv_obj_t *row = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(found)));
+            lv_obj_t *row = lv_obj_get_parent(lv_obj_get_parent(found));
             /* Let the list finish its scroll/tap guard before a new press. */
             lv_obj_scroll_to_view(row, LV_ANIM_OFF);
             gallery_wait(180);
@@ -95,16 +101,28 @@ static bool files_more(const char *name)
     if (!label) {
         return false;
     }
-    lv_obj_t *row = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(label)));
+    lv_obj_t *row = lv_obj_get_parent(lv_obj_get_parent(label));
     return files_tap(lv_obj_get_child(row, -1));
+}
+/* The header's button: the search field has a magnifier too, but answers nothing. */
+static lv_obj_t *files_search_button(lv_obj_t *o)
+{
+    if (lv_obj_check_type(o, &lv_button_class)) {
+        return gallery_find_label(o, AETHER_SYM_SEARCH) ? o : NULL;
+    }
+    lv_obj_t *found = NULL;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o) && !found; i++) {
+        found = files_search_button(lv_obj_get_child(o, i));
+    }
+    return found;
 }
 static bool files_global_more(void)
 {
-    lv_obj_t *search = gallery_find_label(lv_screen_active(), AETHER_SYM_SEARCH);
+    lv_obj_t *search = files_search_button(lv_screen_active());
     if (!search) {
         return false;
     }
-    lv_obj_t *head = lv_obj_get_parent(lv_obj_get_parent(search));
+    lv_obj_t *head = lv_obj_get_parent(search);
     return files_tap(lv_obj_get_child(head, -1));
 }
 static bool files_filter(const char *query)

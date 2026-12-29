@@ -27,10 +27,10 @@
 #include "os_chips.h"
 #include "os_empty.h"
 #include "os_core.h"
+#include "os_item.h"
 #include "os_metrics.h"
 #include "os_palette.h"
 #include "os_power.h"
-#include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_fmt.h"
 #include "os_label.h"
@@ -224,7 +224,6 @@ static const char *band_str(void)
 static void band_pick_cb(lv_event_t *ev)
 {
     s_pick = (scan_band_t)(intptr_t)lv_event_get_user_data(ev);
-    os_haptic_click();
     build_body();
 }
 
@@ -288,30 +287,6 @@ static void view_list(lv_obj_t *parent)
             continue;
         }
 
-        lv_obj_t *row = os_row(parent, 12);
-        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-        lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row, lv_color_hex(OS_C_SHEET), LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(row, 10, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
-
-        lv_obj_t *left = os_box(row);
-        lv_obj_set_height(left, LV_SIZE_CONTENT);
-        lv_obj_set_flex_grow(left, 1);
-        lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(left, 10, LV_PART_MAIN);
-
-        lv_obj_t *ssid = lv_label_create(left);
-        lv_label_set_text(ssid, w->hidden ? T(T_HIDDEN) : w->ssid);
-        lv_obj_set_style_text_color(ssid, lv_color_hex(w->hidden ? OS_C_DIM : OS_C_WHITE), LV_PART_MAIN);
-        os_label_scroll(ssid);
-        lv_obj_set_width(ssid, LV_PCT(100));
-        /* A colour swatch matching the graphs, so a row can be found in them. */
-        lv_obj_set_style_border_side(ssid, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
-        lv_obj_set_style_border_width(ssid, 3, LV_PART_MAIN);
-        lv_obj_set_style_border_color(ssid, lv_color_hex(series_color(i)), LV_PART_MAIN);
-        lv_obj_set_style_pad_left(ssid, 8, LV_PART_MAIN);
-
         char buf[128];
         char phy[24];
         char vendor[48];
@@ -341,26 +316,22 @@ static void view_list(lv_obj_t *parent)
         if (v) {
             snprintf(buf + at, sizeof buf - (size_t)at, " · %s", v);
         }
-        lv_obj_t *meta = small_label(left, buf, OS_C_DIM);
-        lv_obj_set_style_pad_top(meta, 3, LV_PART_MAIN);
-        lv_obj_set_style_pad_left(meta, 11, LV_PART_MAIN);
-        /* Truncate: adding the vendor made this line long enough to overflow —
-         * "AVM Audiovisuelles Marketing und Computersysteme GmbH" is a real
-         * company name, and the row is 401 px. Caught by --smoke on the same
-         * change that caused it. */
-        os_label_cut(meta);
-        lv_obj_set_width(meta, LV_PCT(100));
-        lv_obj_set_style_text_font(meta, &aether_font_20, LV_PART_MAIN);
-        /* One line: the dots need a height to stop at. */
-        lv_obj_set_height(meta, lv_font_get_line_height(&aether_font_20) + 3);
+        lv_obj_t *row = os_item(parent, &(os_item_t){.title = w->hidden ? T(T_HIDDEN) : w->ssid, .note = buf});
+        lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
+        if (w->hidden) {
+            lv_obj_set_style_text_color(os_item_title(row), lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+        }
+        /* A colour swatch matching the graphs, so a row can be found in them. */
+        lv_obj_t *swatch = os_box_fill(row, series_color(i), 2);
+        lv_obj_set_size(swatch, 4, 48);
+        lv_obj_move_to_index(swatch, 0);
 
         /* An open network is the one thing a user must see at a glance. OWE is
          * deliberately not counted as open — no password, but every client
          * still gets an encrypted link. */
         if (scan_auth_is_open((scan_auth_t)w->auth)) {
-            lv_obj_t *warn = small_label(left, T(T_OPEN_WARN), OS_C_WARN);
-            lv_obj_set_style_pad_top(warn, 3, LV_PART_MAIN);
-            lv_obj_set_style_pad_left(warn, 11, LV_PART_MAIN);
+            lv_obj_set_style_text_color(
+                os_item_more(row, T(T_OPEN_WARN)), lv_color_hex(OS_C_WARN), LV_PART_MAIN);
         }
 
         os_signal_set(os_signal_create(row), OS_SIGNAL_WIFI, w->rssi.value);
@@ -571,7 +542,7 @@ static void draw_channels(lv_event_t *ev)
 static void view_channels(lv_obj_t *parent)
 {
     band_chips(parent);
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
 
     lv_obj_t *cv = os_box(parent);
     lv_obj_set_width(cv, LV_PCT(100));
@@ -651,7 +622,7 @@ static void draw_time(lv_event_t *ev)
 
 static void view_time(lv_obj_t *parent)
 {
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
 
     lv_obj_t *cv = os_box(parent);
     lv_obj_set_width(cv, LV_PCT(100));
@@ -871,7 +842,6 @@ static void tab_clicked(lv_event_t *ev)
         return;
     }
     s_view = v;
-    os_haptic_tick();
     build_body();
 }
 
@@ -1016,7 +986,7 @@ static void build_face(lv_obj_t *root)
 static void on_resize(lv_event_t *ev)
 {
     LV_UNUSED(ev);
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     if (wide == s_was_wide || !s_root) {
         return;
     }
@@ -1044,7 +1014,7 @@ static void on_create(lv_obj_t *root)
      * strongest network somewhere in the middle, is what the throttle would
      * otherwise buy for its first five seconds. */
     s_sorted_ms = 0;
-    s_was_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_was_wide = os_wide();
     build_face(root);
     lv_obj_add_event_cb(root, on_resize, LV_EVENT_SIZE_CHANGED, NULL);
 

@@ -37,6 +37,7 @@
 #include "os_chips.h"
 #include "os_core.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_metrics.h"
 #include "os_modal.h"
 #include "os_palette.h"
@@ -452,17 +453,9 @@ static void keep_note_cb(lv_event_t *e)
 
 /* --- the card's contents -------------------------------------------------- */
 
-static void build_file(lv_obj_t *c, int idx)
+static void build_file(lv_obj_t *col, int idx)
 {
     const os_update_file_t *f = &s_files[idx];
-    lv_obj_t *row = os_row(c, 16);
-    lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
-
-    lv_obj_t *words = os_column(row, 6);
-    lv_obj_set_width(words, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(words, 1);
-
     char title[80];
     if (f->info.kind == FW_KIND_SYSTEM) {
         snprintf(title, sizeof title, "Aether %s", f->info.version);
@@ -471,11 +464,9 @@ static void build_file(lv_obj_t *c, int idx)
     } else {
         snprintf(title, sizeof title, "%s", f->name);
     }
-    lv_obj_t *t = os_label_wrap(words, title, &aether_font_26, f->compatible ? OS_C_TEXT : OS_C_FAINT);
-    os_label_scroll(t);
 
     char size[24];
-    char cap[160];
+    char note[160];
     os_fmt_bytes(size, sizeof size, (uint64_t)f->size);
     const char *age;
     if (f->age == OS_UPD_AGE_NEWER) {
@@ -487,28 +478,25 @@ static void build_file(lv_obj_t *c, int idx)
     } else {
         age = NULL;
     }
-    if (age && f->compatible) {
-        snprintf(cap, sizeof cap, "%s  \xC2\xB7  %s  \xC2\xB7  %s", f->name, size, age);
-    } else {
-        snprintf(cap, sizeof cap, "%s  \xC2\xB7  %s", f->name, size);
-    }
-    os_label_wrap(words, cap, &aether_font_20, OS_C_DIM);
-
     if (!f->compatible) {
-        os_label_wrap(words, T(A_INCOMPATIBLE), &aether_font_20, OS_C_BAD);
-        return;
-    }
-    if (f->info.kind == FW_KIND_SYSTEM) {
-        pill(words, T(A_KIND_COMBINED), OS_C_BLUE_DIM, OS_C_LINK);
+        snprintf(note, sizeof note, "%s", T(A_INCOMPATIBLE));
     } else {
-        pill(words, T(A_KIND_COPROC), OS_C_WARN_DIM, OS_C_WARN);
+        snprintf(note, sizeof note, "%s%s%s", T(f->info.kind == FW_KIND_SYSTEM ? A_KIND_COMBINED : A_KIND_COPROC),
+            age ? " · " : "", age ? age : "");
     }
-
-    os_label(row, LV_SYMBOL_RIGHT, &aether_font_26, OS_C_DIM);
-    lv_obj_set_clickable(row, true);
-    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_BTN), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(row, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
+    lv_obj_t *row = os_item(col, &(os_item_t){.icon = AETHER_SYM_UPDATE,
+                                      .title = title,
+                                      .note = note,
+                                      .clicked = f->compatible ? row_cb : NULL,
+                                      .user_data = (void *)(intptr_t)idx});
+    snprintf(note, sizeof note, "%s · %s", size, f->name);
+    os_item_more(row, note);
+    if (f->compatible) {
+        os_item_arrow(row);
+    } else {
+        lv_obj_set_style_text_color(os_item_title(row), lv_color_hex(OS_C_FAINT), LV_PART_MAIN);
+        lv_obj_set_style_text_color(os_item_note(row), lv_color_hex(OS_C_BAD), LV_PART_MAIN);
+    }
 }
 
 static void build_card_list(lv_obj_t *col)
@@ -518,9 +506,8 @@ static void build_card_list(lv_obj_t *col)
         os_label_wrap(col, s_result, &aether_font_20, s_result_colour);
     }
 
-    lv_obj_t *c = card(col);
     if (!s_sd || s_nfiles == 0) {
-        lv_obj_t *box = os_column(c, 8);
+        lv_obj_t *box = os_column(card(col), 8);
         lv_obj_set_style_pad_ver(box, 24, LV_PART_MAIN);
         os_label_wrap(box, T(s_sd ? A_EMPTY : OS_W_NO_CARD), &aether_font_26, OS_C_TEXT);
         if (s_sd) {
@@ -528,11 +515,9 @@ static void build_card_list(lv_obj_t *col)
         }
         return;
     }
+    lv_obj_t *rows = os_column(col, 0);
     for (int i = 0; i < s_nfiles; i++) {
-        if (i) {
-            divider(c);
-        }
-        build_file(c, i);
+        build_file(rows, i);
     }
 }
 
@@ -689,7 +674,7 @@ static void build(void)
     s_cp_val = s_cp_cap = s_cp_dot = NULL;
     s_net_wait = NULL;
 
-    s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_wide = os_wide();
     lv_obj_set_style_pad_hor(s_root, 32, LV_PART_MAIN);   /* §6: the screen margin */
     lv_obj_set_style_pad_ver(s_root, 16, LV_PART_MAIN);
 
@@ -791,7 +776,7 @@ static void tick_cb(lv_timer_t *t)
 static void on_resize(lv_event_t *e)
 {
     (void)e;
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
     if (wide != s_wide) {
         build();
     }

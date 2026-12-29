@@ -3,6 +3,8 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_box.h"
+#include "os_copy.h"
+#include "os_item.h"
 #include "os_label.h"
 #include "os_metrics.h"
 #include "os_palette.h"
@@ -131,7 +133,7 @@ static void page_layout(settings_page_t *p)
     if (w < 1) {
         return;
     }
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     uint32_t n = lv_obj_get_child_count(p->grid);
     uint32_t visible = 0;
     for (uint32_t i = 0; i < n; ++i) {
@@ -235,24 +237,21 @@ static void row_layout(lv_obj_t *r)
         return;
     }
     uint32_t count = lv_obj_get_child_count(r);
-    bool input = false;
     int32_t controls = 0;
     for (uint32_t i = 1; i < count; ++i) {
         lv_obj_t *o = lv_obj_get_child(r, i);
         if (lv_obj_is_ignore_layout(o)) {
             continue;
         }
-        input |= lv_obj_check_type(o, &lv_textarea_class);
         if (lv_obj_check_type(o, &lv_label_class) && count == 2) {
             lv_obj_set_width(o, width * 45 / 100);
+            lv_obj_set_style_text_align(o, LV_TEXT_ALIGN_RIGHT, 0);
         }
-        if (!lv_obj_check_type(o, &lv_textarea_class)) {
-            controls += lv_obj_get_width(o) + 16;
-        }
+        controls += lv_obj_get_width(o) + 16;
     }
     int32_t available = LV_MAX(1, width - controls - 16);
     int32_t key_height = text_height(key, available);
-    bool stacked = input || controls > width * 65 / 100 ||
+    bool stacked = controls > width * 65 / 100 ||
                    key_height > 2 * lv_obj_get_style_text_font(key, 0)->line_height;
     lv_obj_set_flex_flow(r, stacked ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_gap(r, 16, 0);
@@ -267,11 +266,7 @@ static void row_layout(lv_obj_t *r)
             if (lv_obj_is_ignore_layout(o)) {
                 continue;
             }
-            if (lv_obj_check_type(o, &lv_textarea_class)) {
-                lv_obj_set_width(o, 0);
-                lv_obj_set_flex_grow(o, 1);
-                lv_obj_set_style_min_width(o, 96, 0);
-            } else if (lv_obj_get_width(o) > width) {
+            if (lv_obj_get_width(o) > width) {
                 lv_obj_set_width(o, width);
             }
             max_h = LV_MAX(max_h, lv_obj_get_height(o));
@@ -300,6 +295,13 @@ lv_obj_t *settings_row(lv_obj_t *parent, const char *text)
     lv_obj_add_event_cb(r, row_resized, LV_EVENT_SIZE_CHANGED, NULL);
     return r;
 }
+void settings_arrow(lv_obj_t *row)
+{
+    os_item_arrow(row);
+    lv_obj_t *arrow = lv_obj_get_child(row, -1);
+    lv_obj_set_ignore_layout(arrow, true);
+    lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, 0, 0);
+}
 lv_obj_t *settings_stacked(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *r = os_column(parent, 8);
@@ -318,20 +320,10 @@ lv_obj_t *settings_value_row(lv_obj_t *card, const char *key, const char *value)
 }
 void settings_info_row(lv_obj_t *card, const char *k, const char *v)
 {
-    (void)settings_value_row(card, k, v);
+    os_copy_on_hold(settings_value_row(card, k, v));
 }
 static void style_tree(lv_obj_t *o)
 {
-    if (lv_obj_check_type(o, &lv_dropdown_class)) {
-        lv_obj_set_height(o, OS_ROW_MIN);
-        lv_obj_set_style_text_font(o, &aether_font_20, 0);
-        lv_obj_set_style_radius(o, 12, 0);
-    }
-    if (lv_obj_check_type(o, &lv_textarea_class)) {
-        lv_obj_set_height(o, OS_ROW_MIN);
-        lv_obj_set_style_text_font(o, &aether_font_26, 0);
-        lv_obj_set_style_radius(o, 12, 0);
-    }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) {
         style_tree(lv_obj_get_child(o, i));
     }

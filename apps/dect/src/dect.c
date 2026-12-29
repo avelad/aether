@@ -19,10 +19,14 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
+#include "os_core.h"
 #include "os_empty.h"
+#include "os_field.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_item.h"
 #include "os_metrics.h"
+#include "os_notice.h"
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_rf.h"
@@ -76,7 +80,8 @@ static lv_timer_t *s_tick;
 static dc_state_t s;
 static int64_t s_now; /* the bases' clock when last drawn */
 static uint32_t s_signature;
-static bool s_pending, s_wide;
+static bool s_wide;
+static lv_obj_t *s_return_row; /* the base that was open, for the list to come back to */
 static view_t s_view;
 static bool s_from_channels; /* the base was opened there */
 static only_t s_only;
@@ -316,13 +321,6 @@ typedef enum {
     A_BASE = A_CHANNEL + DC_CARRIERS /* and the base's place in the track */
 } action_t;
 static void act_cb(lv_event_t *e);
-static lv_obj_t *press(lv_obj_t *parent, uint32_t bg, int action)
-{
-    lv_obj_t *b = os_button_bare(parent, bg, 16, act_cb, (void *)(intptr_t)action);
-    lv_obj_set_width(b, lv_pct(100));
-    lv_obj_set_style_min_height(b, OS_ROW_MIN, LV_PART_MAIN);
-    return b;
-}
 static void button(lv_obj_t *row, int label, bool main, int action)
 {
     os_button_main(row, T(label), main ? C_ACCENT : OS_C_BTN, act_cb, (void *)(intptr_t)action);
@@ -334,10 +332,7 @@ static bool wifi_on(void)
 }
 static int listen_label(void)
 {
-    if (s.listening) {
-        return OS_W_STOP;
-    }
-    return wifi_on() ? T_WIFI_TURN_OFF : T_LISTEN;
+    return s.listening ? OS_W_STOP : T_LISTEN;
 }
 /* The buttons at a page's foot; with little height, among its contents. */
 static void footer(lv_obj_t *row)
@@ -347,9 +342,8 @@ static void footer(lv_obj_t *row)
         button(row, T_INFO, true, A_INFO);
         return;
     }
-    const bool wifi = wifi_on();
-    button(row, listen_label(), !s.listening, wifi ? A_WIFI : A_LISTEN);
-    if (!wifi) {
+    if (!wifi_on()) {
+        button(row, listen_label(), !s.listening, A_LISTEN);
         button(row, T_CHANNELS, false, A_CHANNELS);
     }
 }
@@ -363,8 +357,6 @@ static int place_of(const dc_base_t *b)
 static const char *error_text(void)
 {
     switch (s.err) {
-    case DC_WIFI_ON:
-        return T(T_WIFI_ON);
     case DC_NO_RADIO:
         return T(T_NO_RADIO);
     case DC_NO_MEMORY:
@@ -388,36 +380,32 @@ static void set_bar(int i)
 }
 static void base_row(lv_obj_t *list, const dc_base_t *b)
 {
-    char t[64];
-    const bool now = here(b);
-    lv_obj_t *c = press(list, OS_C_CARD, A_BASE + place_of(b));
-    if (s_wide) {
-        lv_obj_set_width(c, lv_pct(49));
-    }
-    lv_obj_set_height(c, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(c, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(c, 6, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(c, 16, LV_PART_MAIN);
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t *mid = grow(os_box_fill(c, OS_C_CARD, 0));
-    lv_obj_set_height(mid, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(mid, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(mid, 6, LV_PART_MAIN);
-    lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_COLUMN);
-    lv_obj_t *r = os_row(mid, 16);
-    fmt_name(b->rfpi, t, sizeof t);
-    os_label_scroll(grow(os_label(r, t, &aether_font_26, now ? OS_C_TEXT : OS_C_DIM)));
-    live(os_label(r, "", &aether_font_20, OS_C_DIM), F_SEEN, b->rfpi);
-    r = os_row(mid, 16);
-    fmt_type(b->rfpi, t, sizeof t);
-    grow(os_label(r, t, &aether_font_20, OS_C_DIM));
-    live(os_label(r, "", &aether_font_20, OS_C_DIM), F_CHANNEL, b->rfpi);
+    char name[64];
+    char type[64];
+    char t[24];
+    fmt_name(b->rfpi, name, sizeof name);
+    fmt_type(b->rfpi, type, sizeof type);
     fmt_rfpi(b->rfpi, t, sizeof t);
-    os_label(mid, t, &aether_font_20, OS_C_DIM);
-    s_bar[s_bars].signal = os_signal_create(c);
+    lv_obj_t *r = os_item(list, &(os_item_t){.title = name,
+                                    .note = type,
+                                    .clicked = act_cb,
+                                    .user_data = (void *)(intptr_t)(A_BASE + place_of(b))});
+    if (s_wide) {
+        lv_obj_set_width(r, lv_pct(48));
+    }
+    os_item_more(r, t);
+    if (!here(b)) {
+        lv_obj_set_style_text_color(os_item_title(r), lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    }
+    lv_obj_t *side = os_item_side(r);
+    live(os_label(side, "", &aether_font_20, OS_C_DIM), F_SEEN, b->rfpi);
+    live(os_label(side, "", &aether_font_20, OS_C_DIM), F_CHANNEL, b->rfpi);
+    s_bar[s_bars].signal = os_signal_create(r);
     s_bar[s_bars].rfpi = b->rfpi;
     set_bar(s_bars++);
+    if (b->rfpi == s_open) {
+        s_return_row = r;
+    }
 }
 static void chip(lv_obj_t *row, int label, int action)
 {
@@ -454,6 +442,11 @@ static void build_list(lv_obj_t *list)
     char t[64];
     const int all = in_order(order, true);
     const int n = in_order(order, false);
+    if (!all && wifi_on()) {
+        lv_obj_set_height(list, lv_pct(100));
+        os_wifi_busy_page(list, T(T_WIFI_WHY), C_ACCENT, act_cb, (void *)(intptr_t)A_WIFI);
+        return;
+    }
     lv_obj_t *head = os_row(list, 16);
     if (all) {
         snprintf(t, sizeof t, T(n == 1 ? T_ONE_BASE : T_BASES), n);
@@ -463,8 +456,10 @@ static void build_list(lv_obj_t *list)
     grow(os_label(head, t, &aether_font_32, OS_C_TEXT));
     os_label(
         head, T(s.listening ? T_LISTENING : OS_W_PAUSED), &aether_font_20, s.listening ? C_ACCENT : OS_C_DIM);
-    if (!s.listening && s.err != DC_OK) {
-        os_label_wrap(os_card(list), error_text(), &aether_font_26, OS_C_WARN);
+    if (wifi_on()) {
+        os_wifi_busy_notice(list, T(T_WIFI_WHY), C_ACCENT, act_cb, (void *)(intptr_t)A_WIFI);
+    } else if (!s.listening && s.err != DC_OK) {
+        os_notice(list, OS_NOTICE_WARN, error_text());
     }
     if (!all) {
         if (s.listening || s.err == DC_OK) {
@@ -482,17 +477,17 @@ static void build_list(lv_obj_t *list)
         chips, s_only == ONLY_ALL ? NULL : T(ONLY_T[s_only]), C_ACCENT, act_cb, (void *)(intptr_t)A_FILTER);
     if (s_wide) { /* height is what lacks: the page's buttons go here */
         grow(os_flex(chips, LV_FLEX_FLOW_ROW, 0));
-        const bool wifi = wifi_on();
-        chip(chips, listen_label(), wifi ? A_WIFI : A_LISTEN);
+        if (!wifi_on()) {
+            chip(chips, listen_label(), A_LISTEN);
+        }
         chip(chips, T_CHANNELS, A_CHANNELS);
     }
     if (!n) {
         /* ui-ok(empty): the title says why, and the filter is above it */
         os_empty(list, T(s_only == ONLY_NEW ? T_NONE_NEW : T_NONE_BUSINESS), NULL);
     }
-    lv_obj_t *o = list;
+    lv_obj_t *o = os_flex(list, s_wide ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN, 0);
     if (s_wide) {
-        o = os_flex(list, LV_FLEX_FLOW_ROW_WRAP, OS_TOUCH_GAP);
         lv_obj_set_flex_align(o, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     }
     for (int i = 0; i < n; i++) {
@@ -665,18 +660,8 @@ static void build_name(lv_obj_t *page)
     os_label_wrap(page, T(T_NAME), &aether_font_32, OS_C_TEXT);
     fmt_rfpi(s_open, t, sizeof t);
     os_label_wrap(page, t, &aether_font_20, OS_C_DIM);
-    s_field = lv_textarea_create(page);
-    lv_obj_set_width(s_field, lv_pct(100));
-    lv_textarea_set_one_line(s_field, true);
-    lv_textarea_set_max_length(s_field, (DC_NAME - 1) / 2); /* letters with an accent take two */
+    s_field = os_field(page, NULL, OS_FIELD_NAME, k ? k->name : "", (DC_NAME - 1) / 2, C_ACCENT); /* letters with an accent take two */
     lv_textarea_set_placeholder_text(s_field, T(T_NAME_HINT));
-    lv_textarea_set_text(s_field, k ? k->name : "");
-    lv_obj_set_style_text_font(s_field, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_height(s_field, OS_ROW_MIN);
-    /* One line of aether_font_26 (32 px high), centred inside the border. */
-    lv_obj_set_style_pad_ver(s_field, (OS_ROW_MIN - 32) / 2 - 6, LV_PART_MAIN);
-    os_input_bind(s_field);
-    os_input_set_autocap(s_field, true); /* after the bind: a name is prose */
     os_button_main(page, os_word(OS_W_SAVE), C_ACCENT, act_cb, (void *)(intptr_t)A_SAVE);
     lv_obj_add_event_cb(s_field, act_cb, LV_EVENT_READY, (void *)(intptr_t)A_SAVE);
 }
@@ -760,15 +745,10 @@ static void build_channels(lv_obj_t *page)
         }
         char name[64];
         found++;
-        lv_obj_t *row = press(c, OS_C_BTN, A_BASE + i);
-        lv_obj_set_height(row, OS_ROW_MIN);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
         fmt_name(b->rfpi, name, sizeof name);
-        os_label_scroll(grow(os_label(row, name, &aether_font_26, OS_C_TEXT)));
+        lv_obj_t *row = os_item(c, &(os_item_t){.title = name, .clicked = act_cb, .user_data = (void *)(intptr_t)(A_BASE + i)});
         live(os_label(row, "", &aether_font_26, OS_C_TEXT), F_LEVEL, b->rfpi);
-        os_label(row, LV_SYMBOL_RIGHT, &aether_font_26, OS_C_DIM);
+        os_item_arrow(row);
     }
     if (!found) {
         os_label_wrap(c, T(T_NONE_ON_CHANNEL), &aether_font_20, OS_C_DIM);
@@ -811,7 +791,6 @@ static void render(void)
     static uint64_t shown_base;
     static lv_obj_t *scroll;
     static lv_obj_t *foot;
-    s_pending = false;
     if (!s_root) {
         return;
     }
@@ -819,7 +798,7 @@ static void render(void)
     s_wide = lv_obj_get_width(s_root) > lv_obj_get_height(s_root);
     s_live_count = s_bars = 0;
     s_run[0] = s_column[0] = NULL;
-    s_field = NULL;
+    s_field = s_return_row = NULL;
     lv_obj_t *old = NULL;
     if (lv_obj_get_child_count(s_root) && shown == s_view && shown_base == s_open && s_view != V_NAME) {
         old = lv_obj_get_child(scroll, 0); /* built anew inside: it stays where it was */
@@ -867,19 +846,14 @@ static void render(void)
         footer(foot);
     }
     lv_obj_set_hidden(foot, !below);
+    if (s_view == V_LIST && !old && s_return_row) {
+        os_scroll_to(s_return_row);
+    }
     s_signature = signature();
-}
-static void render_async(void *arg)
-{
-    (void)arg;
-    render();
 }
 static void request_render(void)
 {
-    if (!s_pending) {
-        s_pending = true;
-        lv_async_call(render_async, NULL);
-    }
+    os_view_redraw(render);
 }
 
 static void fetch(void)
@@ -895,7 +869,7 @@ static void fetch(void)
 static void tick_cb(lv_timer_t *t)
 {
     (void)t;
-    if (s_pending) {
+    if (os_view_redraw_pending()) {
         return;
     }
     fetch();
@@ -990,7 +964,6 @@ static void on_resize(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_pending = false;
     s_view = V_LIST;
     s_only = ONLY_ALL;
     s_open = 0;
@@ -1009,10 +982,6 @@ static void on_destroy(void)
     if (s_tick) {
         lv_timer_delete(s_tick);
         s_tick = NULL;
-    }
-    if (s_pending) {
-        lv_async_call_cancel(render_async, NULL);
-        s_pending = false;
     }
     dc_air_stop();
     dc_book_save();

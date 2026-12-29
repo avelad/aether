@@ -19,9 +19,12 @@
 #include "os_appdata.h"
 #include "os_box.h"
 #include "os_button.h"
+#include "os_core.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_label.h"
 #include "os_metrics.h"
+#include "os_notice.h"
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_rf.h"
@@ -56,7 +59,7 @@ static lv_timer_t *s_tick;
 static dr_state_t s;
 static int64_t s_now; /* the drones' clock when last drawn */
 static uint32_t s_signature;
-static bool s_pending, s_wide;
+static bool s_wide;
 static uint32_t s_open; /* the drone whose detail is shown, 0: none */
 static enum { V_MAIN, V_SETTINGS, V_CHANNEL } s_view;
 static dr_cfg_t s_cfg;
@@ -401,11 +404,14 @@ static lv_obj_t *press(lv_obj_t *parent, uint32_t bg, uint32_t v)
 
 /* -------------------------------------------------------------------- list */
 
+/* What keeps it from listening is the Wi-Fi. */
+static bool wifi_on(void)
+{
+    return !s.listening && s.err == DR_WIFI_ON;
+}
 static const char *error_text(void)
 {
     switch (s.err) {
-    case DR_WIFI_ON:
-        return T(T_WIFI_ON);
     case DR_NO_RADIO:
         return T(T_NO_RADIO);
     case DR_NO_MEMORY:
@@ -438,25 +444,29 @@ static void drone_row(lv_obj_t *list, const dr_drone_t *d)
 {
     char t[64];
     const bool now = here(d);
-    lv_obj_t *row = press(list, s_wide && d->id == s_open ? OS_C_BTN : OS_C_CARD, d->id);
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(row, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 20, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    if (is_link(d)) {
-        lv_obj_set_style_border_width(row, 2, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
-    }
-    middle(row);
-    drone_icon(row, colour_of(d));
-    lv_obj_t *mid = grow_column(row);
     fmt_name(d, t, sizeof t);
-    os_label_wrap(mid, t, &aether_font_26, now ? OS_C_TEXT : OS_C_DIM);
-    if (now) {
-        live(os_label_wrap(mid, "", &aether_font_20, colour_of(d)), F_STATE, d->id);
+    lv_obj_t *row = os_item(list, &(os_item_t){.title = t,
+                                      .note = "",
+                                      .chosen = s_wide && d->id == s_open,
+                                      .clicked = act_cb,
+                                      .user_data = (void *)(uintptr_t)d->id});
+    if (is_link(d)) {
+        lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
+        lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(row, 16, LV_PART_MAIN);
     }
-    live(os_label_wrap(mid, "", &aether_font_20, OS_C_DIM), F_RADIO_AGO, d->id);
+    drone_icon(row, colour_of(d));
+    lv_obj_move_to_index(lv_obj_get_child(row, -1), 0);
+    lv_obj_t *line = os_item_note(row);
+    if (now) {
+        lv_obj_set_style_text_color(live(line, F_STATE, d->id), lv_color_hex(colour_of(d)), LV_PART_MAIN);
+        line = os_item_more(row, "");
+    } else {
+        lv_obj_set_style_text_color(os_item_title(row), lv_color_hex(OS_C_DIM), LV_PART_MAIN);
+    }
+    live(line, F_RADIO_AGO, d->id);
     if (now) {
         signal_bars(row, d->id);
     }
@@ -504,6 +514,10 @@ static void heading(lv_obj_t *page, const char *title, bool state)
 static void build_searching(lv_obj_t *page)
 {
     heading(page, T(T_TITLE), false);
+    if (wifi_on()) {
+        os_wifi_busy_page(page, T(T_WIFI_WHY), C_ACCENT, act_cb, (void *)(uintptr_t)ACT_WIFI);
+        return;
+    }
     lv_obj_t *o = os_flex(page, s_wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN, s_wide ? 48 : 32);
     lv_obj_set_flex_grow(o, 1);
     lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -563,22 +577,26 @@ static void build_list(lv_obj_t *list)
     const int few = n ? T_NOW_ONE : T_NOW_NONE;
     snprintf(t, sizeof t, T(n > 1 ? T_NOW_MANY : few), n);
     heading(list, s.link.id ? T(T_LINK_NEAR) : t, !s_wide || !s_open);
-    if (!s.listening && s.err != DR_OK) {
-        os_label_wrap(list, error_text(), &aether_font_20, OS_C_WARN);
+    if (wifi_on()) {
+        os_wifi_busy_notice(list, T(T_WIFI_WHY), C_ACCENT, act_cb, (void *)(uintptr_t)ACT_WIFI);
+    } else if (!s.listening && s.err != DR_OK) {
+        os_notice(list, OS_NOTICE_WARN, error_text());
     }
     if (s.link.id) {
         link_cards(list);
     }
+    lv_obj_t *rows = os_column(list, 0);
     for (int i = 0; i < n; i++) {
-        drone_row(list, &s.track.drone[order[i]]);
+        drone_row(rows, &s.track.drone[order[i]]);
     }
     n = section(order, false);
     if (n) {
         lv_obj_set_style_pad_top(
             os_label_wrap(list, T(T_BEFORE), &aether_font_20, OS_C_DIM), 12, LV_PART_MAIN);
+        rows = os_column(list, 0);
     }
     for (int i = 0; i < n; i++) {
-        drone_row(list, &s.track.drone[order[i]]);
+        drone_row(rows, &s.track.drone[order[i]]);
     }
 }
 
@@ -742,20 +760,6 @@ static void choices(lv_obj_t *c, const uint16_t *seconds, int n, uint16_t now, u
             (void *)(uintptr_t)(act + (uint32_t)i));
     }
 }
-/* A row that is pressed: two lines, and at its end a chevron or a mark. */
-static lv_obj_t *option(lv_obj_t *list, const char *title, const char *sub, uint32_t act)
-{
-    lv_obj_t *row = press(list, OS_C_CARD, act);
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(row, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    middle(row);
-    lv_obj_t *mid = grow_column(row);
-    os_label_wrap(mid, title, &aether_font_26, OS_C_TEXT);
-    os_label_wrap(mid, sub, &aether_font_20, OS_C_DIM);
-    return row;
-}
 static void build_settings(lv_obj_t *list)
 {
     os_label_wrap(list, T(T_SETTINGS), &aether_font_32, OS_C_TEXT);
@@ -777,24 +781,28 @@ static void build_settings(lv_obj_t *list)
         choices(c, AGAIN_S, COUNT_OF(AGAIN_S), s_cfg.again_s, ACT_AGAIN(0));
         os_label_wrap(c, T(T_AGAIN_SUB), &aether_font_20, OS_C_DIM);
     }
-    lv_obj_t *row = option(o, T(T_DRONEID_CHANNEL), fmt_mhz(s_cfg.khz), ACT_CHANNELS);
+    lv_obj_t *row = os_item(o, &(os_item_t){.title = T(T_DRONEID_CHANNEL),
+                                   .note = fmt_mhz(s_cfg.khz),
+                                   .clicked = act_cb,
+                                   .user_data = (void *)(uintptr_t)ACT_CHANNELS});
     if (s_wide) {
         lv_obj_set_width(row, lv_pct(49));
     }
-    os_label(row, LV_SYMBOL_RIGHT, &aether_font_26, OS_C_DIM);
+    os_item_arrow(row);
     os_button(list, T(T_RESET), act_cb, (void *)(uintptr_t)ACT_RESET);
 }
 static void build_channels(lv_obj_t *list)
 {
     os_label_wrap(list, T(T_DRONEID_CHANNEL), &aether_font_32, OS_C_TEXT);
+    lv_obj_t *rows = os_column(list, 0);
     for (int i = 0; i < COUNT_OF(CHANNEL_KHZ); i++) {
         const bool on = CHANNEL_KHZ[i] == s_cfg.khz;
         const bool both = CHANNEL_KHZ[i] == DR_CHANNEL_KHZ;
-        lv_obj_t *row = option(list, fmt_mhz(CHANNEL_KHZ[i]), T(both ? T_ALL_KINDS : T_NEWER_KINDS), ACT_CHANNEL(i));
-        lv_obj_t *mark = os_box_fill(row, OS_C_CARD, 18);
-        lv_obj_set_size(mark, 36, 36);
-        lv_obj_set_style_border_width(mark, on ? 11 : 4, LV_PART_MAIN);
-        lv_obj_set_style_border_color(mark, lv_color_hex(on ? C_ACCENT : OS_C_OFF), LV_PART_MAIN);
+        os_item(rows, &(os_item_t){.title = fmt_mhz(CHANNEL_KHZ[i]),
+                          .note = T(both ? T_ALL_KINDS : T_NEWER_KINDS),
+                          .chosen = on,
+                          .clicked = act_cb,
+                          .user_data = (void *)(uintptr_t)ACT_CHANNEL(i)});
     }
     os_label_wrap(os_card(list), T(T_CHANNEL_SUB), &aether_font_20, OS_C_DIM);
 }
@@ -839,10 +847,10 @@ static lv_obj_t *scroller(lv_obj_t *parent)
 }
 static void footer(lv_obj_t *page)
 {
-    const bool wifi = !s.listening && s.err == DR_WIFI_ON;
-    const int listen = wifi ? T_WIFI_TURN_OFF : T_LISTEN;
-    os_button_main(page, T(s.listening ? OS_W_STOP : listen), s.listening ? OS_C_BTN : C_ACCENT, act_cb,
-        (void *)(uintptr_t)(wifi ? ACT_WIFI : ACT_LISTEN));
+    if (!wifi_on()) {
+        os_button_main(page, T(s.listening ? OS_W_STOP : T_LISTEN), s.listening ? OS_C_BTN : C_ACCENT, act_cb,
+            (void *)(uintptr_t)ACT_LISTEN);
+    }
 }
 
 /* What a scroller holds, built anew inside it: it stays where it was. */
@@ -912,7 +920,6 @@ static void render(void)
     static page_t shown;
     static uint32_t shown_drone;
     static int shown_w;
-    s_pending = false;
     if (!s_root) {
         return;
     }
@@ -978,17 +985,9 @@ static void render(void)
         refilled(s_right);
     }
 }
-static void render_async(void *arg)
-{
-    (void)arg;
-    render();
-}
 static void request_render(void)
 {
-    if (!s_pending) {
-        s_pending = true;
-        lv_async_call(render_async, NULL);
-    }
+    os_view_redraw(render);
 }
 
 static void fetch(void)
@@ -1002,7 +1001,7 @@ static void fetch(void)
 static void tick_cb(lv_timer_t *t)
 {
     (void)t;
-    if (s_pending) {
+    if (os_view_redraw_pending()) {
         return;
     }
     fetch();
@@ -1078,7 +1077,6 @@ static void on_resize(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_pending = false;
     s_open = 0;
     s_page = NULL;
     s_view = V_MAIN;
@@ -1095,10 +1093,6 @@ static void on_destroy(void)
     if (s_tick) {
         lv_timer_delete(s_tick);
         s_tick = NULL;
-    }
-    if (s_pending) {
-        lv_async_call_cancel(render_async, NULL);
-        s_pending = false;
     }
     dr_air_stop();
     os_power_wake_unlock();

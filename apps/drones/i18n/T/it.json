@@ -67,6 +67,5 @@
   "T_VIDEO_LINK": "Collegamento video",
   "T_WARN_LINKS": "Avvisa di possibili droni",
   "T_WARN_LINKS_SUB": "Dal collegamento video, senza identificarli.",
-  "T_WIFI_ON": "Il Wi-Fi sta usando la radio. Disattivalo per cercare droni. Torna quando esci.",
-  "T_WIFI_TURN_OFF": "Disattiva Wi-Fi"
+  "T_WIFI_WHY": "Disattivalo per cercare droni. Torna quando esci."
 }

@@ -5,7 +5,9 @@
 #include "app_launcher.h"
 #include "os_box.h"
 #include "os_button.h"
+#include "os_field.h"
 #include "os_input.h"
+#include "os_item.h"
 #include "os_label.h"
 #include "os_lock.h"
 #include "os_metrics.h"
@@ -52,11 +54,6 @@ typedef struct {
 static const uint32_t SWATCHES[] = {0x0e1116, OS_C_CARD, 0x14243a, 0x1a1030, 0x0d1f1a, 0x2a1420};
 static const int COLOR_NAMES[] = {
     P_COLOR_GRAPHITE, P_COLOR_SLATE, P_COLOR_BLUE, P_COLOR_PURPLE, P_COLOR_GREEN, P_COLOR_RED};
-static bool wide(void)
-{
-    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-}
-
 static lv_obj_t *body(lv_obj_t *parent, const char *value)
 {
     return os_label_wrap(parent, value, &aether_font_26, OS_C_DIM);
@@ -124,11 +121,11 @@ static void modal_layout(personal_t *s)
         lv_obj_set_height(s->modal, LV_MIN(960, lv_display_get_vertical_resolution(NULL) - 64));
         lv_obj_set_scrollable(s->modal, false);
     }
-    lv_obj_set_flex_flow(s->modal_actions, wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_flow(s->modal_actions, os_wide() ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     for (uint32_t i = 0; i < lv_obj_get_child_count(s->modal_actions); ++i) {
         lv_obj_t *b = lv_obj_get_child(s->modal_actions, i);
-        lv_obj_set_width(b, wide() ? 0 : LV_PCT(100));
-        lv_obj_set_flex_grow(b, wide() ? 1 : 0);
+        lv_obj_set_width(b, os_wide() ? 0 : LV_PCT(100));
+        lv_obj_set_flex_grow(b, os_wide() ? 1 : 0);
         lv_obj_set_height(b, OS_TOUCH_COMFY);
     }
 }
@@ -142,7 +139,7 @@ static void layout(personal_t *s)
     if (width <= 0) {
         return;
     }
-    bool w = wide();
+    bool w = os_wide();
     lv_obj_set_flex_flow(s->columns, w ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_gap(s->columns, w ? 24 : 48, 0);
     for (int i = 0; i < 2; ++i) {
@@ -160,8 +157,7 @@ static void layout(personal_t *s)
             lv_obj_set_style_pad_gap(s->field[i], w ? 16 : 8, 0);
             lv_obj_set_width(label, w ? 0 : LV_PCT(100));
             lv_obj_set_flex_grow(label, w ? 1 : 0);
-            lv_obj_set_width(s->pin[i], w ? 0 : LV_PCT(100));
-            lv_obj_set_flex_grow(s->pin[i], w ? 1 : 0);
+            os_fill_width(lv_obj_get_parent(s->pin[i]));
         }
         lv_obj_set_style_pad_row(s->card[1], w ? 16 : 24, 0);
     }
@@ -367,20 +363,8 @@ static void cancelled(lv_event_t *e)
 }
 static lv_obj_t *pin_input(lv_obj_t *parent)
 {
-    lv_obj_t *ta = lv_textarea_create(parent);
-    lv_obj_set_size(ta, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_text_font(ta, &aether_font_26, 0);
-    lv_obj_set_style_text_color(ta, lv_color_hex(OS_C_TEXT), 0);
-    lv_obj_set_style_bg_color(ta, lv_color_hex(OS_C_BTN), 0);
-    lv_obj_set_style_radius(ta, 12, 0);
-    lv_obj_set_style_pad_all(ta, 16, 0);
-    lv_textarea_set_one_line(ta, true);
-    lv_textarea_set_password_mode(ta, true);
-    lv_textarea_set_accepted_chars(ta, "0123456789");
-    lv_textarea_set_max_length(ta, 6);
+    lv_obj_t *ta = os_field(parent, NULL, OS_FIELD_PIN, NULL, 6, OS_C_BLUE);
     lv_textarea_set_placeholder_text(ta, P(P_PIN_SIX));
-    os_input_bind_number(ta);
-    lv_obj_set_height(ta, OS_ROW_MIN);
     return ta;
 }
 static void modal_begin(personal_t *s, personal_modal_t kind, const char *title)
@@ -602,9 +586,7 @@ void settings_gnss_create(lv_obj_t *root, const char *title)
     lv_obj_set_width(label, 0);
     lv_obj_set_flex_grow(label, 1);
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_t *arrow = lv_label_create(s->restart);
-    lv_label_set_text(arrow, LV_SYMBOL_RIGHT);
-    lv_obj_set_style_text_font(arrow, &aether_font_26, 0);
+    os_item_arrow(s->restart);
     lv_obj_add_event_cb(s->restart, restart_clicked, LV_EVENT_CLICKED, s);
     body(s->group[1], P(P_DIAG_NOTE));
     s->tick = lv_timer_create(gnss_refresh, 400, s);

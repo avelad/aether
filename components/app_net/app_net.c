@@ -13,10 +13,12 @@
 #include "lvgl.h"
 #include "os_box.h"
 #include "os_button.h"
+#include "os_copy.h"
 #include "os_core.h"
-#include "os_haptic.h"
+#include "os_field.h"
 #include "os_i18n.h"
 #include "os_input.h"
+#include "os_item.h"
 #include "os_metrics.h"
 #include "os_palette.h"
 #include "os_power.h"
@@ -131,7 +133,6 @@ static void start_job(netscan_job_t job)
     bool started = svc_netscan_start(job, s_target);
     if (started) {
         s_visible[job] = true;
-        os_haptic_click();
     } else {
         svc_netscan_snapshot(job, &s_snap);
         if (s_snap.error == NETSCAN_ERROR_RESOURCE) {
@@ -166,7 +167,6 @@ static void tab_clicked(lv_event_t *e)
     snapshot_current();
     s_last_view = -1;
     body_build();
-    os_haptic_click();
 }
 
 static const char *evidence_str(uint8_t evidence)
@@ -314,6 +314,7 @@ static void property(lv_obj_t *parent, const char *key, const char *value)
     lv_obj_t *v = label(row, value, OS_C_WHITE, !s_wide);
     lv_obj_set_width(v, 0);
     lv_obj_set_flex_grow(v, 1);
+    os_copy_on_hold(v);
 }
 
 static void host_detail(lv_obj_t *parent, const netscan_host_t *h)
@@ -331,6 +332,7 @@ static void host_detail(lv_obj_t *parent, const netscan_host_t *h)
     lv_obj_set_width(title, LV_PCT(100));
     lv_obj_set_height(title, lv_font_get_line_height(&aether_font_26));
     os_label_scroll(title);
+    os_copy_on_hold(title);
     char buf[96];
     if (named || role[0]) {
         snprintf(buf, sizeof buf, "%s%s%s", named ? h->ip : "", named && role[0] ? " · " : "", role);
@@ -391,42 +393,20 @@ static void detail_destroy(void)
 
 static void host_rows(lv_obj_t *parent)
 {
+    lv_obj_set_style_pad_row(parent, 0, LV_PART_MAIN);
     for (unsigned i = 0; i < s_snap.host_count; ++i) {
         netscan_host_t *h = &s_snap.hosts[i];
-        lv_obj_t *row = column(parent, OS_ROW_MIN, false);
+        const bool named = h->name[0] && strcmp(h->name, h->ip) != 0;
+        lv_obj_t *row = os_item(parent, &(os_item_t){.title = named ? h->name : h->ip,
+                                            .note = named ? h->ip : NULL,
+                                            .chosen = (int)i == s_selected,
+                                            .clicked = target_selected,
+                                            .user_data = h->ip});
         lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
-        lv_obj_set_style_pad_row(row, 6, LV_PART_MAIN);
-        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
-        lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        lv_obj_set_clickable(row, true);
-        lv_obj_add_event_cb(row, target_selected, LV_EVENT_CLICKED, h->ip);
-        if ((int)i == s_selected) {
-            lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
-        }
-        bool named = h->name[0] && strcmp(h->name, h->ip) != 0;
-        lv_obj_t *name = label(row, named ? h->name : h->ip, OS_C_WHITE, true);
-        lv_obj_set_width(name, LV_PCT(100));
-        lv_obj_set_height(name, lv_font_get_line_height(&aether_font_26));
-        os_label_scroll(name);
-        if (!named && !h->is_gateway && !h->is_self) {
-            continue;
-        }
-        lv_obj_t *meta = os_flex(row, LV_FLEX_FLOW_ROW, 12);
-        if (named) {
-            lv_obj_t *ip = label(meta, h->ip, OS_C_DIM, true);
-            lv_obj_set_width(ip, 0);
-            lv_obj_set_flex_grow(ip, 1);
-        } else {
-            lv_obj_set_flex_align(meta, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        }
         if (h->is_gateway || h->is_self) {
-            lv_obj_t *badge = label(meta, T(h->is_self ? N_SELF : N_GATEWAY), OS_C_LINK, false);
-            lv_obj_set_style_max_width(badge, LV_PCT(52), LV_PART_MAIN);
-            os_label_cut(badge);
+            label(row, T(h->is_self ? N_SELF : N_GATEWAY), OS_C_LINK, false);
         }
+        os_item_arrow(row);
     }
 }
 
@@ -572,21 +552,11 @@ static void target_edited(lv_event_t *e)
     }
 }
 
-static void target_input(lv_obj_t *parent, bool inline_action)
+static void target_input(lv_obj_t *parent)
 {
-    s_target_field = lv_textarea_create(parent);
-    lv_textarea_set_one_line(s_target_field, true);
+    s_target_field = os_field(parent, NULL, OS_FIELD_TEXT, s_target, 0, OS_C_BLUE);
     lv_textarea_set_placeholder_text(s_target_field, T(N_TARGET));
-    lv_textarea_set_text(s_target_field, s_target);
-    if (inline_action) {
-        lv_obj_set_flex_grow(s_target_field, 1);
-    } else {
-        lv_obj_set_width(s_target_field, LV_PCT(100));
-    }
-    lv_obj_set_height(s_target_field, OS_ROW_MIN);
-    lv_obj_set_style_text_font(s_target_field, &aether_font_26, LV_PART_MAIN);
     lv_obj_add_event_cb(s_target_field, target_edited, LV_EVENT_ALL, NULL);
-    os_input_bind(s_target_field);
 }
 
 static void target_controls(netscan_job_t job, int start_label)
@@ -597,9 +567,9 @@ static void target_controls(netscan_job_t job, int start_label)
     if (s_wide) {
         lv_obj_set_flex_flow(controls, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(controls, 16, LV_PART_MAIN);
-        target_input(controls, true);
+        target_input(controls);
     } else {
-        target_input(controls, false);
+        target_input(controls);
         parent = os_box(controls);
         lv_obj_set_width(parent, LV_PCT(100));
         lv_obj_set_height(parent, OS_ROW_MIN);
@@ -1028,7 +998,7 @@ static void build_face(void)
 static void resized(lv_event_t *e)
 {
     LV_UNUSED(e);
-    bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    bool wide = os_wide();
     if (wide == s_wide || !s_root) {
         return;
     }
@@ -1060,7 +1030,7 @@ static void on_create(lv_obj_t *root)
     memset(s_visible, 0, sizeof s_visible);
     s_last_view = -1;
     s_editing = false;
-    s_wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    s_wide = os_wide();
     snapshot_current();
     s_busy_mask = svc_netscan_busy_mask();
     wake_sync(s_busy_mask);

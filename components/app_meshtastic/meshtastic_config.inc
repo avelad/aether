@@ -41,7 +41,6 @@ static lv_obj_t *config_caption(lv_obj_t *parent, const char *value);
 static lv_obj_t *config_body_section(lv_obj_t *root, const char *title, mesh_sec_t section);
 static lv_obj_t *position_dropdown_row(
     lv_obj_t *card, const char *sym, const char *label, lv_event_cb_t callback);
-static void position_dropdown_options(lv_obj_t *dd, const char *options);
 
 static const uint8_t TELEMETRY_BITS[] = {
     MESH_TELEM_BATTERY,
@@ -230,7 +229,7 @@ static void telemetry_create(lv_obj_t *root)
     s_telemetry_share = telemetry_switch(card, AETHER_SYM_NODES, N(N_TELEM_SHARE), NULL, 0);
     card = group_card(left);
     s_telemetry_every = position_dropdown_row(card, AETHER_SYM_CLOCK, N(N_POS_EVERY), telemetry_changed);
-    position_dropdown_options(s_telemetry_every, "15 min\n30 min\n1 h\n2 h\n4 h\n6 h\n12 h\n24 h");
+    os_dropdown_set(s_telemetry_every, "15 min\n30 min\n1 h\n2 h\n4 h\n6 h\n12 h\n24 h", 0);
     s_telemetry_effective = config_caption(left, "");
     config_caption(left, N(N_EFFECTIVE_NOTE));
     s_telemetry_note = config_caption(left, "");
@@ -283,17 +282,7 @@ static lv_obj_t *config_body(lv_obj_t *root, const char *title)
 static lv_obj_t *config_field(
     lv_obj_t *parent, const char *label, const char *value, size_t maximum, bool prose)
 {
-    lv_obj_t *c = os_column(parent, 12);
-    config_caption(c, label);
-    lv_obj_t *field = lv_textarea_create(c);
-    lv_obj_set_size(field, LV_PCT(100), OS_ROW_MIN);
-    lv_obj_set_style_text_font(field, &aether_font_26, 0);
-    lv_textarea_set_one_line(field, true);
-    lv_textarea_set_max_length(field, maximum);
-    lv_textarea_set_text(field, value);
-    os_input_bind(field);
-    os_input_set_autocap(field, prose);
-    return field;
+    return os_field(parent, label, prose ? OS_FIELD_NAME : OS_FIELD_TEXT, value, (uint32_t)maximum, C_ACC);
 }
 
 static void config_cancel(lv_event_t *e)
@@ -475,7 +464,7 @@ static void own_editor_create(lv_obj_t *root)
     config_caption(body, N(N_NAME_NOTE));
     lv_obj_t *security = group_card(left);
     s_own_policy = position_dropdown_row(security, AETHER_SYM_SETTINGS, N(N_SIGNATURES), NULL);
-    position_dropdown_options(s_own_policy, N(N_SIGNATURE_OPTIONS));
+    os_dropdown_set(s_own_policy, N(N_SIGNATURE_OPTIONS), 0);
     lv_dropdown_set_selected(s_own_policy, cfg.signature_policy);
     config_caption(left, N(N_SIGNATURE_NOTE));
     config_actions(right, os_word(OS_W_SAVE), own_save);
@@ -507,7 +496,7 @@ static void config_add_open(lv_event_t *e)
 static void own_layout(lv_event_t *e)
 {
     lv_obj_t *body = lv_event_get_target(e);
-    const bool wide = screen_wide();
+    const bool wide = os_wide();
     lv_obj_set_style_pad_row(body, wide ? 16 : 24, 0);
     lv_obj_set_style_pad_bottom(body, wide ? 8 : 24, 0);
     lv_obj_t *title = lv_obj_get_child(body, 0);
@@ -549,7 +538,7 @@ static void own_build(lv_obj_t *parent)
     os_label_scroll(name);
     char identity[80];
     snprintf(identity, sizeof identity, "%s · !%08x", cfg.short_name, (unsigned)cfg.node_num);
-    config_caption(card, identity);
+    copy_node_id(config_caption(card, identity), cfg.node_num);
     if (cfg.status[0]) {
         os_label_wrap(card, cfg.status, &aether_font_26, OS_C_TEXT);
         s_own_when = config_caption(card, "");
@@ -570,13 +559,7 @@ static void own_build(lv_obj_t *parent)
     }
     snprintf(count, sizeof count, N(N_CHAN_COUNT), enabled, (unsigned)MESH_CHANNEL_SLOTS);
     info_row(card, AETHER_SYM_TAG, N(N_CHANS), count, OS_C_TEXT, config_add_open);
-    lv_obj_t *discovery = info_row(card, AETHER_SYM_NODES, J(J_TITLE), J(J_ENTRY), OS_C_TEXT, discovery_open);
-    lv_obj_set_height(discovery, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_height(discovery, OS_ROW_MIN, 0);
-    lv_obj_t *discovery_middle = lv_obj_get_child(discovery, 1);
-    for (uint32_t i = 0; discovery_middle && i < lv_obj_get_child_count(discovery_middle); i++) {
-        lv_label_set_long_mode(lv_obj_get_child(discovery_middle, i), LV_LABEL_LONG_MODE_WRAP);
-    }
+    info_row(card, AETHER_SYM_NODES, J(J_TITLE), J(J_ENTRY), OS_C_TEXT, discovery_open);
 
     int location_key = N_POSITION_ON;
     if (!cfg.position_enabled) {

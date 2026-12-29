@@ -322,18 +322,7 @@ static void beacon_tx_message_done(lv_event_t *event)
 static lv_obj_t *beacon_tx_dropdown(lv_obj_t *card, const char *label, const char *options)
 {
     config_caption(card, label);
-    lv_obj_t *dd = lv_dropdown_create(card);
-    lv_obj_set_width(dd, LV_PCT(100));
-    lv_obj_set_height(dd, OS_ROW_MIN);
-    lv_obj_set_style_text_font(dd, &aether_font_26, LV_PART_MAIN);
-    lv_obj_add_event_cb(dd, position_dropdown_ready, LV_EVENT_READY, NULL);
-    lv_obj_add_event_cb(dd, beacon_tx_selection, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_dropdown_set_options(dd, options);
-    lv_obj_t *list = lv_dropdown_get_list(dd);
-    lv_obj_set_style_text_font(list, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_line_space(
-        list, OS_ROW_MIN - lv_font_get_line_height(&aether_font_26), LV_PART_MAIN);
-    return dd;
+    return os_dropdown(card, options, 0, beacon_tx_selection, NULL);
 }
 
 static void beacon_tx_destroy(void)

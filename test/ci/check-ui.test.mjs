@@ -109,3 +109,19 @@ test("buttons and switches come from the shared pieces", () => {
   assert.deepEqual(rules("    lv_obj_t *b = lv_button_create(p);", "components/os_button/os_button.c"), []);
   assert.deepEqual(rules('    os_button(p, "x", cb, NULL);', "components/app_x/app_x.c"), []);
 });
+
+test("fields, lists and sliders come from the shared pieces", () => {
+  for (const what of ["textarea", "dropdown", "slider"]) {
+    const src = `    lv_obj_t *o = lv_${what}_create(p);`;
+    assert.deepEqual(rules(src, "apps/x/src/x.c"), ["1:fields"]);
+    assert.deepEqual(rules(src, "components/os_field/os_field.c"), []);
+  }
+});
+
+test("sideways is os_wide(), and a copy says so", () => {
+  const wide = "    bool w = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);";
+  assert.deepEqual(rules(wide), ["1:wide"]);
+  assert.deepEqual(rules(wide, "components/os_box/os_box.c"), []);
+  assert.deepEqual(rules("    os_clipboard_set(text);"), ["1:copy"]);
+  assert.deepEqual(rules("    os_copy(text);"), []);
+});

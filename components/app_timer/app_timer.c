@@ -10,7 +10,6 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_core.h"
-#include "os_haptic.h"
 #include "os_i18n.h"
 #include "os_fmt.h"
 #include "os_label.h"
@@ -45,10 +44,6 @@ static uint32_t s_duration;
 static char s_opt_24[24 * 3 + 1], s_opt_60[60 * 3 + 1];
 static void build(void);
 
-static bool is_wide(void)
-{
-    return lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
-}
 static bool pointer_pressed(void)
 {
     for (lv_indev_t *input = lv_indev_get_next(NULL); input; input = lv_indev_get_next(input)) {
@@ -113,7 +108,6 @@ static void preset_cb(lv_event_t *e)
     for (int i = 0; i < 3; i++) {
         lv_roller_set_selected(s_rollers[i], values[i], LV_ANIM_OFF);
     }
-    os_haptic_tick();
     refresh_draft();
 }
 static void start_cb(lv_event_t *e)
@@ -122,14 +116,12 @@ static void start_cb(lv_event_t *e)
     if (!s_duration) {
         return;
     }
-    os_haptic_click();
     svc_timer_start(s_duration);
     build();
 }
 static void pause_cb(lv_event_t *e)
 {
     (void)e;
-    os_haptic_click();
     if (svc_timer_state() == SVC_TIMER_RUNNING) {
         svc_timer_pause();
     } else {
@@ -140,7 +132,6 @@ static void pause_cb(lv_event_t *e)
 static void cancel_cb(lv_event_t *e)
 {
     (void)e;
-    os_haptic_click();
     svc_timer_cancel();
     build();
 }
@@ -308,7 +299,7 @@ static void build(void)
     if (!s_root) {
         return;
     }
-    s_wide = is_wide();
+    s_wide = os_wide();
     s_resize_pending = false;
     lv_obj_clean(s_root);
     memset(s_rollers, 0, sizeof(s_rollers));
@@ -327,7 +318,7 @@ static void resize_cb(lv_event_t *e)
 {
     (void)e;
     /* No widget creation/deletion from SIZE_CHANGED: the timer does the work. */
-    if (s_wide != is_wide()) {
+    if (s_wide != os_wide()) {
         s_resize_pending = true;
     }
 }
@@ -335,7 +326,7 @@ static void tick_cb(lv_timer_t *timer)
 {
     (void)timer;
     svc_timer_state_t state = svc_timer_state();
-    if (state != s_shown || s_resize_pending || s_wide != is_wide()) {
+    if (state != s_shown || s_resize_pending || s_wide != os_wide()) {
         if (!pointer_pressed()) {
             build();
         }

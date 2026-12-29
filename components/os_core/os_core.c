@@ -13,6 +13,7 @@
 #include "os_ctrl.h"
 #include "os_input.h"
 #include "os_metrics.h"
+#include "os_confirm.h"
 #include "os_modal.h"
 #include "os_notify.h"
 #include "os_palette.h"
@@ -214,10 +215,12 @@ static void update_navbar(void)
  * this out for itself without depending on the shell, so the shell says it. */
 static void publish_bottom_inset(void)
 {
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
     const bool showing = s_navbar != NULL && !lv_obj_is_hidden(s_navbar);
     os_modal_set_bottom_inset((!wide && showing) ? 96 : 0);
 }
+
+static void (*s_redraw)(void); /* what os_view_redraw() owes */
 
 /* A sheet lives on the top layer, not in the view: it goes with the app whose
  * callbacks it would call. */
@@ -236,6 +239,7 @@ static void clear_stack(void)
         s_stack[i].on_back = NULL;
     }
     s_depth = 0;
+    s_redraw = NULL; /* its code may be gone with it */
 }
 
 /* Portrait: a column, bar across the bottom, 96 px tall.
@@ -248,7 +252,7 @@ static void reflow_chrome(void)
     if (s_band == NULL || s_navbar == NULL) {
         return;
     }
-    const bool wide = lv_display_get_horizontal_resolution(NULL) > lv_display_get_vertical_resolution(NULL);
+    const bool wide = os_wide();
 
     statusbar_layout(wide);
     lv_obj_set_flex_flow(s_band, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
@@ -423,6 +427,15 @@ void os_view_pop(void)
     if (s_stack[top].on_back && s_stack[top].on_back()) {
         return;
     }
+    os_view_close();
+}
+
+void os_view_close(void)
+{
+    if (s_depth <= 1) {
+        return;
+    }
+    const int top = s_depth - 1;
     os_input_set_view(NULL);
     if (s_stack[top].on_destroy != NULL) {
         s_stack[top].on_destroy();
@@ -441,6 +454,44 @@ void os_view_pop(void)
     if (s_depth == 1 && s_current != NULL && s_current->on_resume != NULL) {
         s_current->on_resume();
     }
+}
+
+static void redraw_run(void *arg)
+{
+    (void)arg;
+    void (*const render)(void) = s_redraw;
+    s_redraw = NULL;
+    if (render) {
+        render();
+    }
+}
+
+void os_view_redraw(void (*render)(void))
+{
+    if (!s_redraw) {
+        lv_async_call(redraw_run, NULL);
+    }
+    s_redraw = render;
+}
+
+bool os_view_redraw_pending(void)
+{
+    return s_redraw != NULL;
+}
+
+static void leave_yes(void *arg)
+{
+    (void)arg;
+    os_view_close();
+}
+
+bool os_view_ask(bool changed)
+{
+    if (changed) {
+        os_input_hide();
+        os_confirm(&(os_confirm_t){.verb = OS_CONFIRM_DISCARD, .yes = leave_yes});
+    }
+    return changed;
 }
 
 int os_view_depth(void)

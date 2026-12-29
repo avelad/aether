@@ -1,6 +1,10 @@
 {
   "T_CLEAR": "Vider",
+  "T_DISCARD": "Abandonner",
   "T_FORGET": "Oublier",
   "T_FOR_GOOD": "C'est irréversible.",
+  "T_KEEP": "Continuer",
+  "T_LEAVE": "Abandonner les modifications ?",
+  "T_LOST": "Ce que vous avez modifié sera perdu.",
   "T_REMOVE": "Retirer"
 }

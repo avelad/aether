@@ -24,8 +24,10 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
+#include "os_core.h"
 #include "os_fmt.h"
 #include "os_i18n.h"
+#include "os_item.h"
 #include "os_label.h"
 #include "os_metrics.h"
 #include "os_palette.h"
@@ -140,7 +142,6 @@ typedef enum {
 typedef enum { TAB_CALC, TAB_INV, TAB_TABLE } res_tab_t;
 
 static lv_obj_t *s_root;
-static bool s_pending;
 static bool s_wide;
 static int s_pw; /* the page's content width in pixels */
 
@@ -1234,39 +1235,25 @@ static void build_list(lv_obj_t *page)
     for (int i = 0; i < 5; i++) {
         chip(c, T(NAME[i]), A_FILTER, i, s_filter == i, true);
     }
-    lv_obj_t *list = os_scroller(page, BODY_GAP);
+    lv_obj_t *list = os_scroller(page, 0);
     int shown = 0;
     for (int s = 0; s < SC_COUNT; s++) {
         if (!in_filter(s)) {
             continue;
         }
         shown++;
-        lv_obj_t *row = os_button_bare(list, OS_C_CARD, 16, act_cb, ACT(A_OPEN, s));
-        lv_obj_set_width(row, lv_pct(100));
-        lv_obj_set_height(row, LV_SIZE_CONTENT);
-        lv_obj_set_style_min_height(row, OS_ROW_MIN, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(row, 12, LV_PART_MAIN);
-        lv_obj_set_style_pad_column(row, 16, LV_PART_MAIN);
-        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-        lv_obj_t *tile = os_box_fill(row, SHEETS[s].colour, 16);
-        lv_obj_set_size(tile, 72, 72);
-        lv_obj_center(os_label(tile, SHEETS[s].glyph, &aether_font_26, OS_C_DARK));
-
-        lv_obj_t *col = os_column(row, 2);
-        lv_obj_set_width(col, 0);
-        lv_obj_set_flex_grow(col, 1);
-        os_label_wrap(col, T(SHEETS[s].name), &aether_font_26, OS_C_TEXT);
         char sub[64];
         snprintf(sub, sizeof sub, T(T_ENTRIES), sheet_count(s), T(CAT_NAME[SHEETS[s].cat]));
-        os_label_wrap(col, sub, &aether_font_20, OS_C_DIM);
-
+        lv_obj_t *row = os_item(list,
+            &(os_item_t){.title = T(SHEETS[s].name), .note = sub, .clicked = act_cb, .user_data = ACT(A_OPEN, s)});
+        lv_obj_t *tile = os_box_fill(row, SHEETS[s].colour, 16);
+        lv_obj_set_size(tile, 64, 64);
+        lv_obj_center(os_label(tile, SHEETS[s].glyph, &aether_font_26, OS_C_DARK));
+        lv_obj_move_to_index(tile, 0);
         if ((s_fav >> s) & 1) {
             os_label(row, AETHER_SYM_STAR, &aether_icons_28, C_ACCENT);
-        } else {
-            os_label(row, AETHER_SYM_CHEVRON, &aether_icons_28, OS_C_DIM);
         }
+        os_item_arrow(row);
     }
     if (shown == 0) {
         os_label_wrap(list, T(T_NOFAV), &aether_font_20, OS_C_DIM);
@@ -1275,7 +1262,6 @@ static void build_list(lv_obj_t *page)
 
 static void render(void)
 {
-    s_pending = false;
     if (!s_root) {
         return;
     }
@@ -1312,18 +1298,9 @@ static void render(void)
     }
 }
 
-static void render_async(void *arg)
-{
-    (void)arg;
-    render();
-}
-
 static void request_render(void)
 {
-    if (!s_pending) {
-        s_pending = true;
-        lv_async_call(render_async, NULL);
-    }
+    os_view_redraw(render);
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -1398,7 +1375,6 @@ static void on_resize(lv_event_t *e)
 static void on_create(lv_obj_t *root)
 {
     s_root = root;
-    s_pending = false;
     s_in_sheet = false;
     s_nb = 4;
     res_init();
@@ -1410,10 +1386,6 @@ static void on_create(lv_obj_t *root)
 
 static void on_destroy(void)
 {
-    if (s_pending) {
-        lv_async_call_cancel(render_async, NULL);
-        s_pending = false;
-    }
     s_root = NULL;
 }
 

@@ -148,8 +148,6 @@ static int run_clocks_test(void)
                 input_test_tap(ta);
                 step("label keyboard opens", input_test_up());
                 step("label remains above the keyboard", input_test_visible(ta));
-                lv_obj_t *cancel = input_test_action(label_root, label_root, CLOCK_CANCEL[lang]);
-                step("Cancel is visible while typing", clocks_visible(cancel, label_root));
                 os_ui_set_rotation_mode(wide ? 0 : 90);
                 settle(160);
                 step("rotation keeps the active label above the keyboard", input_test_visible(ta));
@@ -244,9 +242,15 @@ static int run_clocks_test(void)
     if (ta) {
         lv_textarea_set_text(ta, "Discard this edit");
     }
-    step("cancel label", input_test_click("Cancel"));
+    os_view_pop();
     settle(80);
-    step("cancel restores the label", find_by_text(input_test_foreground(), "Morning café") != NULL);
+    lv_obj_t *discard = input_test_action(lv_layer_top(), lv_layer_top(), "Discard");
+    step("leaving a changed label asks", discard != NULL);
+    if (discard) {
+        input_test_tap(discard);
+    }
+    settle(80);
+    step("discarding restores the label", find_by_text(input_test_foreground(), "Morning café") != NULL);
     step("open label for UTF-8 boundary", input_test_click("Label"));
     settle(70);
     ta = input_test_field(input_test_foreground(), false);
