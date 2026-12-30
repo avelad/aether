@@ -122,6 +122,9 @@ the screen during these installs.
 | After repeated opens | Timer and task counts back to the baseline |
 | Crash while opening | A store to address 0: the board restarted, the app came back paused, and its screen offered Open anyway |
 | Walkie (47.5 KB ELF, 49.5 KB package) | Loaded in 78–82 ms; receives on the LR2021 with Meshtastic paused; three opens and closes left the internal heap unchanged and nothing to release |
+| Walkie's DCS receiver on the P4, V1 with the LR2021 | All 83 codes read from signals made on the board; 40–55 ms a second of DSP with the channel quiet, 15 ms the longest 10 ms block, no samples lost |
+| Walkie hearing DCS 39 from an analogue PMR446 radio, V1 with the LR2021 | Heard and the sound opened; 15,625 samples a second. With the FM task's stack in LP RAM, 13,200 and no code: the word's bits read 023, 18 % too fast |
+| Walkie sending DCS 39 to an analogue PMR446 radio, V1 with the LR2021 | Opens every time at 500 Hz of deviation with some distance between them. Side by side it opens only some of the times, whatever the level (300 to 750 Hz): the radio's receiver is overloaded, so levels compared there say nothing. 12,490 bytes a second of the 12,500 due, the FIFO never empty |
 | `os_map_put()`, on the V1 with the LR2021 and the one with the SX1262 | 512 points in 88 and 96 ms, on the LVGL task |
 | An app's layer after a restart, app not opened | In Layers with its 5 points and their age; the point's card and its button back to the app |
 | Signed package (3.8 KB) | Loaded in 4 ms after its signature check; the tampered and the untrusted package each refused with its screen |

@@ -29,13 +29,15 @@ an LR2021.
 |---|---|---|
 | **Talk and listen** | ✅ | ✅ |
 | **CTCSS codes** | ✅ | ✅ |
-| **DCS codes** | Not tried on a board yet | Not tried on a board yet |
+| **DCS codes** | ✅ | Not tried on a board yet |
 | **Received sound** | Clean | Understandable, with more background noise |
 | **With nobody talking** | Noise with the squelch open | Silence |
 
 ## Good to know
 
 - No scanning, voice activation or digital channels.
+- Try it with a few metres between the radios. Side by side, one overloads the
+  other's receiver, and a code is then missed some of the times.
 - DCS codes are sent and read in normal polarity. Some radios number their codes
   another way: compare the three digits, such as 023, and not the number.
 
@@ -61,9 +63,11 @@ released on its own (tag `app-walkie-v<version>`) and installed by copying
 against analogue PMR446 walkie-talkies on both.** The signal engine has host tests
 (`test/host/test_walkie_engine.c`, `test_walkie_dcs.c`); the UI passes the font audit and the smoke sweep on both panels and orientations.
 
-**DCS is proven on the host only.** Its words match sdrtrunk's table and its
-receiver is tested on signals made from that table; it has not been on the air
-yet ([CHECKS](../internal/CHECKS.md)).
+**DCS works both ways with a real walkie-talkie on the LR2021.** Its words match
+sdrtrunk's table and its receiver is tested on signals made from that table, on
+the host and on V1's P4. V1 with the LR2021 hears code 39 (023) from an analogue
+PMR446 radio, and that radio opens for V1's 39 every time. The other codes and the
+SX1262 are still to be tried ([CHECKS](../internal/CHECKS.md)).
 
 ## 1. The band
 
@@ -136,10 +140,15 @@ scale.
 
 Measured on V1 with the chip's path: 15,600 samples a second, none lost, the
 chip's handler done 168 bytes into a 240-byte buffer, a poll holding the radio
-2.1 ms in every 10, core 1 82 % free, and 22 ms a second of DSP on the P4. The
-I/Q path takes core 1 whole (it busy-polls the FIFO) and 121 ms a second of P4
-DSP. A real PMR446 walkie on channel 7 came through at −60 and −37 dBm, its
-whistle and CTCSS 01 heard, with the app open.
+2.1 ms in every 10, core 1 82 % free, and 43 ms a second of DSP on the P4,
+the DCS receiver included. The I/Q path takes core 1 whole (it busy-polls the
+FIFO) and 121 ms a second of P4 DSP without it. A real PMR446 walkie on channel 7
+came through at −60 and −37 dBm, its whistle and CTCSS 01 heard, with the app open.
+
+**The task that polls the chip keeps its stack out of LP RAM.** The chip's ring
+holds 32.8 ms; with the stack in LP RAM a poll comes every ~39 ms, 15 % of the
+samples are lost and no code is recognised, since every tone and bit arrives
+faster than it is.
 
 **DCS is correlated, not sliced.** The DC blocks on the way (20 Hz here, 6 Hz more
 in the SX1262 driver) take away the slow part of a word, whose harmonics start at
@@ -160,8 +169,11 @@ The UI reads state through an `lv_timer`; no task above LVGL's priority takes
 ## 4. Transmit chain
 
 Mic (ES8311, 16 kHz) → high-pass 300 Hz → pre-emphasis → limiter → add the CTCSS
-tone or the DCS word (~0.12 of full scale, 300 Hz) → second-order sigma-delta (input kept ≲ 0.9 so it stays
-stable) → GFSK FIFO.
+tone (0.12 of full scale, 300 Hz) or the DCS word (0.20, 500 Hz) → second-order
+sigma-delta (input kept ≲ 0.9 so it stays stable) → GFSK FIFO.
+
+At that DCS level an analogue PMR446 radio opens for code 39 every time, sent from
+V1's LR2021.
 
 The mic gain before the limiter is ×4 against an 18 dB ADC scale-up. V1's ES8311
 captures at 30 dB, so V1 uses ×1: the same total gain, so the deviation tested

@@ -230,7 +230,7 @@ static void test_transmit(void)
         free(tx);
     }
     printf("DCS deviation: %.0f Hz at most\n", top * 2500);
-    CHECK(top > 0.11 && top < 0.15, "level %.3f", top);
+    CHECK(top > 0.18 && top < 0.23, "level %.3f", top);
 
     walkie_tx_t *tx = malloc(sizeof *tx);
     walkie_tx_init(tx, 1);

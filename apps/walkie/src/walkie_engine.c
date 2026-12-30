@@ -464,8 +464,10 @@ float walkie_rx_ctcss_level(const walkie_rx_t *rx)
 
 #define TX_PEAK       0.90f
 #define TX_TONE_LEVEL 0.12f
-#define TX_DCS_LEVEL  0.12f
-#define TX_DCS_PEAK   0.13f     /* its low-pass overshoots by 4 % */
+/* 500 Hz of deviation: an analogue PMR446 radio opens for it every time (from
+ * V1's LR2021). */
+#define TX_DCS_LEVEL  0.20f
+#define TX_DCS_PEAK   0.21f     /* its low-pass overshoots by 4 % */
 #define TX_DCS_LP_HZ  250.0f
 #define TX_TAIL       (WALKIE_AUDIO_RATE * 180 / 1000)
 
