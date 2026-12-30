@@ -1,6 +1,6 @@
 {
   "OS_W_CANCEL": "Annulla",
-  "OS_W_CARD_EXFAT": "Questa microSD è in exFAT. Formattala in FAT32 su un computer.",
+  "OS_W_CARD_EXFAT": "Questa microSD è in exFAT. Formattala in Impostazioni › Archiviazione.",
   "OS_W_CARD_NOT_MOUNTED": "microSD non montata",
   "OS_W_CARD_WRITE_FAILED": "Impossibile scrivere sulla scheda.",
   "OS_W_CLOSE": "Chiudi",

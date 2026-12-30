@@ -290,6 +290,9 @@ static bool s_gnss_init_failed;
 
 static volatile bool s_card_exfat;     /* the last mount found an exFAT card */
 static volatile bool s_exfat_seen;     /* set by look_for_exfat() during one  */
+static volatile bool s_format_wanted;  /* that mount formats an exFAT card    */
+static std::atomic<board_sd_format_t> s_format{BOARD_SD_FORMAT_IDLE};
+static SemaphoreHandle_t s_card_lock;  /* one mount, format or close at a time */
 
 static bool card_mount(Driver &d)
 {
@@ -302,6 +305,7 @@ static bool card_mount(Driver &d)
 extern "C" esp_err_t board_init(void)
 {
     s_imu_lock = xSemaphoreCreateMutex();
+    s_card_lock = xSemaphoreCreateMutex();
     auto &d = Driver::GetInstance();
 #if BOARD_IS_BASE
     const int64_t t0 = esp_timer_get_time();
@@ -651,7 +655,7 @@ static bool card_alive(void)
     return state != kSendingData && state != kReceivingData;
 }
 
-extern "C" bool board_sd_poll(void)
+static bool card_poll(void)
 {
     static int64_t next_try_us = 0;
 
@@ -691,6 +695,52 @@ extern "C" bool board_sd_poll(void)
         s_info.sd_mounted = true;
     }
     return s_info.sd_mounted;
+}
+
+extern "C" bool board_sd_poll(void)
+{
+    /* Never waits: this is the LVGL task, and a format takes seconds. */
+    if (xSemaphoreTake(s_card_lock, 0) != pdTRUE) {
+        return s_info.sd_mounted;
+    }
+    const bool mounted = card_poll();
+    xSemaphoreGive(s_card_lock);
+    return mounted;
+}
+
+static void format_task(void *)
+{
+    xSemaphoreTake(s_card_lock, portMAX_DELAY);
+    bool ok = s_info.sd_mounted;
+    if (!ok && !s_card_closing) {
+        const int64_t t0 = esp_timer_get_time();
+        s_format_wanted = true;
+        ok = card_mount(Driver::GetInstance());
+        s_format_wanted = false;
+        s_info.sd_mounted = ok;
+        ESP_LOGI(TAG, "microSD format %s in %lld ms", ok ? "done" : "failed", (esp_timer_get_time() - t0) / 1000);
+    }
+    s_format = ok ? BOARD_SD_FORMAT_IDLE : BOARD_SD_FORMAT_FAILED;
+    xSemaphoreGive(s_card_lock);
+    vTaskDelete(nullptr);
+}
+
+extern "C" bool board_sd_format_start(void)
+{
+    if (!s_card_exfat || s_format == BOARD_SD_FORMAT_BUSY) {
+        return false;
+    }
+    s_format = BOARD_SD_FORMAT_BUSY;
+    if (xTaskCreate(format_task, "sd_format", 6144, nullptr, 2, nullptr) != pdPASS) {
+        s_format = BOARD_SD_FORMAT_FAILED;
+        return false;
+    }
+    return true;
+}
+
+extern "C" board_sd_format_t board_sd_format_state(void)
+{
+    return s_format;
 }
 
 /* THE VOLUME IS NEVER UNMOUNTED: it is parked, and a returning card is brought
@@ -743,17 +793,51 @@ static bool card_read_sector(void *arg, uint32_t sector, uint8_t *out)
 /* Looks at a card FatFs could not read, while it still has power. Any failure
  * is worth the look: FatFs takes an exFAT boot sector for a partition table and
  * may end in a read past the end of the card, which is a disk error. */
-static void look_for_exfat(BYTE volume)
+static bool look_for_exfat(BYTE volume)
 {
     WORD sector_size = 0;
     if (ff_disk_ioctl(volume, GET_SECTOR_SIZE, &sector_size) != RES_OK || sector_size != CARD_FS_SECTOR) {
-        return;
+        return false;
     }
     auto *buf = static_cast<uint8_t *>(heap_caps_malloc(CARD_FS_SECTOR, MALLOC_CAP_DMA));
     if (buf) {
         s_exfat_seen = card_fs_is_exfat(card_read_sector, &volume, buf);
         free(buf);
     }
+    return s_exfat_seen;
+}
+
+/* Makes the exFAT card FAT32, if this mount was asked to. f_mkfs() writes the
+ * partition table last, over the mark. */
+static bool format_if_wanted(BYTE volume)
+{
+    if (!s_format_wanted) {
+        return false;
+    }
+    size_t size = 32 * 1024;
+    auto *buf = static_cast<uint8_t *>(heap_caps_malloc(size, MALLOC_CAP_DMA));
+    if (!buf) {
+        size = FF_MAX_SS;      /* the least f_mkfs() works with */
+        buf = static_cast<uint8_t *>(heap_caps_malloc(size, MALLOC_CAP_DMA));
+    }
+    if (!buf) {
+        return false;
+    }
+    card_fs_exfat_mark(buf);
+    FRESULT res = FR_DISK_ERR;
+    if (ff_disk_write(volume, buf, 0, 1) == RES_OK) {
+        const char drive[] = {(char)('0' + volume), ':', 0};
+        MKFS_PARM opt = {};
+        opt.fmt = FM_FAT32;
+        opt.n_fat = 2;
+        opt.align = 8192;      /* data on a 4 MB boundary, as SD cards erase */
+        res = f_mkfs(drive, &opt, buf, size);
+    }
+    free(buf);
+    if (res != FR_OK) {
+        ESP_LOGE(TAG, "microSD format: %d", res);
+    }
+    return res == FR_OK;
 }
 
 /* ESP-IDF powers down a card that does not mount before saying so, and this is
@@ -762,8 +846,8 @@ extern "C" FRESULT __real_f_mount(FATFS *fs, const TCHAR *path, BYTE opt);
 extern "C" FRESULT __wrap_f_mount(FATFS *fs, const TCHAR *path, BYTE opt)
 {
     const FRESULT res = __real_f_mount(fs, path, opt);
-    if (res != FR_OK && fs && opt) {
-        look_for_exfat(fs->pdrv);
+    if (res != FR_OK && fs && opt && look_for_exfat(fs->pdrv) && format_if_wanted(fs->pdrv)) {
+        return __real_f_mount(fs, path, opt);
     }
     return res;
 }
@@ -839,8 +923,11 @@ extern "C" esp_err_t __wrap_esp_vfs_fat_sdmmc_mount(
     s_parked_card = nullptr;
     ff_mutex_give(volume);
 
-    if (volume_probe(volume) != FR_OK) {     /* no file system we can read */
-        look_for_exfat(volume);
+    FRESULT found = volume_probe(volume);
+    if (found != FR_OK && look_for_exfat(volume) && format_if_wanted(volume)) {
+        found = volume_probe(volume);
+    }
+    if (found != FR_OK) {                    /* no file system we can read */
         __wrap_esp_vfs_fat_sdcard_unmount(base_path, card);
         return ESP_FAIL;
     }
@@ -851,7 +938,11 @@ extern "C" esp_err_t __wrap_esp_vfs_fat_sdmmc_mount(
 
 extern "C" void board_sd_unmount(void)
 {
+    if (s_card_closing) {
+        return;
+    }
     s_card_closing = true;
+    xSemaphoreTake(s_card_lock, portMAX_DELAY);   /* lets a format end; kept until the reset */
     if (!s_info.sd_mounted) {
         return;
     }

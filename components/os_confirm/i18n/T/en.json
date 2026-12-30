@@ -2,6 +2,7 @@
   "T_CLEAR": "Clear",
   "T_DISCARD": "Discard",
   "T_FORGET": "Forget",
+  "T_FORMAT": "Format",
   "T_FOR_GOOD": "This cannot be undone.",
   "T_KEEP": "Keep editing",
   "T_LEAVE": "Discard the changes?",

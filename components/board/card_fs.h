@@ -21,6 +21,11 @@ typedef bool (*card_fs_read_t)(void *arg, uint32_t sector, uint8_t *out);
  * scratch. Reads seven sectors at most. */
 bool card_fs_is_exfat(card_fs_read_t read, void *arg, uint8_t *buf);
 
+/* A first sector that card_fs_is_exfat() takes for exFAT, with nothing else in
+ * it. Written before formatting, whose last step replaces it, so a format cut
+ * half way leaves a card that can still be told and formatted again. */
+void card_fs_exfat_mark(uint8_t *sector);
+
 #ifdef __cplusplus
 }
 #endif

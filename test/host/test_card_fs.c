@@ -16,6 +16,17 @@ typedef struct {
     int reads;
 } card_t;
 
+static bool read_mark(void *arg, uint32_t sector, uint8_t *out)
+{
+    (void)arg;
+    if (sector) {
+        return false;
+    }
+    memset(out, 0xA5, CARD_FS_SECTOR);
+    card_fs_exfat_mark(out);
+    return true;
+}
+
 static bool read_sector(void *arg, uint32_t sector, uint8_t *out)
 {
     card_t *c = arg;
@@ -65,6 +76,12 @@ int main(void)
     }
     for (int i = 0; i < 4; i++) {
         fail += check("exfat_gpt", i, false);
+    }
+    /* A format cut half way: only the mark is left. */
+    uint8_t buf[CARD_FS_SECTOR];
+    if (!card_fs_is_exfat(read_mark, NULL, buf)) {
+        printf("FAIL the mark is not taken for exFAT\n");
+        fail++;
     }
     printf("card_fs: %s\n", fail ? "FAILED" : "ok");
     return fail != 0;

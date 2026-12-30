@@ -11,6 +11,7 @@ and what goes with it.
 | `OS_CONFIRM_REMOVE` | It leaves this list, and what it stands for stays |
 | `OS_CONFIRM_FORGET` | A network, a paired device, a profile |
 | `OS_CONFIRM_CLEAR` | The contents go and the thing stays |
+| `OS_CONFIRM_FORMAT` | A card: everything on it goes |
 
 ## Guidelines
 

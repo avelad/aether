@@ -294,10 +294,34 @@ bool board_sd_mounted(void)
 {
     return sd_present();
 }
-/* AETHER_SIM_SD_EXFAT=1, with AETHER_SIM_SD at a path that is not there. */
+/* AETHER_SIM_SD_EXFAT=1, with AETHER_SIM_SD at a path that is not there.
+ * Formatting makes that folder after two seconds; with "bad", it fails. */
+static uint32_t s_format_at;
+static bool s_format_failed;
 bool board_sd_exfat(void)
 {
     return getenv("AETHER_SIM_SD_EXFAT") != NULL && !sd_present();
+}
+bool board_sd_format_start(void)
+{
+    if (!board_sd_exfat() || s_format_at) {
+        return false;
+    }
+    s_format_at = lv_tick_get() + 2000;
+    s_format_failed = false;
+    return true;
+}
+board_sd_format_t board_sd_format_state(void)
+{
+    if (s_format_at && (int32_t)(lv_tick_get() - s_format_at) >= 0) {
+        s_format_at = 0;
+        const char *p = getenv("AETHER_SIM_SD");
+        s_format_failed = !strcmp(getenv("AETHER_SIM_SD_EXFAT"), "bad") || !p || mkdir(p, 0755) != 0;
+    }
+    if (s_format_at) {
+        return BOARD_SD_FORMAT_BUSY;
+    }
+    return s_format_failed ? BOARD_SD_FORMAT_FAILED : BOARD_SD_FORMAT_IDLE;
 }
 bool board_sd_poll(void)
 {

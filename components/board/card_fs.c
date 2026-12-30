@@ -33,9 +33,11 @@ static bool signed_sector(const uint8_t *s)
 }
 
 /* The jump and the name an exFAT boot sector must start with. */
+static const uint8_t EXFAT_START[] = {0xEB, 0x76, 0x90, 'E', 'X', 'F', 'A', 'T', ' ', ' ', ' '};
+
 static bool exfat_boot(const uint8_t *s)
 {
-    return signed_sector(s) && memcmp(s, "\xEB\x76\x90" "EXFAT   ", 11) == 0;
+    return signed_sector(s) && memcmp(s, EXFAT_START, sizeof EXFAT_START) == 0;
 }
 
 bool card_fs_is_exfat(card_fs_read_t read, void *arg, uint8_t *buf)
@@ -73,4 +75,12 @@ bool card_fs_is_exfat(card_fs_read_t read, void *arg, uint8_t *buf)
         }
     }
     return false;
+}
+
+void card_fs_exfat_mark(uint8_t *sector)
+{
+    memset(sector, 0, CARD_FS_SECTOR);
+    memcpy(sector, EXFAT_START, sizeof EXFAT_START);
+    sector[510] = 0x55;
+    sector[511] = 0xAA;
 }

@@ -292,10 +292,21 @@ FatFs with `FF_FS_EXFAT` at 0 and no Kconfig option to change it, while cards ov
 32 GB are sold in exFAT. When a mount fails, `board.cpp` reads the card's first
 sectors before its power is cut (`card_fs.c`: the whole card, or the first four
 partitions of an MBR or a GPT), and `board_sd_exfat()` makes every screen that would
-say there is no card say that it is exFAT and has to be FAT32. The look follows any
+say there is no card say that it is exFAT. The look follows any
 failed mount, not only `FR_NO_FILESYSTEM`: with no partitions, FatFs reads the boot
 code of exFAT, filled with `F4`, as a partition table and goes past the end of the
-card. Aether never formats a card.
+card.
+
+**Settings › Storage formats an exFAT card as FAT32**, after asking.
+`board_sd_format_start()` does it in a task of its own, inside a mount: only a card
+that has just failed to mount and is exFAT is formatted, so one swapped in at the last
+moment is left alone. `f_mkfs()` writes a partition table, two FATs and data aligned to
+4 MB; cards up to 2 TB get 32 KB clusters. Before it, the first sector is replaced by an
+exFAT mark, which `f_mkfs()` overwrites last: a format cut half way leaves a card that is
+still recognised and can be formatted again. A restart waits for the format to end.
+With ESP-IDF's FatFs on a computer, images of 64 GB, 256 GB and 1 TB come out clean in
+macOS's `fsck_msdos`, with 16, 63 and 244 MB written. How long a real card takes is not
+measured.
 
 **Open:**
 

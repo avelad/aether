@@ -56,6 +56,7 @@
 #include "os_fmt.h"
 #include "os_label.h"
 #include "os_switch.h"
+#include "os_loading.h"
 #include "os_words.h"
 #include "svc_air.h"
 #include "svc_gnss.h"
@@ -1379,15 +1380,56 @@ static void internal_storage(lv_obj_t *root)
     lv_obj_set_style_pad_ver(k, 8, LV_PART_MAIN);
 }
 
-static void storage_detail(lv_obj_t *root)
+/* The card of the microSD follows it: taken out, put in, formatting. */
+static lv_obj_t *s_card_box;
+static lv_timer_t *s_card_tick;
+static int s_card_shown;
+
+enum { CARD_NONE, CARD_EXFAT, CARD_FORMATTING, CARD_MOUNTED };
+
+static int card_state(void)
 {
-    lv_obj_t *c = settings_detail_root(root, T(T_STORAGE));
+    if (board_sd_format_state() == BOARD_SD_FORMAT_BUSY) {
+        return CARD_FORMATTING;
+    }
+    if (board_sd_mounted()) {
+        return CARD_MOUNTED;
+    }
+    return board_sd_exfat() ? CARD_EXFAT : CARD_NONE;
+}
+
+static void card_render(void);
+
+static void format_failed(void)
+{
+    os_confirm_failed(settings_d(D_FMT_FAIL), settings_d(D_FMT_FAIL_SUB));
+}
+
+static void format_yes(void *arg)
+{
+    (void)arg;
+    if (!board_sd_format_start()) {
+        format_failed();
+    } else if (s_card_box) {
+        card_render();
+    }
+}
+
+static void format_cb(lv_event_t *e)
+{
+    (void)e;
+    os_confirm(&(os_confirm_t){.question = settings_d(D_FMT_ASK),
+        .detail = settings_d(D_FMT_SUB),
+        .verb = OS_CONFIRM_FORMAT,
+        .yes = format_yes});
+}
+
+static void card_usage(lv_obj_t *c)
+{
     uint64_t total = 0;
     uint64_t freeb = 0;
     if (!board_sd_usage(&total, &freeb)) {
-        settings_info_row(c, "microSD", board_sd_exfat() ? os_word(OS_W_CARD_EXFAT) : settings_d(D_SD_NONE));
-        settings_filesvc_section(root);
-        internal_storage(root);      /* the internal half does not need a card */
+        settings_info_row(c, "microSD", settings_d(D_SD_NONE));
         return;
     }
     char v[32];
@@ -1405,6 +1447,64 @@ static void storage_detail(lv_obj_t *root)
     lv_obj_set_style_bg_color(bar, lv_color_hex(OS_C_GOOD_FILL), LV_PART_INDICATOR);
     lv_bar_set_range(bar, 0, 100);
     lv_bar_set_value(bar, total ? (int32_t)(((total - freeb) * 100) / total) : 0, LV_ANIM_OFF);
+}
+
+static void card_render(void)
+{
+    lv_obj_clean(s_card_box);
+    s_card_shown = card_state();
+    switch (s_card_shown) {
+    case CARD_FORMATTING:
+        os_loading_row(s_card_box, settings_d(D_FMT_BUSY), settings_d(D_FMT_KEEP), OS_C_BLUE);
+        break;
+    case CARD_EXFAT: {
+        lv_obj_t *box = os_column(s_card_box, 24);
+        lv_obj_set_style_pad_ver(box, 24, LV_PART_MAIN);
+        os_label_wrap(box, settings_d(D_SD_EXFAT), &aether_font_26, OS_C_TEXT);
+        os_button(box, settings_d(D_FMT_BTN), format_cb, NULL);
+        break;
+    }
+    case CARD_MOUNTED:
+        card_usage(s_card_box);
+        break;
+    default:
+        settings_info_row(s_card_box, "microSD", settings_d(D_SD_NONE));
+        break;
+    }
+}
+
+static void card_tick(lv_timer_t *t)
+{
+    (void)t;
+    const int was = s_card_shown;
+    if (card_state() == was) {
+        return;
+    }
+    card_render();
+    if (was == CARD_FORMATTING && board_sd_format_state() == BOARD_SD_FORMAT_FAILED) {
+        format_failed();
+    }
+}
+
+static void card_gone(lv_event_t *e)
+{
+    (void)e;
+    lv_timer_delete(s_card_tick);
+    s_card_tick = NULL;
+    s_card_box = NULL;
+}
+
+static void storage_detail(lv_obj_t *root)
+{
+    s_card_box = settings_detail_root(root, T(T_STORAGE));
+    card_render();
+    s_card_tick = lv_timer_create(card_tick, 500, NULL);
+    lv_obj_add_event_cb(s_card_box, card_gone, LV_EVENT_DELETE, NULL);
+    if (!board_sd_mounted()) {
+        settings_filesvc_section(root);
+        internal_storage(root);      /* the internal half does not need a card */
+        return;
+    }
 
     /* WHERE it went, not just how much. "3,1 GB used" is a number nobody can
      * act on; "Mapas 2,8 GB" is the one line that tells somebody what to
