@@ -1,10 +1,40 @@
 # LoRaWAN
 
+**From the Store** · [Install LoRaWAN](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD
+
+**Pauses:** [Meshtastic](MESHTASTIC.md)
+
+The LoRaWAN devices and networks around you on Europe's 868 MHz band.
+
+![LoRaWAN in portrait](../images/apps/lorawan-portrait.png)
+![LoRaWAN in landscape](../images/apps/lorawan-landscape.png)
+
+## What it does
+
+- Lists every address heard with its network, its signal and whether it was the
+  device or the network talking.
+- Shows the devices asking to join.
+- Opens a device to see its counter, how often it talks and the network's
+  orders sent in clear.
+- Marks as doubtful what does not look like LoRaWAN.
+
+## Good to know
+
+- The content is encrypted, and it does not try to open it.
+- It hears the network's common channels only, and does not know which gateway
+  sent a message.
+- The devices heard are forgotten when it closes.
+- An external antenna by a window makes the difference.
+
+## How it works
+
 The LoRaWAN devices and networks around the board on Europe's 868 MHz band:
 which addresses are in use, whose network they belong to, how often they talk
 and how strong. An external app: it lives on the microSD, is released apart
 from Aether (`app-lorawan-v<version>`) and listens through the app radio API,
-`os_rf.h` LORA ([RADIO.md](../RADIO.md) §7, [APPS-SDK.md](../APPS-SDK.md),
+`os_rf.h` LORA ([RADIO.md](../RADIO.md) §7, [SDK](../sdk/README.md),
 API 2.0). Its sources are `apps/lorawan/`. It only listens: nothing is sent,
 nothing is decrypted, and the devices heard are forgotten when it closes.
 

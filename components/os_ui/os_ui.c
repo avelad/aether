@@ -509,7 +509,7 @@ esp_err_t os_ui_init(void)
     aether_display_64.fallback = &aether_font_32;
     aether_digits_88.fallback = &aether_display_64;
     lv_theme_t *theme = lv_theme_default_init(s_display, lv_palette_main(LV_PALETTE_BLUE),
-        /* §7's `body` IS THE DEFAULT NOW, not a size screens opt into.
+        /* 26 px IS THE DEFAULT, not a size screens opt into.
          *
          * Twenty-two screens were audited and the same defect came back from
          * each: a control grown for a finger with 16 px text still in it. The
@@ -543,9 +543,8 @@ esp_err_t os_ui_init(void)
         lv_timer_set_period(rt, TOUCH_READ_MS);
     }
 
-    /* TEN PIXELS OF SCROLL LIMIT IS FIVE dp ON THIS PANEL, and that is the
-     * same 1 px = 1 dp mistake UI-DESIGN.md records everywhere else -- only
-     * here it is LVGL's own default rather than ours.
+    /* TEN PIXELS OF SCROLL LIMIT IS FIVE dp ON THIS PANEL, LVGL's own
+     * default.
      *
      * Past this many pixels of travel a press becomes a scroll and the click
      * is cancelled. At 331 ppi, ten pixels is about 0.77 mm: less than a

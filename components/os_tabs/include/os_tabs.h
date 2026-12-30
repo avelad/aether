@@ -4,7 +4,7 @@
  * Underlined words over a line, so that they never read as the chips below
  * them, which narrow or order what a section shows (os_chips.h). The one in
  * view is white over the app's accent; the others are dim. They share the width
- * and stand as tall as a finger needs (UI-DESIGN §32).
+ * and stand as tall as a finger needs (docs/components/tabs.md).
  *
  * The words are drawn at 26 px, at 20 px where they do not fit, and the row
  * scrolls sideways where not even that is enough.

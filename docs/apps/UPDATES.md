@@ -1,4 +1,32 @@
-# Updates — firmware for both chips, from the card
+# Updates
+
+**Included with Aether**
+
+**Needs:** microSD
+
+**Optional:** Internet
+
+Updates Aether and its radio co-processor.
+
+![Updates in portrait](../images/apps/updates-portrait.png)
+![Updates in landscape](../images/apps/updates-landscape.png)
+
+## What it does
+
+- Shows the versions installed.
+- Downloads the newest version from the internet, checks it and installs it.
+- Installs from files on the microSD, recognising each one by what it contains.
+- Goes back by itself to the previous version if the new one does not start.
+
+## Good to know
+
+- On battery it needs at least 50 % of charge. On a cable there is no minimum.
+
+## What it needs
+
+Without the internet, it installs a file you copy to the microSD.
+
+## How it works
 
 The Updates app installs the system (the P4's image) and the co-processor's
 (C6/C5) from files on the microSD, or downloads the newest release's system

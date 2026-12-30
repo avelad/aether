@@ -1,5 +1,49 @@
 # Sensors
 
+**From the Store** · [Install Sensors](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD
+
+**Optional:** Keyboard accessory
+
+**Can pause:** [Meshtastic](MESHTASTIC.md)
+
+The weather stations and tyre pressure sensors around you, in the bands they
+use: 315, 433.92, 868.3 and 915 MHz.
+
+![Sensors in portrait](../images/apps/sensors-portrait.png)
+![Sensors in landscape](../images/apps/sensors-landscape.png)
+
+## What it does
+
+- Lists every sensor heard with its temperature, humidity or pressure, and a
+  low battery.
+- Shows the lowest and highest value and a line of every transmission.
+- Names a sensor and pins it, so it is there next time.
+- Listens with every radio of the board at once, each on its own band.
+- Saves a signal it does not know as a Flipper `.sub` file.
+
+## What each radio receives
+
+V1 carries an SX1262 or an LR2021, depending on the model. V2 and the AIR carry
+an LR2021.
+
+| | CC1101 (keyboard accessory) | LR2021 | SX1262 |
+|---|:-:|:-:|:-:|
+| **OOK**: most weather stations, some tyres | ✅ | ✅ | ✅ |
+| **FSK**: most tyre sensors | ✅ | — | — |
+| **What pauses** | Nothing | Meshtastic | Meshtastic |
+
+With the keyboard accessory attached, both radios can listen at once, each on
+its own band.
+
+## Good to know
+
+- Values are kept only while it is open.
+- It only listens.
+
+## How it works
+
 Weather stations and tyre pressure sensors around the device, as they send on
 315, 433.92, 868.3 and 915 MHz. An external app: it lives on the microSD, is
 released apart from Aether (`app-sensors-v<version>`) and listens through the

@@ -171,7 +171,7 @@ winks, the TX blink, the modifiers, and dark with the screen.
 
 A page holds what the page can **show**: cell size is the touch floor, margins
 the spacing scale, and the rest is division against the measured pager; overflow
-becomes another page ([UI-DESIGN §5](UI-DESIGN.md)). A vertical scroll would not
+becomes another page ([Home](SHELL.md#home)). A vertical scroll would not
 do — a scroll you have to discover is not an answer to content that looks broken
 at rest.
 
@@ -189,7 +189,7 @@ underneath. `.wants_*` opens either way and hands the explaining to the app —
 Maps' amber chip while the receiver is off, the locate button visible but
 dimmed, and a sheet on either that switches it on. The test for which kind to
 use, and what an app owes in exchange for opening, is in
-[APP-PATTERN](APP-PATTERN.md) §1.
+[Built-in apps](BUILT-IN-APPS.md).
 
 ### The install curtain
 

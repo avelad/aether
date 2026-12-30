@@ -379,9 +379,7 @@ function primaryLabel() {
   return state.release?.version ? t("tab.releaseVersion", state.release.version) : t("tab.release");
 }
 
-// The coproc README: the docs site's page next to the flasher, or the local
-// server's copy.
-const coprocDoc = () => (state.mode === "release" ? "../coproc/README.html" : "/doc/coproc");
+const coprocDoc = () => "../coproc/README.html";
 
 // A URL needs the local server's proxy to get past CORS; from a static page it
 // is fetched directly and works only where the host allows it.

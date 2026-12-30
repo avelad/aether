@@ -20,12 +20,12 @@ an ESP32-P4, with an ESP32-C6/C5 co-processor driving the radios.
 </div>
 
 <p align="center">
-  <img src="docs/images/screen-launcher.png" alt="Home screen" width="190">
-  <img src="docs/images/screen-meshtastic.png" alt="Meshtastic conversations" width="190">
-  <img src="docs/images/screen-maps.jpg" alt="Offline map with Meshtastic nodes" width="190">
+  <img src="docs/images/apps/launcher-portrait.png" alt="Home screen" width="190">
+  <img src="docs/images/apps/meshtastic-portrait.png" alt="Meshtastic conversations" width="190">
+  <img src="docs/images/apps/maps-portrait.png" alt="Offline map with Meshtastic nodes" width="190">
 </p>
 <p align="center">
-  <img src="docs/images/screen-espectro.png" alt="Espectro: 2.4 GHz occupancy on the keyboard accessory's nRF24L01" width="586">
+  <img src="docs/images/apps/espectro-landscape.png" alt="Espectro: 2.4 GHz occupancy on the keyboard accessory's nRF24L01" width="586">
 </p>
 <p align="center"><sub>Screenshots from the host simulator, which runs the same UI code as the device.</sub></p>
 
@@ -88,19 +88,19 @@ Settings** and **Power**. The rest depend on which radios are fitted:
 
 | App | V1 SX1262 | V1 SX1262 + keyboard | V1 LR2021 | V1 LR2021 + keyboard | V2 † | V2 † + keyboard | AIR † |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| [Meshtastic](docs/apps/README.md#meshtastic) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
-| [Air traffic](docs/apps/README.md#air-traffic) beyond Remote ID: ADS-B, FLARM and ADS-L, FANET | 🟡 ADS-B ‡ | 🟡 ADS-B ‡ | ✅ ADS-B | ✅ ADS-B | ● | ● | ● |
-| [Sub-GHz](docs/apps/README.md#sub-ghz) | ✅ SX1262 | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
-| [Espectro](docs/apps/README.md#espectro) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
-| [NFC](docs/apps/README.md#nfc) | — | ✅ | — | ✅ | — | ● | ● onboard |
-| [Walkie Talkie](docs/apps/README.md#walkie-talkie) | 🟡 SX1262 | 🟡 SX1262 | ✅ | ✅ | ● | ● | ● |
-| [wM-Bus](docs/apps/README.md#wm-bus) meters | ✅ SX1262 | ✅ CC1101 + SX1262 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
-| [LoRaWAN](docs/apps/README.md#lorawan) monitor | ✅ SX1262 | ✅ SX1262 | ✅ LR2021 | ✅ LR2021 | ● LR2021 | ● LR2021 | ● LR2021 |
-| [APRS](docs/apps/README.md#aprs) receiver | ✅ SX1262 | ✅ SX1262 | ✅ LR2021 | ✅ LR2021 | ● LR2021 | ● LR2021 | ● LR2021 |
-| [FM radio](docs/apps/README.md#fm-radio) | — | — | ✅ | ✅ | ● | ● | ● |
-| [DECT Scanner](docs/apps/README.md#dect-scanner) | ✅ | ✅ | ✅ | ✅ | — | — | — |
-| [Infrared](docs/apps/README.md#infrared) | — | — | — | — | — | — | ● |
-| Sound in [Music](docs/apps/README.md#music), [Recorder](docs/apps/README.md#recorder), alarms | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
+| [Meshtastic](docs/apps/MESHTASTIC.md) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
+| [Air traffic](docs/apps/TRAFFIC.md) beyond Remote ID: ADS-B, FLARM and ADS-L, FANET | 🟡 ADS-B ‡ | 🟡 ADS-B ‡ | ✅ ADS-B | ✅ ADS-B | ● | ● | ● |
+| [Sub-GHz](docs/apps/SUBGHZ.md) | ✅ SX1262 | ✅ CC1101 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
+| [Espectro](docs/apps/ESPECTRO.md) | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
+| [NFC](docs/apps/NFC.md) | — | ✅ | — | ✅ | — | ● | ● onboard |
+| [Walkie Talkie](docs/apps/WALKIE.md) | 🟡 SX1262 | 🟡 SX1262 | ✅ | ✅ | ● | ● | ● |
+| [wM-Bus](docs/apps/WMBUS.md) meters | ✅ SX1262 | ✅ CC1101 + SX1262 | ✅ LR2021 | ✅ CC1101 | ● LR2021 | ● CC1101 | ● LR2021 |
+| [LoRaWAN](docs/apps/LORAWAN.md) monitor | ✅ SX1262 | ✅ SX1262 | ✅ LR2021 | ✅ LR2021 | ● LR2021 | ● LR2021 | ● LR2021 |
+| [APRS](docs/apps/APRS.md) receiver | ✅ SX1262 | ✅ SX1262 | ✅ LR2021 | ✅ LR2021 | ● LR2021 | ● LR2021 | ● LR2021 |
+| [FM radio](docs/apps/FM.md) | — | — | ✅ | ✅ | ● | ● | ● |
+| [DECT Scanner](docs/apps/DECT.md) | ✅ | ✅ | ✅ | ✅ | — | — | — |
+| [Infrared](docs/apps/INFRARED.md) | — | — | — | — | — | — | ● |
+| Sound in [Music](docs/apps/MUSIC.md), [Recorder](docs/apps/RECORDER.md), alarms | ✅ | ✅ | ✅ | ✅ | ● | ● | ● |
 
 ✅ verified on V1 hardware · 🟡 works, with limits · ● built, untested (board
 not yet released) · — not available
@@ -175,17 +175,17 @@ See [sim/README.md](sim/README.md) for every simulator command.
 ## Documentation
 
 The documentation lives in [`docs/`](docs/README.md) and is published at
-**[avelad.github.io/aether](https://avelad.github.io/aether/)**; `npm run docs`
-serves the same site locally.
+**[avelad.github.io/aether](https://avelad.github.io/aether/)**; `npm run web`
+serves the same site on your computer.
 
 | | |
 |---|---|
 | [Roadmap](docs/ROADMAP.md) | What is finished and verified, per board. The single source of status. |
 | [Apps](docs/apps/README.md) | Every app: what it does, what it does not, and what it needs. |
+| [Developers](docs/DEVELOPERS.md) | Design, components and SDK: how to write an app. |
 | [Architecture](docs/ARCHITECTURE.md) | Boards, layers, components, services, storage and build. |
 | [Hardware](docs/HARDWARE.md) | The boards as measured, pin by pin. |
-| [Build and flash](docs/BUILD-AND-FLASH.md) | The build driver, the web flasher and the docs site. |
-| [App pattern](docs/APP-PATTERN.md) · [UI design](docs/UI-DESIGN.md) | How to write an app and lay out a screen. |
+| [Build and flash](docs/BUILD-AND-FLASH.md) | The build driver, the web page and flashing. |
 
 ## Contributing
 

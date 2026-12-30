@@ -1,6 +1,6 @@
 # Apps
 
-Writing one, and publishing it here: [APPS-SDK.md](../docs/APPS-SDK.md).
+Writing one, and publishing it here: [the SDK guide](../docs/sdk/README.md).
 
 First-party external apps: they run from the microSD
 ([EXTERNAL-APPS.md](../docs/apps/EXTERNAL-APPS.md)) and are released apart from

@@ -100,10 +100,10 @@ static const int32_t ROW1[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
 static const int32_t ROW6[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_FR(1),
     LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
 
-/* The MONTH view's rows, in pixels rather than fractions — UI-DESIGN §2.
+/* The MONTH view's rows, in pixels rather than fractions — docs/design/touch.md.
  *
  * 88 px is the floor, and a day has to meet it: picking a date is what this app
- * is for and there is no other way to do it, so §2's exemption does not apply.
+ * is for and there is no other way to do it, so the exemption does not apply.
  *
  * WIDTH CANNOT MEET IT, AND THAT IS ARITHMETIC. Seven columns at 88 px is 616
  * px on a 540 px panel. A week has seven days and the panel is the width it is,
@@ -170,7 +170,7 @@ static lv_obj_t *day_cell(lv_obj_t *grid, int col, int row, const char *txt)
  * fingertip of 8 to 10 — and the ~68 px of cell around every date would do
  * nothing at all.
  *
- * --audit-touch checks this, and no screenshot can: APP-PATTERN §8, on a desk
+ * --audit-touch checks this, and no screenshot can: on a desk
  * the panel is three times its real size and every target looks comfortable. */
 static void day_tap_guard(lv_event_t *e)
 {

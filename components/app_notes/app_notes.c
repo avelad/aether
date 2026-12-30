@@ -11,13 +11,13 @@
  * and dragging is also how a long note is scrolled — they cannot both be the
  * default, so the mode makes which one is active visible.
  *
- * THE LAYOUT FOLLOWS UI-DESIGN AND IS VALIDATED IN THE SIMULATOR:
+ * THE LAYOUT (docs/design/layout.md):
  *
- *   - the editor draws prose in §7's `body`-26, like its own list.
+ *   - the editor draws prose at 26 px, like its own list.
  *   - content is CONTENT_PCT of the root in both orientations, so a sideways
  *     line does not run to ~135 characters.
  *   - delete confirms through os_modal: a scrim, so the editor behind it is
- *     not live, and on lv_layer_top() where §15's grep gate can see it.
+ *     not live, and on lv_layer_top() where the check of test/host/run.sh can see it.
  *   - the editor is a pushed view, so back and the edge swipe are the
  *     shell's; the app draws no back button of its own.
  *   - a row shows the first line of the body and a relative time.
@@ -78,11 +78,11 @@
 /* CONTENT IS 90 % OF THE AVAILABLE WIDTH, and the margin is the other 10 %
  * split in two. One rule for both orientations and both panels, so nothing here
  * is a pixel count read off one screenshot: 568 px of root gives 511 of content
- * and a 28 px margin, which is §6's 32 within rounding; 1125 px sideways gives
+ * and a 28 px margin, which is OS_MARGIN within rounding; 1125 px sideways gives
  * 1012.
  *
  * What it costs, said rather than left to be found: sideways that is a ~130
- * character line, where §16 put the readable ceiling at 640 px (~70) when it
+ * character line, where the readable ceiling is at 640 px (~70) when it
  * sized os_modal. Filling the glass is the choice that was taken here. */
 #define CONTENT_PCT 90
 #define EDGE_PCT    ((100 - CONTENT_PCT) / 2)
@@ -1105,7 +1105,7 @@ static void show_list(void)
     lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    /* §7's `title`. The screen still names itself: os_core's status bar carries
+    /* The title's 32 px. The screen still names itself: os_core's status bar carries
      * a comment saying the title moved up there and no label was ever created,
      * so there is nothing above this to read. */
     os_label(head, T(T_NAME), &aether_font_32, OS_C_TEXT);
@@ -1164,7 +1164,7 @@ static void show_list(void)
     lv_obj_set_style_shadow_opa(fab, LV_OPA_50, LV_PART_MAIN);
 }
 
-/* §8 and APP-PATTERN §5: a layout that genuinely differs is REBUILT on the size
+/* A layout that genuinely differs is REBUILT on the size
  * change, not nudged — and the orientation guard is not decoration.
  *
  * WITHOUT IT THIS CRASHES, deterministically, and ASan named it in one run:

@@ -2160,7 +2160,7 @@ const char *board_degraded(void)
  * screens, the store on the sim's /sdcard, and the transmit confirmation. A
  * scripted pair of signals arrives a moment after the app starts listening, so
  * the list, the detail view and the save path can be screenshotted against
- * something -- a photograph of an empty screen proves nothing (APP-PATTERN §8).
+ * something -- a photograph of an empty screen proves nothing.
  *
  * The text of each is a REAL decoder's rendering, copied from what Flipper's
  * princeton.c and came.c print, so the layout is exercised against the shape

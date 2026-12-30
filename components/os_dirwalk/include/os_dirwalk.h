@@ -1,24 +1,12 @@
 /*
- * os_dirwalk — one directory listing, for the three apps that browse the card.
+ * os_dirwalk — one directory listing, for the apps that browse the card.
  *
- * Gallery, Music and Files each walk the microSD from a different starting
- * point — /sdcard/DCIM, /sdcard/Music and /sdcard — and each had written the
- * same walk out longhand: open, two passes so folders come first, skip
- * dotfiles, build the full path with an overflow guard, stat it, classify it.
- * Three copies, and the differences between them were not decisions.
+ * Folders come first, dotfiles are skipped, and each entry reaches the callback
+ * with its full path, already checked. Gallery, Music and Files differ in what
+ * they do with an entry, so the callback decides that; this is not a file
+ * browser.
  *
- * WHAT THIS IS NOT. It is not a file browser widget. The three apps genuinely
- * differ in what they do with an entry — Gallery keeps images and counts them,
- * Music reads ID3 tags into a parallel table, Files keeps everything and shows
- * sizes — so the callback is the seam, and the walk is all that moves here.
- * A component that tried to own the rows as well would need an escape hatch for
- * each of the three, which is UI-DESIGN §14's rule about widening.
- *
- * THE OVERFLOW GUARD IS THE POINT, not the loop. All three built
- * `dir + "/" + name` into a fixed buffer, and the check that the join fitted
- * was one `snprintf` return value that is easy to write and easier to forget:
- * a truncated path stats the WRONG FILE, silently. Here it is written once and
- * tested against a name long enough to trigger it.
+ * A path that does not fit is left out: cut short, it would name another file.
  */
 #pragma once
 
@@ -77,11 +65,11 @@ typedef void (*os_dir_cb)(const os_dir_entry_t *e, void *user);
  *
  * Returns how many entries were visited, or -1 if the directory could not be
  * opened — which callers need to tell apart from "it is empty", because those
- * two want different screens (UI-DESIGN §13). */
+ * two want different screens. */
 int os_dirwalk(const char *dir, os_dir_cb cb, void *user);
 
 /* Case-insensitive extension test: os_dirwalk_ext_is("a.JPG", ".jpg") is true.
- * `ext` includes the dot. All three apps had their own copy of this. */
+ * `ext` includes the dot. */
 bool os_dirwalk_ext_is(const char *name, const char *ext);
 
 #ifdef __cplusplus

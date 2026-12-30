@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The rules of docs/COMPONENTS.md that a program can check: no app draws its
+// The rules of docs/components/ that a program can check: no app draws its
 // own version of something the system owns. `npm run lint:ui`; CI runs it too.
 //
 // A line that is right to break a rule says so on itself, or on the line above:
@@ -280,7 +280,7 @@ function main() {
     }
   }
   for (const f of found) console.log(`${f.file}:${f.line}: [${f.rule}] ${f.why}`);
-  console.log(found.length ? `check-ui: ${found.length} to fix (docs/COMPONENTS.md)` : "check-ui: ok");
+  console.log(found.length ? `check-ui: ${found.length} to fix (docs/BUILT-IN-APPS.md)` : "check-ui: ok");
   process.exit(found.length ? 1 : 0);
 }
 

@@ -241,7 +241,7 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete, lv_even
     lv_obj_t *front = lv_obj_create(outer);
     lv_obj_set_width(front, LV_PCT(100));
     lv_obj_set_height(front, LV_SIZE_CONTENT);
-    /* §2's floor, in the one place that covers five apps. Contacts, Files,
+    /* The touch floor, in the one place that covers five apps. Contacts, Files,
      * Gallery, Notes and the Recorder all build their rows through here, and
      * every one was between 41 and 72 px tall — the height its text happened to
      * need, never a decision about a finger.
@@ -252,7 +252,7 @@ lv_obj_t *os_swipe_row_create(lv_obj_t *parent, lv_event_cb_t on_delete, lv_even
      * what --audit-touch was reporting as "88 x 41": 88 wide by design, and as
      * tall as whatever it hangs off. The outer is SIZE_CONTENT around this, so
      * it follows. */
-    lv_obj_set_height(front, OS_ROW_MIN);   /* §2's floor -- a HEIGHT, see os_metrics.h */
+    lv_obj_set_height(front, OS_ROW_MIN);   /* The touch floor -- a HEIGHT, see os_metrics.h */
     lv_obj_set_style_bg_color(front, lv_color_hex(os_ui_color_bg()), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(front, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(front, 0, LV_PART_MAIN);

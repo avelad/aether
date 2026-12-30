@@ -32,7 +32,7 @@ void os_modal_set_bottom_inset(int32_t px)
     place_sheet();          /* an open sheet moves with it */
 }
 
-/* THE CARD'S CEILING, which UI-DESIGN §17 leaves open.
+/* THE CARD'S CEILING.
  *
  * A percentage is fine in portrait and absurd sideways: 84 % of a landscape
  * panel is 900 px across, a line length nobody reads. This is 640 px, about
@@ -111,8 +111,8 @@ lv_obj_t *os_modal_open(os_modal_pos_t pos)
         /* Clear whatever is actually below it, which is NOT a constant.
          *
          * A flat offset that clears a 96 px navigation bar is wrong whenever
-         * the bar is not there: it HIDES ON HOME (UI-DESIGN §5, so the grid
-         * gets its 96 px back) and sideways it is a rail down the right, with
+         * the bar is not there: it HIDES ON HOME (the grid
+         * takes its 96 px) and sideways it is a rail down the right, with
          * nothing under the sheet at all. In both the sheet would float a
          * bar's height above an empty edge.
          *

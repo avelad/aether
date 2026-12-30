@@ -66,7 +66,7 @@ the tile shows the microSD symbol.
 | Key | Required | Meaning |
 |---|---|---|
 | `id` | yes | Lower-case letters, digits, `_` and `-`; under 32 bytes |
-| `api` | yes | `"major.minor"` of the app API it is built for: the oldest that has every name it imports (§4, [APPS-SDK §6](../APPS-SDK.md)) |
+| `api` | yes | `"major.minor"` of the app API it is built for: the oldest that has every name it imports (§4, [API versions](../sdk/versions.md)) |
 | `name` | yes | A string, or an object of `en`/`es`/`fr`/`de`/`it`/`pt`; English is required and stands in for a missing language. Under 32 bytes each |
 | `description` | no | The same shape, under 160 bytes each |
 | `version` | no | The app's own version, shown by the store |
@@ -114,7 +114,7 @@ The signature is checked each time the app is opened, before its code is
 loaded, so a card edited after boot is caught. The key in the trailer must be
 one of `components/os_appload/trusted_keys.txt`, built into the firmware
 (`tools/apps/gen-keys.py`); a fork adds its own there
-([APPS-SDK §8](../APPS-SDK.md#8-in-a-fork)). Each failure has its own screen:
+([In a fork](../sdk/publish.md#in-a-fork)). Each failure has its own screen:
 
 | Package | Screen says |
 |---|---|
@@ -189,7 +189,7 @@ import only the names in `sdk/api_symbols.csv`. That table is the contract:
 build time and refuses a table that is out of order, repeats a name, or names a
 `since` newer than `AETHER_API_MAJOR.MINOR`.
 
-The API is **2.0**, 429 names: LVGL, the C library subset an app needs,
+The API is **2.0**, 538 names: LVGL, the C library subset an app needs,
 FreeRTOS tasks, queues and delays, its data files (§11), NVS under its own id,
 `os_notify_post`, the wake lock, the board queries behind §6, receiving with
 the radios, text entry, the position, points on Maps, the clock, a text from
@@ -197,14 +197,14 @@ the internet, sockets, TLS and ping (§14), and the compiler's arithmetic
 helpers. 1.1 added
 `os_appdata_write`, `_read`, `_remove` and `_path`,
 `lv_obj_set_gesture_bubble` (a board an app swipes on must keep the shade's
-gesture, APP-PATTERN §4) and `aether_display_48`. 1.2 added `os_rf.h`:
+gesture) and `aether_display_48`. 1.2 added `os_rf.h`:
 `os_rf_count`, `_info`, `_open`, `_tune`, `_read`, `_stats` and `_close`,
 packets and wM-Bus frames from the sub-GHz radios ([RADIO.md](../RADIO.md)).
 1.3 added `os_rf_iq_at`, the co-processor's timed I/Q bursts. 1.4 added
 `os_input.h`: `os_input_bind`, `_bind_multiline`, `_bind_number`,
 `_set_autocap`, `_focus` and `_hide`, with `lv_textarea_set_one_line`,
 `_set_max_length` and `_set_placeholder_text`, so an app's field takes text
-from the touch keyboard and the accessory ([APPS-SDK §3](../APPS-SDK.md)). 1.5
+from the touch keyboard and the accessory ([Field](../components/field.md)). 1.5
 added LoRa receive to `os_rf.h`, with no new name (RADIO §7), and
 `os_location.h` (`os_location_start`, `_stop`, `_get`), `os_map.h`
 (`os_map_put`, `_open`, `_opened`, §12) and `os_time.h` (`os_time_now`,
@@ -215,7 +215,7 @@ radio that IQ and the Wi-Fi share (RADIO §5), and
 (`os_fm_play`, `_scan`, `_stop`, `_status`, `_found`, `_levels`: broadcast FM on
 the LR2021, [FM.md](FM.md)), and I/Q from the LR2021 with no new name
 (RADIO §5). A minor version adds names; a major one may remove or change them. The rules, and the CI check
-that holds the table to them, are in [APPS-SDK §6](../APPS-SDK.md).
+that holds the table to them, are in [API versions](../sdk/versions.md).
 
 An app opens when its major is the firmware's and its minor is no newer, both
 in its manifest and in its descriptor's `api`. Otherwise its screen says which
@@ -230,7 +230,7 @@ table does not have is refused at load, and the screen names the symbol.
 python3 aether-sdk-2.0/build-app.py aether-sdk-2.0 out/app.elf src/main.c [-D NAME=VALUE] [--lib NAME] [--api 2.0]
 ```
 
-The author's guide is [APPS-SDK.md](../APPS-SDK.md); this section is what the
+The author's guide is the [SDK](../sdk/README.md); this section is what the
 build does.
 
 The SDK, `aether-sdk-<api>.tar.gz`, is attached to every Aether release. It
@@ -278,7 +278,7 @@ AETHER_APP(APP)
 ```
 
 `on_destroy`, `on_resume`, `on_back` and `on_home` are optional and mean what
-they mean for a built-in app (APP-PATTERN.md).
+they mean for a built-in app ([Built-in apps](../BUILT-IN-APPS.md)).
 
 ## 6. Capabilities
 
@@ -624,7 +624,7 @@ of up to 256 KB into PSRAM, and the app asks for the result from a timer.
   There is no hash: `os_fetch_file()` is for files known beforehand.
 - **The status is the app's to obey.** Nothing here retries or limits how often
   an app asks; the rules for a public source are in
-  [APPS-SDK §3](../APPS-SDK.md), and the log names the app, the URL and the
+  [Internet](../sdk/internet.md), and the log names the app, the URL and the
   status of every request that ends.
 
 `test/host/test_os_fetch.c` runs the download against a hand-written server

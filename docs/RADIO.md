@@ -4,7 +4,7 @@
 chip (LR2021 or V1's SX1262) and the keyboard accessory's CC1101 -- and with
 the co-processor's own Wi-Fi receiver. It is part of the app API from **1.2**
 (**1.3** for IQ and PULSES, **1.5** for LORA, **1.6** for `os_rf_wifi_off()`,
-**1.7** for the LR2021's IQ, [APPS-SDK §6](APPS-SDK.md)), and the
+**1.7** for the LR2021's IQ, [API versions](sdk/versions.md)), and the
 built-in firmware uses the same calls. PULSES adds no names, so it brought no
 new version: a firmware has it when `os_rf_info()` lists `OS_RF_PULSES` in
 `modes`, and one without it refuses the mode with `OS_RF_E_MODE`. It receives only; nothing here

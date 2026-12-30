@@ -82,7 +82,7 @@ jobs:
           path: dist/
           retention-days: 14
       # The app SDK made from this build, and every app under apps/ (with
-      # test/apps/probe) built against it and packed, with a throwaway key:
+      # test/apps/probe and the SDK guide's test/apps/tally) built against it and packed, with a throwaway key:
       # the release signs with its own (apps.yml).
       - name: App SDK and packages
         if: matrix.board == 'v1' && !cancelled() && steps.build.outcome == 'success'
@@ -90,7 +90,7 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh" >/dev/null
           python3 tools/apps/make-sdk.py build_t_display_p4 build_sdk
-          python3 tools/apps/build-all-apps.py build_sdk packages --throwaway-key --also test/apps/probe
+          python3 tools/apps/build-all-apps.py build_sdk packages --throwaway-key --also test/apps/probe --also test/apps/tally
       # What the simulator takes from an ESP-IDF build and its job
       # cannot make: LVGL's configuration (sim/CMakeLists.txt reads the V1
       # sdkconfig) and the two managed components it compiles on the host.
@@ -124,7 +124,7 @@ jobs:
         run: node --test test/flasher/serial-session.test.mjs
       - name: Store and CI-check tests
         run: node --test test/store/*.test.mjs test/ci/*.test.mjs
-      - name: UI rules (docs/COMPONENTS.md)
+      - name: UI rules (docs/BUILT-IN-APPS.md)
         run: node tools/ci/check-ui.mjs
       - name: Documentation site
         run: node tools/docs/build.mjs --out site --strict

@@ -4,7 +4,7 @@
  * Four bars and, under them, the reading with its unit. The bars answer "how
  * good is it" for a person who cannot place a dBm; the figure is for the one
  * who can. Green is three or four bars, amber two, grey one: a weak signal is
- * not an error, so it is never red (UI-DESIGN §29).
+ * not an error, so it is never red (docs/components/signal.md).
  *
  * WHAT IS GOOD DEPENDS ON THE RADIO. -75 dBm is a poor Wi-Fi network and an
  * excellent LoRa packet, so the caller names the kind and the steps live here.

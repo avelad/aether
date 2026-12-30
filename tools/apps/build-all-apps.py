@@ -71,7 +71,7 @@ def main():
                      'release-please-apps-config.json')
         page = ROOT / 'docs/apps' / f'{src.name.upper()}.md'
         if not page.is_file():
-            sys.exit(f'{src}: no {page.relative_to(ROOT)}, the app\'s page (docs/APPS-SDK.md §7)')
+            sys.exit(f'{src}: no {page.relative_to(ROOT)}, the app\'s page (docs/sdk/publish.md)')
         build_one(sdk, src, out_dir, secret, True)
     for src in also:
         build_one(sdk, src.resolve(), out_dir, secret, False)

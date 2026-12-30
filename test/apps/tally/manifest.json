@@ -1,0 +1,15 @@
+{
+  "id": "tally",
+  "version": "0.1.0",
+  "api": "2.0",
+  "name": {
+    "en": "Tally",
+    "es": "Contador"
+  },
+  "description": {
+    "en": "Counts whatever you want to count.",
+    "es": "Cuenta lo que quieras contar."
+  },
+  "color": "#2dd4bf",
+  "category": "utilities"
+}

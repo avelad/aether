@@ -33,8 +33,9 @@ function show(view) {
   $("storeView").hidden = view === "system";
   $("distBadge").hidden = view !== "system" || !$("distBadge").textContent;
   $("catBadge").hidden = view !== "apps";
-  $("linkDevice").toggleAttribute("aria-current", view !== "apps");
-  $("linkStore").toggleAttribute("aria-current", view === "apps");
+  // The site's bar has this page twice: Store is its Apps tab.
+  for (const [nav, on] of [["device", view !== "apps"], ["store", view === "apps"]])
+    document.querySelector(`[data-nav="${nav}"]`)?.toggleAttribute("aria-current", on);
   if (view !== "system") store.setView(view);
 }
 
@@ -122,29 +123,6 @@ async function updateAll() {
     renderUpdate();
   }
 }
-
-// --- the site's top bar -------------------------------------------------------------
-
-// On GitHub Pages this page is device/ beside the docs; served on its own
-// (npm run web) the docs are the published ones.
-const SITE = /\/device\/(index\.html)?$/.test(location.pathname) ? "../" : "https://avelad.github.io/aether/";
-for (const a of document.querySelectorAll("a[data-site]")) a.href = SITE + a.dataset.site;
-
-// The docs' theme switch, with the docs' key: one choice holds for both.
-const THEME_KEY = "aether-docs-theme";
-function applyTheme(theme) {
-  if (theme) document.documentElement.dataset.theme = theme;
-  else delete document.documentElement.dataset.theme;
-  const dark = theme ? theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  $("theme").textContent = dark ? "☀" : "☾";
-}
-try { applyTheme(localStorage.getItem(THEME_KEY)); } catch { applyTheme(null); }
-$("theme").addEventListener("click", () => {
-  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  const next = cur === "dark" ? "light" : "dark";
-  try { localStorage.setItem(THEME_KEY, next); } catch {}
-  applyTheme(next);
-});
 
 // --- start ------------------------------------------------------------------------
 

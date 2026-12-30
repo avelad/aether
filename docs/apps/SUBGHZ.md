@@ -1,4 +1,54 @@
-# Sub-GHz: the CC1101 on Flipper Zero's stack
+# Sub-GHz
+
+**Included with Aether**
+
+**Needs:** Nothing
+
+**Optional:** Keyboard accessory
+
+**Can pause:** [Meshtastic](MESHTASTIC.md)
+
+Receives, saves and sends the signals of remotes, gates and doorbells. The
+files are the same as a Flipper Zero's.
+
+![Sub-GHz in portrait](../images/apps/subghz-portrait.png)
+![Sub-GHz in landscape](../images/apps/subghz-landscape.png)
+
+## What it does
+
+- **Listen** on a frequency and recognise 23 families of fixed-code remotes.
+- **Record** any signal, recognised or not.
+- **Send** what you saved, after asking every time.
+- **Analyse** a band to find where a signal is, and go straight to it.
+
+## What each radio can do
+
+The app uses the keyboard accessory's radio when it is attached, and the LoRa
+radio when it is not.
+
+V1 carries an SX1262 or an LR2021, depending on the model. V2 and the AIR carry
+an LR2021.
+
+| | CC1101 (keyboard accessory) | LR2021 | SX1262 |
+|---|:-:|:-:|:-:|
+| **Listen and record, AM** | ✅ | ✅ | ✅ |
+| **Listen and record, FM** | ✅ | — | — |
+| **Send, AM** | ✅ | ✅ | ✅ |
+| **Send, FM** | ✅ | ✅ | — |
+| **Analyse** | ✅ | ✅ | ✅ |
+| **What pauses** | Nothing | Meshtastic | Meshtastic |
+
+Almost every fixed-code remote is AM. On the SX1262 an FM signal is sent as AM,
+so its receiver will not answer.
+
+## Good to know
+
+- Rolling-code remotes cannot be opened or repeated: their receivers refuse a
+  code they have already seen.
+- It does not jam or try codes.
+- Transmit only with equipment that is yours, on a permitted band.
+
+## How it works
 
 > **Design and structure, not status.** What works on hardware lives in
 > [ROADMAP.md](../ROADMAP.md) (section K). This document is why the sub-GHz radio
@@ -217,7 +267,7 @@ Each of these is a fault the simulator cannot show; on V1 the port reads
 
 Four segments — **Listen, Record, Saved, Analyse** — with a frequency chip that
 also shows which antenna path is in circuit. Landscape is two panes (list left,
-live signal or record right, per [UI-DESIGN.md](../UI-DESIGN.md)); portrait stacks
+live signal or record right, per [Lists](../design/lists.md)); portrait stacks
 them. In portrait the frequency and Remotes action share a separate full-width
 row; the signal list and live monitor also span the full width. Rotation
 recomposes these panes from a UI timer, rather than creating widgets inside a

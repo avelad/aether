@@ -216,8 +216,8 @@ Every app is a component that registers one static `os_app_t` descriptor
 the app's root, drives `on_create` / `on_destroy` / `on_resume`, and owns Back
 and the navigation stack (`os_view_push/pop`). **How to write one** — strings,
 fonts, gates, lifecycle and the traps behind each rule — is
-[APP-PATTERN.md](APP-PATTERN.md); how it must be laid out is
-[UI-DESIGN.md](UI-DESIGN.md).
+[BUILT-IN-APPS.md](BUILT-IN-APPS.md); how it must be laid out is
+[Design](design/README.md).
 
 **Gates.** Availability is decided at three levels:
 

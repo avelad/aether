@@ -403,7 +403,7 @@ static void queue_row(lv_obj_t *parent, int pos, bool playing)
     lv_obj_t *row =
         os_button_bare(parent, playing ? MUSIC_SURFACE : MUSIC_BG, 10, qrow_cb, (void *)(intptr_t)pos);
     lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, 112);   /* §2's floor -- a HEIGHT, see os_metrics.h */
+    lv_obj_set_height(row, 112);   /* The touch floor -- a HEIGHT, see os_metrics.h */
     lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 9, LV_PART_MAIN);
     lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);

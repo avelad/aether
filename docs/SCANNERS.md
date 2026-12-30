@@ -315,7 +315,7 @@ signal-over-time graph, channel rating, HT/VHT width and full security detection
 - **Channel rating** — which channel is least crowded, ranked. Portrait: it is a
   list, and it is the view that turns the other three into an answer.
 
-> APP-PATTERN §5 requires every screen to *work* in both orientations; these two
+> [Layout](design/layout.md) requires every screen to *work* in both orientations; these two
 > graphs invite the rotation rather than merely survive it.
 
 ### 10.3 The maths belongs in a host-tested component

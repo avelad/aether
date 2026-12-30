@@ -20,7 +20,7 @@ extern "C" {
 
 extern lv_font_t aether_font_16;
 
-/* The type scale from docs/UI-DESIGN.md §7, all in Latin-1 with the 37 LVGL
+/* The type scale from docs/design/typography.md, all in Latin-1 with the 37 LVGL
  * symbols baked in — the same recipe as the 16 px face, because any of these
  * can carry a row with a chevron in it.
  *

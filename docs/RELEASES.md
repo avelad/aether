@@ -157,7 +157,7 @@ secrets and Pages site:
 The condition is `github.repository == 'avelad/aether'` on the first job of
 each, and the jobs after it depend on it. A fork that makes releases of its own
 changes the name there. Signing apps with its own key is
-[APPS-SDK §8](APPS-SDK.md#8-in-a-fork).
+[In a fork](sdk/publish.md#in-a-fork).
 
 ## 3. The Updates app reads update.txt
 
@@ -220,7 +220,7 @@ Publishing an app also republishes the documentation site (`apps.yml` runs
 
 Every Aether release carries the SDK of its API (`tools/apps/make-sdk.py`,
 EXTERNAL-APPS §5), so a third party builds against the release they target
-([APPS-SDK.md](APPS-SDK.md)).
+([Publishing an app](sdk/publish.md)).
 
 **Secret `AETHER_APP_KEY`:** the Ed25519 secret that signs the packages, 64 hex
 digits. Made once, on a trusted machine, never in CI and never pasted into a

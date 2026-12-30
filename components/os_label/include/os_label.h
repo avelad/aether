@@ -2,7 +2,7 @@
  * wider than itself.
  *
  * Call one of the last two once the label has its width; no app sets the long mode
- * that cuts or moves a text by hand (docs/COMPONENTS.md §5). */
+ * that cuts or moves a text by hand (docs/components/label.md). */
 #pragma once
 
 #include <stdint.h>

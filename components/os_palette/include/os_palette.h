@@ -1,5 +1,5 @@
 /*
- * os_palette — the colours every app shares (UI-DESIGN §30).
+ * os_palette — the colours every app shares (docs/design/colour.md).
  *
  * An app has one colour of its own, its accent. Everything else on its screens
  * comes from here, by what it means and not by how it looks: a card, a line of

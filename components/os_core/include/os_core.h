@@ -203,23 +203,14 @@ int os_view_depth(void);
 
 /* --- The 88 px touch floor, and the one way out of it ---
  *
- * UI-DESIGN §2 puts a hard floor of 88 px (7.0 mm) on anything tappable, and
- * gives it exactly one exemption:
- *
- *   "A control that duplicates a gesture, or an action reachable elsewhere,
- *    may sit below it."
- *
- * That is a claim about WHY a control is allowed to be small, and no checker
- * can infer it from a tree. So it is DECLARED, here, on the control, by the
- * person who knows — and `--audit-touch` reports everything that has not been.
- *
- * The status bar carried exactly this exemption as a prose comment for months
- * while nothing on earth checked it. A comment is a note to a human; this is
- * the same sentence in a form that survives being forgotten. */
+ * Nothing that is tapped is smaller than 88 px (docs/design/touch.md), except a
+ * control that repeats a gesture or something reachable elsewhere. No checker
+ * can tell that from the tree, so the control declares it here;
+ * `--audit-touch` reports every other one. */
 void os_touch_exempt(lv_obj_t *obj);
 bool os_touch_is_exempt(const lv_obj_t *obj);
 
-/* The §2 numbers live in os_metrics.h, which depends on nothing. Re-exported
+/* The sizes live in os_metrics.h, which depends on nothing. Re-exported
  * here because every app already has os_core, and OS_ROW_MIN is wanted at
  * exactly the places os_core is. */
 

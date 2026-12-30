@@ -1,5 +1,29 @@
 # Files
 
+**Included with Aether**
+
+**Needs:** microSD
+
+The folders and files on your microSD.
+
+![Files in portrait](../images/apps/files-portrait.png)
+![Files in landscape](../images/apps/files-landscape.png)
+
+## What it does
+
+- Searches and sorts by name, date or size.
+- Creates folders, and renames, copies, moves and deletes, one file or several.
+- Shows text and pictures, and opens photos in the [Gallery](GALLERY.md) and
+  songs in [Music](MUSIC.md).
+- Never replaces a file that already exists.
+
+## Good to know
+
+- The search covers the folder you are in.
+- Text is shown, not edited, and only its first 16 KB.
+
+## How it works
+
 Files browses the microSD from its root. It shows the card's actual folders;
 there are no preset locations, category shortcuts or Locations menu. Status
 belongs to [ROADMAP](../ROADMAP.md#phase-2--core-apps).

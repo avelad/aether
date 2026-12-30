@@ -1,4 +1,4 @@
-/* UI expectations come from UI-DESIGN's 88 px floor, the accepted adaptive
+/* UI expectations come from the 88 px touch floor, the accepted adaptive
  * mockup, and explicit fixture records. Use pointer input for navigation. */
 static const char *const CLOCK_SAVE[] = {"Save", "Guardar", "Enregistrer", "Speichern", "Salva", "Guardar"};
 static const char *const CLOCK_LABEL[] = {

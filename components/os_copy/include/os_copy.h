@@ -1,7 +1,7 @@
 /* os_copy — a text goes to the clipboard, and the screen says so.
  *
  * os_clipboard.h only keeps the text. Every copy a person asks for goes through
- * here, so that none of them is silent (docs/COMPONENTS.md §7). */
+ * here, so that none of them is silent (docs/components/copy.md). */
 #pragma once
 
 #include "lvgl.h"

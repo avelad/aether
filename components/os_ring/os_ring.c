@@ -91,7 +91,7 @@ static void button_cb(lv_event_t *e)
 static lv_obj_t *ring_button(lv_obj_t *parent, const char *txt, uint32_t fill, void (*action)(void))
 {
     lv_obj_t *b = os_button_main(parent, txt, fill, button_cb, (void *)action);
-    /* COMFORTABLE (UI-DESIGN §2): this is tapped by somebody half asleep. */
+    /* COMFORTABLE (docs/design/touch.md): this is tapped by somebody half asleep. */
     lv_obj_set_style_min_height(b, OS_TOUCH_COMFY, LV_PART_MAIN);
     return lv_obj_get_child(b, -1);
 }
@@ -168,12 +168,12 @@ static void build(int src, const os_ring_desc_t *d, int waiting_src, const os_ri
     lv_obj_set_style_border_width(s_root, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_root, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(s_root, false);
-    /* Layer-top does not inherit the theme font -- see docs/APP-PATTERN.md. */
+    /* Layer-top does not inherit the theme font -- see docs/SHELL.md. */
     lv_obj_set_style_text_font(s_root, &aether_font_26, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_root, wide ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(s_root, 40, LV_PART_MAIN);
-    /* §2's gap at both shapes: it is what keeps a half-asleep thumb from
+    /* The touch gap at both shapes: it is what keeps a half-asleep thumb from
      * snoozing when it meant to dismiss. */
     lv_obj_set_style_pad_row(s_root, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_column(s_root, 48, LV_PART_MAIN);

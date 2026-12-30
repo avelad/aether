@@ -18,7 +18,7 @@ measured and on which board. "It compiles" is not evidence. -->
 - [ ] Docs describe the new state (and `docs/ROADMAP.md` if the status moved)
 - [ ] A `rid_link`/`odid` change also changes something under `coproc/firmware/`
 
-<!-- A new or changed app under apps/ (docs/APPS-SDK.md §7); delete otherwise. -->
+<!-- A new or changed app under apps/ (docs/sdk/publish.md); delete otherwise. -->
 - [ ] The app's `docs/apps/<ID>.md` says what it does, needs and does not do, and what was checked on which board
 - [ ] Its manifest's `api` is the oldest API it can use; every user-visible string is in all six languages
 - [ ] A new app has its `release-please-apps-config.json` entry

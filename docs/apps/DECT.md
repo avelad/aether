@@ -1,5 +1,35 @@
 # DECT Scanner
 
+**From the Store** · [Install DECT Scanner](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD · T-Display-P4 V1 · Wi-Fi off
+
+**Pauses:** [Meshtastic](MESHTASTIC.md) · Bluetooth
+
+The bases of the cordless phones around you: who is on which channel, and how
+strong.
+
+![DECT Scanner in portrait](../images/apps/dect-portrait.png)
+![DECT Scanner in landscape](../images/apps/dect-landscape.png)
+
+## What it does
+
+- Lists the bases heard, home or business, and marks the new ones.
+- Follows one with a large signal, to walk towards it.
+- Shows what a base announces: encryption, authentication and whether it takes
+  a new handset now.
+- Shows how busy each of the ten channels is.
+- Keeps the names you give them.
+
+## Good to know
+
+- It does not say whether a phone is in use, and never shows numbers or
+  conversations.
+- It does not know who made a base or how far it is.
+- Europe's DECT only.
+
+## How it works
+
 The bases of the cordless phones around the device: who each one is, on which
 channel, how strong it comes in and what it announces. An external app: it
 lives on the microSD, is released apart from Aether (`app-dect-v<version>`),

@@ -1,9 +1,34 @@
 # Cheat sheets
 
+**From the Store** · [Install Cheat sheets](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD
+
+Twelve reference tables, always at hand.
+
+![Cheat sheets in portrait](../images/apps/cheatsheets-portrait.png)
+![Cheat sheets in landscape](../images/apps/cheatsheets-landscape.png)
+
+## What it does
+
+- **Radio**: the NATO alphabet, Morse, Q codes, PMR446 channels, ISM bands,
+  Wi-Fi channels, amateur bands and aviation emergency frequencies.
+- **Hardware**: ASCII, HTTP status codes and resistor colours, with a
+  calculator in both directions.
+- **Field**: the Beaufort scale.
+- Filters by group and keeps your favourites.
+
+## Good to know
+
+- No search.
+- National rules can differ from the regional band tables; the sheets say so.
+
+## How it works
+
 Twelve reference sheets for radio, hardware and the field, as an external app:
 it lives on the microSD, is released apart from Aether
 (`app-cheatsheets-v<version>`) and needs no radio or network
-([APPS-SDK.md](../APPS-SDK.md)). Its sources are `apps/cheatsheets/`.
+([SDK](../sdk/README.md)). Its sources are `apps/cheatsheets/`.
 
 ## 1. The sheets
 

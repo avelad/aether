@@ -1,5 +1,37 @@
 # Drone Detector
 
+**From the Store** · [Install Drone Detector](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD · T-Display-P4 V1 · Wi-Fi off
+
+**Pauses:** [Meshtastic](MESHTASTIC.md) · Bluetooth
+
+Finds the DJI drones around you by the identification they send over their
+video link, whether or not their Remote ID is on.
+
+![Drone Detector in portrait](../images/apps/drones-portrait.png)
+![Drone Detector in landscape](../images/apps/drones-landscape.png)
+
+## What it does
+
+- Lists the drones heard, with their signal and whether they are flying, and
+  those of the last 30 minutes.
+- Warns of a possible drone by its video link, before identifying it.
+- Draws each one's signal over the last five minutes.
+- On older drones (O2, O3), reads the model, height, speed, position, the
+  pilot's position and the serial number.
+
+## Good to know
+
+- The newest drones (O4) encrypt their position, height, model and serial
+  number.
+- The first identification can take more than ten minutes, and finding none
+  does not mean there is none.
+- Reading O2 was checked on published recordings only, and O3 not at all.
+- Only DJI. For any drone's Remote ID, use [Air traffic](TRAFFIC.md).
+
+## How it works
+
 The DJI drones around the device, by DroneID: the identification they transmit
 in the same bands as their video link. Before a drone is identified, the app
 can also tell that there is one by that link itself. An external app: it lives on the

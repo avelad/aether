@@ -1,10 +1,36 @@
 # FM radio
 
+**From the Store** · [Install FM radio](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD · LR2021 · FM antenna
+
+**Pauses:** [Meshtastic](MESHTASTIC.md)
+
+Listens to broadcast FM, from 87.5 to 108 MHz.
+
+![FM radio in portrait](../images/apps/fm-portrait.png)
+![FM radio in landscape](../images/apps/fm-landscape.png)
+
+## What it does
+
+- Searches the band and lists the stations it finds.
+- Shows the name, the type of programme and the text the station sends.
+- Keeps favourites, with the station's name or your own.
+- Plays through the speaker or the headphones.
+
+## Good to know
+
+- Mono only, no recording, and it stops when you close it.
+- The internal antenna is far too short: connect an FM antenna to the external
+  connector, and choose the internal one again afterwards.
+
+## How it works
+
 Broadcast FM, 87.5 to 108 MHz, on the LoRa radio: play a station, search the
 band, see the name and the text each station sends (RDS) and keep favourites.
 An external app: it lives on the microSD and is released apart from Aether
 (`app-fm-v<version>`). Its sources are `apps/fm/`, built for API 2.0
-([APPS-SDK.md](../APPS-SDK.md)). The receiver is the firmware's
+([SDK](../sdk/README.md)). The receiver is the firmware's
 (`components/os_fm`, `os_fm.h`), because it needs more than an app may do: a
 radio stream read on time, a demodulator on the P4's vector unit and the audio
 output.

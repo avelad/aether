@@ -1,4 +1,47 @@
-# NFC: the ST25R3916 on Flipper Zero's stack
+# NFC
+
+**Included with Aether**
+
+**Needs:** microSD · Keyboard accessory, except on the AIR
+
+Reads contactless cards and tags, keeps them on the microSD, writes them back
+and acts as them. The files are the same as a Flipper Zero's.
+
+![NFC in portrait](../images/apps/nfc-portrait.png)
+![NFC in landscape](../images/apps/nfc-landscape.png)
+
+## What it does
+
+- Identifies NFC-A, B, F, V and ST25TB cards.
+- Reads MIFARE Classic, Ultralight, NTAG, NFC-V, ST25TB, DESFire and Type 4
+  cards, with the keys you have or the dictionaries it carries.
+- Saves, names, renames and deletes cards.
+- Writes a saved card back, or clones it onto a magic card, checking every
+  step.
+- Emulates a card's identity and, for many Ultralight, NTAG and Classic cards,
+  its memory.
+- Recovers missing MIFARE Classic keys from one that works.
+
+## What each board can do
+
+| | V1 and V2 | AIR |
+|---|---|---|
+| **Reader** | On the keyboard accessory | Built in |
+| **Identify, read and write** | ✅ | ✅ |
+| **Emulate an Ultralight or NTAG** | Its memory | Its memory |
+| **Emulate a MIFARE Classic** | Its memory, when every block and key was read | Its identity only |
+| **Emulate an NFC-V card** | Its memory | — |
+
+The AIR has not been tried on real hardware yet.
+
+## Good to know
+
+- A partly read card is always shown as partly read.
+- Some protected Classic cards need a computer to work out the key.
+- FeliCa cards are identified, not read, and transport cards show no balance.
+- Use it only on cards that are yours.
+
+## How it works
 
 > **Design and structure, not status.** What works on hardware lives in
 > [ROADMAP.md](../ROADMAP.md) (section K). This document is why NFC runs

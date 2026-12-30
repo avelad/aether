@@ -1,5 +1,45 @@
 # Sky
 
+**From the Store** · [Install Sky](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD
+
+**Optional:** GPS · Internet
+
+The sun, the moon, the planets and what is coming in the sky, for where you are
+and any day from 1900 to 2100.
+
+![Sky in portrait](../images/apps/sky-portrait.png)
+![Sky in landscape](../images/apps/sky-landscape.png)
+
+## What it does
+
+- **Sun**: rise and set, twilights, golden hours, the length of the day and a
+  whole year in one drawing.
+- **Moon**: phase, distance, rise and set, and a calendar with the moon of each
+  day.
+- **Planets**: a map of the sky through the night, and when each one can be
+  seen.
+- **Events**: eclipses seen from here or elsewhere, meteor showers, seasons and
+  supermoons.
+- **Satellites**: when the space station and others can be seen, and when
+  weather and amateur radio satellites pass, with their corrected frequencies.
+
+## Good to know
+
+- The times are for a flat horizon: it does not know your mountains or the
+  weather.
+- It does not warn you while it is closed.
+- Satellites need the internet once, to download their orbits. Everything else
+  works without it.
+
+## What it needs
+
+The clock has to be set. Your position comes from GPS, or you type it in. The
+internet is only for the satellites.
+
+## How it works
+
 The sun, the moon, the planets and what is coming in the sky, for where the
 board is and any day from 1900 to 2100: golden hours, moonrise, eclipses,
 meteor showers and which planets are up tonight. And when the space station
@@ -7,7 +47,7 @@ and other satellites pass, to see them or to hear them. An external app: it
 lives on the microSD, is released apart from Aether (`app-sky-v<version>`) and
 needs no radio. Everything is worked out on the board; only the satellites'
 orbits come from the internet, and stay on the card. Its sources are
-`apps/sky/`, built for API 2.0 ([APPS-SDK.md](../APPS-SDK.md)).
+`apps/sky/`, built for API 2.0 ([SDK](../sdk/README.md)).
 
 ## 1. Screens
 

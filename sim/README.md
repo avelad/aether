@@ -261,11 +261,11 @@ SDL_VIDEODRIVER=dummy ./build/aether_sim --test-calculator
 ```
 
 `--test-reopen` checks what an app remembers when it is opened again
-(`docs/COMPONENTS.md` §3): the order stays, the section and the filter do not;
+([Tabs](../docs/components/tabs.md)): the order stays, the section and the filter do not;
 and that the Wi-Fi app says why its list is empty and asks for surveys only
 while it is open.
 
-`--test-waiting` checks the parts of `docs/COMPONENTS.md` §7, §8 and §10: the
+`--test-waiting` checks the shared [components](../docs/components/README.md): the
 ring stays hidden for its first 0.3 s, turns, fills with its figure and does not
 start again on a rebuilt screen; the question before deleting calls back only on
 the red button; a long name moves and a short one does not; and a radio an app
@@ -337,7 +337,7 @@ this does not test either board's electronics.
 
 It only sees text actually on screen during the sweep, so a string behind a condition the
 simulator cannot reach still needs the rule applied by hand — see
-[../docs/APP-PATTERN.md](../docs/APP-PATTERN.md).
+[Typography](../docs/design/typography.md).
 
 `--test-radio-owners` runs V1 with a simulated LR2021 (`AETHER_SIM_LORA=lr2021`,
 set by the test): Meshtastic on, the Traffic tile starting ADS-B, the Meshtastic

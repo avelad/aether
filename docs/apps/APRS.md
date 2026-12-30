@@ -1,11 +1,42 @@
 # APRS
 
+**From the Store** · [Install APRS](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD
+
+**Optional:** GPS
+
+**Pauses:** [Meshtastic](MESHTASTIC.md)
+
+The amateur radio stations, weather stations and voice repeaters that LoRa-APRS
+announces around you.
+
+![APRS in portrait](../images/apps/aprs-portrait.png)
+![APRS in landscape](../images/apps/aprs-landscape.png)
+
+## What it does
+
+- Lists every station with what it is, its distance, direction and signal.
+- Lists the voice repeaters with their frequencies, mode and tone.
+- Puts them on [Maps](MAPS.md), and goes from a point to its station and back.
+- Keeps what it heard for 30 days, or until you delete it.
+- Listens on the channel of Europe, Poland or the United Kingdom.
+
+## Good to know
+
+- It never sends, by radio or to the internet.
+- It only knows the repeaters somebody announces, and does not check them.
+- It does not listen while closed.
+- An external antenna by a window makes the difference.
+
+## How it works
+
 The amateur radio stations, weather stations and voice repeaters that
 LoRa-APRS announces around the board: what each one is, how far and in which
 direction, and whose signal brought it. An external app: it lives on the
 microSD, is released apart from Aether (`app-aprs-v<version>`) and listens
 through the app radio API, `os_rf.h` LORA ([RADIO.md](../RADIO.md) §7,
-[APPS-SDK.md](../APPS-SDK.md)). Its sources are `apps/aprs/`. It only
+[SDK](../sdk/README.md)). Its sources are `apps/aprs/`. It only
 listens: it sends nothing, neither by radio nor to the internet.
 
 ## 1. What there is to hear

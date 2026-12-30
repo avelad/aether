@@ -309,7 +309,7 @@ static void update_cb(lv_timer_t *t)
      * rotation can be zero while the case leans, which parks the horizon away
      * from its marks. Deliberate — a colour that disagreed with the digits would
      * be worse than one that ignores the lean, and the lean is still visible as
-     * the line's height. See docs/apps/README.md. */
+     * the line's height. See docs/apps/LEVEL.md. */
     int64_t now = esp_timer_get_time();
     if (fabsf(shown) < LEVEL_EPS_DEG) {
         if (s_zero_since_us == 0) {

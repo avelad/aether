@@ -3,7 +3,7 @@
  * Every expectation here is computed INDEPENDENTLY of the code under test: the
  * test keeps its own array of the sweeps it pushed and brute-force recounts the
  * last N of them. A window that agreed with its own arithmetic would prove
- * nothing (APP-PATTERN §7), and off-by-one in a ring is exactly the fault that
+ * nothing, and off-by-one in a ring is exactly the fault that
  * looks right on a graph.
  */
 #include <assert.h>

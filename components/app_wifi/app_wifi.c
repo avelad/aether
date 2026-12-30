@@ -12,7 +12,7 @@
  *
  * The channel graph and the time graph are the first screens in this OS that
  * genuinely prefer landscape — thirteen channels across an axis is cramped in
- * 540 px. They work in both, as APP-PATTERN §5 requires, and invite the turn.
+ * 540 px. They work in both, and invite the turn.
  */
 #include "app_wifi.h"
 

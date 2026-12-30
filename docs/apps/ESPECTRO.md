@@ -1,4 +1,67 @@
-# Espectro — 2.4 GHz occupancy on the nRF24L01+, power in dBm on the CC1101, the LR2021 and the SX1262, raw baseband on the co-processor
+# Espectro
+
+**Included with Aether**
+
+**Needs:** Nothing
+
+**Optional:** Keyboard accessory
+
+**Can pause:** [Meshtastic](MESHTASTIC.md) · Bluetooth · Remote ID
+
+Shows what is using the air, in bars or as a waterfall.
+
+![Espectro in portrait](../images/apps/espectro-portrait.png)
+![Espectro in landscape](../images/apps/espectro-landscape.png)
+
+## What it does
+
+- Shows how busy each 2.4 GHz channel is, with the Wi-Fi networks and Bluetooth
+  channels marked over it.
+- Measures power in the 315, 433, 868 and 915 MHz bands, and in wide panoramas.
+- Zooms in on one signal, on the boards with an LR2021.
+- Marks the peak, and lets you choose range, speed and colour scale.
+
+## What each board can measure
+
+The bands offered depend on the radios it finds, and change when you attach or
+remove the keyboard accessory.
+
+| Band | V1, SX1262 | V1, LR2021 | V2 and AIR | With the keyboard |
+|---|---|---|---|---|
+| **315, 433, 868 and 915 MHz** | SX1262 | LR2021 | LR2021 | CC1101 |
+| **Panorama** | 100–1100 MHz | 87.5–1500 MHz | 87.5–1500 MHz | Adds 281–962 MHz |
+| **1.5–2.74 GHz** | — | LR2021 | LR2021 | No change |
+| **1.85–2.7 GHz** | ESP32-C6 | ESP32-C6 | — | No change |
+| **2.4 GHz**, how busy | — | LR2021 | LR2021 | nRF24 |
+| **2.4 GHz**, power | — | LR2021 | LR2021 | No change |
+| **Zoom** into one signal | — | LR2021 | LR2021 | No change |
+
+Each of the first four covers its own stretch: 281–320, 433.05–434.78, 863–870
+and 902–928 MHz. The keyboard's panorama comes in three pieces, because its radio
+does not cover 361–378 or 481–749 MHz.
+
+The AIR takes no keyboard accessory. V2 and the AIR have not been tried on
+real hardware yet.
+
+### What each radio measures
+
+| Radio | Where it is | What it shows | What pauses |
+|---|---|---|---|
+| **SX1262** | V1, by model | Power, in dBm | Meshtastic |
+| **LR2021** | V1, by model; V2; AIR | Power, in dBm; at 2.4 GHz also how often each channel is busy | Meshtastic |
+| **CC1101** | Keyboard accessory | Power, in dBm | Nothing |
+| **nRF24** | Keyboard accessory | How often each channel is busy, not how strong | Nothing |
+| **ESP32-C6** | V1 | Relative level, not dBm | Bluetooth and Remote ID. Wi-Fi has to be off |
+
+The SX1262's panorama steps 2.5 MHz and hears about a fifth of it, so a narrow
+signal between two steps does not show.
+
+## Good to know
+
+- It shows signals, but does not decode them.
+- The screen says which radio is in use.
+
+## How it works
 
 Status lives in [ROADMAP.md](../ROADMAP.md). This is how it works, and why.
 

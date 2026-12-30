@@ -1,15 +1,6 @@
 /*
- * os_metrics — the numbers from UI-DESIGN §2, in one place, with no dependencies.
- *
- * WHY THIS EXISTS. The touch floor is prose in UI-DESIGN §2 and a check in the
- * simulator, and the apps need it as a number: a list row that is
- * `LV_SIZE_CONTENT` is whatever height the text happens to need. A rule the
- * code cannot reference is a rule the code cannot follow.
- *
- * It is header-only and requires only LVGL, which every file that draws
- * anything already has. In os_core.h it would make a swipe row — a leaf
- * widget — depend on the shell, the GNSS service and the board. A number about fingers
- * should not drag the operating system in behind it.
+ * os_metrics — the sizes and distances of a screen (docs/design/touch.md and
+ * docs/design/layout.md), with no dependency but LVGL.
  *
  * A FINGERTIP IS 8 TO 10 MM AND DOES NOT SHRINK BECAUSE THE SCREEN DID. Both
  * major systems put the minimum in the same place — Material 48 dp = 7.62 mm,
@@ -27,7 +18,6 @@
  *
  * USE IT AS A HEIGHT, NOT AS `min_height`, ON A ROW-FLOW CONTAINER.
  *
- * This is the whole reason this comment is long.
  * `lv_obj_set_style_min_height()` on an `LV_SIZE_CONTENT` object grows
  * the BOX and does not move the children: LVGL places a flex row's items in
  * the track it computed from their content, and applies the clamp afterwards.
@@ -49,7 +39,7 @@
  * height and say why. */
 #define OS_ROW_MIN 96
 
-/* From the left and right edge of the screen to what it says (UI-DESIGN §6). */
+/* From the left and right edge of the screen to what it says (docs/design/layout.md). */
 #define OS_MARGIN 32
 
 /* Primary actions, and anything used while walking. 9.0 mm. */
@@ -60,8 +50,7 @@
 
 /* A CHIP: a tab, a band filter, a preset. 64 px drawn, 5.1 mm.
  *
- * This is not an exemption from the floor, it is the OTHER half of §2 — "the
- * visual size and the touch size are different numbers". Drawing every chip
+ * It still meets the floor: what is drawn and what is touched are two sizes. Drawing every chip
  * and tab at 96 px gives three band filters the size of buttons on a landing
  * page and month arrows bigger than the dates they scroll.
  *
@@ -79,8 +68,7 @@
  *
  * In portrait the status bar and the navigation bar sit across the short edges
  * and the rounding only ever costs them empty ends. Sideways it does not work
- * out: Home hides the navigation bar (UI-DESIGN §5 gives its 96 px back to the
- * grid), so the bottom corners have app content in them, and the corner of a
+ * out: Home hides the navigation bar (the grid takes its 96 px), so the bottom corners have app content in them, and the corner of a
  * tile is exactly what disappears.
  *
  * So every app root gets this back off both ends of the long axis. It is a
@@ -134,7 +122,7 @@ static inline void os_corner_list_end(lv_obj_t *obj, int32_t portrait_pad)
     os_corner_list_end_apply(obj, portrait_pad);
 }
 
-/* REACH THE FLOOR WITHOUT CHANGING THE DRAWING — §2's other half.
+/* REACH THE FLOOR WITHOUT CHANGING THE DRAWING.
  *
  * "The visual size and the touch size are different numbers", and it is
  * Material's own rule: a 24 dp checkbox carries a 48 dp target. Pass the size

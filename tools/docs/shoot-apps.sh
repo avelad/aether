@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The screenshots in docs/apps/README.md: every app, portrait and landscape,
+# The screenshots of the pages in docs/apps/: every app, portrait and landscape,
 # from the simulator, in English, on synthetic data only.
 #
 #   tools/docs/shoot-apps.sh            all of them
-#   tools/docs/shoot-apps.sh maps       one app
+#   tools/docs/shoot-apps.sh maps sky   some of them; Home is "launcher"
 #
 # Needs the simulator built (sim/run.sh, or cmake --build sim/build) and
 # Python with Pillow, which halves and palettes them.
@@ -22,7 +22,7 @@ OUT=$ROOT/docs/images/apps
 FEEDS=$ROOT/test/ui/feeds
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-only="${1:-}"
+only=" $* "
 
 [ -x "$SIM" ] || { echo "Build the simulator first: cmake --build sim/build"; exit 1; }
 mkdir -p "$OUT"
@@ -50,8 +50,9 @@ printf '%s\n' \
   $'compass\tcal\tb\t000080400000000000000000000000000000803f0000803f0000803f' \
   > "$TMP/nvs.txt"
 
-# app | environment | a control to press first | orientations
+# app | environment | controls to press first, split by ; | orientations
 APPS=(
+  "launcher|||p"
   "maps|||p l"
   "compass|||p l"
   "level|||p l"
@@ -78,6 +79,16 @@ APPS=(
   "subghz|AETHER_KEYBOARD=1||p l"
   "espectro|AETHER_KEYBOARD=1 AETHER_SCAN_FEED=$FEEDS/espectro.txt||p l"
   "2048|||p l"
+  "cheatsheets|||p l"
+  "wmbus|AETHER_SIM_LORA=lr2021||p l"
+  "sensors|AETHER_SIM_LORA=lr2021||p l"
+  "cells|AETHER_SIM_LORA=lr2021||p l"
+  "lorawan|AETHER_SIM_LORA=lr2021||p l"
+  "drones|AETHER_SIM_LORA=lr2021||p l"
+  "aprs|AETHER_SIM_LORA=lr2021||p l"
+  "sky|||p l"
+  "fm|AETHER_SIM_LORA=lr2021|Got it|p l"
+  "dect|AETHER_SIM_LORA=lr2021||p l"
   "walkie|AETHER_SIM_LORA=lr2021|I understand|p l"
   "updates|||p l"
   "settings|||p l"
@@ -86,7 +97,7 @@ APPS=(
 
 for row in "${APPS[@]}"; do
   IFS='|' read -r app env click orients <<<"$row"
-  [ -n "$only" ] && [ "$only" != "$app" ] && continue
+  [ $# -gt 0 ] && [[ "$only" != *" $app "* ]] && continue
   for o in $orients; do
     W=$TMP/$app-$o
     mkdir -p "$W"
@@ -95,11 +106,18 @@ for row in "${APPS[@]}"; do
     [ -d "$TMP/apps" ] && mkdir -p "$W/sdcard/apps" && cp -R "$TMP/apps/." "$W/sdcard/apps/"
     cp -R "$ROOT/sim/store" "$W/store"
     cp "$ROOT/sim/sdcard/contacts.vcf" "$W/store/contacts.vcf"
+    # Sky asks where it is the first time: Greenwich, typed in by hand.
+    mkdir -p "$W/sdcard/appdata/sky"
+    python3 -c 'import struct,sys; sys.stdout.buffer.write(struct.pack("<4B2f12x", 1, 7, 0, 0, 51.4779, -0.0015))' \
+      > "$W/sdcard/appdata/sky/settings"
     args=(--shot "$app" "$W/shot.bmp")
     [ "$o" = l ] && args+=(--landscape)
     # The accessory holds landscape; this lets go of it for the upright shot.
     [ "$o" = p ] && [[ "$env" == *AETHER_KEYBOARD* ]] && args+=(--keyboard-portrait)
-    [ -n "$click" ] && args+=(--click "$click" --settle-ms 4000)
+    if [ -n "$click" ]; then
+      IFS=';' read -ra clicks <<<"$click"
+      for one in "${clicks[@]}"; do args+=(--click "$one" --settle-ms 4000); done
+    fi
     # shellcheck disable=SC2086  # $env is a list of assignments
     ( cd "$W" && env AETHER_SIM_SD="$W/sdcard" AETHER_SCAN_FEED=/nonexistent-feed $env \
         "$SIM" "${args[@]}" >"$W/log.txt" 2>&1 ) || { cat "$W/log.txt"; exit 1; }

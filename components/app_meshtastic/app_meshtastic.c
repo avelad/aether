@@ -510,7 +510,7 @@ static void hops_text(char *out, size_t cap, int hops)
  * already in the fonts as the Sub-GHz app's symbol. */
 #define SYM_BEACON AETHER_SYM_SUBGHZ
 
-#define EDGE   24         /* UI-DESIGN §6 "m": the content's distance from the glass */
+#define EDGE   24         /* the content's distance from the glass */
 #define ROW_H  112        /* §2 "comfortable": a list row with an avatar */
 #define AVATAR 72
 #define RAIL_W 112
@@ -1142,7 +1142,7 @@ static lv_obj_t *row_card(lv_obj_t *parent)
     lv_obj_t *c = lv_obj_create(parent);
     lv_obj_set_width(c, LV_PCT(100));
     lv_obj_set_height(c, LV_SIZE_CONTENT);
-    /* §2's floor: a card is often the thing tapped. */
+    /* The touch floor: a card is often the thing tapped. */
     lv_obj_set_style_min_height(c, OS_ROW_MIN, LV_PART_MAIN);
     lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
