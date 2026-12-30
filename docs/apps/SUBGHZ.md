@@ -30,17 +30,16 @@ an LR2021.
 | | CC1101 (keyboard accessory) | LR2021 | SX1262 |
 |---|:-:|:-:|:-:|
 | **Listen and record, AM** | ✅ | ✅ | ✅ |
-| **Listen and record, FM** | ✅ | Not in Aether | Not planned |
+| **Listen and record, FM** | ✅ | Not in Aether | Not possible |
 | **Send, AM** | ✅ | ✅ | ✅ |
 | **Send, FM** | ✅ | ✅ | Not in Aether |
 | **Analyse** | ✅ | ✅ | ✅ |
 | **What pauses** | Nothing | Meshtastic | Meshtastic |
 
-**Not in Aether** is a limit of the firmware, not of the radio. Both LoRa chips
-receive FM (FSK) packets whose format is known beforehand, and other apps use
-that; this one needs the raw pulses of any signal, which Aether takes from them
-in AM only. For the SX1262 it is not planned: Aether reads its signal level
-about every 83 µs, too slowly for the fastest signals.
+**Not in Aether** is a limit of the firmware, not of the radio. Receiving any FM
+signal takes its raw pulses. The SX1262 has no way to give them: it only hands
+over FM (FSK) packets whose format is known beforehand, and its signal level is
+read about every 83 µs, too slowly to rebuild them.
 
 Almost every fixed-code remote is AM. On the SX1262 an FM signal is sent as AM,
 so its receiver will not answer.
