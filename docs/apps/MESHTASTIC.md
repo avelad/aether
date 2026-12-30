@@ -1926,23 +1926,10 @@ window, and waits a final response window after the third actual transmission
 before ending in UNACKED. Waiting for CAD is not an attempt. A late or duplicate ACK does not
 resurrect a message already given up on.
 
-### exFAT: not supported
+### The card has to be FAT32
 
-**ESP-IDF 5.5 cannot mount exFAT.** `FF_FS_EXFAT` is hard-set to `0` in the
-FatFs the IDF vendors (`components/fatfs/src/ffconf.h`), and there is **no
-Kconfig option** to turn it on — `grep EXFAT components/fatfs/Kconfig` returns
-nothing. Long filenames, its prerequisite, are on.
-
-The consequence is concrete: **cards over 32 GB ship formatted exFAT**, because
-that is what the SD Association specifies for SDXC and what Windows and macOS
-produce by default. A new 64 GB card does not mount, and that is
-indistinguishable from no card at all.
-
-**FAT32 only.** Vendoring FatFs with `FF_FS_EXFAT 1` (and `FF_LBA64`) would mean
-owning a filesystem driver to support a format Espressif have chosen not to
-ship. **Not built, and worth doing:** when mounting fails, read sector 0 and
-look for the `EXFAT ` signature at offset 3, so the message is "this card is
-exFAT, format it as FAT32" instead of "no card".
+An exFAT card does not mount, and the system says so
+([HARDWARE §5b](../HARDWARE.md#5b-the-microsd)).
 
 ---
 
@@ -2558,4 +2545,3 @@ sheet itself.
 2. **Radio variants and IRQ servicing.** IRQ servicing (§1.1) is verified on
    V1's SX1262; V2 and the AIR's direct GPIO 5 path, and a soak with loss
    counts, are owed.
-3. exFAT detection on a card that does not mount (§7).

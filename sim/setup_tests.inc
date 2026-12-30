@@ -252,7 +252,8 @@ static int run_setup_test(bool wide)
         setup_press(setup_w(W_NEXT));
     }
     if (!board_sd_mounted()) {
-        step("missing card shows guidance", find_by_text(lv_screen_active(), setup_w(W_SD_MISSING)) != NULL);
+        const char *said = board_sd_exfat() ? os_word(OS_W_CARD_EXFAT) : setup_w(W_SD_MISSING);
+        step("missing or exFAT card shows guidance", find_by_text(lv_screen_active(), said) != NULL);
         if (setup_checkpoint("card")) {
             return s_story_fail != before;
         }

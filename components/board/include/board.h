@@ -131,6 +131,10 @@ bool board_mac(uint8_t out[6]);
 
 bool board_sd_mounted(void);
 
+/* The card in the slot did not mount because it is exFAT, which FatFs is built
+ * without. Kept current by the same polling; false once it is taken out. */
+bool board_sd_exfat(void);
+
 /* Poll the card: retries the mount when absent, notices removal when present.
  * Rate-limited internally, so it is cheap to call about once a second.
  * Returns the (possibly updated) mounted state. */

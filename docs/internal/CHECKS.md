@@ -16,6 +16,8 @@ would notice.
 - [ ] Screen off by stopping the DSI stream on the TFT panel. Done on the AMOLED.
 - [ ] Whether the AMOLED's sleep saves more than blanking it.
 - [ ] Pull the microSD out by hand and put another one in. Done by cutting its power.
+- [ ] Put in an exFAT microSD, at boot and with the system running: Home, Settings and
+      the first-time setup say it has to be FAT32, and a FAT32 one mounts afterwards.
 - [ ] Control centre: arrange its buttons by touch.
 - [ ] Current layouts of Stopwatch, Timer and Alarms by touch.
 - [ ] Camera at 180° and 270° with the keyboard fitted.

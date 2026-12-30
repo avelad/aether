@@ -1192,7 +1192,7 @@ static void card_create(lv_obj_t *root)
     heading(root, T(K_CARD_TITLE));
 
     if (!board_sd_mounted()) {
-        body_text(root, os_word(OS_W_NO_CARD), OS_C_DIM);
+        body_text(root, os_word(board_sd_exfat() ? OS_W_CARD_EXFAT : OS_W_NO_CARD), OS_C_DIM);
         return;
     }
 

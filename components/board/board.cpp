@@ -11,6 +11,7 @@
 #include "board_lora_lend.h"
 #include "board_lora_low.h"
 #include "board.h"
+#include "card_fs.h"
 #include "board_battery_axp517.h"
 
 #include <fcntl.h>
@@ -287,6 +288,17 @@ static bool driver_init_v1(Driver &d)
 static bool s_gnss_init_failed;
 #endif
 
+static volatile bool s_card_exfat;     /* the last mount found an exFAT card */
+static volatile bool s_exfat_seen;     /* set by look_for_exfat() during one  */
+
+static bool card_mount(Driver &d)
+{
+    s_exfat_seen = false;
+    const bool ok = d.InitSdmmc("/sdcard");
+    s_card_exfat = !ok && s_exfat_seen;
+    return ok;
+}
+
 extern "C" esp_err_t board_init(void)
 {
     s_imu_lock = xSemaphoreCreateMutex();
@@ -351,9 +363,9 @@ extern "C" esp_err_t board_init(void)
     const auto &si = d.screen_info();
     s_info.screen_w = si.width;
     s_info.screen_h = si.height;
-    s_info.sd_mounted = d.InitSdmmc("/sdcard");
+    s_info.sd_mounted = card_mount(d);
     if (!s_info.sd_mounted) {
-        ESP_LOGW(TAG, "microSD not mounted (card absent or InitSdmmc failed)");
+        ESP_LOGW(TAG, "microSD not mounted (%s)", s_card_exfat ? "exFAT" : "card absent or InitSdmmc failed");
     }
 
     /* The driver detects the panel at boot; board_set_brightness dispatches
@@ -611,6 +623,11 @@ extern "C" bool board_sd_mounted(void)
     return s_info.sd_mounted;
 }
 
+extern "C" bool board_sd_exfat(void)
+{
+    return s_card_exfat;
+}
+
 static volatile bool s_card_closing;   /* see __wrap_esp_vfs_fat_sdcard_unmount() */
 static sdmmc_card_t *s_card;           /* mounted; set and cleared by the wraps */
 
@@ -669,7 +686,7 @@ extern "C" bool board_sd_poll(void)
     }
     next_try_us = now + 2000000;              /* retry about every 2 s */
 
-    if (drv.InitSdmmc("/sdcard")) {
+    if (card_mount(drv)) {
         ESP_LOGI(TAG, "microSD mounted");
         s_info.sd_mounted = true;
     }
@@ -716,6 +733,39 @@ static void card_host_deinit(const sdmmc_host_t &host)
     } else {
         host.deinit();
     }
+}
+
+static bool card_read_sector(void *arg, uint32_t sector, uint8_t *out)
+{
+    return ff_disk_read(*static_cast<const BYTE *>(arg), out, sector, 1) == RES_OK;
+}
+
+/* Looks at a card FatFs could not read, while it still has power. Any failure
+ * is worth the look: FatFs takes an exFAT boot sector for a partition table and
+ * may end in a read past the end of the card, which is a disk error. */
+static void look_for_exfat(BYTE volume)
+{
+    WORD sector_size = 0;
+    if (ff_disk_ioctl(volume, GET_SECTOR_SIZE, &sector_size) != RES_OK || sector_size != CARD_FS_SECTOR) {
+        return;
+    }
+    auto *buf = static_cast<uint8_t *>(heap_caps_malloc(CARD_FS_SECTOR, MALLOC_CAP_DMA));
+    if (buf) {
+        s_exfat_seen = card_fs_is_exfat(card_read_sector, &volume, buf);
+        free(buf);
+    }
+}
+
+/* ESP-IDF powers down a card that does not mount before saying so, and this is
+ * the last call before that. */
+extern "C" FRESULT __real_f_mount(FATFS *fs, const TCHAR *path, BYTE opt);
+extern "C" FRESULT __wrap_f_mount(FATFS *fs, const TCHAR *path, BYTE opt)
+{
+    const FRESULT res = __real_f_mount(fs, path, opt);
+    if (res != FR_OK && fs && opt) {
+        look_for_exfat(fs->pdrv);
+    }
+    return res;
 }
 
 /* Has FatFs look at the volume, reading its boot sector if it is not mounted. */
@@ -790,6 +840,7 @@ extern "C" esp_err_t __wrap_esp_vfs_fat_sdmmc_mount(
     ff_mutex_give(volume);
 
     if (volume_probe(volume) != FR_OK) {     /* no file system we can read */
+        look_for_exfat(volume);
         __wrap_esp_vfs_fat_sdcard_unmount(base_path, card);
         return ESP_FAIL;
     }

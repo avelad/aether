@@ -287,6 +287,16 @@ bring the card back with its data intact, three of them from the stuck state,
 and internal memory does not shrink. With ESP-IDF's unmount in its place, 9 of
 15 removals panic.
 
+**The card has to be FAT32, and an exFAT one is recognised.** ESP-IDF 5.5 builds
+FatFs with `FF_FS_EXFAT` at 0 and no Kconfig option to change it, while cards over
+32 GB are sold in exFAT. When a mount fails, `board.cpp` reads the card's first
+sectors before its power is cut (`card_fs.c`: the whole card, or the first four
+partitions of an MBR or a GPT), and `board_sd_exfat()` makes every screen that would
+say there is no card say that it is exFAT and has to be FAT32. The look follows any
+failed mount, not only `FR_NO_FILESYSTEM`: with no partitions, FatFs reads the boot
+code of exFAT, filled with `F4`, as a partition table and goes past the end of the
+card. Aether never formats a card.
+
 **Open:**
 
 1. **A card pulled by hand, and swapped for a different one**: the figures above

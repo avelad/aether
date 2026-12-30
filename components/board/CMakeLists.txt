@@ -2,7 +2,7 @@ set(BOARD_REQUIRES
     lvgl__lvgl esp_lcd lilygo_device_driver espressif__esp_video
     esp_driver_gptimer esp_driver_jpeg esp_driver_ppa esp_mm fatfs codes app_update radio_bus)
 set(BOARD_SRCS "board.cpp" "board_nfc.cpp" "board_walkie.cpp" "board_lora_adsb.cpp" "board_lora_air.cpp"
-               "board_radio.cpp" "board_radio_calc.c")
+               "board_radio.cpp" "board_radio_calc.c" "card_fs.c")
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_v2$")
     list(APPEND BOARD_SRCS "board_usb_power.cpp")
 endif()
@@ -48,10 +48,12 @@ idf_component_register(
     LDFRAGMENTS ${BOARD_LDFRAGMENTS}
 )
 
-# The card's volume is parked, never unmounted (board.cpp).
+# The card's volume is parked, never unmounted, and one that does not mount is
+# looked at for exFAT (board.cpp).
 target_link_options(${COMPONENT_LIB} INTERFACE
     "LINKER:--wrap=esp_vfs_fat_sdcard_unmount"
-    "LINKER:--wrap=esp_vfs_fat_sdmmc_mount")
+    "LINKER:--wrap=esp_vfs_fat_sdmmc_mount"
+    "LINKER:--wrap=f_mount")
 
 if(SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     target_link_options(${COMPONENT_LIB} INTERFACE

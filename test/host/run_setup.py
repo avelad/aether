@@ -17,7 +17,7 @@ failures = []
 
 
 def run(name, panel='tft', wide=False, lang=1, card=False, stop=None,
-        fixture=None, insert=False, no_pin=False):
+        fixture=None, insert=False, no_pin=False, exfat=False):
     folder = fixture or workspace / name
     folder.mkdir(parents=True, exist_ok=True)
     store = folder / 'store'
@@ -34,6 +34,8 @@ def run(name, panel='tft', wide=False, lang=1, card=False, stop=None,
         env['AETHER_SETUP_STOP'] = stop
     if no_pin:
         env['AETHER_SETUP_NO_PIN'] = '1'
+    if exfat:
+        env['AETHER_SIM_SD_EXFAT'] = '1'
     if insert:
         env['AETHER_SETUP_INSERT'] = '1'
     cmd = [str(ROOT / 'sim/build/aether_sim'), '--test-setup', '--panel', panel]
@@ -92,6 +94,7 @@ for checkpoint in ['language', 'language-rotated', 'name-keyboard', 'clock', 'ma
     run('reboot-' + checkpoint, stop='language', fixture=folder)
 
 run('insert-card-during-setup', insert=True)
+run('exfat-card-during-setup', exfat=True, insert=True)
 run('without-pin', card=True, no_pin=True)
 for name, log in failures:
     print(name, log)

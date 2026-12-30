@@ -46,6 +46,10 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
    -I "$LR20XX_INC" test/host/test_board_radio_calc.c components/board/board_radio_calc.c \
    -o /tmp/aether_board_radio_calc_test
 /tmp/aether_board_radio_calc_test
+# exFAT cards: boot sectors and partition tables written by macOS.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/board -I test/host/fixtures \
+   test/host/test_card_fs.c components/board/card_fs.c -o /tmp/aether_card_fs_test
+/tmp/aether_card_fs_test
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/os_rf -I components/os_rf/include \
    -I components/board -I components/board/include -I components/os_svc/include -I "$LR20XX_INC" test/host/test_os_rf.c \
    -I components/rid_link/include \
