@@ -31,12 +31,13 @@ an LR2021.
 | | CC1101 (keyboard accessory) | LR2021 | SX1262 |
 |---|:-:|:-:|:-:|
 | **OOK**: most weather stations, some tyres | ✅ | ✅ | ✅ |
-| **FSK**: most tyre sensors | ✅ | Not in Aether | Not in Aether |
+| **FSK**: most tyre sensors | ✅ | Not in Aether | Not planned |
 | **What pauses** | Nothing | Meshtastic | Meshtastic |
 
 **Not in Aether** is a limit of the firmware, not of the radio: both LoRa chips
 receive FSK, but Aether takes the raw pulses this app needs from them in OOK
-only.
+only. For the SX1262 it is not planned: Aether reads its signal level about
+every 83 µs, and a tyre sensor's pulses last about 50.
 
 With the keyboard accessory attached, both radios can listen at once, each on
 its own band.
