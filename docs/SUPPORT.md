@@ -20,7 +20,7 @@ Connections › Antennas names yours. The keyboard is an accessory for V1 and V2
 |---|---|---|---|
 | Screen and touch, both panels | **Yes** | Untested | Untested |
 | microSD | **Yes** | Untested | Untested |
-| Saying that a microSD is exFAT; it has to be FAT32 | Untested | Untested | Untested |
+| Saying that a microSD is exFAT, and formatting it as FAT32 | Untested | Untested | Untested |
 | Camera | **Yes** | Untested | Untested |
 | Speaker and microphone | **Yes** | Untested | Untested |
 | Vibration | **Yes** | Untested | Untested |

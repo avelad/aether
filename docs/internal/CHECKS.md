@@ -18,6 +18,8 @@ would notice.
 - [ ] Pull the microSD out by hand and put another one in. Done by cutting its power.
 - [ ] Put in an exFAT microSD, at boot and with the system running: Home, Settings and
       the first-time setup say it has to be FAT32, and a FAT32 one mounts afterwards.
+- [ ] Format an exFAT microSD of 64 GB or more in Settings › Storage: how long it takes,
+      that a computer reads it, and pulling it half way.
 - [ ] Control centre: arrange its buttons by touch.
 - [ ] Current layouts of Stopwatch, Timer and Alarms by touch.
 - [ ] Camera at 180° and 270° with the keyboard fitted.

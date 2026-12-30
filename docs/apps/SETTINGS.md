@@ -23,6 +23,8 @@ Everything you can adjust, in five sections.
 
 - There are no accounts and no backup.
 - A factory reset erases the settings, never the files.
+- A microSD in exFAT cannot be used until it is FAT32. *Storage* formats it, and
+  that deletes everything on it.
 - V2 and the AIR do not show the battery's details yet.
 
 ## How it works

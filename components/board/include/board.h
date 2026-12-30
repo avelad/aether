@@ -135,6 +135,19 @@ bool board_sd_mounted(void);
  * without. Kept current by the same polling; false once it is taken out. */
 bool board_sd_exfat(void);
 
+typedef enum {
+    BOARD_SD_FORMAT_IDLE,   /* not asked for, or done: the card is mounted */
+    BOARD_SD_FORMAT_BUSY,
+    BOARD_SD_FORMAT_FAILED, /* the last one, until another starts */
+} board_sd_format_t;
+
+/* Formats the exFAT card in the slot as FAT32 and mounts it, in a task of its
+ * own: EVERYTHING ON IT IS LOST, so ask first. It looks at the card again just
+ * before, and leaves alone one that mounts or is not exFAT. False when there is
+ * no such card or it could not start. */
+bool board_sd_format_start(void);
+board_sd_format_t board_sd_format_state(void);
+
 /* Poll the card: retries the mount when absent, notices removal when present.
  * Rate-limited internally, so it is cheap to call about once a second.
  * Returns the (possibly updated) mounted state. */

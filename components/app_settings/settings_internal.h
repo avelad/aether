@@ -429,6 +429,14 @@ enum {
     D_USB_ACCESS,
     D_USB_ASK,
     D_USB_ASK_NOTE,
+    D_SD_EXFAT,
+    D_FMT_BTN,
+    D_FMT_ASK,
+    D_FMT_SUB,
+    D_FMT_BUSY,
+    D_FMT_KEEP,
+    D_FMT_FAIL,
+    D_FMT_FAIL_SUB,
     D_COUNT
 };
 

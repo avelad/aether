@@ -65,7 +65,7 @@ void os_confirm(const os_confirm_t *q)
     s_yes = q->yes;
     s_arg = q->arg;
     os_button(row, T(discard ? T_KEEP : OS_W_CANCEL), no_cb, NULL);
-    static const int VERB[] = {OS_W_DELETE, T_REMOVE, T_FORGET, T_CLEAR, T_DISCARD};
+    static const int VERB[] = {OS_W_DELETE, T_REMOVE, T_FORGET, T_CLEAR, T_DISCARD, T_FORMAT};
     os_button_danger(row, T(VERB[q->verb]), yes_cb, NULL);
 }
 

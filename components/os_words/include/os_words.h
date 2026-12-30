@@ -44,7 +44,7 @@ enum {
     OS_W_NO_MEMORY_CLOSE_APPS, /* Not enough memory. Close other apps and try again. */
     OS_W_RADIO_FAILED, /* The radio did not answer. Try again. */
     OS_W_CARD_WRITE_FAILED, /* Couldn't write to the card. */
-    OS_W_CARD_EXFAT, /* This microSD is exFAT. Format it as FAT32 on a computer. */
+    OS_W_CARD_EXFAT, /* This microSD is exFAT. Format it in Settings › Storage. */
     OS_W_END,
     OS_W_COUNT = OS_W_END - OS_W_FIRST,
 };
