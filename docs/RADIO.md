@@ -152,21 +152,7 @@ sync word, and a bit-synchronisation limit of ±6.25 % (BSCFG). Its FIFO is
 read every millisecond, never down to its last byte before the packet ends
 (the chip's errata). The antenna switch follows the frequency.
 
-## 4. Measured
-
-V1 with the LR2021 and V1 with the SX1262 and the keyboard, about a metre
-apart, stock antennas, through `os_rf.h` itself:
-
-| What | Result |
-|---|---|
-| LR2021 FRAME T1, frames the SX1262 sent | 6 of 6, bytes as sent, −55 dBm |
-| LR2021 FRAME C1, neighbours' meters (20–30 m, walls) | 14 frames in 90 s from Techem meters (`68 50`, L = 110), 9 with every block CRC good (−71 to −89 dBm), the rest down to −98 dBm |
-| SX1262 PACKET, 100 kbps ±50 kHz, 255 bytes from the LR2021 | 20 of 20 clean |
-| CC1101 PACKET, the same, at 99 975 bps | 18 of 20 clean; one taken by a false sync just before it |
-| Three radios at once for 180 s, neighbours' meters: SX1262 C1 and CC1101 T1+C1 on one board, the LR2021's modem C1 on the other | SX1262: 25 frames, 20 clean (−68 to −96 dBm). CC1101: 10 frames, 6 T1 and 4 C1, 4 clean. LR2021: 21 frames, 15 clean. The 13 frames that the decoder and the LR2021's modem both took clean are the same bytes |
-| CC1101 T1+C1, raw, 150 s, beside the LR2021's modem in T1 | 162 packets after the sync word, 4 frames with every CRC good (3 T1 from Techem heat meters, 1 C1); the modem in T1, 34 frames, 1 clean |
-| A full ring (simulator) | records dropped, counted in `lost` and in the stats |
-| Opening, closing | 0.1–0.6 ms to open; to close, 2 ms the CC1101, 13 ms the LR2021, 36 ms the SX1262 |
+## 4. Limits of the packet receivers
 
 **Short sync words catch noise.** A 16-bit sync word starts a packet on
 noise about once every 3–7 s on the LR2021 and 1.7 times a second on the

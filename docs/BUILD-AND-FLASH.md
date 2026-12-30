@@ -757,10 +757,10 @@ After activating IDF 5.5.5, use the actual port on the current host:
 ```bash
 idf.py -B build_t_display_p4 -D SDKCONFIG=sdkconfig.t_display_p4 \
   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.t_display_p4" \
-  -p /dev/cu.usbmodem5B910813241 -b 3000000 flash
+  -p <port> -b 3000000 flash
 
 # Read-only by default; fresh output directory, baseline and per-trial logs/JSON.
-python tools/benchmark-flash-baud.py --port /dev/cu.usbmodem5B910813241 \
+python tools/benchmark-flash-baud.py --port <port> \
   --output /tmp/aether-baud-new --rates 115200 230400 --repeats 3
 # Add --write for the complete rate sweep (rewrites the backed-up bytes).
 node --test test/flasher/serial-session.test.mjs

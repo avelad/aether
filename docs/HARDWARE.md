@@ -760,38 +760,9 @@ GPIOs before cutting peripheral 3V3 on GPIO 12, and restart uses the same 5 s
 timed deep sleep as V2 (§7). The AIR declares no onboard Ethernet and no
 keyboard expansion.
 
-## 6. Open measurements
-
-1. **Power budget, the rest**: Wi-Fi associated, Ethernet with a link, brightness
-   levels, GNSS, and the draw on the USB side (charger included).
-2. **AMOLED sleep versus blank** (§3).
-3. **microSD pulled by hand**, and swapped for another card (§5b).
-4. **Power-off charging** (§5).
-5. **V2 and the AIR**: display/touch, card insertion/removal, camera/profile,
-   motion axes, C5 link/update, haptics, power-key short/long presses and
-   restart/power-off; on V2 the accessory; on the AIR, a capture of the nRF9151's
-   UART first (§5e).
+## 6. Power, measured
 
 ### 6.1 Power budget, battery side (V1)
-
-The board's own BQ27220 measures the system: on battery alone, `Current()` and
-`Voltage()` are the system's draw. States stepped through by the firmware with
-the USB cable unplugged (20 s to settle, then 40 one-second samples each; the
-spread within a window was 1–3 mA). Pack ~3.85 V, brightness 100 %, the lock
-screen showing. `Current()` agrees with the pack: SoC fell 8 % of 1000 mAh in
-13.5 min at a mean ~400 mA.
-
-| State | mA | W | vs. its baseline |
-|---|---:|---:|---|
-| Screen off, everything off | 164 | 0.63 | the floor |
-| Screen on, everything off | 366 | 1.43 | screen ≈ +200 mA |
-| + Ethernet driver on, no cable | 365 | 1.43 | ≈ 0 |
-| + Meshtastic receiving (SX1262) | 371 | 1.45 | +5 |
-| + Bluetooth (co-processor, BLE ear) | 445 | 1.72 | +79 |
-| + Remote ID (both ears) | 455 | 1.76 | +89 |
-| + Wi-Fi on, not associated (survey) | 460 | 1.77 | +94 |
-| Remote ID + Meshtastic + Ethernet, screen on | 468 | 1.79 | |
-| Remote ID + Meshtastic + Ethernet, screen off | 258 | 0.99 | |
 
 - **The floor is 164 mA with the screen dark and every radio off** — about 6 h on
   the 1000 mAh pack (with the DSI stream running; see below).
@@ -803,11 +774,6 @@ screen showing. `Current()` agrees with the pack: SoC fell 8 % of 1000 mAh in
   **about 3.9 h**.
 - The gauge's `AveragePower()` reads about a tenth of this, so Settings shows
   V × I (`board_battery_read()`).
-
-On the cable the gauge reads charging at ~138 mA at a reported 100 % (4.16 V, the
-end of the taper). **Open:** once, just after a full power cycle (battery switch
-off and on, USB attached), the board reported *no battery* for a while with the
-switch on; not reproduced.
 
 **Screen-off stops the DSI stream.** Once the panel is in SLPIN, the DPI panel and
 the DSI bus are deleted, and rebuilt on wake (8–9 ms) before the lock screen is

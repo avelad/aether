@@ -9,6 +9,7 @@ was measured. What changed, and when, is in Git.
 
 ## Status
 
+- [What works on each board](SUPPORT.md) — V1, V2 and AIR: what is tried, what is not yet and what is not there.
 - [Roadmap](ROADMAP.md) — What works, on which board, and what comes next.
 - [Releases](RELEASES.md) — Versions, the checks of a pull request and what each release carries.
 

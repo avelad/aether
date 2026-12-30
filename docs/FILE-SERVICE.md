@@ -105,7 +105,7 @@ for up to 30 s while it boots.
 | 1500000 | 143 KiB/s | 104 KiB/s |
 | 3000000 | 280 KiB/s | 162 KiB/s |
 
-Measured on V1 (`5C84308131`) with the UI, the co-processor's log stream and
+Measured on V1 with the UI, the co-processor's log stream and
 the mesh service running: one random MiB written and read back by
 `tools/filesvc/filesvc.py`, SHA-256 checked, byte-identical. A write keeps
 three requests in flight; a read waits for each answer, which is why it is

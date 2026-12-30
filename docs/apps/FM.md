@@ -128,19 +128,9 @@ send a sentence in turns of eight letters (`RADIO`, `ACTIVA`, `EUROPA`): the
 turns are joined. Letters the system's fonts do not have are shown without
 their mark (Š as S).
 
-What 30 s of each station gave at one place in Madrid, on an external antenna,
-through this decoder (blocks read whole):
-
-| MHz | Name | Blocks |
-|---|---|---|
-| 92.2 | VIDA FM | 99 % |
-| 97.7 | LOS40SUR | 96 % |
-| 100.2 | DIVINAFM | 94 % |
-| 102.1 | RADIO ACTIVA EUROPA | 78 % |
-| 102.7 | KISS FM | 74 % |
-| 96.9 | R MARIA | 66 % |
-| 107.4 | WAVE FM | 51 % |
-| 103.7 | ECUASHYR | 40 % |
+Reception decides how much arrives. In 30 s on an external antenna, eight stations
+of one city gave between 99 % and 40 % of their blocks whole, and all eight their
+name.
 
 The text was empty or the name again in all of them, so do not expect song
 titles.

@@ -153,31 +153,3 @@ Captures and design mockups stay outside the repository. Music, lock,
 volume and timer/alarm simulator suites pass on TFT and AMOLED. Notification
 LED checks also pass on V1/V2 (both panels) and AIR (TFT), including PIN entry
 and acknowledgment only after a completed unlock.
-
-### V1 measurements
-
-A V1 with the 568 × 1232 AMOLED panel and keyboard, a real card and a folder of
-12 MP3 files, starting with a fresh metadata cache after boot. These are
-individual measured runs, not an FPS benchmark or a claim about every card.
-
-| Opening the folder in landscape | Measured |
-|---|---:|
-| Synchronous click handler | 2.8 ms |
-| Longest UI pass, including deferred refresh | 105.3 ms |
-| UI samples in the capture | 1,133 |
-| Passes over 33 ms | 2 |
-
-The catalog labels are available after 584 ms (20 ms observation timer). Card
-and tag loading are asynchronous: the UI task is never held for the card. These tracks contain 500 × 500 JPEGs that the hardware
-codec rejects, so their thumbnails exercise the software fallback. Physical TFT,
-V2/AIR performance and libraries of 5,000 real files on the device are unmeasured.
-
-Two further playback windows exercised Queue/Back and both rotations, then a
-cold Braveheart folder, thumbnail decoding and a physical pointer drag. The
-writer completed 2,687 calls / 11,005,952 PCM bytes with zero ring-empty polls
-and zero short returns from `board_audio_play_write()`; its longest call was
-25.6 ms. These counters cover the app-to-codec handoff, not an acoustic capture
-or a raw I2S DMA underrun counter. The playlist stayed on the original song
-while browsing the other folder. Settled free memory was about 115 KB internal
-and 20.7–20.9 MB PSRAM. The measurement stored samples in PSRAM, ran UI actions
-from an LVGL timer, and printed from a priority-2 task.

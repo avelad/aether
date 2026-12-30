@@ -433,7 +433,8 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 
 ## Docs index
 
-`npm run web` serves all of it as the website, in three parts:
+`npm run web` serves it as the website, in three parts, all but the internal
+documents:
 
 - **Apps** — `docs/apps/README.md` lists them by category. **One page per app**:
   what it does, its limits and what it needs, for whoever uses it, and the
@@ -442,7 +443,14 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - **Developers** — `docs/design/` (how a screen looks), `docs/components/` (one
   page per shared component) and `docs/sdk/` (writing, testing and publishing an
   app).
-- **Project** — `docs/README.md`: `ROADMAP.md` (status, **authoritative**),
+- **Internal** — `docs/internal/`, in the repository and not on the website:
+  `MEASUREMENTS.md` (what was measured or seen on a board, and what does not
+  work: read it before measuring or trying something again, and add what you
+  measure) and `CHECKS.md` (what is built and still has to be tried on
+  hardware). No place, serial number, cell, base, callsign, device address or
+  network name goes in them. What a user would notice changes `docs/SUPPORT.md`
+  too: what works on each board.
+- **Project** — `docs/README.md`: `SUPPORT.md`, `ROADMAP.md`,
   `ARCHITECTURE.md`, `SHELL.md`, `BUILT-IN-APPS.md`, `HARDWARE.md`,
   `COPROCESSOR.md`, `SCANNERS.md`, `WIFI.md`, `RADIO.md`, `FILE-SERVICE.md`,
   `ENGINEERING-NOTES.md`, `BUILD-AND-FLASH.md`, `RELEASES.md`, `sim/README.md`.

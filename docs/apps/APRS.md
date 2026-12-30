@@ -140,27 +140,7 @@ The app takes the board's LoRa chip while it is open (`os_chip_claim`), which
 pauses Meshtastic, and gives it back on close. If another job holds the chip
 it tries again every two seconds.
 
-## 6. Measured
-
-On V1 boards indoors, each with an external antenna, on 433.775 MHz at the
-same time:
-
-| What | LR2021 | SX1262 |
-|---|---|---|
-| Heard in six minutes | 4: a station straight, and a weather station, an object and a D-Star repeater through it | 3 of the same, all but the repeater |
-| Signal | −120 to −122 dBm, SNR −13 dB | −125 to −126 dBm, SNR −9 dB |
-| Opening Maps on a station | 0.3 s | 0.3 s |
-| After restarting the board | the four, with their ages | the three, with their ages |
-| Internal heap while open | 0.9 KB less, 0.7 KB after closing with Maps opened too | 0.9 to 1.5 KB less |
-| After closing | Meshtastic has the chip back | Meshtastic has the chip back |
-
-With no satellites indoors, the distances were only seen in the simulator.
-
-Saving takes 1 to 3 KB of internal DMA memory for an instant. The radio does
-not depend on what is left: its transfers have a reserve of their own
-([ENGINEERING-NOTES.md](../ENGINEERING-NOTES.md)).
-
-## 7. Tests
+## 6. Tests
 
 - `test/host/test_aprs.c`: the decoder against the packets and values of the
   tests of Ham::APRS::FAP, the parser behind aprs.fi, and the examples of the

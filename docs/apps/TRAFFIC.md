@@ -369,7 +369,7 @@ The tuning range is not the problem. lr2021-sdr's retuning test tracked a real
 signal from 100 to 2740 MHz, with the LF input working to at least 1480 MHz and
 10–25 dB stronger than the HF input between 960 and 1440 MHz.
 
-### 8.2 The OOK engine, measured (V1 5C84308131, Madrid)
+### 8.2 The OOK engine, measured on V1
 
 At 2 Mchip/s a Mode S bit is two OOK chips: "10" is a 1, "01" a 0. The preamble
 (pulses at 0, 1, 3.5 and 4.5 µs) is the 16-chip pattern `1010000101000000` =
@@ -406,7 +406,7 @@ What the LR2021 receives (V1, measured with a feasibility build):
   aircraft at 15 frames/min; external antenna 12 aircraft at 350 frames/min.
   The antenna, not the demodulator, is the first-order limit.
 - **Levels:** frames at -64 to -102 dBm, most -83 to -99. One to four aircraft
-  per run, where a receiver with a sky view in Madrid hears dozens.
+  per run, where a receiver with a view of the sky hears dozens.
 - **Noise:** the detector fires ~600 times a second on noise. Each detection
   holds the receiver for its 30 bytes (120 µs).
 - **The app on the board** (same day, its own firmware, driven over the

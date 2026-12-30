@@ -11,6 +11,8 @@
 //   a list of links with a text each    cards, with each page's first picture
 //   ## Examples, ## API, ## How it works   tabs
 //
+// docs/internal/ has no pages: a link to it goes to the repository.
+//
 // See docs/BUILD-AND-FLASH.md §3.
 
 import { execFileSync } from "node:child_process";
@@ -74,6 +76,9 @@ const FACTS = {
   "T-Display-P4 V1": "It does not work on V2 or the AIR",
   "T-Display-P4 AIR": "It does not work on V1 or V2",
 };
+
+// For whoever works on Aether, read in the repository: never a page of the site.
+const INTERNAL = /^docs\/internal(\/|$)/;
 
 const TABS = ["Examples", "API", "How it works"];
 
@@ -242,7 +247,14 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
     const listed = pages();
     return readdirSync(path.join(ROOT, "docs"), { recursive: true })
       .map((f) => `docs/${String(f).split(path.sep).join("/")}`)
-      .filter((f) => f.endsWith(".md") && !HIDDEN.test(f) && !listed.has(f));
+      .filter((f) => f.endsWith(".md") && !HIDDEN.test(f) && !INTERNAL.test(f) && !listed.has(f));
+  }
+
+  /** The links of the internal documents: checked like the others, though they have no page. */
+  function internalRefs() {
+    return readdirSync(path.join(ROOT, "docs/internal"))
+      .filter((f) => f.endsWith(".md"))
+      .flatMap((f) => render(`docs/internal/${f}`).refs.map((r) => [`docs/internal/${f}`, r]));
   }
 
   /** Where a link written inside `rel` should go on this site. */
@@ -265,6 +277,7 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
     if (sm) return upstream(target, sm, h);
     if (!existsSync(path.join(ROOT, target))) return { href: "#", external: false, missing: true };
     const abs = path.join(ROOT, target);
+    if (INTERNAL.test(target)) return code(target, statSync(abs).isDirectory() ? "tree" : "blob", h);
     if (target.endsWith(".md")) return { href: url(encodeURI(htmlPath(target))) + h, external: false, page: target };
     if (existsSync(abs) && statSync(abs).isDirectory()) {
       const readme = `${target}/README.md`;
@@ -781,7 +794,7 @@ ${footer()}
       .replace("<body>", `<body data-base="${esc(base)}">`);
   }
 
-  return { pages, orphans, page, home, searchIndex, sourcePage, notFound, devicePage, assets, problems };
+  return { pages, orphans, internalRefs, page, home, searchIndex, sourcePage, notFound, devicePage, assets, problems };
 }
 
 function titleOf(rel) {

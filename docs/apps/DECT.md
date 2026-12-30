@@ -133,33 +133,7 @@ the signal falls; each change starts the session again, some three seconds.
 base that sends on that carrier and that place in the 10 ms; when two could be,
 to nobody.
 
-## 4. Measured on V1
-
-Indoors, with the board's own antenna and neighbours' bases only.
-
-| | |
-|---|---|
-| Reading a burst of 16 MS/s on the P4 | 33 ms at the median, 83 ms at most |
-| Bursts looked into, searching | 22 a second |
-| Bases found | 6 in 5 s, 9 in 45 s |
-| Readings of a base that is followed | 6 to 10 a second |
-| Gain index 50 against 70 | 17 dB less |
-| Gain index 30 against 70 | 34 dB less |
-| Noise of a channel at index 70 | 36 to 38 dB under full scale |
-| Weakest base read | 34 dB under full scale |
-
-The gains are a fit over five bases, each measured at every index in two
-rounds, leaving out what came within 3 dB of full scale, where the receiver no
-longer tells how strong a signal is; the fit is off by 1 dB (rms). The
-scale of the percentage comes from the same table: 1 % is the weakest base
-read, and 100 % what fills the converter at the least sensitive step.
-
-Checked by hand, not logged: walking towards a base with its screen open, the
-signal rises as it should; and the button that turns the Wi-Fi off works.
-
-**Owed:** a run of the released package.
-
-## 5. Tests
+## 4. Tests
 
 `test/host/test_dect.c` runs the receiver against invented bases.
 `test/host/dect_air.c` is a transmitter written from the standard, with its own

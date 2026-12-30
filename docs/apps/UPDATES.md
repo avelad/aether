@@ -230,27 +230,6 @@ release. Its second redirect is a signed asset URL whose request line is
 it with "Out of buffer"). **Not measured:** the download on the device (card
 write speed).
 
-## 8. Measured on V1
-
-Driven through `os_update`'s own calls (the ones the screen makes) from the
-serial console, with the files copied to `/update` over the serial port and
-checked by SHA-256 on the card. Two P4 builds told apart by version
-(A, B), and a co-processor build other than the one they carry.
-
-| Path | Result |
-|---|---|
-| Corrupt copy (one byte flipped mid-image) | `OS_UPD_E_CORRUPT` after hashing 5.1 MB in 5.4 s; the other slot untouched |
-| Another board's image (a V2 header) | listed as not compatible |
-| System + co-processor | verify 5.6 s, write 5.1 MB in **58–84 s**, restart into the other slot, confirmed ("rollback cancelled"); the sync found the chips matched |
-| Older system image | allowed; same flow |
-| Co-processor only | 985 KB pushed in ~4.4 s; the chip reboots into it, **pinned**; the pin survives a reboot ("pinned by hand; carried … left unused") |
-| System without the switch, after a pin | unpinned; on the next boot the sync pushed the carried co-processor |
-| Forced rollback | an image that never confirmed (`PENDING_VERIFY`), restarted: the bootloader loaded the other slot and marked the new one `ABORTED`. Installing over the aborted slot works and confirms |
-
-`efuse_hal_chip_revision()` against the header range: V1 silicon v1.0 passed
-for the V1 images. **Not measured:** V2 and AIR silicon, and the curtain on
-the screen during these installs.
-
 Asking the co-processor what it runs hands the link back as soon as the
 answer is in. While the link is borrowed `net_hosted` yields it, so a Wi-Fi
 station stays associated and passes no frames: held for as long as the app

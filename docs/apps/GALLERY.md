@@ -109,48 +109,6 @@ limits, not a guarantee that every file within them will decode. Unsupported,
 damaged or unavailable images show the load-error state. There is no
 disk thumbnail cache, zoom, editing, EXIF rotation or video playback.
 
-## Measurements: V1 AMOLED
-
-The comparison used the same three generated files on the same mounted card:
-1280 × 720 JPEG (61,243 bytes), 1480 × 1480 RGBA PNG (64,067 bytes) and a
-248 × 248 transparent QR PNG (960 bytes). Bluetooth/Wi-Fi observation and
-Meshtastic remained enabled, with 1,024 nodes and 300 messages restored.
-
-Durations were recorded around each `lv_timer_handler()` pass and its
-after-refresh callback, excluding task sleep; sorting and UART printing ran on a
-separate priority-2 task. These are UI-pass durations, **not FPS or end-to-end
-image loading times**. Each open returned to Home and reopened the same file;
-the opening callback only queues work. Visible native RGB565 descriptors and QR
-actions were checked after completion.
-
-The PNG rows use the streaming decoder that `image_decode` contains, called
-from Gallery's worker. The shared component is checked on V1 with known
-RGB565/ARGB8888 pixels and PPA fits; see
-[Shared image decoding](../IMAGE-DECODE.md). There is no end-to-end hardware
-timing of the four apps that use it.
-
-| Fixture / orientation | Opens | Maximum UI pass | p99 |
-|---|---:|---:|---:|
-| JPEG / portrait | 5 | 117.7 ms | 2.0 ms |
-| JPEG / landscape | 3 | 230.4 ms | 1.7 ms |
-| Transparent QR PNG / portrait | 3 | 117.5 ms | 1.6 ms |
-| Large RGBA PNG / portrait | 3 | 118.0 ms | 2.2 ms |
-
-The large PNG's fitted bitmap is present in both orientations. Placeholders and
-completed images draw in separate passes, so the decoding happens off the UI
-task at the cost of an extra short pass.
-
-After four rapid large-PNG open/close cycles, settled Home had 21,517,688 bytes
-of free PSRAM, against 21,517,692 before the cycles: closing the viewer releases
-its memory. An immediate close still shows the worker's in-flight allocation;
-the settled reading confirms its release. Hardware pointer input confirmed
-left/right navigation, QR disappearance and rediscovery, and isolation of
-vertical drags.
-
-These results establish V1/AMOLED behavior. Both TFT/AMOLED layouts and both
-orientations are exercised in the simulator. Physical TFT timing, V2/AIR,
-audio continuity and sustained frame rate were not measured in this run.
-
 ## Regression checks
 
 `python3 test/host/run_gallery.py --shots /tmp/aether-gallery-shots` creates

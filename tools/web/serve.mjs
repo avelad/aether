@@ -180,7 +180,7 @@ function handle(req, res) {
     if (REDIRECTS[p.slice(1)]) return html(res, redirectPage(`/${REDIRECTS[p.slice(1)]}`));
     if (p.endsWith(".html")) {
       const rel = repoPath(p.slice(1).replace(/\.html$/, ".md"));
-      if (!rel || !existsSync(path.join(ROOT, rel))) return html(res, site.notFound(p.slice(1)), 404);
+      if (!rel || rel.startsWith("docs/internal/") || !existsSync(path.join(ROOT, rel))) return html(res, site.notFound(p.slice(1)), 404);
       return html(res, site.page(rel).html);
     }
     if (p === "/search-index.json") return send(res, 200, JSON.stringify(site.searchIndex()), TYPES[".json"]);
