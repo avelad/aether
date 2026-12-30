@@ -51,6 +51,9 @@ board_iq_state_t board_iq_state(void);
 /* The signal's strength in the filter, dBm, read every 10 ms: the samples do
  * not carry it, their gain follows it whatever the step. -127 before the first. */
 float board_iq_rssi(void);
+/* Another period for the stream that runs; board_iq_start() puts it back to
+ * 10 ms. Each reading takes the bus some 50 us. */
+void board_iq_rssi_period(uint32_t us);
 /* Streams that ended early and were set up again: each is a gap. */
 uint32_t board_iq_restarts(void);
 

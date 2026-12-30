@@ -42,6 +42,7 @@
 
 #include "board.h"
 #include "board_iq.h"
+#include "board_lora_fsk.h"
 #include "board_lora_lend.h"
 #include "board_lora_low.h"
 #include "board_lora_subghz.h"
@@ -104,7 +105,7 @@ static constexpr unsigned kCheckBytes = LORA_IQ_CHECK_BYTES;
 static constexpr unsigned kLevelEvery = LORA_IQ_LEVEL_EVERY;
 static constexpr size_t kFrameMax = 1020;             /* FIFO data in one frame (lr2021_iq_hal) */
 static constexpr size_t kXferBytes = kFrameMax + 4;   /* and its command or status bytes */
-static constexpr int64_t kRssiPeriodUs = 10000;
+static constexpr uint32_t kRssiPeriodUs = 10000;
 
 static TaskHandle_t s_task;
 static TaskHandle_t volatile s_st_task;                /* the paced stream's, below */
@@ -121,6 +122,7 @@ static uint8_t *s_tx, *s_rx;                           /* DMA-capable, internal 
 static uint8_t *s_staging;                             /* the session's blocks */
 static bool s_fast;
 static int64_t s_rssi_at;
+static volatile uint32_t s_rssi_period = kRssiPeriodUs;
 static lr2021_iq_profile s_prof;
 static uint16_t s_chip_errors;                         /* GetErrors after configure() */
 
@@ -298,14 +300,14 @@ static int read_args(const uint8_t *cmd, size_t n, uint8_t *out, size_t m)
 static int h_read(void *, uint16_t op, uint8_t *out, size_t n)
 {
     /* The level and flag polls are the loop's hot path. Between them, every
-     * kRssiPeriodUs, the chip's own RSSI: the only reading of signal strength
+     * s_rssi_period, the chip's own RSSI: the only reading of signal strength
      * the screen gets while streaming. */
     if (s_fast && (op == 0x011C || op == 0x011B)) {
         if (s_paced && op == 0x011C) {
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
         }
         const int e = fast_read(op, out, n);
-        if (!e && op == 0x011C && s_prof.receiving && now_us() - s_rssi_at >= kRssiPeriodUs) {
+        if (!e && op == 0x011C && s_prof.receiving && now_us() - s_rssi_at >= s_rssi_period) {
             uint8_t raw[2] = {};
             if (!fast_read(0x020B, raw, 2) && raw[0]) {
                 s_rssi = -(float)raw[0] - 0.5f * (float)(raw[1] & 1);
@@ -682,6 +684,7 @@ bool board_lora_iq_start(uint32_t frequency_hz, board_lora_iq_sink sink_fn, void
     s_ctx = sink_ctx;
     s_restarts = 0;
     s_rssi = -127.0f;
+    s_rssi_period = kRssiPeriodUs;
     s_stop = false;
     /* Priority 1 on core 1: see the top of this file. */
     if (xTaskCreatePinnedToCore(iq_task, "lora_iq", 6144, NULL, 1, &s_task, 1) != pdPASS) {
@@ -1196,7 +1199,11 @@ extern "C" bool board_fm_available(void)
 
 extern "C" bool board_iq_start(uint32_t hz, uint8_t gain, board_iq_sink sink_fn, void *sink_ctx)
 {
+    if (board_lora_fsk_rx_holds(sink_fn)) {
+        return false;
+    }
     board_iq_stop();
+    s_rssi_period = kRssiPeriodUs;
     if (s_task || s_st_task || !sink_fn || !board_iq_available() || !board_lora_lend_chip() || !buffers()) {
         return false;
     }
@@ -1244,6 +1251,11 @@ extern "C" board_iq_state_t board_iq_state(void)
 extern "C" float board_iq_rssi(void)
 {
     return s_st_state == BOARD_IQ_RUNNING ? s_rssi : -127.0f;
+}
+
+extern "C" void board_iq_rssi_period(uint32_t us)
+{
+    s_rssi_period = us;
 }
 
 extern "C" uint32_t board_iq_restarts(void)

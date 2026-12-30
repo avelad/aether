@@ -563,10 +563,9 @@ typedef struct {
 
 /* WHICH RADIO RECEIVES. The keyboard accessory's CC1101 whenever it is there;
  * without it, the LR2021 on the boards that carry one (V1's TFT SKU, V2),
- * receiving OOK sliced from its raw I/Q (docs/apps/SUBGHZ.md §8): about
- * +/-40 kHz around the tuned frequency instead of the CC1101's 650 kHz, FM
- * presets heard as OOK, and Meshtastic paused while the app listens or
- * analyses. The LR2021 does not transmit here. */
+ * receiving from its raw I/Q (docs/apps/SUBGHZ.md §8): AM presets about
+ * +/-40 kHz around the tuned frequency instead of the CC1101's 650 kHz, FM ones
+ * about +/-100 kHz, and Meshtastic paused while the app listens or analyses. */
 typedef enum {
     BOARD_SUBGHZ_RADIO_NONE = 0,
     BOARD_SUBGHZ_RADIO_CC1101,
