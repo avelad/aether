@@ -54,6 +54,17 @@ handles Bluetooth LE, Wi-Fi and Remote ID and updates itself from the P4.
 - **Safe updates** — both chips update from the microSD card, with automatic
   rollback if a new image does not boot.
 
+## Region
+
+**Aether is developed for the European Union and designed around its radio rules.** It may
+work in other places, but there you use it at your own risk: nobody checks that
+it works or that it is legal. Everywhere, it comes without warranty or
+liability, and whoever transmits must follow the local rules.
+
+Changes for other regions are welcome, and the community supports them.
+[Regions and radio rules](docs/REGIONS.md) says what follows the EU today, what
+Aether does not enforce, and how to add a region.
+
 ## Supported hardware
 
 All three boards are ESP32-P4 hosts, selected at build time. Within a board,
@@ -181,6 +192,7 @@ serves the same site on your computer.
 | | |
 |---|---|
 | [What works on each board](docs/SUPPORT.md) | V1, V2 and AIR: what is tried, what is not yet and what is not there. |
+| [Regions and radio rules](docs/REGIONS.md) | Made for the EU: what that covers, and how to add another region. |
 | [What's next](https://github.com/avelad/aether/issues) | The ideas for later. Comment on one, or propose yours. |
 | [Apps](docs/apps/README.md) | Every app: what it does, what it does not, and what it needs. |
 | [Developers](docs/DEVELOPERS.md) | Design, components and SDK: how to write an app. |
@@ -195,7 +207,9 @@ Issues and pull requests are welcome. Before you start, read
 Conventional Commits, English in code and docs, every UI change checked in the
 simulator, and test expectations taken from an independent reference.
 Contributions written with AI coding agents are welcome and must say so with a
-`Co-Authored-By` trailer. Report security problems privately, as
+`Co-Authored-By` trailer. Support for a region outside the EU is
+welcome too, on the terms of [REGIONS.md](docs/REGIONS.md#adding-another-region).
+Report security problems privately, as
 [SECURITY.md](SECURITY.md) explains, not as issues.
 
 ## License

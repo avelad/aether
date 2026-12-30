@@ -36,7 +36,8 @@ an LR2021.
 
 - It never relays other people's messages.
 - It has no internet bridge (MQTT), remote administration or store-and-forward.
-- The regions are the European ones and 2.4 GHz.
+- The regions are the European ones and 2.4 GHz. Others are for the community to
+  add: [Regions and radio rules](../REGIONS.md#adding-another-region).
 - Other apps that borrow the LoRa radio pause it; the status bar says so.
 
 ## What it needs

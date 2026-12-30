@@ -451,7 +451,7 @@ documents:
   hardware). No place, serial number, cell, base, callsign, device address or
   network name goes in them. What a user would notice changes `docs/SUPPORT.md`
   too: what works on each board.
-- **Project** — `docs/README.md`: `SUPPORT.md`,
+- **Project** — `docs/README.md`: `SUPPORT.md`, `REGIONS.md`,
   `ARCHITECTURE.md`, `SHELL.md`, `BUILT-IN-APPS.md`, `HARDWARE.md`,
   `COPROCESSOR.md`, `SCANNERS.md`, `WIFI.md`, `RADIO.md`, `FILE-SERVICE.md`,
   `ENGINEERING-NOTES.md`, `BUILD-AND-FLASH.md`, `RELEASES.md`, `sim/README.md`.
