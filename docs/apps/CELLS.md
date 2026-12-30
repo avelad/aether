@@ -310,59 +310,7 @@ goes on from the first frame there still is. Paging goes out in others, and noth
 the carrier's own, its pilots' share of what the chip says of the channel, so a
 strong 4G beside it does not count.
 
-## 6. Measured
-
-On a T-Display-P4 V1, indoors, against real cells in Spain:
-
-| | |
-|---|---|
-| Cells found | 12: eight 4G and two 5G carriers of Movistar (shared with DIGI), Orange and Vodafone, both 5G ones standalone; two 4G ones too weak to read |
-| Search of the four bands | 2 min 20 s, 5 s a window of 10 MHz |
-| Naming what it found | 1 min 40 s to 2 min 40 s more, the longer the more weak cells there are; the names appear one by one |
-| *Read all*, 12 cells | 4 min 40 s |
-| Opening the app from the card | 0.11-0.17 s; `app.elf` is 164 KB |
-| Memory | 3.2 MB of PSRAM; the receiver's task has 6.5 of its 10 KB of stack left |
-| Closing | nothing left behind, by the loader's count |
-
-A burst takes about 40 ms over the link, and now and then 150. Over
-770 recorded bursts, looking for the primary signal's peak between samples too
-finds real cells 52 times instead of 49.
-
-2G, on a V1 with the LR2021 and its external antenna, indoors, with the whole
-system running:
-
-| | |
-|---|---|
-| Cells found | 31 of three operators, 28 of them named: the other three too weak |
-| Search of the band | 1 min 20 s to 2.5 min, with no break in the stream |
-| A cell's page, everything it says | 1 to 3 s |
-| Looking through 115 ms for tones | 68 ms of the P4; 290 ms at most, on a pure tone |
-| One synchronisation burst, one message | 4 ms, 10 ms |
-
-Beside an independent decoder (Python, from the same specifications) on 23
-recordings of real channels: 494 synchronisation bursts against 478, 88
-messages against 90, and none that differed.
-
-NB-IoT, on the same board and place, with the whole system running:
-
-| | |
-|---|---|
-| Cells found | 7 on five carriers of three operators, all in guard bands and all named |
-| Search of 2G and NB-IoT together | 3 min 54 s, with no break in the stream |
-| Search of NB-IoT alone | 2 min 44 s with the clock unknown, the first cell at 5.5 s; 2 min 22 s with the last search's clock |
-| A cell's page, everything it says | 2.5 to 11.6 s; 22 s or more for one about as strong as what covers it, and not always whole |
-| Looking through 115 ms for cells | 0.84 s of the P4 with the clock unknown, 0.25 s after a 2G beacon |
-| One subframe | 0.38 ms, of the 1 ms it lasts |
-| Trying for the master block, one frame in eight | about 65 ms |
-| One message of 440 or 680 bits | 7 ms, 10 ms |
-
-Several cells of an operator share a carrier, and where they arrive about as
-strong as each other they cover each other: on such a carrier a search finds
-one, or none, and not the same one each time.
-
-V2 and AIR carry the same LR2021 and are not measured.
-
-## 7. Tests
+## 6. Tests
 
 `test/host/test_cells.c` runs the receiver itself against invented cells
 (network 001-01 and others that do not exist). `test/host/cells_air.c` is a

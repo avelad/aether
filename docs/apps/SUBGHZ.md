@@ -54,8 +54,7 @@ so its receiver will not answer.
 
 ## How it works
 
-> **Design and structure, not status.** What works on hardware lives in
-> [ROADMAP.md](../ROADMAP.md) (section K). This document is why the sub-GHz radio
+> What works on each board is in [SUPPORT.md](../SUPPORT.md). This document is why the sub-GHz radio
 > runs Flipper's code, how the port is put together, and the hardware
 > constraints it lives with.
 
@@ -354,8 +353,7 @@ The acquisition classifier and state machine have independent RSSI/action
 vectors: stronger fluctuating 927 MHz background versus a 433.92 MHz remote,
 repeated polling without new measurements, release/repress, and rejection of
 a continuous interferer. The UI fixture exercises that same classifier; it
-does not decode a signal on a wrong frequency. Hardware validation status and
-user reports are recorded in [ROADMAP.md](../ROADMAP.md#sub-ghz-cc1101-lr2021-or-sx1262).
+does not decode a signal on a wrong frequency.
 Set `AETHER_SUBGHZ_NOISY=1` for the unsupported-signal path and
 `AETHER_SUBGHZ_SHOTS` to a scratch directory for rendered screenshots.
 
@@ -510,7 +508,8 @@ burst, 164 ms with setup and recovery) and 1,500 runs at ±2,380 Hz (three burst
 
 The on-air check of both paths is a decode of an LR2021 transmit by the
 keyboard's CC1101 on a second board (this one has no second receiver);
-**owed** — see ROADMAP.
+it is
+**not done**.
 
 ### 8.3 The stream, measured
 

@@ -54,9 +54,8 @@ released on its own (tag `app-walkie-v<version>`) and installed by copying
 `board_walkie.h`, stay in the firmware and are part of the app API.
 
 **Status: validated on V1 hardware, with the LR2021 and the SX1262, and tried
-against analogue PMR446 walkie-talkies on both.** The status marker lives in [ROADMAP](../ROADMAP.md)
-(section K). The signal engine has host tests (`test/host/test_walkie_engine.c`);
-the UI passes the font audit and the smoke sweep on both panels and orientations.
+against analogue PMR446 walkie-talkies on both.** The signal engine has host tests
+(`test/host/test_walkie_engine.c`); the UI passes the font audit and the smoke sweep on both panels and orientations.
 
 **CTCSS only, no DCS.** DCS ships only with known-answer vectors from an
 independent reference, and a code that can only be round-tripped against our own

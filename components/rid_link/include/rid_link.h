@@ -27,8 +27,8 @@
  *    types, decided "from the start" (§8.5) rather than bolted on.
  *  - Mode negotiation. §1.1's boot handshake needs a link that exists BEFORE a
  *    mode is chosen; a transport that appears after the choice cannot carry it.
- *  - A request/response class. Nothing uses it yet. GATT extraction (ROADMAP
- *    backlog) is the known caller, and the link is C6→P4 telemetry only today,
+ *  - A request/response class. Nothing uses it yet. GATT extraction
+ *    is the known caller, and the link is C6→P4 telemetry only today,
  *    so the class is reserved now — that is the cheap moment.
  *
  * Everything here is pure C on buffers: no SDIO, no FreeRTOS, no board. The

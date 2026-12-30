@@ -133,6 +133,7 @@ write(path.join("flasher", "index.html"),
   '<a href="../device/#system">Aether</a>');
 
 // Links: a missing file, or a heading anchor the target page does not have.
+refs.push(...site.internalRefs());
 const broken = [];
 for (const [from, r] of refs) {
   if (r.missing) broken.push(`${from}: ${r.href} (no such file)`);

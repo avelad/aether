@@ -503,36 +503,17 @@ It then checks, on both panels and in both orientations:
   name and a handshake takes well under a second and frees everything, and that
   Nosockets is refused.
 
-## 10. Measured (V1)
+## 10. What it costs
 
-| What | Result |
+On V1:
+
+| What | Cost |
 |---|---|
-| Load of the 2.8 KB probe from the card | 4–12 ms; code at `0x4a000000`, the alias |
-| Refusals | Missing symbol (`esp_flash_erase_chip`) and newer API, each with its screen |
-| Probe's leaks on close | 1 task, 1 timer, 1 top-layer object, 1 file and a 4096-byte block, all released |
-| After repeated opens | Timer and task counts back to the baseline |
-| Crash while opening | A store to address 0: the board restarted, the app came back paused, and its screen offered Open anyway |
-| Walkie (47.5 KB ELF, 49.5 KB package) | Loaded in 78–82 ms; receives on the LR2021 with Meshtastic paused; three opens and closes left the internal heap unchanged and nothing to release |
-| `os_map_put()`, on the V1 with the LR2021 and the one with the SX1262 | 512 points in 88 and 96 ms, on the LVGL task |
-| An app's layer after a restart, app not opened | In Layers with its 5 points and their age; the point's card and its button back to the app |
-| Signed package (3.8 KB) | Loaded in 4 ms after its signature check; the tampered and the untrusted package each refused with its screen |
-| Closing with tasks waiting in a read, a connect, a name and a TLS handshake, half the times with a server open too | 0.19 s typically and 0.70 s at most in 89 closes; the heap's integrity check passes and the free internal heap returns to where it was |
-| Opening a TLS connection, seven public servers | 0.4–1.4 s, 2.2 s for one; a P-384 signature is 0.28 s of it to check, and the hardware does not help with that curve |
-| What a TLS connection holds | about 0.5 KB of internal RAM and 32 KB of PSRAM; 2.7 KB of its task's stack, with ECDSA and with RSA of 4096 bits |
-| An HTTPS request (`os_request.h`) over Wi-Fi | 0.9–1.1 s the first time; 0.02 s on a kept connection; 0.08 s for `http://` |
-| 2 MB over HTTPS, over Wi-Fi | typically 1.1–1.6 s to memory, 1.8–2.2 s to the card; 3.2 s sent from the card |
-| Six HTTPS requests to six servers at once | 4.6 s, with 44 KB of internal RAM free at the lowest |
-| A WebSocket over TLS, two public echo servers | open in 1.7–1.9 s; a text back in 0.05–0.17 s and 20,000 bytes in 0.24–0.38 s, both unchanged |
-| The task that serves them | 3.0 KB of its 5 KB stack used, with TLS and a file on the card |
-| Closing with two requests and a WebSocket left open, at seven moments | 0.12–0.76 s in 21 closes; the heap's integrity check passes and the free internal heap returns to where it was |
-| A request to an app's server, over Wi-Fi | 27 ms on a kept connection and 28 ms on a new one, medians; under 0.2 s at most |
-| 140 requests from seven clients at once | all answered, in 1.2 s; 48 KB of internal RAM free at the lowest |
-| 2 MB from an app's server | 0.3–1.2 MB/s from memory, 0.3–0.7 MB/s from the card; 0.2–1.1 MB/s received to the card |
-| The name `aether-XXXX.local`, from macOS | 7–13 ms for the IPv4 address; 5.0 s for a program that asks for IPv6 too |
-| MQTT, broker on the local network | connected and subscribed in 0.1 s; a message back in 18–24 ms with any QoS; 200 of 1000 bytes with QoS 1 in 0.5–0.6 s |
-| MQTT, a public broker | connected and subscribed in 0.2–4.3 s, 3.8–5.2 s over TLS; a message back in 0.05–1.2 s |
-| The network tools, one home network | 9 or 10 devices in 17 s, their services in 14 s, a route of 9 hops in 2.5 s; 1024 silent ports in 13–14 s |
-| The task that serves it all | 2.8 KB of its 5 KB stack used at most, by servers, MQTT over TLS and the tools |
+| Opening an app | 4–12 ms for a small one, about 80 ms for the Walkie Talkie (47.5 KB) |
+| Closing it | Under 0.8 s, also with connections open; the memory returns to where it was |
+| A TLS connection | 0.4–2.2 s to open; 0.5 KB of internal RAM and 32 KB of PSRAM while it lasts |
+| An HTTPS request over Wi-Fi | About 1 s the first time, 0.02 s on a kept connection |
+| 512 points on Maps | Under 0.1 s |
 
 ## 11. An app's data
 

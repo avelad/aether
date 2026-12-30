@@ -100,6 +100,13 @@ is attached and the LoRa chip stays off; without the keyboard the LoRa chip
 listens on *Alternate*. A burst ends after 25 ms of quiet, so a frame's
 repeats arrive together. FSK sessions ask for a 40 kHz deviation.
 
+The LR2021's minimum run in OOK is 100 µs, not RADIO §6's 200, because of the tyres: a
+minimum run merges every shorter run into the one before it, and over the
+host vectors 200 µs loses the OOK Schrader, Schrader EG53MA4 and SMD3MA4,
+GM aftermarket and TyreGuard 400 sensors, 100 µs only TyreGuard 400. The
+weather stations decode at either. In FSK there is none: a tyre sensor's half
+bit is 50 µs, and with 100 µs none of the six in SUBGHZ §8.6 is read reliably.
+
 ## 3. Decoders
 
 Two families of GPL-3 decoders from the Flipper Zero, vendored verbatim and
@@ -163,29 +170,13 @@ lower; rtl_433 has no decoder of its own for either. ThermoPro TX4's battery
 bit is read one way by rtl_433's Prologue decoder and the other by its TX2
 decoder, so neither settles it.
 
-## 5. Measured
-
-On both V1 boards, with the app installed from the card on firmware with
-`pulses`: the keyboard's CC1101 sent, from the Sub-GHz app, the rtl_433
-recording of an Auriol LD3091 (Nexus-TH) as a RAW `.sub` at 433.92 MHz, and
-the LR2021 board listed it with rtl_433's reading of the same recording,
-24.4 °C and 53 %, both with `pulse_min_us` 200 and 100. A name with an accent,
-typed on the touch keyboard, was listed and kept when the app opened again.
-
-The LR2021's minimum run in OOK is 100 µs, not RADIO §6's 200, because of the tyres: a
-minimum run merges every shorter run into the one before it, and over the
-host vectors 200 µs loses the OOK Schrader, Schrader EG53MA4 and SMD3MA4,
-GM aftermarket and TyreGuard 400 sensors, 100 µs only TyreGuard 400. The
-weather stations decode at either. In FSK there is none: a tyre sensor's half
-bit is 50 µs, and with 100 µs none of the six in SUBGHZ §8.6 is read reliably.
-
-## 6. What it does not do
+## 5. What it does not do
 
 - Log readings over time or across sessions: there is no wall clock in the API.
 - Receive FSK on the SX1262, which cannot give raw FSK.
 - Send anything.
 
-## 7. Settings and data
+## 6. Settings and data
 
 In `/sdcard/appdata/sensors/`: `settings` (each radio's band and modulation),
 `pinned.txt` (one pinned sensor a line: kind, protocol, number, whether it has

@@ -15,7 +15,7 @@ measured and on which board. "It compiles" is not evidence. -->
 - [ ] `npm run lint` is clean on the C/C++ this touches
 - [ ] Built for every board the change reaches, with no warnings in our code
 - [ ] UI changes checked in the simulator (`./sim/build/aether_sim --smoke`, `--audit-fonts`)
-- [ ] Docs describe the new state (and `docs/ROADMAP.md` if the status moved)
+- [ ] Docs describe the new state (and `docs/SUPPORT.md` if what works on a board changed)
 - [ ] A `rid_link`/`odid` change also changes something under `coproc/firmware/`
 
 <!-- A new or changed app under apps/ (docs/sdk/publish.md); delete otherwise. -->

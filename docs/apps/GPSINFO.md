@@ -25,8 +25,6 @@ What the satellite receiver sees and where it says you are.
 
 ## How it works
 
-Status: [Phase 3](../ROADMAP.md#phase-3--gnss-and-offline-maps).
-
 The receiver runs its own configuration: on V1 and V2 the constellation set is a
 strap on the board, and the AIR's nRF9151 has its own. The QR code is a `geo:`
 address.

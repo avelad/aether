@@ -50,9 +50,7 @@ reads a few messages a minute at best, where an LR2021 reads hundreds.
 
 ## How it works
 
-> **Reasoning, not status.** What is built and verified lives in
-> [ROADMAP.md](../ROADMAP.md). The app's entry and its on-screen limits are in
-> [README.md](TRAFFIC.md). The co-processor side of Remote ID --
+> What works on each board is in [SUPPORT.md](../SUPPORT.md). The co-processor side of Remote ID --
 > capture, the link, the radio turns -- is [COPROCESSOR.md](../COPROCESSOR.md)
 > and [SCANNERS.md](../SCANNERS.md).
 
@@ -369,7 +367,7 @@ The tuning range is not the problem. lr2021-sdr's retuning test tracked a real
 signal from 100 to 2740 MHz, with the LF input working to at least 1480 MHz and
 10–25 dB stronger than the HF input between 960 and 1440 MHz.
 
-### 8.2 The OOK engine, measured (V1 5C84308131, Madrid)
+### 8.2 The OOK engine, measured on V1
 
 At 2 Mchip/s a Mode S bit is two OOK chips: "10" is a 1, "01" a 0. The preamble
 (pulses at 0, 1, 3.5 and 4.5 µs) is the 16-chip pattern `1010000101000000` =
@@ -401,12 +399,12 @@ What the LR2021 receives (V1, measured with a feasibility build):
 - **Antenna:** internal path 0 frames in two 45-s runs; external (MMCX) 80 and
   141 in the runs interleaved with them. **Indoors, in a building** -- which
   may be the reason rather than the internal antenna itself. The app does not
-  restrict the internal antenna; outdoors is owed (ROADMAP).
+  restrict the internal antenna.
 - **Outdoors** (same day, by the owner, the app on V1): internal antenna 1
   aircraft at 15 frames/min; external antenna 12 aircraft at 350 frames/min.
   The antenna, not the demodulator, is the first-order limit.
 - **Levels:** frames at -64 to -102 dBm, most -83 to -99. One to four aircraft
-  per run, where a receiver with a sky view in Madrid hears dozens.
+  per run, where a receiver with a view of the sky hears dozens.
 - **Noise:** the detector fires ~600 times a second on noise. Each detection
   holds the receiver for its 30 bytes (120 µs).
 - **The app on the board** (same day, its own firmware, driven over the

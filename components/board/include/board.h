@@ -779,7 +779,7 @@ board_nfc_emu_state_t board_nfc_emulate_status(void);
  * hands the chip from RFAL to Flipper for the read and back again.
  *
  * Mini, 1K and 4K use their detected memory layout; buffers cover 256 blocks.
- * Hardware validation status is documented in docs/ROADMAP.md. */
+ * What was tried on hardware: docs/internal/CHECKS.md. */
 typedef enum {
     BOARD_NFC_MFC_IDLE = 0,
     BOARD_NFC_MFC_WAIT,     /* field on, waiting for a card to be presented */

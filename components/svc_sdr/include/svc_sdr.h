@@ -51,7 +51,7 @@ typedef enum {
 } svc_sdr_state_t;
 
 /* Where the source exists at all: a co-processor that can capture. Today the
- * C6 on V1; the C5 is owed (ROADMAP). */
+ * C6 on V1; the C5 is not built. */
 bool svc_sdr_supported(void);
 
 /* `freqs` ascending, at most BOARD_SPECTRUM_STEPS_MAX, inside SVC_SDR_MIN_HZ..

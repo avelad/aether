@@ -19,8 +19,6 @@ against a surface and it shows a horizon.
 
 ## How it works
 
-Status: [Phase 2](../ROADMAP.md#phase-2--core-apps).
-
 The fused gravity of `svc_motion` is projected onto the screen with the applied
 display rotation. The colour follows the number on screen, not the line's
 position: leaning the case moves the line away from its marks while the

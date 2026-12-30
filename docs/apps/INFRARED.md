@@ -179,4 +179,3 @@ test injection.
 
 AIR range, polarity on the fitted receiver, long AC frames, DMA reception,
 carrier accuracy and actual appliance response still require an AIR board.
-Status is maintained in [ROADMAP](../ROADMAP.md).

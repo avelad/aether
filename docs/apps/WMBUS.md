@@ -83,7 +83,7 @@ Above the list, the radios listening, their modes and the count of meters
   from a meter returns to its row.
 
 **A meter.** Its readings (a Techem layout's this period in large type with
-what else it sends, §4, or every value with its unit and what it is: the last
+what else it sends, §3, or every value with its unit and what it is: the last
 period's, a past month's, an OMS record's storage number, its maximum or
 minimum), the meter's own status flags where its layout has them, or what is in the way of reading them; then the message
 counter of its encryption layer, the last signal and LQI, how many frames and
@@ -122,24 +122,7 @@ Meshtastic on the LoRa chip and lets it go on close. Pulling the keyboard
 stops the CC1101's session; the app plans its radios again two seconds later,
 and again when the keyboard comes back.
 
-## 3. Measured
-
-On V1, with the meters of a block of flats 20 to 30 m away through walls, ten
-minutes on both boards at once:
-
-| Board | Radios | What it heard |
-|---|---|---|
-| SX1262 + keyboard | CC1101 and SX1262 at once, T1 and C1 | 77 meters. Techem Compact V heat meters and Sappel Izar water meters (T1) Readable; Hydrometer water and hot-water meters behind Techem radio converters (C1, mode 7, ELL + AFL with its MAC + TPL) Encrypted |
-| LR2021, TFT panel | The LR2021's modem, C1 and T1 in turns | 76 meters: the same Compact V and Izar meters Readable. Frames at -93 to -105 dBm often have a bad block, and a meter shows as Damaged until a clean one comes |
-
-All 1028 clean frames of the two readable kinds, from 16 Compact V and 63
-Izar meters, give the values of a decoder written apart from this one after
-wmbusmeters' `compact5` and `izar`. For the Compact V those are the values
-the board worked out; the Izar frames the board received were taken apart
-again by the same code on a computer. The values have not been compared with
-a meter's own display.
-
-## 4. What it reads
+## 3. What it reads
 
 The frame from its C field, as `os_rf` hands it over: link layer (manufacturer
 and number), the extended link layer (CI 8C–8F, with its AES-CTR), the
@@ -238,7 +221,7 @@ above, all 139 radio telegrams of the other layouts' drivers and 288 of the OMS
 drivers', 18 of them compact, with their status flags, an Apator in mode 5, a Diehl mode 7 with its CMAC, a Kamstrup under
 ELL CTR).
 
-## 5. Keys
+## 4. Keys
 
 A meter's AES key comes from whoever supplies the meter. The app reads them
 from `/sdcard/appdata/wmbus/keys.txt`, which the device page's Files tab can
@@ -255,7 +238,7 @@ A frame is matched by the meter's own number (the transport layer's, when a
 radio converter carries it), then by the link layer's. *Read keys again*
 reloads the file and opens every meter's last frame with it.
 
-## 6. What it does not do
+## 5. What it does not do
 
 - Type a key on the device: the app API has no system keyboard.
 - Log readings to the card: the app API has no wall clock to stamp them with.
@@ -271,7 +254,7 @@ reloads the file and opens every meter's last frame with it.
   (format B is decoded, not yet received from one).
 - Send anything, ever.
 
-## 7. Settings and data
+## 6. Settings and data
 
 `/sdcard/appdata/wmbus/settings`: a version byte, the LR2021's mode, the
 *Also listen with* switch and the list's order. `keys.txt` beside it. Nothing

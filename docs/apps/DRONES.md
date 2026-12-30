@@ -207,51 +207,11 @@ channel, so the first frame is luck. Simulated on the calendars above, at
 | O4, O4+ | 4.5 min | 12.6 min |
 
 Those are with the radio on DroneID all the time. A round for links is 54
-bursts, some 7 s at the rate of §5, so the default of one a minute leaves
+bursts, some 7 s at 8 bursts a second, so the default of one a minute leaves
 DroneID about an eighth less; that is a calculation, not yet a measurement. An O2 takes about as long. Once heard, a drone is followed almost
 frame by frame.
 
-## 5. Measured
-
-On V1 the app takes 21 bursts a second and looks into each in 46 ms, in either
-orientation. With `lv_spinner` for a ring it is 18, and 54 ms.
-
-With a DJI Mini 5 Pro (O4+) and a T-Display-P4 V1:
-
-| | |
-|---|---|
-| Drone off | No frame in 1537 bursts |
-| On, on the ground, with and without a position | One frame every 4.48 s, all empty |
-| In flight, 50 to 400 m away, in a park with trees | 24 frames heard; 21 of the 23 kept were read, all with the same identifier |
-
-Those come from recorded bursts. The receiver reads every frame that an
-independent decoder does from them, byte for byte, and one more; and it finds
-none in some 570 bursts that hold none.
-
-The video link's detector alone, going round the band on V1 with the same drone
-on the ground, in a flat with Wi-Fi around:
-
-| | Bursts | Links | Highest likeness |
-|---|---|---|---|
-| Drone off, then its remote alone | 3431 | 0 | 0.44 |
-| Drone and remote on, 3 min | 1472 | 160 | 0.95 |
-
-With the drone on, the longest time without a link was 17 s, which is why the
-warning lasts 30. It took some 108 ms a burst, so 8 a second.
-
-O2 was checked with the two recordings that DroneSecurity publishes, brought
-to 16 MS/s: all ten frames that were found in them, eight of a Mini 2 and two
-of a Mavic Air 2, are read, and the model, serial number and places are the ones
-their own reader gives. The app differs from it in two fields and the recordings
-back the app: the state's bits count from the lowest (the Mini 2 without a position is
-on the ground, the Mavic Air 2 4 m up is flying), and heights are decimetres
-(that one climbs at 0.27 m/s and gains 0.3 m between two frames).
-
-**Owed:** on the board, how soon the app warns and how much the rounds delay an
-identification; how far a link is told, and with other models than this one; O2 received by the board itself, O3 altogether, other O4 models,
-other countries' channels.
-
-## 6. Tests
+## 5. Tests
 
 `test/host/test_drones.c` runs the receiver against invented drones.
 `test/host/drones_air.c` is a transmitter written from the description, whose

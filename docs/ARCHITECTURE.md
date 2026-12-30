@@ -2,8 +2,8 @@
 
 The system design of **Aether**, an application OS for the LILYGO T-Display-P4
 family on ESP-IDF: the hardware it runs on, the layers, the component tree, the
-app framework, the services and the build. What is finished lives in
-[ROADMAP.md](ROADMAP.md); the index of every document is
+app framework, the services and the build. What works on each board is in
+[SUPPORT.md](SUPPORT.md); the index of every document is
 [docs/README.md](README.md).
 
 Section numbers are stable; code comments cite them.
@@ -497,7 +497,7 @@ target:
 - **Simulator** (`sim/`, [sim/README.md](../sim/README.md)): the whole UI on SDL,
   with scripted suites per app and the `--smoke`, `--audit-fonts` and
   `--audit-touch` sweeps.
-- **Hardware**: what has been verified on each board is recorded in the ROADMAP;
+- **Hardware**: what has been tried on each board is in [SUPPORT.md](SUPPORT.md);
   what was measured is in [HARDWARE.md](HARDWARE.md).
 
 ---

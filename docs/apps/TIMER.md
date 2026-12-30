@@ -22,8 +22,6 @@ A countdown that keeps going, and rings, with the app closed.
 
 ## How it works
 
-Status: [Phase 2](../ROADMAP.md#phase-2--core-apps).
-
 `svc_timer` owns the countdown, so rotating or closing the app does not move its
 end, and `os_ring` owns the ringing screen, the sound, the vibration and the
 order between timer and alarms. A timer that ends adds no notification.

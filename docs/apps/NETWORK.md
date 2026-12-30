@@ -27,7 +27,7 @@ Tools for the network you are connected to.
 ## How it works
 
 Network (`app_net`) provides IPv4 tools for the active Ethernet or Wi-Fi
-connection. Status lives in [ROADMAP](../ROADMAP.md).
+connection.
 `svc_netscan` owns sockets and blocking queries on PSRAM-backed worker tasks;
 LVGL only reads locked snapshots. Opening the app sends no discovery traffic.
 

@@ -1,7 +1,6 @@
 # The co-processor: one firmware, one link, one antenna
 
-> **Design, not status.** What is built and verified lives in
-> [ROADMAP.md](ROADMAP.md) (Phase 5). This document is why the co-processor is
+> What works on each board is in [SUPPORT.md](SUPPORT.md). This document is why the co-processor is
 > shaped the way it is: the decisions, the alternatives they rule out, and the
 > measurements behind them.
 >
@@ -191,7 +190,7 @@ never drift apart.
 ### 6.3 P4 slot size
 
 Two 7.75 MiB slots, for the system images with Meshtastic, the Flipper NFC and
-sub-GHz stacks and the radio apps (sizes per target in the ROADMAP). The AIR
+sub-GHz stacks and the radio apps. The AIR
 image is the largest, and ESP-IDF warns when a slot has under 5 % free. The rest
 of the 16 MB flash is NVS, `otadata` and the 320 KiB `storage` partition.
 

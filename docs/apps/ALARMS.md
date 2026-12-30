@@ -19,8 +19,6 @@ Alarms that ring with the app closed, the screen off or the device locked.
 
 ## How it works
 
-Status: [Phase 2](../ROADMAP.md#phase-2--core-apps).
-
 Alarms are kept in `/store`, so they survive a missing card. The clock chip's
 own alarm is armed as well, against changes of time. `os_ring` draws the
 ringing screen it shares with the [Timer](TIMER.md); an alarm goes before a

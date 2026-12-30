@@ -21,8 +21,6 @@ A calculator, basic or scientific, and a unit converter.
 
 ## How it works
 
-Status: [Phase 2](../ROADMAP.md#phase-2--core-apps).
-
 The converter covers angle, area, data, energy, force, fuel, length, mass,
 power, pressure, speed, temperature, time and volume. Each orientation has its
 own keypad layout.

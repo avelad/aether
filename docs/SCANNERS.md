@@ -1,7 +1,6 @@
 # Scanners: Bluetooth, the Wi-Fi survey, trackers and GATT
 
-> **Design, not status.** What is built and verified lives in
-> [ROADMAP.md](ROADMAP.md) (Phase 5). This document is why the scanners are
+> What works on each board is in [SUPPORT.md](SUPPORT.md). This document is why the scanners are
 > shaped the way they are.
 >
 > **Section numbers are stable** and continue [COPROCESSOR.md](COPROCESSOR.md)
@@ -771,24 +770,7 @@ GATT is a deliberate, one-device action there.
 
 ---
 
-## Appendix — measurements
-
-### Wi-Fi survey over the link
-
-**Verified on hardware.** Beacons and Probe Responses are parsed on the
-co-processor — SSID, channel, width, PHY, and the strongest AKM rather than the
-first — because the P4 has no Beacon parser and a Beacon is hundreds of bytes
-where an advertisement is thirty. Measured: 966 frames handed over, 544
-forwarded, 188 refused by the dedupe in 110 s. The survey is not gated on the
-Wi-Fi toggle (§10.5).
-
-### BLE observation over the link
-
-**Verified on hardware.** Extended discovery, legacy and Coded PHY, passive.
-Measured: 59 sightings forwarded against 702 discarded by the dedupe in ten
-seconds, and the P4's frame count matched the co-processor's own. Sightings land
-in the same `scan_*_observe()` calls the host feed uses, so the tables cannot
-tell where they came from.
+## Appendix — notes
 
 ### Remote ID over Wi-Fi NAN
 
@@ -799,14 +781,6 @@ and Beacon unwrappers, and is host-tested against the same hostile input. A NAN
 frame is an Action frame, so the capture's subtype filter admits Action frames
 as well as Beacons.
 
-### One radio, two ears
-
-**Measured and scheduled** (§8.1c): 0 Wi-Fi frames in 25 s with a BLE scan
-running, ~20 a second without. The co-processor takes turns — 6 s BLE, 4 s
-Wi-Fi — and `MODE_SET` carries which ears the P4 wants. On the board: 19–20
-networks and 43 BLE devices alive at the same time, with an aircraft in the
-table throughout.
-
 ### GATT over the link
 
 **Walked on V1.** The co-processor's NimBLE central role is in one
@@ -816,9 +790,8 @@ Information Service, drop the link. Results are **streamed** as
 kilobytes and takes seconds, and a screen that showed nothing until the end
 would look broken. The BLE and Wi-Fi ears stand down for the duration and resume
 on their own. `svc_gatt_available()` is true on the board, so `app_ble`'s button
-appears. Seven nearby devices walked end to end, all complete: the Device
-Information Service answered from a MacBook (`Apple Inc.`, `Mac14,9`) and an
-Apple Watch (`Watch7,2`), and a speaker gave its name; one walk ran with the
+appears. Seven nearby devices walked end to end, all complete: a laptop and a
+watch gave their maker and model, and a speaker its name; one walk ran with the
 Wi-Fi station associated and the network carried on (16/16 pings after it). The
 co-processor lists all services before any characteristic, so `app_ble` groups
 characteristics by `chr.svc`, and `gatt_svc_t.first_chr` is set by the first
