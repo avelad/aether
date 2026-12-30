@@ -16,7 +16,7 @@ files are the same as a Flipper Zero's.
 
 - **Listen** on a frequency and recognise 23 families of fixed-code remotes.
 - **Record** any signal, recognised or not.
-- **Send** what you saved, after asking every time.
+- **Send** what you saved, with one tap. It does not ask first.
 - **Analyse** a band to find where a signal is, and go straight to it.
 
 ## What each radio can do
@@ -50,7 +50,8 @@ so its receiver will not answer.
 - Rolling-code remotes cannot be opened or repeated: their receivers refuse a
   code they have already seen.
 - It does not jam or try codes.
-- Transmit only with equipment that is yours, on a permitted band.
+- Transmit only with equipment that is yours, on a permitted band. The app does
+  not check the band for you: see [Regions and radio rules](../REGIONS.md).
 
 ## How it works
 
@@ -268,20 +269,18 @@ Each of these is a fault the simulator cannot show; on V1 the port reads
 
 ## 6. The app
 
-Four segments — **Listen, Record, Saved, Analyse** — with a frequency chip that
-also shows which antenna path is in circuit. Landscape is two panes (list left,
-live signal or record right, per [Lists](../design/lists.md)); portrait stacks
-them. In portrait the frequency and Remotes action share a separate full-width
-row; the signal list and live monitor also span the full width. Rotation
-recomposes these panes from a UI timer, rather than creating widgets inside a
+Three tabs — **Remotes, Capture, Files** — described in §6.4. Rotation
+recomposes the panes from a UI timer, rather than creating widgets inside a
 resize event. The keyboard is optional even here: every action is a touch target.
 
-**Sending asks first, every time**, naming the protocol, frequency and
-modulation about to go out. Not a setting, not a first-run warning.
+**Sending does not ask first.** A tap on **Send**, or on a remote's button,
+transmits at once and the result is shown beside it. The tap is the decision,
+so nothing is sent by opening a file or a remote. A rolling code is the one signal
+the app refuses to send.
 
 ### 6.1 Remote library
 
-The **Remotes** button opens a searchable library. Each remote has a name,
+The **Remotes** tab is a searchable library. Each remote has a name,
 a favourite flag and separately named buttons, initially **A**, **B**, etc.
 Adding a second button is an explicit choice of the existing remote when
 saving: neither matching frequencies nor protocol serial numbers prove two
@@ -385,8 +384,9 @@ rotation, and remote associations and original RAW files survive the workflows.
 
 ## 7. Boundaries
 
-- **Receiving is unrestricted; transmitting is not.** A deliberate Send or
-  remote-button tap transmits directly and follows the antenna path for the band. There is no
+- **Transmitting takes a deliberate tap**, on Send or on a remote's button, and
+  goes out on the signal's own frequency through the antenna path for its band. The app
+  checks neither that the band is permitted nor the time on air. There is no
   jammer, no continuous carrier and no rolling-code brute force: this is a tool
   for signals the user owns.
 - **No Keeloq keystore.** It is an encrypted manufacturer-key file this project

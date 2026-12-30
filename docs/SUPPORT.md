@@ -14,6 +14,9 @@ for them and carries their drivers, but it has never run on either.
 There are two kinds of V1, told apart by the LoRa radio inside: Settings ›
 Connections › Antennas names yours. The keyboard is an accessory for V1 and V2.
 
+Aether is made for the European Union. Elsewhere it may work, with no guarantee:
+see [Regions and radio rules](REGIONS.md).
+
 ## The board itself
 
 | | V1 | V2 | AIR |
@@ -98,6 +101,8 @@ These are decided, not forgotten:
 - **Encrypting what the device keeps** (Wi-Fi passwords, Meshtastic keys, the PIN) and
   secure boot. Both lock the chip for ever, and you must be able to put any firmware on
   your board.
+- **Regions outside the EU, by the project itself**, Meshtastic's included. The
+  community can add and look after them: [Regions and radio rules](REGIONS.md#adding-another-region).
 - **Thread and Matter**, and listening to IEEE 802.15.4.
 - **A history of the drones seen**: they are forgotten when Aether restarts.
 - **Synchronising contacts and calendars** with an account, and phone calls.

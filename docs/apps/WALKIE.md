@@ -221,8 +221,8 @@ V1 TFT, 1 dp = 2 px, touch targets ≥ 96 px.
 
 ## 7. Regulatory notice
 
-PMR446 is licence-free, so the app does not ask before every transmission (Sub-GHz
-does). It shows a **one-time notice**, remembered on the card: licence-free band, analogue
+PMR446 is licence-free, so the app does not ask before every transmission.
+It shows a **one-time notice**, remembered on the card: licence-free band, analogue
 FM, ≤ 500 mW ERP, Meshtastic pauses, use it only where PMR446 is legal. Power steps
 are named Low / Medium / High (default Low), not in mW, because the ERP is not
 measured.

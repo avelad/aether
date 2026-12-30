@@ -10,6 +10,7 @@ describes how things are and why. What changed, and when, is in Git.
 ## Status
 
 - [What works on each board](SUPPORT.md) — V1, V2 and AIR: what is tried, what is not yet and what is not there.
+- [Regions and radio rules](REGIONS.md) — Made for the EU: what that covers, and how to add another region.
 - [Releases](RELEASES.md) — Versions, the checks of a pull request and what each release carries.
 
 ## The system
