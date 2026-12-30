@@ -18,7 +18,8 @@ endif()
 # Every board has an LR2021 path (V1's LR2021 SKU, V2, AIR); the CC1101 and the
 # nRF24 inside these files are built only where the keyboard accessory fits.
 list(APPEND BOARD_SRCS "board_subghz.cpp" "board_nrf_scan.cpp" "board_lora_iq.cpp" "board_lora_fft.cpp"
-                       "board_lora_pram.cpp" "board_lora_subghz.cpp" "board_lora_fm.cpp" "lora_fsk_iq.c"
+                       "board_lora_pram.cpp" "board_lora_subghz.cpp" "board_lora_fm.cpp" "board_lora_fsk.cpp"
+                       "fsk_slicer.c" "lora_fsk_iq.c"
                        "../../libraries/lr2021-iq/src/lr2021_iq.c"
                        "../../libraries/lr2021-iq/src/lr2021_iq_dev.c"
                        "../../libraries/lr2021-iq/src/lr2021_iq_tx.c")

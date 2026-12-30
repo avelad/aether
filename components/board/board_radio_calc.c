@@ -20,9 +20,10 @@
  *
  * PULSES: the CC1101's GDO0 is a real pin, timed by the RMT at 1 us, in OOK
  * or FSK. The LR2021 slices its OOK envelope on its own CPU at 125 kS/s (8 us
- * a sample); the SX1262 has no OOK demodulator and its envelope is its RSSI,
- * read by the P4 every ~83 us (board_sx1262_ook.cpp). Neither has a pin with
- * an FSK bit on it, so they take OOK only.
+ * a sample), and the P4 slices its FSK from the 250 kS/s stream (4 us a sample,
+ * 16 us at narrow deviations: board_lora_fsk.h). The SX1262 has no OOK
+ * demodulator and its envelope is its RSSI, read by the P4 every ~83 us
+ * (board_sx1262_ook.cpp); nothing here gives its FSK, so it takes OOK only.
  *
  * LORA: SF5 to SF12 on both chips. The LR2021 has a main detector and three
  * side ones on the same bandwidth. The bandwidths are the ones the two chips
@@ -45,7 +46,7 @@ static const board_radio_caps_t kLr2021 = {
     .wmbus = true,
     .pauses_mesh = true,
     .on_accessory = false,
-    .pulse_mods = (1u << BOARD_RADIO_PULSE_OOK),
+    .pulse_mods = (1u << BOARD_RADIO_PULSE_OOK) | (1u << BOARD_RADIO_PULSE_FSK),
     .pulse_res_us = 8u,
     .lora_sfs = LORA_SFS,
     .lora_sf_count = 4u,

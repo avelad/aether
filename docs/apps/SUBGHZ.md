@@ -30,16 +30,17 @@ an LR2021.
 | | CC1101 (keyboard accessory) | LR2021 | SX1262 |
 |---|:-:|:-:|:-:|
 | **Listen and record, AM** | ✅ | ✅ | ✅ |
-| **Listen and record, FM** | ✅ | Not in Aether | Not possible |
+| **Listen and record, FM** | ✅ | ✅ | Not possible |
 | **Send, AM** | ✅ | ✅ | ✅ |
 | **Send, FM** | ✅ | ✅ | Not in Aether |
 | **Analyse** | ✅ | ✅ | ✅ |
 | **What pauses** | Nothing | Meshtastic | Meshtastic |
 
 **Not in Aether** is a limit of the firmware, not of the radio. Receiving any FM
-signal takes its raw pulses. The SX1262 has no way to give them: it only hands
-over FM (FSK) packets whose format is known beforehand, and its signal level is
-read about every 83 µs, too slowly to rebuild them.
+signal takes its raw pulses. The LR2021 gives its samples, and Aether makes the
+pulses from them (§8.6). The SX1262 gives neither: it only hands over FM (FSK)
+packets whose format is known beforehand, and its signal level is read about
+every 83 µs, too slowly to rebuild the pulses.
 
 Almost every fixed-code remote is AM. On the SX1262 an FM signal is sent as AM,
 so its receiver will not answer.
@@ -407,14 +408,15 @@ and `.sub` replay work whichever radio is fitted.
 §8.1–8.3 are the measurements the backend stands on, taken on
 a V1 with an LR2021 and no keyboard.
 
-**How it is wired.** The LR2021's own CPU slices the OOK envelope (power over
+**How it is wired.** For the AM presets, the LR2021's own CPU slices the OOK envelope (power over
 24 µs, a floor learned from quiet samples, on at +10 dB and off at +7, a sample
 worth 8 µs) from its raw baseband, and the P4 reads only the runs
 (`board_lora_subghz`, §8.4); `board_subghz.cpp` pushes them to the same decoder
 worker through its external source (`flipper_subghz_rx_start_external`), so the
 decoders, the frame, the recorder and the signal list are the CC1101's. When
 the chip's program does not start, `board_lora_iq` streams the raw I/Q instead
-and the same slicer runs on the P4 (§8.3). The analyser reads the LR2021's RSSI
+and the same slicer runs on the P4 (§8.3). For the FM presets the P4 makes the
+runs from another I/Q stream (§8.6). The analyser reads the LR2021's RSSI
 over the same band plan through the lend API. Borrowing the radio pauses
 Meshtastic (the freq chip shows it), and the CC1101 always wins when both are
 there. The slice decoded a real fan remote live, frame-for-frame with the
@@ -595,7 +597,8 @@ the fan remote:
 Slicing costs 2.4 % of the stream's time, the decoders 0.2–1 % of core 0; the
 ring peaked at 11 runs and dropped none. No false decode in the quiet window.
 
-FM238/FM476 would need an FM discriminator on the samples; not looked at.
+FM238 and FM476 need an FM discriminator on the samples, and a wider stream
+than this one: §8.6.
 
 ### 8.4 The chip's own CPU
 
@@ -730,3 +733,64 @@ on 433.92 MHz (22 dBm, 3 of 3 sends) and nine on 868.35 MHz (10 dBm, 3 of 3).
 A ceiling fan's receiver answers it on 433.92 MHz. FM presets are sent as OOK:
 this path has no deviation to key. Borrowing the chip pauses Meshtastic, as
 with the LR2021.
+
+### 8.6 The LR2021 in FM
+
+No pin of the LR2021 carries the demodulated bit in FSK either, and its packet
+modem needs the format beforehand. The runs of FM238 and FM476, and of
+`os_rf.h`'s FSK PULSES, are made on the P4 from the chip's samples.
+
+**The stream** is broadcast FM's (`board_iq.h`): 250 kS/s behind the chip's
+250 kHz filter, flat to about ±100 kHz. The 125 kS/s stream of §8.3 passes
+±40 kHz, less than a tyre sensor's two tones once its transmitter is off
+frequency. The chip's own CPU, which slices OOK, has no Patch RAM left for this
+(§8.4).
+
+**The slicer** (`components/board/fsk_slicer.c`, plain C) multiplies each sample
+by the conjugate of the one before and sums five of those products, 20 µs. The
+angle of the sum is the frequency. Its length against the power says how steady
+the frequency is: noise turns at random and a carrier does not, so that ratio is
+the squelch, and it needs no signal level. The threshold is the middle of the
+two tones, which are followed, so a transmitter 20 kHz off is sliced about its
+own centre. Deviations of 12 kHz and less (FM238) are first filtered and
+decimated by four. The level waits 0.4 ms for the squelch's verdict (1.5 ms for
+FM238), so the start of a frame is kept.
+
+**It has a task of its own, on core 0.** In the stream's sink, on core 1, it
+delayed the reads of a FIFO that fills in 2 ms: 51 to 66 cuts in 60 s. On its
+own task, none in 80 s.
+
+**Measured on two V1 boards** about a metre apart, in the full system: the
+CC1101 of one transmits at 433.92 MHz and the other receives with its LR2021.
+The transmit power was lowered in steps, and every kind of frame was sent at
+each. Princeton is a 24-bit code of 400 µs pulses; the tyre sensors are
+rtl_433's recordings, ±41 kHz with 50 µs half bits, read by the Sensors app's
+decoders from the PULSES bursts.
+
+| Signal | −45 dBm | −72 dBm | −90 dBm | −100 dBm |
+|---|:-:|:-:|:-:|:-:|
+| FM476 (±47.6 kHz), Princeton | ✅ | ✅ | ✅ | ✅ |
+| FM238 (±2.4 kHz), Princeton | ✅ | ✅ | ✅ | ✅ |
+| Six tyre sensors, ±41 kHz | ✅ | ✅ | ✅ | ✅ |
+
+- Each of the six tyre sensors was read 25 or 26 times out of about 26. Three
+  more recordings, of sensors whose first burst alone does not decode, were not
+  part of this. A fifth step, under −105 dBm, was not read.
+- Princeton's 400 µs came out as 399 and 400 µs. Runs of a tyre frame are within
+  a few µs of the ones sent.
+- Nothing on the air: no burst in 20 s, twice, with a floor near −116 dBm.
+- **The CC1101 loses the first ~0.5 ms of an FM transmission**, seen in the
+  LR2021's raw samples: its carrier appears after the first pulses have gone. It
+  samples its input at eight times its data rate, 26 µs apart at the FM476
+  preset's 4.8 kbps, so what it sends has edges that far off; the measurements
+  above raise that rate to 77 kbps.
+
+| Cost, of one core | Core 1 | Core 0 |
+|---|---|---|
+| The stream | 55 % | |
+| The slicer, FM476 and tyre sensors | | 16 % |
+| The slicer, FM238 | | 6 % |
+
+Host tests (`test/host/test_fsk_slicer.c`) slice signals built from a pulse
+list, up to 20 kHz off frequency, 15 to 18 dB over the noise: every case gives
+the list back in 49 or 50 frames of 50, and 10 s of noise give no pulse.

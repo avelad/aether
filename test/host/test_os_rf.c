@@ -930,7 +930,9 @@ static void pulses_tests(void)
                                     out.kind == BOARD_RADIO_RX_PULSES && out.freq_hz == 433920000u &&
                                     ring == OS_RF_RING_DEFAULT);
     c.pulse_mod = OS_RF_PULSE_FSK;
-    CHECK("pulses: lr2021 has no fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_MODE);
+    c.deviation_hz = 40000u;
+    CHECK("pulses: lr2021 fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_OK &&
+                                    out.pulse_mod == BOARD_RADIO_PULSE_FSK && out.deviation_hz == 40000u);
     board_radio_caps_of(BOARD_RADIO_SX1262, &caps);
     CHECK("pulses: sx1262 has no fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_MODE);
     board_radio_caps_of(BOARD_RADIO_CC1101, &caps);
@@ -967,8 +969,9 @@ static void pulses_tests(void)
                                      info.pulse_res_us == 1);
     board_radio_caps_of(BOARD_RADIO_LR2021, &caps);
     os_rf_info_from_caps(BOARD_RADIO_LR2021, &caps, &info);
-    CHECK("info: lr2021 ook", (info.modes & OS_RF_PULSES) && info.pulse_mods == (1u << OS_RF_PULSE_OOK) &&
-                                  info.pulse_res_us == 8);
+    CHECK("info: lr2021 both", (info.modes & OS_RF_PULSES) &&
+                                   info.pulse_mods == ((1u << OS_RF_PULSE_OOK) | (1u << OS_RF_PULSE_FSK)) &&
+                                   info.pulse_res_us == 8);
 }
 
 static os_rf_cfg_t lora(uint32_t hz, uint32_t bw, uint16_t sfs)

@@ -23,6 +23,7 @@
  */
 #include "radio_bus.h"
 #include "board.h"
+#include "board_lora_fsk.h"
 #include "board_lora_iq.h"
 #include "board_lora_subghz.h"
 #include "board_lora_lend.h"
@@ -450,16 +451,31 @@ static void onchip_run(int32_t run_us, void *)
     }
 }
 
+/* An FM preset's runs, sliced on the P4 (board_lora_fsk.h). */
+static void fsk_run(int32_t run_us, void *)
+{
+    flipper_subghz_rx_push(run_us);
+    flipper_subghz_rx_set_rssi(board_lora_fsk_rx_rssi());
+}
+
+/* The presets' DEVIATN; 0 for the AM ones. */
+static uint32_t preset_deviation(uint8_t preset)
+{
+    if (preset == FLIPPER_SUBGHZ_PRESET_FM238) {
+        return 2380u;
+    }
+    return preset == FLIPPER_SUBGHZ_PRESET_FM476 ? 47607u : 0u;
+}
+
 /* Start / stop the LR2021 receiver: the worker on its external source, then
- * the chip's slicer feeding it, or the stream into the P4's. The signal list,
+ * the chip's slicer feeding it, or the stream into the P4's; the FSK slicer for
+ * an FM preset. The signal list,
  * recorder and `on_decoded`/`on_pulse` are the same ones the CC1101 uses. */
 static bool lr2021_rx_start(uint32_t frequency_hz, uint8_t preset)
 {
     slicer_reset();
     s_frequency = frequency_hz;
     s_preset = preset;
-    /* The LR2021 hears one envelope; the preset only picks how it is decoded,
-     * and OOK is what a remote is. It is recorded for the file and the UI. */
     flipper_subghz_rx_set_radio(frequency_hz, preset);
     s_signal_count = 0;
     s_last_pulse_count = 0;
@@ -467,6 +483,13 @@ static bool lr2021_rx_start(uint32_t frequency_hz, uint8_t preset)
         return false;
     }
     s_onchip_rssi_at = 0;
+    if (const uint32_t dev = preset_deviation(preset)) {
+        if (board_lora_fsk_rx_start(frequency_hz, dev, fsk_run, nullptr)) {
+            return true;
+        }
+        flipper_subghz_rx_stop();
+        return false;
+    }
     if (!board_lora_ook_rx_start(frequency_hz, onchip_run, nullptr, onchip_fallback) &&
         !board_lora_iq_start(frequency_hz, slicer_feed, nullptr)) {
         flipper_subghz_rx_stop();
@@ -479,6 +502,7 @@ static void lr2021_rx_stop(void)
 {
     board_lora_ook_rx_stop();                            /* waits for its task: a fallback is in */
     board_lora_iq_stop();
+    board_lora_fsk_rx_stop();
     flipper_subghz_rx_stop();
 }
 
@@ -501,7 +525,7 @@ static bool sx1262_rx_start(uint32_t frequency_hz, uint8_t preset)
 {
     s_frequency = frequency_hz;
     s_preset = preset;
-    /* One envelope, like the LR2021's: the preset only picks the decoding. */
+    /* One envelope: the preset only picks the decoding. */
     flipper_subghz_rx_set_radio(frequency_hz, preset);
     s_signal_count = 0;
     s_last_pulse_count = 0;
@@ -1504,14 +1528,7 @@ extern "C" bool board_subghz_transmit(
          * as I/Q at the preset's deviation (2FSKDev238 / 2FSKDev476). The band
          * is sub-GHz, so the LF PA at its band ceiling (the FSK path caps it). */
         const int8_t dbm = board_lora_max_power_dbm_for_frequency(frequency_hz);
-        uint32_t dev;
-        if (preset == FLIPPER_SUBGHZ_PRESET_FM238) {
-            dev = 2380u;
-        } else if (preset == FLIPPER_SUBGHZ_PRESET_FM476) {
-            dev = 47607u;
-        } else {
-            dev = 0u;
-        }
+        const uint32_t dev = preset_deviation(preset);
         const bool ok = dev ? board_lora_fsk_tx(frequency_hz, dbm, dev, pulses, count)
                             : board_lora_ook_tx(frequency_hz, dbm, pulses, count);
         s_transmitting = false;

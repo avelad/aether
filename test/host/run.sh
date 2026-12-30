@@ -26,6 +26,10 @@ cc -std=c11 -Wall -Wextra -Werror -O1 \
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/board/pram \
    test/host/test_lora_ook_slicer.c -lm -o /tmp/aether_lora_ook_slicer_test
 /tmp/aether_lora_ook_slicer_test
+# The P4's FSK slicer for the LR2021, the same way.
+cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/board \
+   test/host/test_fsk_slicer.c components/board/fsk_slicer.c -lm -o /tmp/aether_fsk_slicer_test
+/tmp/aether_fsk_slicer_test
 # The LR2021's on-chip ADS-B filter: everything the P4's decoder can accept passes it.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components/adsb/include \
    -I components/board/pram test/host/test_adsb_chip.c components/adsb/adsb.c -lm \

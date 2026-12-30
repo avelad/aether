@@ -31,11 +31,10 @@ an LR2021.
 | | CC1101 (keyboard accessory) | LR2021 | SX1262 |
 |---|:-:|:-:|:-:|
 | **OOK**: most weather stations, some tyres | ✅ | ✅ | ✅ |
-| **FSK**: most tyre sensors | ✅ | Not in Aether | Not possible |
+| **FSK**: most tyre sensors | ✅ | ✅ | Not possible |
 | **What pauses** | Nothing | Meshtastic | Meshtastic |
 
-**Not in Aether** is a limit of the firmware, not of the radio. This app needs
-the raw pulses. The SX1262 has no way to give them in FSK: it only hands over
+This app needs the raw pulses. The SX1262 has no way to give them in FSK: it only hands over
 packets whose format is known beforehand, and its signal level is read about
 every 83 µs, while a tyre sensor's pulses last about 50.
 
@@ -83,7 +82,7 @@ The last six undecoded bursts are kept for that.
 
 **Options.** One card per radio of the board that gives level runs: its band
 (315, 433.92, 868.3, 915, *Alternate*, or *Off* when the board has more than
-one), and on the CC1101 its modulation (OOK, FSK, *Alternate*). Each radio
+one), and on the CC1101 and the LR2021 its modulation (OOK, FSK, *Alternate*). Each radio
 listens on its own band at once. *Alternate* spends 10 s on each value:
 433.92 and 868.3 MHz for the band, OOK and FSK for the modulation, and a
 sensor that sends while the other is heard is missed until it repeats.
@@ -92,8 +91,8 @@ sensor that sends while the other is heard is missed until it repeats.
 
 | Radio | Modulation | Notes |
 |---|---|---|
-| CC1101 (keyboard) | OOK, FSK | The only FSK one: most tyre sensors. Meshtastic carries on |
-| LR2021 | OOK | `pulse_min_us` 100 against its slicer's chatter (RADIO §6). Pauses Meshtastic |
+| CC1101 (keyboard) | OOK, FSK | Meshtastic carries on |
+| LR2021 | OOK, FSK | In OOK, `pulse_min_us` 100 against its slicer's chatter (RADIO §6). Six tyre sensors read down to −100 dBm in FSK (SUBGHZ §8.6). Pauses Meshtastic |
 | SX1262 (V1) | OOK | Runs in steps of about 83 µs. Pauses Meshtastic |
 
 With nothing chosen, the CC1101 listens on 433.92 MHz OOK when the keyboard
@@ -173,17 +172,17 @@ the LR2021 board listed it with rtl_433's reading of the same recording,
 24.4 °C and 53 %, both with `pulse_min_us` 200 and 100. A name with an accent,
 typed on the touch keyboard, was listed and kept when the app opened again.
 
-The minimum run is 100 µs, not RADIO §6's 200, because of the tyres: a
+The LR2021's minimum run in OOK is 100 µs, not RADIO §6's 200, because of the tyres: a
 minimum run merges every shorter run into the one before it, and over the
 host vectors 200 µs loses the OOK Schrader, Schrader EG53MA4 and SMD3MA4,
 GM aftermarket and TyreGuard 400 sensors, 100 µs only TyreGuard 400. The
-weather stations decode at either.
+weather stations decode at either. In FSK there is none: a tyre sensor's half
+bit is 50 µs, and with 100 µs none of the six in SUBGHZ §8.6 is read reliably.
 
 ## 6. What it does not do
 
 - Log readings over time or across sessions: there is no wall clock in the API.
-- Receive FSK on the LR2021, whose PULSES are OOK only in the firmware, or on
-  the SX1262, which cannot give raw FSK.
+- Receive FSK on the SX1262, which cannot give raw FSK.
 - Send anything.
 
 ## 7. Settings and data

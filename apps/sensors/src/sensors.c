@@ -403,10 +403,11 @@ static void sess_open(sess_t *x)
     cfg.pulse_gap_us = PULSE_GAP_US;
     /* Tyre sensors' FSK swings 20-50 kHz; 0 takes the widest filter. */
     cfg.deviation_hz = fsk ? 40000 : 0;
-    /* The LR2021's slicer chatters for 16-150 us inside a strong signal's
+    /* The LR2021's OOK slicer chatters for 16-150 us inside a strong signal's
      * gaps (docs/RADIO.md §6): joined into the run before, as Flipper's
-     * receiver does with its own. */
-    cfg.pulse_min_us = x->info.chip == OS_RF_CHIP_LR2021 ? 100 : 0;
+     * receiver does with its own. Its FSK one does not, and a tyre sensor's
+     * half bit is 50 us. */
+    cfg.pulse_min_us = !fsk && x->info.chip == OS_RF_CHIP_LR2021 ? 100 : 0;
     x->fsk = fsk;
     x->freq_hz = hz;
     x->dec = sn_decode_new(fsk, on_reading, NULL);
@@ -1035,8 +1036,8 @@ static void build_options(lv_obj_t *page)
             }
         }
         chip_r(r, T(T_ALTERNATE), A_BAND, BAND_ALT, i, x->pref->band == BAND_ALT);
-        /* Only what this radio takes: the LR2021 and the SX1262 have no
-         * FSK level output (docs/RADIO.md §6). */
+        /* Only what this radio takes: the SX1262 has no FSK
+         * level output (docs/RADIO.md §6). */
         const bool ook = radio_has_mod(&x->info, MOD_OOK);
         const bool fsk = radio_has_mod(&x->info, MOD_FSK);
         if (ook && fsk) {

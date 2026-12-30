@@ -103,7 +103,7 @@ all of those have), `pulses` (a radio with PULSES), `lora` (a LoRa chip, which h
 | Packet | 1–512 bytes | 1–255 bytes | 1–255 bytes |
 | Sync word | 1–8 bytes | 1–8 bytes | 2 bytes |
 | Bitrate tolerance (`bitrate_tol_ppm`) | 0: must match | ±2 % | −2 … +4 % |
-| PULSES | OOK, 8 µs | OOK, ~83 µs | OOK and FSK, 1 µs |
+| PULSES | OOK, 8 µs; FSK, 4 µs (16 µs at ≤ 12 kHz deviation) | OOK, ~83 µs | OOK and FSK, 1 µs |
 | LORA spreading factors at once | 4 | 1 | – |
 | Pauses Meshtastic | yes | yes | no |
 
@@ -324,7 +324,8 @@ os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_PULSES,
   so the frame's first pulses, heard before the RSSI settled, are kept.
 - **A burst ends** at a low run as long as `pulse_gap_us` (the run is cut to
   the gap and kept, so the app sees how it ended), or once the RSSI has been
-  under the squelch for that long (FSK, whose slicer never goes quiet), or
+  under the squelch for that long (FSK on the CC1101, whose slicer never goes
+  quiet; the LR2021's does), or
   when the radio sends nothing for the gap.
 - **Each chip's own receiver** makes the runs:
   - **CC1101**: Flipper's presets (OOK at ≤ 270 kHz filter → `OOK270`, else
@@ -332,7 +333,11 @@ os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_PULSES,
     out on GDO0 and timed by the P4's RMT at 1 µs, with none of the Sub-GHz
     app's filtering: a 50 µs half-bit survives.
   - **LR2021**: its OOK demodulator, sampled every 8 µs
-    (`board_lora_ook_rx_start`).
+    (`board_lora_ook_rx_start`). In FSK, a discriminator on the P4 over the
+    250 kS/s stream of §5 (`board_lora_fsk_rx_start`), so an IQ session and an
+    FSK one exclude each other; `deviation_hz` 0 takes FM476's 47.6 kHz. A
+    50 µs half-bit survives as long as `pulse_min_us` is under it. Costs, reach
+    and what was decoded: [SUBGHZ §8.6](apps/SUBGHZ.md#86-the-lr2021-in-fm).
   - **SX1262**: the RSSI against a threshold, read every ~83 µs
     (`board_sx1262_ook_rx_start`): pulses shorter than ~170 µs are not
     resolved.
@@ -355,7 +360,7 @@ other board transmitted five times with OOK at 433.92 MHz:
 | SX1262 | −110 to −117 dBm | −63 dBm | 5 of 5 | 5 of 5, pulses ~70 µs long |
 
 With nothing on the air the LR2021 opened no burst in 20 s. **The LR2021's
-slicer chatters in the gaps of a strong signal**: 16–150 µs pulses fill the
+OOK slicer chatters in the gaps of a strong signal**: 16–150 µs pulses fill the
 1000 and 2000 µs gaps (bursts of 1700–2200 runs for a 743-run frame);
 `pulse_min_us` 200 folds them back and the bursts come out at 725–745 runs.
 The cause is not established: the leak of the CC1101's off level a metre

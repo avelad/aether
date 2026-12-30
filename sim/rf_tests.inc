@@ -192,12 +192,14 @@ static int run_rf_test(void)
     /* PULSES: radio_sim.c sends a Nexus-TH frame (rtl_433's nexus.c) at
      * -60 dBm every 4 s amid slicer noise; the burst must carry it whole. */
     setenv("AETHER_SIM_LORA", "lr2021", 1);
-    step("the LR2021 does PULSES, OOK only",
+    step("the LR2021 does PULSES, OOK and FSK",
         rf_test_find(OS_RF_CHIP_LR2021, &idx, &info) && (info.modes & OS_RF_PULSES) &&
-            info.pulse_mods == (1u << OS_RF_PULSE_OOK) && info.pulse_res_us == 8);
+            info.pulse_mods == ((1u << OS_RF_PULSE_OOK) | (1u << OS_RF_PULSE_FSK)) && info.pulse_res_us == 8);
     os_rf_cfg_t pc = {.size = sizeof pc, .mode = OS_RF_PULSES, .freq_hz = 433920000u,
                       .pulse_mod = OS_RF_PULSE_FSK};
-    step("FSK is not its", os_rf_open(idx, &pc, &s) == OS_RF_E_MODE && s == NULL);
+    step("an FSK PULSES session opens on the LR2021", os_rf_open(idx, &pc, &s) == OS_RF_OK && s);
+    os_rf_close(s);
+    s = NULL;
     pc.pulse_mod = OS_RF_PULSE_OOK;
     pc.pulse_gap_us = 500;
     step("a gap under 1 ms", os_rf_open(idx, &pc, &s) == OS_RF_E_PULSE);
