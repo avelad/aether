@@ -485,7 +485,10 @@ bool sdr_start(bool long_mode)
         ESP_LOGW(TAG, "a capture needs a restart first");
         return false;
     }
-    if (s_stack_lock == NULL && (s_stack_lock = xSemaphoreCreateMutex()) == NULL) {
+    if (s_stack_lock == NULL) {
+        s_stack_lock = xSemaphoreCreateMutex();
+    }
+    if (s_stack_lock == NULL) {
         return false;
     }
 #endif
