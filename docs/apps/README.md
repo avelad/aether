@@ -301,9 +301,15 @@ Plain-text notes, one `.txt` per note in `/sdcard/notes`, readable on a computer
   with copy, cut, paste and undo.
 - **Share as a code** (QR), and receives text from a scanned code
   (`os_notes_import`).
+- Writes a note only when it changed, whole (`os_save.h`): a power cut leaves the
+  previous text or the new one. When the card refuses, it says so and asks before
+  leaving.
 
 **What it does not do**
 - Formatting, checklists, folders, or sync.
+- Edit a note of more than 16,384 characters, or one that is not all text: it
+  shows the beginning, says so, and leaves the file alone. The same for a note
+  the card cannot read.
 
 ⚠️ A note longer than a QR version 20 can hold says so rather than drawing an
 unreadable code.

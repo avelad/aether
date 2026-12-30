@@ -279,6 +279,10 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
   Dividing by `sizeof(StackType_t)` starves the task and it overflows.
 - **FAT rejects `:` in filenames.** Only surfaces on hardware, never in the simulator's
   host FS. Name files with bare hex, not colon-separated.
+- **FAT's rename refuses an existing target**, so replacing a file on the card has
+  one way: `os_save.h` (`os_storage`). `fopen(path, "w")` over the old one, or
+  `remove()` before `rename()`, loses it to a power cut. A card app uses
+  `os_appdata_write()`, the same thing.
 - **Big static buffers must go in PSRAM.** Tag `.bss` arrays with `EXT_RAM_BSS_ATTR`
   (`esp_attr.h`); a few tens of KB of internal `.bss` starves the boot DMA-pool
   reservation and the board crash-loops on "Could not reserve internal/DMA pool".

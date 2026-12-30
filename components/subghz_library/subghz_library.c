@@ -1,4 +1,5 @@
 #include "subghz_library.h"
+#include "os_save.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,20 +131,11 @@ size_t sg_library_button_count(const sg_library_t *l, uint32_t id)
     }
     return n;
 }
-/* The library file, or its backup when the file itself is missing. NULL with
- * *absent when neither exists. */
+/* NULL with *absent when there is no library yet. */
 static FILE *library_open(const char *path, bool *absent)
 {
-    *absent = false;
+    os_save_recover(path);
     FILE *f = fopen(path, "r");
-    if (f || errno != ENOENT) {
-        return f;
-    }
-    char backup[192];
-    if (snprintf(backup, sizeof(backup), "%s.bak", path) >= (int)sizeof(backup)) {
-        return NULL;
-    }
-    f = fopen(backup, "r");
     *absent = !f && errno == ENOENT;
     return f;
 }
@@ -235,11 +227,7 @@ bool sg_library_save(const sg_library_t *l, const char *path)
     if (!l || !path || l->remote_count > SG_REMOTES_MAX || l->button_count > SG_BUTTONS_MAX) {
         return false;
     }
-    char temp[192];
-    if (snprintf(temp, sizeof(temp), "%s.tmp", path) >= (int)sizeof(temp)) {
-        return false;
-    }
-    FILE *f = fopen(temp, "w");
+    FILE *f = os_save_begin(path);
     if (!f) {
         return false;
     }
@@ -254,34 +242,5 @@ bool sg_library_save(const sg_library_t *l, const char *path)
         ok = name_valid(b->name, SG_BUTTON_NAME) && sg_library_file_name_valid(b->file) &&
              fprintf(f, "B\t%u\t%s\t%s\n", (unsigned)b->remote, b->name, b->file) > 0;
     }
-    if (fclose(f) != 0) {
-        ok = false;
-    }
-    if (ok && rename(temp, path) != 0) {
-        /* FAT's f_rename cannot replace an existing destination. Keep the
-         * previous complete index until the new one has its final name. A
-         * power cut between these renames is recovered from .bak on load. */
-        char backup[192];
-        if (snprintf(backup, sizeof(backup), "%s.bak", path) >= (int)sizeof(backup)) {
-            ok = false;
-        } else {
-            struct stat st;
-            ok = stat(path, &st) == 0;
-            if (ok) {
-                remove(backup);
-                ok = rename(path, backup) == 0;
-            }
-            if (ok && rename(temp, path) != 0) {
-                rename(backup, path);
-                ok = false;
-            }
-            if (ok) {
-                remove(backup);
-            }
-        }
-    }
-    if (!ok) {
-        remove(temp);
-    }
-    return ok;
+    return os_save_end(f, path, ok);
 }

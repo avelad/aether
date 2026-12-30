@@ -26,6 +26,7 @@
 #include "mbedtls/sha256.h"
 
 #include "board.h"
+#include "os_save.h"
 #include "svc_net.h"
 
 #ifdef ESP_PLATFORM
@@ -315,8 +316,7 @@ static void download_task(void *arg)
         fail(OS_UPD_NET_E_CORRUPT);
         goto out;
     }
-    remove(path);
-    if (rename(part, path) != 0) {
+    if (!os_save_replace(part, path)) {
         fail(OS_UPD_NET_E_CARD);
         goto out;
     }

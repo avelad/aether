@@ -52,7 +52,7 @@ web() { # sanitizer; its server keeps what each WebSocket said, so one each
   python3 test/host/web_server.py "$work/server.pem" "$work/server.key" "$dir/ports" &
   local peer=$!
   cc "${common[@]}" -fsanitize="$1" test/host/test_appload_web.c \
-     $A/appload_web.c $A/appload_request.c $A/appload_ws.c $A/appload_wsframe.c $A/appload_net.c $A/appload_tls.c \
+     $A/appload_web.c $A/appload_request.c components/os_storage/os_save.c $A/appload_ws.c $A/appload_wsframe.c $A/appload_net.c $A/appload_tls.c \
      sim/shims/idf_shim.c "$work/http_parser.o" "$work/libmbedtls.a" -o "$dir/test" -lm -lpthread || code=$?
   while [ ! -e "$dir/ports" ] && kill -0 "$peer"; do sleep 0.1; done
   [ "$code" != 0 ] || WEB_DIR="$dir" "$dir/test" || code=$?

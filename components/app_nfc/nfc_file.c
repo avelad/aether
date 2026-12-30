@@ -2,12 +2,13 @@
 #include "flipper_nfc_file.h"
 #include "flipper_nfc_v.h"
 #include "flipper_nfc_felica.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <errno.h>
 #include <sys/stat.h>
+
+#include "os_save.h"
 
 static bool felica_valid(const board_nfc_tag_t *t, size_t len)
 {
@@ -182,14 +183,7 @@ bool nfc_file_load(const char *path, board_nfc_tag_t *tag, uint8_t *dump, size_t
     if (!native_path(path, &shadow)) {
         return false;
     }
-    FILE *f = fopen(path, "rb");
-    if (!f && errno == ENOENT) {
-        char backup[192];
-        int n = snprintf(backup, sizeof backup, "%s.bak", path);
-        if (n > 0 && (size_t)n < sizeof backup && !rename(backup, path)) {
-            f = fopen(path, "rb");
-        }
-    }
+    FILE *f = os_save_recover(path) ? fopen(path, "rb") : NULL;
     if (!f) {
         return false;
     }
@@ -222,53 +216,13 @@ bool nfc_file_save(const char *path, const board_nfc_tag_t *t, const uint8_t *du
         (shadow && (t->type != BOARD_NFC_T_CLASSIC || !nfc_card_memory_emulatable(t, len)))) {
         return false;
     }
-    struct stat target;
-    if (!stat(path, &target) && !S_ISREG(target.st_mode)) {
-        return false;
-    }
     uint8_t *text = NULL;
     size_t size = 0;
     if (!flipper_nfc_file_encode(t, dump, len, &text, &size)) {
         return false;
     }
-    char tmp[192];
-    char backup[192];
-    int a = snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    int b = snprintf(backup, sizeof backup, "%s.bak", path);
-    bool ok = a > 0 && (size_t)a < sizeof tmp && b > 0 && (size_t)b < sizeof backup;
-    FILE *f = ok ? fopen(tmp, "wb") : NULL;
-    ok = f && fwrite(text, 1, size, f) == size;
+    const bool ok = os_save_file(path, text, size);
     free(text);
-    if (f) {
-        if (fflush(f) || fsync(fileno(f))) {
-            ok = false;
-        }
-        if (fclose(f)) {
-            ok = false;
-        }
-    }
-    bool moved = false;
-    if (ok && access(path, F_OK) == 0) {
-        if (remove(backup) && errno != ENOENT) {
-            ok = false;
-        }
-        if (ok) {
-            moved = rename(path, backup) == 0;
-            ok = moved;
-        }
-    }
-    if (ok && rename(tmp, path)) {
-        ok = false;
-        if (moved) {
-            rename(backup, path);
-        }
-    }
-    if (ok && moved) {
-        remove(backup);
-    }
-    if (!ok && a > 0 && (size_t)a < sizeof tmp) {
-        remove(tmp);
-    }
     return ok;
 }
 

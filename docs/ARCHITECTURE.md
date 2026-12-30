@@ -330,6 +330,10 @@ Two stores, deliberately separate:
   Exports (Contacts, Calendar) go to the card root through
   `os_storage_export_file()`: dated names, never over an earlier file, written
   via a temporary file and a rename.
+  **A file that is replaced goes through `os_save.h`**: FAT's rename refuses an
+  existing target, so the old file steps aside as `<f>.bak` until the new one has
+  its name, and a reader calls `os_save_recover()` first. Never `fopen(path, "w")`
+  over something worth keeping, nor `remove()` before a `rename()`.
 - **`/store`** — the internal LittleFS partition (`os_store`), for what must
   survive a missing card: contacts, the calendar, alarms, Meshtastic
   configuration. Writes go to a temporary file and are renamed atomically.

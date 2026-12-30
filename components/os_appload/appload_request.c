@@ -19,6 +19,7 @@
 #include "appload_net.h"
 #include "appload_private.h"
 #include "appload_web.h"
+#include "os_save.h"
 #include "os_storage.h"
 
 static const char *TAG = "os_request";
@@ -93,12 +94,6 @@ static bool part_name(const char *path, const char *suffix, char out[PATH_MAX_])
     return n > 0 && n < PATH_MAX_;
 }
 
-static bool there(const char *path)
-{
-    struct stat st;
-    return stat(path, &st) == 0;
-}
-
 static void save_abandon(os_request_t *r)
 {
     char part[PATH_MAX_];
@@ -121,34 +116,21 @@ static bool save_begin(os_request_t *r)
     return r->out != NULL;
 }
 
-/* FAT renames onto nothing, so what was there steps aside first. */
 static bool save_end(os_request_t *r)
 {
     char part[PATH_MAX_];
-    char old[PATH_MAX_];
-    if (!part_name(r->save_path, ".part", part) || !part_name(r->save_path, ".bak", old)) {
+    if (!part_name(r->save_path, ".part", part)) {
         return false;
     }
     bool ok = fflush(r->out) == 0;
     ok = fsync(fileno(r->out)) == 0 && ok;
     ok = fclose(r->out) == 0 && ok;
     r->out = NULL;
-    const bool had = ok && there(r->save_path);
-    if (had) {
-        remove(old);
-        ok = rename(r->save_path, old) == 0;
+    if (!ok) {
+        remove(part);
+        return false;
     }
-    if (ok && rename(part, r->save_path) == 0) {
-        if (had) {
-            remove(old);
-        }
-        return true;
-    }
-    if (had && !there(r->save_path)) {
-        rename(old, r->save_path);
-    }
-    remove(part);
-    return false;
+    return os_save_replace(part, r->save_path);
 }
 
 /* --- the end of it ------------------------------------------------------------------- */
