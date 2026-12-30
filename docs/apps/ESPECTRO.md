@@ -29,10 +29,14 @@ remove the keyboard accessory.
 | **315, 433, 868 and 915 MHz** | SX1262 | LR2021 | LR2021 | CC1101 |
 | **Panorama** | 100–1100 MHz | 87.5–1500 MHz | 87.5–1500 MHz | Adds 281–962 MHz |
 | **1.5–2.74 GHz** | — | LR2021 | LR2021 | No change |
-| **1.85–2.7 GHz** | ESP32-C6 | ESP32-C6 | — | No change |
+| **1.85–2.7 GHz** | ESP32-C6 | ESP32-C6 | ESP32-C5, from 2.095 GHz | No change |
+| **5 GHz**, power | — | — | ESP32-C5 | No change |
 | **2.4 GHz**, how busy | — | LR2021 | LR2021 | nRF24 |
 | **2.4 GHz**, power | — | LR2021 | LR2021 | No change |
 | **Zoom** into one signal | — | LR2021 | LR2021 | No change |
+
+The 5 GHz view covers the Wi-Fi channels, 5150–5895 MHz, or everything the
+receiver hears there, 4720–6200 MHz.
 
 Each of the first four covers its own stretch: 281–320, 433.05–434.78, 863–870
 and 902–928 MHz. The keyboard's panorama comes in three pieces, because its radio
@@ -49,7 +53,7 @@ real hardware yet.
 | **LR2021** | V1, by model; V2; AIR | Power, in dBm; at 2.4 GHz also how often each channel is busy | Meshtastic |
 | **CC1101** | Keyboard accessory | Power, in dBm | Nothing |
 | **nRF24** | Keyboard accessory | How often each channel is busy, not how strong | Nothing |
-| **ESP32-C6** | V1 | Relative level, not dBm | Bluetooth and Remote ID. Wi-Fi has to be off |
+| **ESP32-C6, ESP32-C5** | V1; V2 and AIR | Relative level, not dBm | Bluetooth and Remote ID. Wi-Fi has to be off |
 
 The SX1262's panorama steps 2.5 MHz and hears about a fifth of it, so a narrow
 signal between two steps does not show.
@@ -69,7 +73,7 @@ V1 TFT SKU and on V2 — which can say it too, with no accessory at all, and
 which also draws the nRF24's occupancy view from its own readings (§8.5); V1's
 SX1262 sweeps 100–1100 MHz and the sub-GHz bands the same way (§8.6). §9 is
 the zoom: a ±125 kHz window the LR2021 transforms itself. §10 is the
-co-processor's own receiver: bursts of raw baseband from V1's C6, turned into a
+co-processor's own receiver: bursts of raw baseband from V1's C6 or the C5 of the others, turned into a
 1850–2700 MHz sweep on the P4.
 
 ---
@@ -874,8 +878,8 @@ A spur at 2000 MHz shows at every gain: the chip's own.
 
 Options adds **capture width** (40 / 20 / 10 MHz) and **range**: the whole
 1850–2700 MHz in 2 MHz steps, or the ISM band, the 2100 MHz (B1) or 2600 MHz
-(B7) downlink in 250 kHz steps. Either change restarts the band. The source is
-offered where the co-processor can capture — the C6, not the C5.
+(B7) downlink in 250 kHz steps. Either change restarts the band. On V2 and the AIR
+the ranges are the C5's (§10.6).
 
 ### 10.5 Raw bursts for apps
 
@@ -912,3 +916,32 @@ What the bursts can be, measured on V1 with a probe of those requests:
   −6.75 MHz, past this view's flat ±5 MHz, and the off-board turbo decoder
   was never checked against a known vector, so which of the two is not
   established.
+
+### 10.6 The ESP32-C5 of V2 and the AIR
+
+The same debug path, with the C5's own registers and limits. Measured on an
+ESP32-C5 board on its own, over a serial port; not on a V2 or an AIR.
+
+- **Two ranges**: 2095–2700 MHz and 4720–6200 MHz. Nothing arrives between them
+  nor below, so B3 and DECT are out of reach.
+- **80, 40, 20, 10, 8 or 4 MS/s**, and no 16. The three views are 80 MS/s with
+  filter code 0, 40 with the PHY's own and 20 with code 60, and use as much of a
+  burst as the C6's do.
+- **Range** in Options has two more choices. Wi-Fi 5 GHz is 5150–5895 MHz in 2 MHz
+  steps, to the end of channel 177. 4720–6200 is the whole upper range in 4 MHz
+  steps, 371 of them: at 2 MHz it would be 741, more than a sweep holds.
+  The whole lower range is 304 steps.
+- **Gain 60**, as on the C6: an empty channel reads 5 to 9 counts at 2.4 and
+  5 GHz, and nothing clipped but the strongest downlink at 2140 MHz, 5 samples of
+  12,276. At 70 a Wi-Fi network nearby clips. The highest index is 82.
+- **It keeps no memory for the capture**, because Bluetooth and Wi-Fi need it all
+  (COPROCESSOR §14). Every start of the sweep restarts the co-processor, about
+  2 s.
+- **A burst takes the CPU's access to 128 KB**, where the main task's stack and
+  part of its variables are. It therefore runs on a stack of its own below them,
+  interrupts off, and calls nothing until the bank is back.
+- **Checked against real cells**, off the board, with the Cell Scanner's own code
+  on bursts at 20 MS/s turned into 16. A 4G cell: MIB read. A 5G cell of
+  band n1, 15 kHz: MIB read in 6 bursts, 5 of them of 14 asked
+  for at the times the first one gave, and the frame number moved in each exactly
+  as far as the co-processor's clock. SIB1 was not tried.

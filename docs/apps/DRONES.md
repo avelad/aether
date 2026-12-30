@@ -2,7 +2,7 @@
 
 **From the Store** · [Install Drone Detector](https://avelad.github.io/aether/device/#apps)
 
-**Needs:** microSD · T-Display-P4 V1 · Wi-Fi off
+**Needs:** microSD · Wi-Fi off
 
 **Pauses:** [Meshtastic](MESHTASTIC.md) · Bluetooth
 
@@ -28,6 +28,7 @@ video link, whether or not their Remote ID is on.
 - The first identification can take more than ten minutes, and finding none
   does not mean there is none.
 - Reading O2 was checked on published recordings only, and O3 not at all.
+- On V2 and the AIR it has only been tried with invented drones.
 - Only DJI. For any drone's Remote ID, use [Air traffic](TRAFFIC.md).
 
 ## How it works
@@ -36,7 +37,7 @@ The DJI drones around the device, by DroneID: the identification they transmit
 in the same bands as their video link. Before a drone is identified, the app
 can also tell that there is one by that link itself. An external app: it lives on the
 microSD, is released apart from Aether (`app-drones-v<version>`), needs API
-1.6 and receives through the app radio API, `os_rf.h` IQ
+2.0 and receives through the app radio API, `os_rf.h` IQ
 ([RADIO.md](../RADIO.md) §5). Its sources are `apps/drones/`. It only listens.
 
 DroneID is not Remote ID. Remote ID is the open broadcast over Wi-Fi and
@@ -92,8 +93,10 @@ Sideways the list and the chosen drone are beside each other.
 
 ## 2. What can be received
 
-Only the T-Display-P4 V1 has the receiver, its ESP32-C6 (capability `iq`). It
-tunes 1850–2700 MHz: of DroneID's channels, those in 2.4 GHz. That does not
+The receiver is the co-processor (capability `iq24`): the ESP32-C6 of the
+T-Display-P4 V1, or the ESP32-C5 of V2 and the AIR, whose bursts of 0.82 ms at
+20 MS/s the app turns into the 16 MS/s that everything else here works on. The
+app listens to 2.4 GHz: of DroneID's channels, those three. That does not
 hide the drones that fly on 5.8 GHz: DroneID goes round the channels of both
 bands whatever the video uses.
 

@@ -53,7 +53,9 @@ typedef enum {
     OS_RF_CHIP_LR2021 = 1,
     OS_RF_CHIP_SX1262 = 2,
     OS_RF_CHIP_CC1101 = 3, /* on the keyboard accessory */
-    OS_RF_CHIP_C6 = 4,     /* the ESP32-C6 co-processor's Wi-Fi receiver: IQ only */
+    OS_RF_CHIP_C6 = 4,     /* V1's ESP32-C6 co-processor, its Wi-Fi receiver: IQ only */
+    OS_RF_CHIP_C5 = 5,     /* the same of V2's and the AIR's ESP32-C5: 20 MS/s for 16,
+                            * and its 2.4 GHz side only */
 } os_rf_chip_t;
 
 /* Receive modes: bits in os_rf_info_t.modes, one of them in a cfg. */

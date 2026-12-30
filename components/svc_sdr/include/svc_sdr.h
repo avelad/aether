@@ -26,39 +26,51 @@
 extern "C" {
 #endif
 
-/* THE VIEWS. What one burst shows well, measured with a carrier stepped
- * across a fixed LO (ESPECTRO §10.2): the rate, the filter's capacitor code
- * that keeps what is outside from folding in, and how far either side of the
- * centre the result is flat. */
+/* THE VIEWS. What one burst shows well (ESPECTRO §10.2 for the C6, §10.6 for
+ * the C5): the rate, the filter's capacitor code that keeps what is outside
+ * from folding in, and how far either side of the centre the result is flat. */
 typedef enum {
-    SVC_SDR_VIEW_40 = 0,   /* 80 MS/s, code 12: ±18 MHz used of ±40 */
-    SVC_SDR_VIEW_20,       /* 40 MS/s, the calibrated code: ±10 of ±20 */
-    SVC_SDR_VIEW_10,       /* 16 MS/s, code 60: ±5 of ±8 */
+    SVC_SDR_VIEW_40 = 0,   /* 80 MS/s: ±18 MHz used of ±40 */
+    SVC_SDR_VIEW_20,       /* 40 MS/s: ±10 of ±20 */
+    SVC_SDR_VIEW_10,       /* 16 MS/s on the C6, 20 on the C5: ±5 */
     SVC_SDR_VIEW_COUNT
 } svc_sdr_view_t;
 
-/* The lowest and highest frequency the receiver brings in (ESPECTRO §10.1). */
-#define SVC_SDR_MIN_HZ 1850000000u
-#define SVC_SDR_MAX_HZ 2700000000u
+/* THE BOARD'S CO-PROCESSOR: V1's C6, or the C5 of V2 and the AIR. In kHz: 5 GHz
+ * does not fit 32 bits of Hz. */
+#define SVC_SDR_BANDS_MAX 2
+typedef struct {
+    const char *name;       /* "ESP32-C6" */
+    const char *tag;        /* "C6", for a status line */
+    bool c5;
+    uint8_t gain;           /* the sweep's fixed gain index (ESPECTRO §10.3, §10.6) */
+    uint8_t gain_max;       /* the highest calibrated one */
+    uint16_t samples_quick; /* a burst up to this needs no restart; 0: every one does */
+    /* What the receiver brings in, ascending (ESPECTRO §10.1, §10.6). */
+    uint8_t band_count;
+    struct {
+        uint32_t lo_khz, hi_khz;
+    } band[SVC_SDR_BANDS_MAX];
+} svc_sdr_chip_t;
+const svc_sdr_chip_t *svc_sdr_chip(void);
 
 typedef enum {
     SVC_SDR_OFF = 0,
     SVC_SDR_STARTING,  /* taking the link, the co-processor changing mode */
     SVC_SDR_RUNNING,
     SVC_SDR_NO_WIFI,   /* refused: the Wi-Fi station holds the co-processor */
-    SVC_SDR_NO_CHIP,   /* the co-processor did not enter the mode: a C5, or an old image */
+    SVC_SDR_NO_CHIP,   /* the co-processor did not enter the mode: an old image */
     SVC_SDR_FAILED,    /* the link did not answer */
 } svc_sdr_state_t;
 
-/* Where the source exists at all: a co-processor that can capture. Today the
- * C6 on V1; the C5 is not built. */
+/* Where the source exists at all: a co-processor that can capture. */
 bool svc_sdr_supported(void);
 
-/* `freqs` ascending, at most BOARD_SPECTRUM_STEPS_MAX, inside SVC_SDR_MIN_HZ..
- * SVC_SDR_MAX_HZ. `gain` is a receiver gain index, or 0xFF for the AGC. Returns
+/* `khz` ascending, at most BOARD_SPECTRUM_STEPS_MAX, inside one of the chip's
+ * bands: false if they are not. `gain` is a receiver gain index, or 0xFF for the AGC. Returns
  * at once; the state says how it went. Restarting with new steps is a stop and
  * a start. */
-bool svc_sdr_start(const uint32_t *freqs, uint16_t n, svc_sdr_view_t view, uint8_t gain, uint8_t row_sweeps);
+bool svc_sdr_start(const uint32_t *khz, uint16_t n, svc_sdr_view_t view, uint8_t gain, uint8_t row_sweeps);
 void svc_sdr_stop(void);
 svc_sdr_state_t svc_sdr_state(void);
 bool svc_sdr_running(void);

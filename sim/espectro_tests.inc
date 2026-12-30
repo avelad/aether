@@ -598,8 +598,9 @@ static void espectro_sdr_story(int wide)
     }
     os_app_open("espectro");
     settle(120);
-    step("the SDR band sweeps on the co-processor", svc_sdr_running() && says("C6") && says("dBFS"));
-    step("1850-2700 MHz in 2 MHz steps", espectro_sdr_steps() == 426);
+    step("the SDR band sweeps on the co-processor", svc_sdr_running() && says(svc_sdr_chip()->tag) && says("dBFS"));
+    const bool c5 = svc_sdr_chip()->c5; /* AETHER_SIM_BOARD=v2 or air */
+    step("the whole lower band in 2 MHz steps", espectro_sdr_steps() == (c5 ? 304 : 426));
     board_spectrum_snapshot_t snap;
     step("a sweep reaches the snapshot", svc_sdr_read(&snap, 4) && snap.sweeps > 0);
     espectro_shot(wide, "sdr");
@@ -619,6 +620,34 @@ static void espectro_sdr_story(int wide)
     step("the sweep restarts on 2400-2483.5 MHz", svc_sdr_running() && espectro_sdr_steps() == 335);
     settle(80);
     espectro_shot(wide, "sdr-ism");
+    if (c5) {
+        step("open Options again", click_text(espectro_options()));
+        settle(20);
+        step("the C5 says where it starts", says("2095–2700") && !says("1850–2700"));
+        espectro_shot(wide, "sdr-options-c5");
+        step("choose 5 GHz", click_text("Wi-Fi 5 GHz"));
+        settle(80);
+        step("the sweep restarts on 5150-5895 MHz", svc_sdr_running() && espectro_sdr_steps() == 374);
+        step("a 5 GHz sweep reaches the snapshot", svc_sdr_read(&snap, 4) && snap.sweeps > 0);
+        /* Step i is 5150 + 2 i MHz: channel 100 fills 5491-5509, and 5600 is empty. */
+        step("channel 100 stands where it is", snap.n == 374 && snap.max[175] > snap.max[225] + 10);
+        espectro_shot(wide, "sdr-wifi5");
+        step("open Options for the upper band", click_text(espectro_options()));
+        settle(20);
+        /* The narrowest capture needs the most bursts, 148, to reach the top. */
+        step("choose the narrowest capture", click_text("10 MHz"));
+        settle(80);
+        step("open Options once more", click_text(espectro_options()));
+        settle(20);
+        step("choose the whole upper band", click_text("4720–6200"));
+        settle(400);
+        step("the sweep restarts on 4720-6200 MHz", svc_sdr_running() && espectro_sdr_steps() == 371);
+        /* Step i is 4720 + 4 i MHz: 5500 and 5956 are full, 5600 and 6100 empty. */
+        step("both ends of it are heard",
+            svc_sdr_read(&snap, 4) && snap.sweeps > 0 && snap.n == 371 && snap.max[195] > snap.max[220] + 10 &&
+                snap.max[309] > snap.max[345] + 10 && snap.max[370] > -128);
+        espectro_shot(wide, "sdr-high");
+    }
     if (nvs_open("espectro", NVS_READWRITE, &h) == ESP_OK) {
         nvs_set_i32(h, "sdrr", 0);
         nvs_set_i32(h, "band", 0);

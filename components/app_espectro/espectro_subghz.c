@@ -92,6 +92,7 @@ enum {
     MARKS_NONE = 0,
     MARKS_LF,
     MARKS_WIFI,
+    MARKS_WIFI5,
     MARKS_HF
 };
 
@@ -135,8 +136,6 @@ static band_t BANDS[ESP_BAND_COUNT] = {
 
 /* ------------------------------------------------------------- the SDR */
 
-#define SDR_GAIN 60 /* a receiver gain index (svc_sdr_start) */
-
 static uint8_t s_sdr_width = SVC_SDR_VIEW_40;
 static uint8_t s_sdr_range = SDR_RANGE_FULL;
 
@@ -154,10 +153,17 @@ uint8_t sg_sdr_range(void)
 }
 void sg_sdr_set_range(uint8_t r)
 {
-    s_sdr_range = r < SDR_RANGE_COUNT ? r : SDR_RANGE_FULL;
+    s_sdr_range = r < sg_sdr_ranges() ? r : SDR_RANGE_FULL;
+}
+int sg_sdr_ranges(void)
+{
+    return svc_sdr_chip()->band_count > 1 ? SDR_RANGE_COUNT : SDR_RANGE_WIFI5;
 }
 
-/* The whole range in 2 MHz steps is 426 of them; a downlink or the ISM band
+/* The whole range in 2 MHz steps is 426 of them, 304 on a C5; 5 GHz Wi-Fi in
+ * the same, 374, its last channel (177) ending at 5895 MHz; the C5's whole upper
+ * band in 4 MHz steps is 371, for 2 MHz would be 741 and past
+ * BOARD_SPECTRUM_STEPS_MAX; a downlink or the ISM band
  * in 250 kHz steps is 241 to 335. A step narrower than the FFT's bin would
  * repeat a bin, so the 10 MHz view's 7.8 kHz bins and the 40 MHz view's
  * 39 kHz both sit well inside either. */
@@ -171,9 +177,11 @@ static void sdr_band_fill(void)
         [SDR_RANGE_ISM] = {2400000, 2483500, 250, MARKS_WIFI},
         [SDR_RANGE_B1] = {2110000, 2170000, 250, MARKS_NONE},
         [SDR_RANGE_B7] = {2620000, 2690000, 250, MARKS_NONE},
+        [SDR_RANGE_WIFI5] = {5150000, 5895000, 2000, MARKS_WIFI5},
+        [SDR_RANGE_HIGH] = {4720000, 6200000, 4000, MARKS_WIFI5},
     };
     band_t *b = &BANDS[ESP_BAND_SDR];
-    b->seg[0].lo_khz = R[s_sdr_range].lo;
+    b->seg[0].lo_khz = s_sdr_range == SDR_RANGE_FULL ? svc_sdr_chip()->band[0].lo_khz : R[s_sdr_range].lo;
     b->seg[0].hi_khz = R[s_sdr_range].hi;
     b->step_khz = R[s_sdr_range].step;
     b->rbw_khz = (uint16_t)R[s_sdr_range].step;
@@ -208,6 +216,14 @@ static const landmark_t WIFI_MARKS[3] = {
     {2412000, "W1"},
     {2437000, "W6"},
     {2462000, "W11"},
+};
+
+/* The first channel of each stretch of 5 GHz Wi-Fi. */
+static const landmark_t WIFI5_MARKS[4] = {
+    {5180000, "W36"},
+    {5260000, "W52"},
+    {5500000, "W100"},
+    {5745000, "W149"},
 };
 
 /* Landmarks of 1.5-2.74 GHz: GNSS L1, the LTE 1800, 2100 and 2600 downlinks
@@ -369,7 +385,8 @@ enum {
 static int s_band = -1;
 static esp_src_t s_src;                    /* the radio measuring s_band */
 static uint16_t s_n;                       /* steps */
-EXT_RAM_BSS_ATTR static uint32_t s_freq[BOARD_SPECTRUM_STEPS_MAX];
+EXT_RAM_BSS_ATTR static uint32_t s_khz[BOARD_SPECTRUM_STEPS_MAX];
+EXT_RAM_BSS_ATTR static uint32_t s_hz[BOARD_SPECTRUM_STEPS_MAX]; /* the same, for the radios under 4 GHz */
 static uint8_t s_seg_of[BOARD_SPECTRUM_STEPS_MAX];
 static uint16_t s_seg_first[3];            /* first step of each segment */
 static uint8_t s_hold = 1;                /* 1 s / 3 s / 10 s */
@@ -457,16 +474,16 @@ bool sg_start(int band)
             if (s_n == BOARD_SPECTRUM_STEPS_MAX) {
                 return false;
             }
-            s_freq[s_n] = k * 1000u;
+            s_khz[s_n] = k;
             s_seg_of[s_n] = sgi;
             s_n++;
         }
         /* Include the upper edge even when it is between regular steps. */
-        if (s_freq[s_n - 1] != b->seg[sgi].hi_khz * 1000u) {
+        if (s_khz[s_n - 1] != b->seg[sgi].hi_khz) {
             if (s_n == BOARD_SPECTRUM_STEPS_MAX) {
                 return false;
             }
-            s_freq[s_n] = b->seg[sgi].hi_khz * 1000u;
+            s_khz[s_n] = b->seg[sgi].hi_khz;
             s_seg_of[s_n++] = sgi;
         }
     }
@@ -482,19 +499,20 @@ bool sg_start(int band)
     if (s_src == ESP_SRC_SDR) {
         /* A FIXED GAIN, NOT THE AGC. The AGC settles per burst on whatever is
          * strongest in it, so the floor jumped up to 15 dB from one burst to
-         * the next across a sweep; index 60 kept it within a few dB, read B1
-         * 36 dB over it and clipped nothing with a 0 dBm carrier on the same
-         * board (V1, ESPECTRO §10.3). */
-        return svc_sdr_start(s_freq, s_n, (svc_sdr_view_t)s_sdr_width, SDR_GAIN, b->row_sweeps);
+         * the next across a sweep (ESPECTRO §10.3). */
+        return svc_sdr_start(s_khz, s_n, (svc_sdr_view_t)s_sdr_width, svc_sdr_chip()->gain, b->row_sweeps);
+    }
+    for (uint16_t i = 0; i < s_n; i++) {
+        s_hz[i] = s_khz[i] * 1000u;
     }
     if (sx_sweeps()) {
-        return board_lora_spectrum_start(s_freq, s_n, b->sx_rbw_hz, b->sx_dwell_us, b->row_sweeps);
+        return board_lora_spectrum_start(s_hz, s_n, b->sx_rbw_hz, b->sx_dwell_us, b->row_sweeps);
     }
     if (s_src == ESP_SRC_LORA) {
         return board_lora_spectrum_start(
-            s_freq, s_n, (uint32_t)b->lr_rbw_khz * 1000u, b->lr_dwell_us, b->row_sweeps);
+            s_hz, s_n, (uint32_t)b->lr_rbw_khz * 1000u, b->lr_dwell_us, b->row_sweeps);
     }
-    return board_subghz_spectrum_start(s_freq, s_n, b->chanbw, b->dwell_us, b->row_sweeps);
+    return board_subghz_spectrum_start(s_hz, s_n, b->chanbw, b->dwell_us, b->row_sweeps);
 }
 
 void sg_stop(void)
@@ -517,16 +535,16 @@ int sg_band(void)
  * the middle of the band. */
 uint32_t sg_focus_hz(void)
 {
-    if (s_band <= ESP_BAND_24 || !s_n) {
+    if (s_band <= ESP_BAND_24 || s_src == ESP_SRC_SDR || !s_n) { /* no zoom on the SDR */
         return 0;
     }
     if (s_cursor >= 0 && s_cursor < s_n) {
-        return s_freq[s_cursor];
+        return s_khz[s_cursor] * 1000u;
     }
     if (s_snap.n && s_snap.peak < s_n && s_snap.max[s_snap.peak] > -128) {
-        return s_freq[s_snap.peak];
+        return s_khz[s_snap.peak] * 1000u;
     }
-    return s_freq[s_n / 2];
+    return s_khz[s_n / 2] * 1000u;
 }
 esp_src_t sg_source(void)
 {
@@ -744,6 +762,9 @@ static void layout_landmarks(geom_t *g)
     else if (b->marks == MARKS_WIFI && !lane_on()) {
         marks = WIFI_MARKS;
         count = sizeof WIFI_MARKS / sizeof WIFI_MARKS[0];
+    } else if (b->marks == MARKS_WIFI5) {
+        marks = WIFI5_MARKS;
+        count = sizeof WIFI5_MARKS / sizeof WIFI5_MARKS[0];
     } else if (b->marks == MARKS_HF) {
         marks = HF_MARKS;
         count = sizeof HF_MARKS / sizeof HF_MARKS[0];
@@ -758,7 +779,7 @@ static void layout_landmarks(geom_t *g)
      * stable across sweeps; neither RSSI nor the selected cursor affects it. */
     for (int k = 0; k < count; k++) {
         for (int i = 0; i + 1 < s_n; i++) {
-            if (s_freq[i] / 1000u > marks[k].khz || s_freq[i + 1] / 1000u <= marks[k].khz ||
+            if (s_khz[i] > marks[k].khz || s_khz[i + 1] <= marks[k].khz ||
                 s_seg_of[i] != s_seg_of[i + 1]) {
                 continue;
             }
@@ -1362,7 +1383,7 @@ static void telemetry_step_paint(void)
     char sub[96];
     const int i = telemetry_step();
     if (i < s_n) {
-        os_fmt_mhz(big, sizeof big, s_freq[i], 3, 3);
+        os_fmt_unit(big, sizeof big, s_khz[i] / 1e3, 3, "MHz");
     } else {
         snprintf(big, sizeof big, "—");
     }
@@ -1617,7 +1638,7 @@ void sg_build(lv_obj_t *body, bool wide, int view, bool paused)
     s_rate = value_label(right, &aether_font_26);
     const char *chip = "CC1101";
     if (s_src == ESP_SRC_SDR) {
-        chip = "C6";
+        chip = svc_sdr_chip()->tag;
     } else if (s_src == ESP_SRC_LORA) {
         chip = esp_lora_name();
     }

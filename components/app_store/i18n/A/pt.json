@@ -49,6 +49,7 @@
   "A_UNINSTALL_HINT": "É apagado do cartão e sai do Início. Você pode instalá-lo de novo pela loja.",
   "A_UNINSTALL_Q": "Desinstalar %s?",
   "A_UNSUPPORTED": "Incompatível",
+  "A_UNSUPPORTED_ON": "Incompatível com %s",
   "A_UPDATE": "Atualizar",
   "A_UPDATES": "%d para atualizar",
   "A_UPDATE_ALL": "Atualizar tudo",

@@ -49,6 +49,7 @@
   "A_UNINSTALL_HINT": "Sie wird von der Karte gelöscht und verschwindet vom Startbildschirm. Du kannst sie im Store erneut installieren.",
   "A_UNINSTALL_Q": "%s deinstallieren?",
   "A_UNSUPPORTED": "Nicht kompatibel",
+  "A_UNSUPPORTED_ON": "Nicht kompatibel mit %s",
   "A_UPDATE": "Aktualisieren",
   "A_UPDATES": "%d zu aktualisieren",
   "A_UPDATE_ALL": "Alle aktualisieren",

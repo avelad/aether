@@ -5,7 +5,5 @@ idf_component_register(
 
 # The capture holds the receiver at one gain index through the PHY's own
 # force_rx_gain(), which lives in librftest (esp_phy's library directory is
-# already on the link path). The C5's capture is not written yet (sdr.c).
-if(IDF_TARGET STREQUAL "esp32c6")
-    target_link_libraries(${COMPONENT_LIB} INTERFACE librftest.a)
-endif()
+# already on the link path).
+target_link_libraries(${COMPONENT_LIB} INTERFACE librftest.a)

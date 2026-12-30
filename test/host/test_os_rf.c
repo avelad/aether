@@ -470,16 +470,22 @@ static void wmbus_tests(void)
 
 /* ESPECTRO §10.2: 80 MS/s with code 12 flat over +-18 MHz, 40 with the PHY's
  * own over +-10, 16 with code 60 over +-5; rid_link's rate codes 0, 1, 2. */
-static const os_rf_iq_view_t VIEWS[3] = {
-    {80000000u, 18000000u, 0, 12},
-    {40000000u, 10000000u, 1, 0xFF},
-    {16000000u, 5000000u, 2, 60},
+static const os_rf_iq_radio_t C6 = {
+    .chip = OS_RF_CHIP_C6, .name = "ESP32-C6", .lo_hz = 1850000000u, .hi_hz = 2700000000u, .gain_max = 79,
+    .samples_quick = 4092, .n = 3,
+    .view = {{80000000u, 18000000u, 0, 12}, {40000000u, 10000000u, 1, 0xFF}, {16000000u, 5000000u, 2, 60}},
+};
+/* ESPECTRO §10.6: 20 MS/s for 16, rate code 3, and every burst after a restart. */
+static const os_rf_iq_radio_t C5 = {
+    .chip = OS_RF_CHIP_C5, .name = "ESP32-C5", .lo_hz = 2095000000u, .hi_hz = 2700000000u, .gain_max = 82,
+    .samples_quick = 0, .n = 3,
+    .view = {{80000000u, 18000000u, 0, 0}, {40000000u, 10000000u, 1, 0xFF}, {20000000u, 5000000u, 3, 60}},
 };
 
 static void iq_tests(void)
 {
     os_rf_info_t info;
-    os_rf_iq_info(VIEWS, 3, &info);
+    os_rf_iq_info(&C6, &info);
     CHECK("iq: the co-processor is chip 4, IQ only", info.chip == OS_RF_CHIP_C6 && info.modes == OS_RF_IQ);
     CHECK("iq: 1850-2700 MHz", info.band_count == 1 && info.bands[0].lo_hz == 1850000000u &&
                                     info.bands[0].hi_hz == 2700000000u);
@@ -493,7 +499,7 @@ static void iq_tests(void)
     os_rf_cfg_t c = {.size = sizeof c, .mode = OS_RF_IQ, .freq_hz = 2147600000u, .iq_rate_hz = 16000000u,
                      .iq_samples = 16384u, .iq_period_ticks = 880000u, .iq_gain = 60};
     os_rf_iq_plan_t p;
-    CHECK("iq: a 16 MS/s session", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_OK);
+    CHECK("iq: a 16 MS/s session", os_rf_iq_check(&C6, &c, &p) == OS_RF_OK);
     CHECK("iq: its request: 2147600 kHz, rate 2, code 60, index 60, 16384",
         p.req.centre_khz == 2147600u && p.req.rate == 2 && p.req.filter == 60 && p.req.gain == 60 &&
             p.req.n == 16384 && p.req.flags == 0);
@@ -504,37 +510,51 @@ static void iq_tests(void)
     c.iq_gain = OS_RF_IQ_GAIN_AGC;
     c.iq_rate_hz = 40000000u;
     c.freq_hz = 2442000400u; /* rounds to the kHz */
-    CHECK("iq: 4092 at 40 MS/s with the AGC", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_OK && !p.long_bursts &&
+    CHECK("iq: 4092 at 40 MS/s with the AGC", os_rf_iq_check(&C6, &c, &p) == OS_RF_OK && !p.long_bursts &&
                                                     p.req.gain == 0xFF && p.req.filter == 0xFF && p.req.rate == 1 &&
                                                     p.req.centre_khz == 2442000u);
     /* 4 x 16368 B is below 64 KiB: the ring's own default, 65536 / 16368 = 4. */
     CHECK("iq: a small burst's ring is at least 64 KiB", p.slot_bytes == 16368u && p.slots == 4);
     c.iq_samples = 1;
-    CHECK("iq: tiny bursts are held 256 at a time", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_OK && p.slots == 256);
+    CHECK("iq: tiny bursts are held 256 at a time", os_rf_iq_check(&C6, &c, &p) == OS_RF_OK && p.slots == 256);
     c.iq_samples = 0;
-    CHECK("iq: no samples", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_SAMPLES);
+    CHECK("iq: no samples", os_rf_iq_check(&C6, &c, &p) == OS_RF_E_SAMPLES);
     c.iq_samples = 16385u;
-    CHECK("iq: past the engine", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_SAMPLES);
+    CHECK("iq: past the engine", os_rf_iq_check(&C6, &c, &p) == OS_RF_E_SAMPLES);
     c.iq_samples = 16384u;
     c.ring_bytes = 65535u;
-    CHECK("iq: a ring that holds no burst", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_SAMPLES);
+    CHECK("iq: a ring that holds no burst", os_rf_iq_check(&C6, &c, &p) == OS_RF_E_SAMPLES);
     c.ring_bytes = 2u * 1024u * 1024u;
-    CHECK("iq: a ring past 1 MiB", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_ARG);
+    CHECK("iq: a ring past 1 MiB", os_rf_iq_check(&C6, &c, &p) == OS_RF_E_ARG);
     c.ring_bytes = 0;
     c.iq_rate_hz = 20000000u;
-    CHECK("iq: a rate not offered", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_RATE);
+    CHECK("iq: a rate not offered", os_rf_iq_check(&C6, &c, &p) == OS_RF_E_RATE);
     c.iq_rate_hz = 80000000u;
     c.iq_gain = 80;
-    CHECK("iq: a gain past 79", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_GAIN);
+    CHECK("iq: a gain past 79", os_rf_iq_check(&C6, &c, &p) == OS_RF_E_GAIN);
     c.iq_gain = 79;
     c.freq_hz = 1849999999u;
-    CHECK("iq: below 1850 MHz", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_FREQ);
+    CHECK("iq: below 1850 MHz", os_rf_iq_check(&C6, &c, &p) == OS_RF_E_FREQ);
     c.freq_hz = 2700000001u;
-    CHECK("iq: above 2700 MHz", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_FREQ);
+    CHECK("iq: above 2700 MHz", os_rf_iq_check(&C6, &c, &p) == OS_RF_E_FREQ);
     c.freq_hz = 2700000000u;
-    CHECK("iq: 2700 MHz itself", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_OK);
+    CHECK("iq: 2700 MHz itself", os_rf_iq_check(&C6, &c, &p) == OS_RF_OK);
     c.mode = OS_RF_PACKET;
-    CHECK("iq: not PACKET", os_rf_iq_check(VIEWS, 3, &c, &p) == OS_RF_E_MODE);
+    CHECK("iq: not PACKET", os_rf_iq_check(&C6, &c, &p) == OS_RF_E_MODE);
+
+    os_rf_iq_info(&C5, &info);
+    CHECK("iq: the C5 is chip 5, 2095-2700 MHz, 20 MS/s and no 16", info.chip == OS_RF_CHIP_C5 &&
+        info.band_count == 1 && info.bands[0].lo_hz == 2095000000u && info.iq_rate_hz[2] == 20000000u &&
+        info.iq_gain_max == 82 && info.iq_samples_quick == 0);
+    c = (os_rf_cfg_t){.size = sizeof c, .mode = OS_RF_IQ, .freq_hz = 2437000000u, .iq_rate_hz = 20000000u,
+        .iq_samples = 100u, .iq_gain = 82};
+    CHECK("iq: a C5 burst of any length restarts it", os_rf_iq_check(&C5, &c, &p) == OS_RF_OK && p.long_bursts &&
+        p.req.rate == 3 && p.req.filter == 60 && p.req.gain == 82);
+    c.iq_rate_hz = 16000000u;
+    CHECK("iq: the C5 has no 16 MS/s", os_rf_iq_check(&C5, &c, &p) == OS_RF_E_RATE);
+    c.iq_rate_hz = 20000000u;
+    c.freq_hz = 1900000000u;
+    CHECK("iq: nor DECT's band", os_rf_iq_check(&C5, &c, &p) == OS_RF_E_FREQ);
 }
 
 /* --- IQ cut from the LR2021's stream ------------------------------------------ */

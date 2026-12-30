@@ -95,6 +95,10 @@ On the air:
 
 - [ ] It starts; both panels, touch, card, camera, vibration, sensors' axes.
 - [ ] Co-processor C5: link, update, Remote ID, both Wi-Fi bands.
+- [ ] Its memory with a station and a long download, Bluetooth on: speed, and the least
+      heap left (the buffers are half the C6's, and part of the driver runs from flash).
+- [ ] Its capture over SDIO: Espectro in the three widths and at 5 GHz, Drone Detector
+      with a real drone.
 - [ ] LR2021: Meshtastic, Sub-GHz, Espectro, ADS-B; its interrupt on GPIO 5.
 - [ ] Battery (AXP517): full, missing pack, current, temperature protection, end of
       charge, external battery selector; PD fixed and PPS with real chargers.

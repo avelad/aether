@@ -682,19 +682,26 @@ bool rid_link_status_decode(const uint8_t *in, size_t len, rid_link_status_t *st
  * the capture bank to itself, and a burst may be up to RID_LINK_SDR_SAMPLES_LONG
  * (the engine's own limit, measured). Any other MODE_SET gives the extra 48 KiB
  * to the heap for good, so the long mode needs a power cycle before it. Without
- * RID_LINK_FEAT_SDR_LONG the bit is ignored. */
+ * RID_LINK_FEAT_SDR_LONG the bit is ignored. A C5 has only this one: it gives
+ * back all 64 KiB, and refuses RID_LINK_MODE_SDR without the bit. */
 #define RID_LINK_SDR_MODE_LONG 0x80u
 #define RID_LINK_SDR_SAMPLES_LONG 16384u
 /* The clock bursts are timed on: the co-processor's system timer, 16 MHz,
  * wrapping every 268 s. At 16 MS/s one tick is one sample. */
 #define RID_LINK_SDR_CLOCK_HZ 16000000u
-#define RID_LINK_SDR_MIN_KHZ 1850000u      /* the LO divider's low end, measured */
-#define RID_LINK_SDR_MAX_KHZ 2920000u      /* the last LO that delivers anything */
+#define RID_LINK_SDR_MIN_KHZ 1850000u      /* C6: the LO divider's low end, measured */
+#define RID_LINK_SDR_MAX_KHZ 2920000u      /* C6: the last LO that delivers anything */
+/* The C5 has two stretches, and nothing between them (ESPECTRO §10.6). */
+#define RID_LINK_SDR_C5_LO_MIN_KHZ 2095000u
+#define RID_LINK_SDR_C5_LO_MAX_KHZ 2700000u
+#define RID_LINK_SDR_C5_HI_MIN_KHZ 4720000u
+#define RID_LINK_SDR_C5_HI_MAX_KHZ 6200000u
 
 typedef enum {
     RID_LINK_SDR_RATE_80M = 0,
     RID_LINK_SDR_RATE_40M = 1,
-    RID_LINK_SDR_RATE_16M = 2,
+    RID_LINK_SDR_RATE_16M = 2, /* the C6's alone */
+    RID_LINK_SDR_RATE_20M = 3, /* the C5's alone */
 } rid_link_sdr_rate_t;
 
 #define RID_LINK_SDR_FILTER_CAL 0xFF  /* the code the PHY calibrated */

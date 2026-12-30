@@ -123,6 +123,9 @@ bool os_appload_api_old(uint32_t api);
 /* True when capability `cap` (os_caps, EXTERNAL-APPS.md §6) is known and
  * present on this board. */
 bool os_appload_cap_present(const char *cap);
+/* False when the board never has it: it is known, not present, and not what the
+ * keyboard expansion would bring. */
+bool os_appload_cap_possible(const char *cap);
 
 #ifdef __cplusplus
 }

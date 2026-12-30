@@ -186,6 +186,7 @@ function verdict(app) {
   if (fit === "old") return { note: t("card.oldApi"), warn: true };
   if (fit === "api") return { note: t("card.needsApi", app.api), warn: true };
   if (fit === "caps") return { note: t("card.needsCaps"), warn: true };
+  if (fit === "board") return { note: t("card.unsupported"), warn: true };
   const have = dev.installed.get(app.id);
   if (have && aeapp.compareVersions(have.version, app.version) >= 0) return { note: t("card.installed"), ok: true };
   return { action: have ? t("card.update", app.version) : t("card.install") };

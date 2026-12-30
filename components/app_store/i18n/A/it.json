@@ -49,6 +49,7 @@
   "A_UNINSTALL_HINT": "Viene eliminata dalla scheda ed esce dalla Home. Puoi reinstallarla dallo store.",
   "A_UNINSTALL_Q": "Disinstallare %s?",
   "A_UNSUPPORTED": "Non compatibile",
+  "A_UNSUPPORTED_ON": "Non compatibile con %s",
   "A_UPDATE": "Aggiorna",
   "A_UPDATES": "%d da aggiornare",
   "A_UPDATE_ALL": "Aggiorna tutto",

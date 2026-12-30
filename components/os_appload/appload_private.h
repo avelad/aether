@@ -39,6 +39,7 @@ bool appload_manifest_parse(const char *json, appload_manifest_t *m, char *err, 
 
 bool appload_cap_known(const char *name);
 bool appload_cap_present(const char *name);
+bool appload_cap_possible(const char *name);
 
 /* --- the loader backend: ELF on the device, dlopen in the simulator ------- */
 

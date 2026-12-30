@@ -1,6 +1,7 @@
 #include "dr_dsp.h"
 
 #include <stdbool.h>
+#include <string.h>
 
 static cf s_w[DR_FFT_MAX / 2];
 
@@ -73,4 +74,41 @@ void dr_fft(cf *x, int n)
     for (len *= 4; len <= n; len *= 4) {
         radix4(x, n, len);
     }
+}
+
+int dr_from20(const int16_t *in, int n, int16_t *out, int cap)
+{
+    /* A sinc through eight samples, Kaiser's window (beta 5), for the four
+     * places an output falls between two inputs; each sums 1 << 14. */
+    static const int16_t H[4][8] = {
+        {0, 0, 0, 16384, 0, 0, 0, 0},
+        {-190, 764, -2363, 14638, 4547, -1349, 406, -69},
+        {-170, 797, -2516, 10081, 10081, -2516, 797, -170},
+        {-69, 406, -1349, 4547, 14638, -2363, 764, -190},
+    };
+    int32_t mr = 0;
+    int32_t mi = 0;
+    for (int i = 0; i < n; i++) {
+        mr += in[2 * i];
+        mi += in[2 * i + 1];
+    }
+    mr = n ? mr / n : 0;
+    mi = n ? mi / n : 0;
+    const int got = 4 * n / 5 < cap ? 4 * n / 5 : cap;
+    for (int m = 0; m < got; m++) {
+        const int at = 5 * m / 4 - 3;
+        const int16_t *h = H[5 * m % 4];
+        int32_t re = 1 << 13;
+        int32_t im = 1 << 13;
+        for (int k = 0; k < 8; k++) {
+            if (at + k >= 0 && at + k < n) {
+                re += h[k] * (in[2 * (at + k)] - mr);
+                im += h[k] * (in[2 * (at + k) + 1] - mi);
+            }
+        }
+        out[2 * m] = (int16_t)(re >> 14);
+        out[2 * m + 1] = (int16_t)(im >> 14);
+    }
+    memset(out + 2 * got, 0, sizeof *out * 2 * (size_t)(cap - got));
+    return got;
 }

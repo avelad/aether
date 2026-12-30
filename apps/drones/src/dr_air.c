@@ -6,8 +6,10 @@
 #include "dr_air.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "dr_dsp.h"
 #include "dr_link.h"
 #include "dr_rx.h"
 #include "esp_timer.h"
@@ -17,6 +19,8 @@
 #include "os_rf.h"
 
 #define GAIN      70 /* a fixed one: a drone at 400 m and one on the table were both read */
+#define GAIN_C5   65 /* as loud as the C6's 70 there, by the noise of an empty channel */
+#define RATE_C5   20000000 /* V2's and the AIR's co-processor has no 16 MS/s */
 #define SLOTS     4
 #define TRIES     4 /* sessions that end before a burst, one after another */
 #define SILENCE   6000000 /* us without a burst: the session is stuck */
@@ -45,6 +49,8 @@ static bool s_running;
 static struct {
     os_rf_session_t *s;
     uint32_t khz;    /* where it listens */
+    uint32_t rate;   /* samples a second: DR_RATE, or RATE_C5 made into it */
+    int len;         /* samples of a burst at DR_RATE */
     int fails;
     bool first;      /* no burst yet in this session */
     uint32_t tick;   /* the last burst's, as the co-processor counts */
@@ -67,6 +73,7 @@ static struct {
 } s_near;
 
 static int16_t s_iq[2 * DR_BURST];
+static int16_t *s_raw; /* a burst as taken, while the rate is not DR_RATE */
 static float s_soft[DR_SOFT];
 
 static void hold(void)
@@ -102,17 +109,38 @@ static dr_err_t reason(int e)
     }
 }
 
+/* The rate to ask a radio for: DR_RATE, else the C5's, else none (0). */
+static uint32_t rate_of(const os_rf_info_t *f)
+{
+    uint32_t rate = 0;
+    for (int i = 0; i < f->iq_rate_count; i++) {
+        if (f->iq_rate_hz[i] == DR_RATE || (f->iq_rate_hz[i] == RATE_C5 && !rate)) {
+            rate = f->iq_rate_hz[i];
+        }
+    }
+    return rate;
+}
+
 static bool open_radio(void)
 {
     int index = -1;
     for (int i = 0; i < os_rf_count(); i++) {
         os_rf_info_t f = {.size = sizeof f};
-        if (os_rf_info(i, &f) && f.modes & OS_RF_IQ && f.iq_samples_max >= DR_BURST) {
+        if (os_rf_info(i, &f) && f.modes & OS_RF_IQ && f.iq_samples_max >= DR_BURST && rate_of(&f)) {
             index = i;
+            s_air.rate = rate_of(&f);
         }
     }
     if (index < 0) {
         ended(DR_NO_RADIO);
+        return false;
+    }
+    s_air.len = s_air.rate == DR_RATE ? DR_BURST : DR_BURST * 4 / 5;
+    if (s_air.rate != DR_RATE && !s_raw) {
+        s_raw = malloc(sizeof s_iq);
+    }
+    if (s_air.rate != DR_RATE && !s_raw) {
+        ended(DR_NO_MEMORY);
         return false;
     }
     /* No period: a burst as soon as the last was read out, so they fall
@@ -120,10 +148,10 @@ static bool open_radio(void)
     const os_rf_cfg_t c = {.size = sizeof c,
         .mode = OS_RF_IQ,
         .freq_hz = s_air.khz * 1000u,
-        .iq_rate_hz = DR_RATE,
+        .iq_rate_hz = s_air.rate,
         .iq_samples = DR_BURST,
         .ring_bytes = SLOTS * DR_BURST * 4,
-        .iq_gain = GAIN};
+        .iq_gain = s_air.rate == DR_RATE ? GAIN : GAIN_C5};
     const os_rf_err_t e = os_rf_open(index, &c, &s_air.s);
     if (e != OS_RF_OK) {
         s_air.s = NULL;
@@ -183,7 +211,7 @@ static void aim(void)
     if (s_air.aim > now) {
         return; /* one is asked for */
     }
-    const int64_t lead = (DR_BURST - DR_FRAME) / 2;
+    const int64_t lead = (s_air.len - DR_FRAME) / 2;
     dr_drone_t *who;
     hold();
     const int64_t at = dr_next(&s_st.track, now + AHEAD + lead, &who) - lead;
@@ -373,10 +401,14 @@ static void listen(void)
         return;
     }
     os_rf_rec_t r = {.size = sizeof r};
-    if (os_rf_read(s_air.s, &r, s_iq, sizeof s_iq, 100)) {
+    const bool same = s_air.rate == DR_RATE;
+    if (os_rf_read(s_air.s, &r, same ? s_iq : s_raw, sizeof s_iq, 100)) {
         if (r.type == OS_RF_REC_STOPPED) {
             again(r.status);
         } else if (r.type == OS_RF_REC_IQ && r.bytes >= sizeof s_iq) {
+            if (!same) {
+                dr_from20(s_raw, DR_BURST, s_iq, DR_BURST);
+            }
             take(&r);
             /* With bursts waiting, reading never does: the idle task has to
              * run now and then, or the system's watchdog complains. */
@@ -438,6 +470,8 @@ void dr_air_stop(void)
         vSemaphoreDelete(s_done);
     }
     s_lock = s_done = NULL;
+    free(s_raw);
+    s_raw = NULL;
 }
 void dr_air_listen(bool on)
 {

@@ -35,7 +35,7 @@ bool sdr_dsp_psd(const int16_t *iq, size_t samples, bool mirrored, float *psd);
 
 /* The bins of one burst, folded onto the steps of a sweep.
  *
- * Each step `freq_hz[i]` stands for the stretch halfway to its neighbours.
+ * Each step `khz[i]` stands for the stretch halfway to its neighbours.
  * Steps whose stretch lies inside `centre_hz` ± `usable_hz` get the summed
  * power of the bins in it, in dBFS; the bins within `notch_hz` of the centre
  * are left out and the rest scaled up for them, and a step that has no bin of
@@ -43,7 +43,7 @@ bool sdr_dsp_psd(const int16_t *iq, size_t samples, bool mirrored, float *psd);
  * the usable stretch are left as they are, so several bursts fill one sweep.
  * `filled[i]` is set for every step written. */
 void sdr_dsp_steps(const float *psd, double rate_hz, double centre_hz, double usable_hz, double notch_hz,
-    const uint32_t *freq_hz, uint16_t n, float *db, bool *filled);
+    const uint32_t *khz, uint16_t n, float *db, bool *filled);
 
 /* In-place radix-2 transform, n a power of two up to 4096. `re`/`im` hold the
  * signal on entry and its spectrum, bin 0 first, on return. */

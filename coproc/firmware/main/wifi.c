@@ -605,6 +605,15 @@ bool wifi_sniff_start(void)
     esp_event_loop_create_default();
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+#if CONFIG_IDF_TARGET_ESP32C5
+    /* A STATION'S BUFFERS DO NOT FIT BESIDE BLUETOOTH in the C5's 384 KB: the
+     * driver refuses to start and this ear stays shut. Management frames need
+     * no aggregation and few buffers; the station (sta.c) keeps its own. */
+    cfg.static_rx_buf_num = 4;
+    cfg.dynamic_rx_buf_num = 8;
+    cfg.ampdu_rx_enable = 0;
+    cfg.ampdu_tx_enable = 0;
+#endif
     esp_err_t rc = esp_wifi_init(&cfg);
     if (rc != ESP_OK) {
         ESP_LOGE(TAG, "esp_wifi_init: %d", rc);

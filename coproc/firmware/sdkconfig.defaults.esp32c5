@@ -1,0 +1,26 @@
+# The C5 only; ESP-IDF adds this file to sdkconfig.defaults by its name.
+#
+# THE C5 HAS 384 KB OF RAM WHERE THE C6 HAS 512, and with the shared settings
+# Bluetooth and Wi-Fi do not both start: the second one finds no memory. What
+# follows moves code from RAM to flash. The Wi-Fi driver's own hot paths
+# (ESP_WIFI_IRAM_OPT and ESP_WIFI_RX_IRAM_OPT) stay in RAM: they are what the
+# station's speed rests on.
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+# For sleeping between beacons, which the station never does (sta.c).
+CONFIG_ESP_WIFI_SLP_IRAM_OPT=n
+CONFIG_ESP_WIFI_EXTRA_IRAM_OPT=n
+# The flash driver in the chip's ROM: 11 KB.
+CONFIG_SPI_FLASH_ROM_IMPL=y
+# The Bluetooth controller, 22 KB. Measured on a C5 board: it hears as many
+# advertisements a second as from RAM (about 80), and Bluetooth and a station
+# together leave 40 KB free where they left 18. ESP-IDF calls it experimental:
+# its interrupts wait while the flash is written, which here is an update, with
+# the radios stopped, or a pairing being saved.
+CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y
+
+# Those 40 KB are what a transfer's buffers come from, so their ceilings are
+# half the C6's.
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
