@@ -35,6 +35,7 @@
 #include "os_modal.h"
 #include "os_palette.h"
 #include "os_power.h"
+#include "os_tabs.h"
 #include "os_words.h"
 #include "walkie_engine.h"
 #include "walkie_radio.h"
@@ -70,6 +71,10 @@ static lv_obj_t *s_dot, *s_name, *s_big, *s_unit, *s_sub, *s_foot, *s_bar;
 static lv_obj_t *s_ptt, *s_ptt_title, *s_ptt_sub;
 static lv_obj_t *s_heard_lbl;          /* the "heard now" row of the code sheet */
 
+/* The code sheet's list, its tabs and the line under it. They live as long as
+ * the sheet, and only its own callbacks use them. */
+static lv_obj_t *s_code_tabs, *s_code_list, *s_code_foot;
+
 static const int TIMEOUTS[] = {0, 30, 60, 180};
 static const int SQUELCHES[] = {0, 3, 5, 8};
 
@@ -87,7 +92,7 @@ static const char *const NVS_KEYS[] = {"ch", "ctcss", "sq", "pwr", "tmo", "roger
 static void settings_defaults(void)
 {
     s_cfg.channel = 1;
-    s_cfg.ctcss = 0;
+    s_cfg.code = 0;
     s_cfg.squelch = 3;
     s_cfg.power = 0;
     s_cfg.timeout_s = 60;
@@ -107,8 +112,8 @@ static void settings_set(int key, int32_t v)
         }
         break;
     case 1:
-        if (v >= 0 && v <= WALKIE_CTCSS_TONES) {
-            s_cfg.ctcss = (int)v;
+        if (v >= 0 && v <= WALKIE_CODES) {
+            s_cfg.code = (int)v;
         }
         break;
     case 2:
@@ -145,7 +150,7 @@ static void settings_save(void)
     const uint8_t b[SETTINGS_LEN] = {
         SETTINGS_VERSION,
         (uint8_t)s_cfg.channel,
-        (uint8_t)s_cfg.ctcss,
+        (uint8_t)s_cfg.code,
         (uint8_t)s_cfg.squelch,
         (uint8_t)s_cfg.power,
         (uint8_t)(s_cfg.timeout_s & 0xff),
@@ -208,15 +213,25 @@ static void settings_load(void)
 
 /* ----------------------------------------------------------------- strings */
 
-static void code_text(char *out, size_t n, int ctcss)
+/* What a code is: a tone's frequency, or the DCS code as it is written. */
+static void code_value(char *out, size_t n, int code)
 {
-    if (ctcss <= 0) {
+    if (code > WALKIE_CTCSS_TONES) {
+        snprintf(out, n, "%03o", (unsigned)walkie_code_dcs(code));
+    } else {
+        os_fmt_unit(out, n, walkie_ctcss_dhz(code) / 10.0, 1, "Hz");
+    }
+}
+
+static void code_text(char *out, size_t n, int code)
+{
+    if (code <= 0) {
         snprintf(out, n, "%s", T(T_CODE_NONE));
         return;
     }
-    char tone[16];
-    os_fmt_unit(tone, sizeof tone, walkie_ctcss_dhz(ctcss) / 10.0, 1, "Hz");
-    snprintf(out, n, "CTCSS %02d · %s", ctcss, tone);
+    char value[16];
+    code_value(value, sizeof value, code);
+    snprintf(out, n, "%s %02d · %s", code > WALKIE_CTCSS_TONES ? "DCS" : "CTCSS", code, value);
 }
 
 static void freq_text(char *out, size_t n, int channel)
@@ -314,7 +329,7 @@ static void face_values(void)
         lv_label_set_text(s_chan_freq, t);
     }
     if (s_code_val) {
-        code_text(t, sizeof t, s_cfg.ctcss);
+        code_text(t, sizeof t, s_cfg.code);
         lv_label_set_text(s_code_val, t);
     }
     if (s_sq_val) {
@@ -404,7 +419,7 @@ static void channel_open(lv_event_t *ev)
 static void code_pick_cb(lv_event_t *ev)
 {
     int n = (int)(intptr_t)lv_event_get_user_data(ev);
-    if (n < 0) {   /* "Use it": the tone on the channel right now */
+    if (n < 0) {   /* "Use it": the code on the channel right now */
         walkie_status_t st;
         walkie_radio_status(&st);
         if (st.heard <= 0) {
@@ -412,7 +427,7 @@ static void code_pick_cb(lv_event_t *ev)
         }
         n = st.heard;
     }
-    s_cfg.ctcss = n;
+    s_cfg.code = n;
     radio_apply();
     face_values();
     os_modal_close();
@@ -424,13 +439,73 @@ static void heard_gone(lv_event_t *ev)
     s_heard_lbl = NULL;
 }
 
+/* The rows of one tab: 0 the CTCSS tones, 1 the DCS codes. Off heads both. */
+static void code_rows(int tab)
+{
+    lv_obj_clean(s_code_list);
+    lv_obj_scroll_to_y(s_code_list, 0, LV_ANIM_OFF);
+    const int first = tab ? WALKIE_CTCSS_TONES + 1 : 1;
+    const int last = tab ? WALKIE_CODES : WALKIE_CTCSS_TONES;
+    lv_obj_t *chosen = NULL;
+    for (int i = first - 1; i <= last; i++) {
+        const int n = i < first ? 0 : i;
+        const bool sel = n == s_cfg.code;
+        char t[32];
+        snprintf(t, sizeof t, "%02d", n);
+        lv_obj_t *b = os_item(s_code_list, &(os_item_t){.title = n ? t : T(T_OFF),
+                                               .chosen = sel,
+                                               .clicked = code_pick_cb,
+                                               .user_data = (void *)(intptr_t)n});
+        if (n) {
+            code_value(t, sizeof t, n);
+            os_label(b, t, &aether_font_26, sel ? OS_C_TEXT : OS_C_DIM);
+        }
+        if (sel) {
+            chosen = b;
+        }
+    }
+    if (chosen) {
+        lv_obj_update_layout(s_code_list);
+        lv_obj_scroll_to_view(chosen, LV_ANIM_OFF);
+    }
+    if (s_code_foot) {
+        lv_label_set_text(s_code_foot, T(tab ? T_DCS_FOOT : T_CTCSS_FOOT));
+    }
+}
+
+static void code_tab_cb(lv_event_t *ev)
+{
+    const int tab = (int)(intptr_t)lv_event_get_user_data(ev);
+    os_tabs_set(s_code_tabs, tab);
+    code_rows(tab);
+}
+
+static void code_tabs(lv_obj_t *parent, int tab)
+{
+    s_code_tabs = os_tabs(parent, OS_C_GOOD);
+    os_tab(s_code_tabs, "CTCSS", tab == 0, code_tab_cb, (void *)(intptr_t)0);
+    os_tab(s_code_tabs, "DCS", tab == 1, code_tab_cb, (void *)(intptr_t)1);
+}
+
 static void code_open(lv_event_t *ev)
 {
     (void)ev;
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
-    sheet_title(card, T(T_CODE));
+    const int tab = s_cfg.code > WALKIE_CTCSS_TONES;
+    if (s_wide) {
+        /* Sideways the height is short: the title and the tabs share a row. */
+        lv_obj_t *head = os_box(card);
+        lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+        row(head, 32, LV_FLEX_ALIGN_CENTER);
+        os_label(head, T(T_CODE), &aether_font_32, OS_C_TEXT);
+        code_tabs(head, tab);
+        lv_obj_set_width(s_code_tabs, 0);
+        lv_obj_set_flex_grow(s_code_tabs, 1);
+    } else {
+        sheet_title(card, T(T_CODE));
+    }
 
-    /* The tone on the channel now, with a button to take it: the way to find
+    /* The code on the channel now, with a button to take it: the way to find
      * out which code the other hand-set is sending. */
     lv_obj_t *hr = card_make(card);
     lv_obj_set_width(hr, LV_PCT(100));
@@ -446,27 +521,14 @@ static void code_open(lv_event_t *ev)
     lv_obj_add_event_cb(hr, heard_gone, LV_EVENT_DELETE, NULL);
     os_button_fit(os_button(hr, T(T_USE_IT), code_pick_cb, (void *)(intptr_t)-1));
 
-    lv_obj_t *list = os_scroller(card, 0);
-    lv_obj_set_flex_grow(list, 0);
-    lv_obj_set_height(list, s_wide ? 200 : 480);
-
-    for (int n = 0; n <= WALKIE_CTCSS_TONES; n++) {
-        const bool sel = n == s_cfg.ctcss;
-        char t[32];
-        snprintf(t, sizeof t, "%02d", n);
-        lv_obj_t *b = os_item(list, &(os_item_t){.title = n ? t : T(T_OFF),
-                                        .chosen = sel,
-                                        .clicked = code_pick_cb,
-                                        .user_data = (void *)(intptr_t)n});
-        if (n) {
-            os_fmt_unit(t, sizeof t, walkie_ctcss_dhz(n) / 10.0, 1, "Hz");
-            os_label(b, t, &aether_font_26, sel ? OS_C_TEXT : OS_C_DIM);
-        }
-        if (sel) {
-            lv_obj_scroll_to_view(b, LV_ANIM_OFF);
-        }
+    if (!s_wide) {
+        code_tabs(card, tab);
     }
-    os_label(card, T(T_CODE_FOOT), &aether_font_20, OS_C_DIM);
+    s_code_list = os_scroller(card, 0);
+    lv_obj_set_flex_grow(s_code_list, 0);
+    lv_obj_set_height(s_code_list, s_wide ? 240 : 480);
+    s_code_foot = s_wide ? NULL : os_label(card, "", &aether_font_20, OS_C_DIM);
+    code_rows(tab);
 }
 
 /* The options sheet: one row of chips per setting, the way Espectro does it. */
@@ -791,12 +853,12 @@ static void text_set(lv_obj_t *l, const char *t)
     }
 }
 
-/* The caption under the state: squelch off, the tone it waits for, or any carrier. */
+/* The caption under the state: squelch off, the code it waits for, or any carrier. */
 static void squelch_sub(char *sub, size_t size, int code_id, int any_id, const char *code)
 {
     if (s_cfg.squelch == 0) {
         snprintf(sub, size, "%s", T(T_SQ_OFF));
-    } else if (s_cfg.ctcss) {
+    } else if (s_cfg.code) {
         snprintf(sub, size, T(code_id), code);
     } else {
         snprintf(sub, size, "%s", T(any_id));
@@ -842,7 +904,7 @@ static void paint(const walkie_status_t *st)
     const char *unit = "";
     uint32_t col = OS_C_DIM;
     int bar = 0;
-    code_text(code, sizeof code, s_cfg.ctcss);
+    code_text(code, sizeof code, s_cfg.code);
     const bool tx = st->tx != WALKIE_TX_NONE;
     os_chip_set_tx("walkie", st->tx == WALKIE_TX_ON_AIR);
 
@@ -851,7 +913,7 @@ static void paint(const walkie_status_t *st)
         name = T(T_TRANSMITTING);
         const unsigned s = st->tx_ms / 1000u;
         snprintf(big, sizeof big, "%u:%02u", s / 60u, s % 60u);
-        if (s_cfg.ctcss) {
+        if (s_cfg.code) {
             snprintf(sub, sizeof sub, T(T_TX_CODE), code);
         } else {
             snprintf(sub, sizeof sub, "%s", code);

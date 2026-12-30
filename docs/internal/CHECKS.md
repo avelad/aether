@@ -65,6 +65,11 @@ On the air:
 - [ ] ADS-B on the SX1262, outdoors with a 1090 MHz antenna.
 - [ ] Espectro: a sent message seen after the SX1262 is given back; the co-processor
       from 2700 to 2920 MHz against a reference; its refusal with Wi-Fi connected.
+- [ ] Walkie Talkie, DCS against a hand-held with 121 codes, on V1's LR2021 and
+      SX1262, both ways: 39 (023), 45 (047), 66 (172) and 121 (754). *Heard now*
+      must show the same number: another one is a polarity mistake. A wrong code
+      stays silent, a CTCSS one still works, and the hand-held closes without a
+      burst of noise.
 - [ ] Walkie Talkie: range, transmit power and harmonics; the released package
       against a hand-held.
 - [ ] NFC, each with real cards or readers: Classic Mini and 4K, writing and

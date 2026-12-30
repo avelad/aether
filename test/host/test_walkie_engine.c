@@ -240,7 +240,7 @@ static void run_rx(double ctcss_hz, double voice_dev, double amp, double noise, 
             (void)walkie_rx_power_db(rx);
         }
     }
-    *heard = walkie_rx_ctcss_heard(rx);
+    *heard = walkie_rx_code_heard(rx);
     /* Last second only: filters and the tone detector have settled. */
     size_t s = total - WALKIE_AUDIO_RATE;
     *a1k = tone_amp(audio + s, WALKIE_AUDIO_RATE, WALKIE_AUDIO_RATE, 1000.0) / 32767.0;

@@ -13,7 +13,8 @@ Talks to ordinary analogue walkie-talkies on Europe's licence-free PMR446 band.
 
 ## What it does
 
-- 16 channels and the 38 CTCSS codes.
+- 16 channels and 121 codes, numbered as walkie-talkies do: 1–38 are CTCSS and
+  39–121 are DCS.
 - Hold to talk or tap to talk, with a time limit.
 - Shows the code someone else is using on the channel, and adopts it with one
   tap.
@@ -28,19 +29,22 @@ an LR2021.
 |---|---|---|
 | **Talk and listen** | ✅ | ✅ |
 | **CTCSS codes** | ✅ | ✅ |
+| **DCS codes** | Not tried on a board yet | Not tried on a board yet |
 | **Received sound** | Clean | Understandable, with more background noise |
 | **With nobody talking** | Noise with the squelch open | Silence |
 
 ## Good to know
 
-- No scanning, voice activation, DCS codes or digital channels.
+- No scanning, voice activation or digital channels.
+- DCS codes are sent and read in normal polarity. Some radios number their codes
+  another way: compare the three digits, such as 023, and not the number.
 
 ## How it works
 
 PMR446 on the LoRa radio.
 
 A push-to-talk voice app for the licence-free PMR446 band, compatible with ordinary
-analogue walkie-talkies: 16 channels and CTCSS codes. It runs on the
+analogue walkie-talkies: 16 channels, CTCSS and DCS codes. It runs on the
 T-Display-P4's LoRa radio, the **LR2021** or V1's **SX1262**, and borrows that chip
 the way Espectro does ([ESPECTRO §8.3](ESPECTRO.md#83-meshtastics-radio-is-lent)).
 The CC1101 is not supported: it has no analogue audio path, though the chip can
@@ -55,11 +59,11 @@ released on its own (tag `app-walkie-v<version>`) and installed by copying
 
 **Status: validated on V1 hardware, with the LR2021 and the SX1262, and tried
 against analogue PMR446 walkie-talkies on both.** The signal engine has host tests
-(`test/host/test_walkie_engine.c`); the UI passes the font audit and the smoke sweep on both panels and orientations.
+(`test/host/test_walkie_engine.c`, `test_walkie_dcs.c`); the UI passes the font audit and the smoke sweep on both panels and orientations.
 
-**CTCSS only, no DCS.** DCS ships only with known-answer vectors from an
-independent reference, and a code that can only be round-tripped against our own
-encoder is not shipped.
+**DCS is proven on the host only.** Its words match sdrtrunk's table and its
+receiver is tested on signals made from that table; it has not been on the air
+yet ([CHECKS](../internal/CHECKS.md)).
 
 ## 1. The band
 
@@ -71,8 +75,12 @@ encoder is not shipped.
 - **CTCSS**: 38 sub-audible tones, 01 = 67.0 Hz … 38 = 250.3 Hz. Tone `n` and its
   frequency are listed in the code picker; the table lives in one array shared by the
   decoder, the encoder and the UI.
-- **DCS** (not shipped): a 23-bit Golay word at 134.4 bit/s, normal or inverted
-  polarity, the standard set of 83 codes.
+- **DCS**: a 23-bit Golay word repeated at 134.4 bit/s: nine code bits (three octal
+  digits) and a fixed `100`, least significant bit first, then eleven check bits.
+  A 1 is the upper deviation. The 83 codes are numbered 39 = 023 … 121 = 754.
+- **Upside down, a DCS word is another code's**: 023 inverted is 047, and 82 of
+  the 83 have such a partner in the list. A polarity mistake therefore shows the
+  wrong code, not silence. The app offers no inverted codes for the same reason.
 - Channels 17–32 (dPMR, digital) are out of scope.
 
 A walkie hears us when carrier, deviation and sub-audible code match. Code 0 /
@@ -113,8 +121,9 @@ PMR446 walkie-talkies, in both directions.
 3. On the P4 (`walkie_rx_process_fm`): DC block, de-emphasis and resampling to
    the 16 kHz audio rate.
 4. **Squelch** from the chip's in-channel power, with a hang time.
-5. **Sub-audio** branch: low-pass < 300 Hz and Goertzel on the 38 CTCSS tones; the
-   voice branch is high-passed at 300 Hz so the tone is not heard.
+5. **Sub-audio** branch: low-pass < 300 Hz, Goertzel on the 38 CTCSS tones and the
+   DCS correlator below; the voice branch is high-passed at 300 Hz so the code is
+   not heard. A DCS code wins over a tone.
 6. Speaker through the ES8311 (`board_audio_play_*`).
 
 If the chip's program fails to start three times in a row, the board streams the
@@ -132,7 +141,17 @@ I/Q path takes core 1 whole (it busy-polls the FIFO) and 121 ms a second of P4
 DSP. A real PMR446 walkie on channel 7 came through at −60 and −37 dBm, its
 whistle and CTCSS 01 heard, with the app open.
 
-The CTCSS detector needs about 0.5 s to lock, so with a code set the first part of
+**DCS is correlated, not sliced.** The DC blocks on the way (20 Hz here, 6 Hz more
+in the SX1262 driver) take away the slow part of a word, whose harmonics start at
+5.84 Hz, so its level wanders: on a simulated SX1262 a bit slicer reads 5 of the 83
+codes even without noise. `walkie_dcs.c` takes the last two words, four samples a
+bit, and scores them against every code, at every start, as those filters leave
+it. It wants 0.72 of a perfect match twice, half a word apart; two different codes
+reach 0.4 at most. On the host all 83 are read through both radios' receivers, with
+voice and noise, in 0.43 s (0.51 at worst), and two minutes of voice and noise on
+each give no DCS code.
+
+The code detectors need about 0.5 s to lock, so with a code set the first part of
 a word can be clipped.
 
 The UI reads state through an `lv_timer`; no task above LVGL's priority takes
@@ -140,8 +159,8 @@ The UI reads state through an `lv_timer`; no task above LVGL's priority takes
 
 ## 4. Transmit chain
 
-Mic (ES8311, 16 kHz) → high-pass 300 Hz → pre-emphasis → limiter → add CTCSS
-(~0.12 of full scale) → second-order sigma-delta (input kept ≲ 0.9 so it stays
+Mic (ES8311, 16 kHz) → high-pass 300 Hz → pre-emphasis → limiter → add the CTCSS
+tone or the DCS word (~0.12 of full scale, 300 Hz) → second-order sigma-delta (input kept ≲ 0.9 so it stays
 stable) → GFSK FIFO.
 
 The mic gain before the limiter is ×4 against an 18 dB ADC scale-up. V1's ES8311
@@ -152,6 +171,9 @@ against analogue radios is unchanged.
 is a chain of packets. The gap between them (PA ramp 48 µs + 16-bit preamble + 8-bit
 sync + SPI latency, ~0.3 ms plus software) is hidden by the receiver's squelch hang
 time.
+
+A DCS transmission ends with 180 ms of its turn-off tone, 134.4 Hz, which closes
+the other radio before the carrier goes.
 
 Capture and playback share one I2S channel and cannot run together: half-duplex,
 which fits push-to-talk. A time-out (default 1 min) ends a stuck transmission.
@@ -212,8 +234,9 @@ V1 TFT, 1 dp = 2 px, touch targets ≥ 96 px.
   transmitting the button turns red and the card shows a deviation meter and the
   time-out.
 - **Channel sheet**: 4 × 4 grid, frequency under each number.
-- **Code sheet**: Off / CTCSS; a *Heard now* row with **Use it**, which adopts the code
-  detected on the channel (how to match an unknown group); the tone list.
+- **Code sheet**: a *Heard now* row with **Use it**, which adopts the code
+  detected on the channel (how to match an unknown group); a CTCSS and a DCS tab,
+  each a list headed by Off. It opens on the tab of the code in use.
 - **Options sheet**: transmit power, squelch level, talk button (hold or tap to latch),
   roger beep, time-out.
 - **First open**: the notice of §7.
@@ -237,7 +260,8 @@ hardware.
 ## 9. Code
 
 - `apps/walkie/src/walkie_engine.c`: FM discriminator, CTCSS detect/generate,
-  squelch, TX modulation; pure C with host tests.
+  squelch, TX modulation; `walkie_dcs.c`: the DCS words and their receiver. Pure C
+  with host tests.
 - `components/board/board_walkie.cpp` (`board_walkie.h`): lends the LR2021, starts
   the chip's FM receiver (`board_lora_fm.cpp`, falling back to the I/Q stream) and
   runs the GFSK transmit chain; stubs elsewhere. The receiver hands the app
@@ -254,13 +278,14 @@ hardware.
   `/sdcard/appdata/walkie/settings` (`os_appdata.h`, 11 bytes: a version, then
   one byte a field); settings an earlier Walkie left in NVS namespace `walkie`
   are moved there on first open and erased once the file reads back.
-- As an ELF it is 47.6 KB with 135 imports, in API 2.0; on V1 it loads from
+- As an ELF it is 47.5 KB with 133 imports, in API 2.0; on V1 it loads from
   the card in 78–82 ms, and opening and closing it three times left the internal
   heap where it was, with nothing for the loader to release.
 - Simulator: the app is built as a host `app.so` onto a card
   (`tools/docs/shoot-apps.sh` does it for the screenshots); `sim/walkie_sim.c` synthesises a keyed FM carrier with CTCSS 67.0 Hz
   and runs `fm_rx.h` on it, as the chip does; `AETHER_SIM_WALKIE=<s>` shifts its
-  cycle so a shot can catch the receiving state, and `AETHER_SIM_WALKIE_IQ=1`
+  cycle so a shot can catch the receiving state, `AETHER_SIM_WALKIE_DCS=1` sends
+  DCS 023 instead, and `AETHER_SIM_WALKIE_IQ=1`
   delivers I/Q pairs instead, as the fallback does.
 
 ## 10. Out of scope

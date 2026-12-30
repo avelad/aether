@@ -6,7 +6,7 @@
  * Three tasks and who owns what (docs/apps/WALKIE.md §3, §4):
  *  - DSP (core 0, priority 3, below LVGL): the only owner of the receive
  *    stream and of speaker playback. It demodulates, squelches, gates on the
- *    CTCSS tone and plays.
+ *    CTCSS tone or DCS code and plays.
  *  - TX: wakes on the talk button, asks the DSP task to step aside, then runs
  *    board_walkie_transmit() until the key is released.
  *  - Mic: reads the codec while the TX task is busy modulating.
@@ -28,7 +28,7 @@ typedef enum {
 
 typedef struct {
     int channel;     /* 1..16                                          */
-    int ctcss;       /* 0 = none, 1..38                                */
+    int code;        /* 0 = none, 1..38 CTCSS, 39..121 DCS             */
     int squelch;     /* 0 = open (monitor), 1..9                       */
     int power;       /* 0 low, 1 medium, 2 high                        */
     int timeout_s;   /* 0 = none                                       */
@@ -42,7 +42,7 @@ typedef struct {
     bool mesh_paused;
     float level_db;    /* in-channel power, dBFS, smoothed               */
     float floor_db;    /* the learned noise floor                        */
-    int heard;       /* CTCSS tone on the channel now, 0 = none        */
+    int heard;       /* the code on the channel now, 0 = none          */
     walkie_tx_state_t tx;
     uint32_t tx_ms;       /* time since the key went down                   */
     float tx_level;    /* microphone peak 0..1, a deviation meter        */

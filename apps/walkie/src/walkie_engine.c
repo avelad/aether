@@ -65,6 +65,11 @@ int walkie_ctcss_dhz(int n)
     return k_ctcss[n - 1];
 }
 
+int walkie_code_dcs(int n)
+{
+    return walkie_dcs_octal(n - WALKIE_CTCSS_TONES - 1);
+}
+
 /* ---- biquads (RBJ cookbook) ------------------------------------------- */
 
 static void bq_set(walkie_bq_t *q, float b0, float b1, float b2, float a0, float a1, float a2)
@@ -177,6 +182,8 @@ bool walkie_squelch_update(walkie_squelch_t *sq, float p, int level, uint32_t no
 #define SUB_RATE   ((float)WALKIE_IQ_RATE / 4 / 2 / SUB_DECIM)
 #define SUB_STEP   64
 #define CIC_IN     4096.0f
+/* Both DC blocks below. */
+#define DC_BLOCK_HZ 20.0f
 
 void walkie_rx_init(walkie_rx_t *rx)
 {
@@ -209,6 +216,7 @@ void walkie_rx_init(walkie_rx_t *rx)
     for (int i = 0; i < WALKIE_SUB_N; i++) {
         rx->win[i] = 0.5f - 0.5f * cosf(2 * PI_F * (float)i / (WALKIE_SUB_N - 1));
     }
+    walkie_dcs_rx_init(&rx->dcs, SUB_RATE, DC_BLOCK_HZ);
 }
 
 /* Hann-windowed Goertzel over the last WALKIE_SUB_N sub-audio samples, at the
@@ -312,6 +320,7 @@ static void sub_push(walkie_rx_t *rx, float x)
     rx->cc[2] = c;
     float y = (float)(int32_t)d / (CIC_IN * 4096.0f);
 
+    walkie_dcs_rx_push(&rx->dcs, y);
     rx->sub[rx->sub_wr] = y;
     rx->sub_wr = (rx->sub_wr + 1) % WALKIE_SUB_N;
     if (rx->sub_count < WALKIE_SUB_N) {
@@ -325,7 +334,7 @@ static void sub_push(walkie_rx_t *rx, float x)
     }
 }
 
-/* 15.625 kS/s demodulated audio `a` (1.0 = 2.5 kHz) -> CTCSS, voice filters,
+/* 15.625 kS/s demodulated audio `a` (1.0 = 2.5 kHz) -> the code, voice filters,
  * 16 kHz out. */
 static size_t rx_voice(walkie_rx_t *rx, float a, int16_t *out, size_t n_out, size_t out_max)
 {
@@ -441,9 +450,10 @@ float walkie_rx_power_db(walkie_rx_t *rx)
     return 10.0f * log10f(p + 1e-12f);
 }
 
-int walkie_rx_ctcss_heard(const walkie_rx_t *rx)
+int walkie_rx_code_heard(const walkie_rx_t *rx)
 {
-    return rx->heard;
+    const int dcs = walkie_dcs_rx_heard(&rx->dcs);
+    return dcs >= 0 ? WALKIE_CTCSS_TONES + 1 + dcs : rx->heard;
 }
 float walkie_rx_ctcss_level(const walkie_rx_t *rx)
 {
@@ -454,8 +464,12 @@ float walkie_rx_ctcss_level(const walkie_rx_t *rx)
 
 #define TX_PEAK       0.90f
 #define TX_TONE_LEVEL 0.12f
+#define TX_DCS_LEVEL  0.12f
+#define TX_DCS_PEAK   0.13f     /* its low-pass overshoots by 4 % */
+#define TX_DCS_LP_HZ  250.0f
+#define TX_TAIL       (WALKIE_AUDIO_RATE * 180 / 1000)
 
-void walkie_tx_init(walkie_tx_t *tx, int ctcss)
+void walkie_tx_init(walkie_tx_t *tx, int code)
 {
     memset(tx, 0, sizeof *tx);
     bq_highpass(&tx->hp[0], WALKIE_AUDIO_RATE, 300, BW4_Q1);
@@ -464,10 +478,18 @@ void walkie_tx_init(walkie_tx_t *tx, int ctcss)
     tx->gain = 4.0f;
     tx->y = 1.0f;
 
-    int dhz = walkie_ctcss_dhz(ctcss);
+    int dhz = walkie_ctcss_dhz(code);
     tx->tone_amp = dhz ? TX_TONE_LEVEL : 0;
     tx->tone_step = 2.0f * PI_F * ((float)dhz / 10.0f) / WALKIE_AUDIO_RATE;
     tx->vmax = TX_PEAK - tx->tone_amp;
+
+    const int dcs = walkie_code_dcs(code);
+    tx->tail = -1;
+    if (dcs) {
+        tx->dcs_word = walkie_dcs_word(dcs);
+        bq_lowpass(&tx->dcs_lp, WALKIE_AUDIO_RATE, TX_DCS_LP_HZ, 0.7071f);
+        tx->vmax = TX_PEAK - TX_DCS_PEAK;
+    }
 }
 
 void walkie_tx_set_gain(walkie_tx_t *tx, float gain)
@@ -499,7 +521,49 @@ int walkie_tx_queued(const walkie_tx_t *tx)
     return tx->count;
 }
 
-/* The next voice sample with the tone on it. The tone is at most 250 Hz: one
+bool walkie_tx_finish(walkie_tx_t *tx)
+{
+    if (!tx->dcs_word) {
+        return true;
+    }
+    if (tx->tail < 0) {
+        tx->tail = TX_TAIL;
+        tx->tone_phase = 0;
+        tx->tone_step = 2.0f * PI_F * WALKIE_DCS_BAUD / WALKIE_AUDIO_RATE;
+    }
+    return tx->tail == 0;
+}
+
+static void tone_advance(walkie_tx_t *tx)
+{
+    tx->tone_phase += tx->tone_step;
+    if (tx->tone_phase > 2.0f * PI_F) {
+        tx->tone_phase -= 2.0f * PI_F;
+    }
+}
+
+/* The next sample of the DCS word, or of the turn-off tone after it. */
+static float dcs_next(walkie_tx_t *tx)
+{
+    float x;
+    if (tx->tail < 0) {
+        const int bit = WALKIE_DCS_BITS - 1 - (int)tx->dcs_bit;
+        x = tx->dcs_word >> bit & 1u ? 1.0f : -1.0f;
+        tx->dcs_bit += WALKIE_DCS_BAUD / WALKIE_AUDIO_RATE;
+        if (tx->dcs_bit >= WALKIE_DCS_BITS) {
+            tx->dcs_bit -= WALKIE_DCS_BITS;
+        }
+    } else {
+        x = sinf(tx->tone_phase);
+        tone_advance(tx);
+        if (tx->tail > 0) {
+            tx->tail--;
+        }
+    }
+    return TX_DCS_LEVEL * bq_run(&tx->dcs_lp, x);
+}
+
+/* The next voice sample with the code on it. A tone is at most 250 Hz: one
  * sine a sample and a straight line between them is as good as one a bit. */
 static float tx_next(walkie_tx_t *tx)
 {
@@ -513,10 +577,10 @@ static float tx_next(walkie_tx_t *tx)
     }
     if (tx->tone_amp > 0) {
         v += tx->tone_amp * sinf(tx->tone_phase);
-        tx->tone_phase += tx->tone_step;
-        if (tx->tone_phase > 2.0f * PI_F) {
-            tx->tone_phase -= 2.0f * PI_F;
-        }
+        tone_advance(tx);
+    }
+    if (tx->dcs_word) {
+        v += dcs_next(tx);
     }
     return v;
 }

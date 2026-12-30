@@ -1,5 +1,5 @@
 /*
- * Walkie talkie signal chain: PMR446 channels, CTCSS, FM demodulation and the
+ * Walkie talkie signal chain: PMR446 channels, CTCSS and DCS, FM demodulation and the
  * 1-bit FSK modulator the board transmits. Pure C, no radio and no RTOS, so
  * the host tests can drive it with synthesised signals.
  *
@@ -18,12 +18,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "walkie_dcs.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define WALKIE_CHANNELS    16
 #define WALKIE_CTCSS_TONES 38
+/* A code is a number, as the radios have it: 0 none, 1..38 a CTCSS tone,
+ * 39..121 a DCS code. */
+#define WALKIE_CODES       (WALKIE_CTCSS_TONES + WALKIE_DCS_CODES)
 
 #define WALKIE_IQ_RATE    125000
 #define WALKIE_AUDIO_RATE 16000
@@ -35,6 +40,9 @@ uint32_t walkie_channel_hz(int n);
 
 /* CTCSS tone n (1..38) in tenths of a hertz, 0 outside the range. */
 int walkie_ctcss_dhz(int n);
+
+/* DCS code n (39..121) as it is written, in octal; 0 outside the range. */
+int walkie_code_dcs(int n);
 
 /* ---- filters ---------------------------------------------------------- */
 
@@ -86,6 +94,7 @@ typedef struct {
     int sub_wr, sub_count, sub_since;
     int cand, cand_hits, miss, heard;
     float heard_amp, best_amp;
+    walkie_dcs_rx_t dcs;
 } walkie_rx_t;
 
 void walkie_rx_init(walkie_rx_t *rx);
@@ -107,8 +116,8 @@ void walkie_rx_add_power(walkie_rx_t *rx, double sum, uint32_t n);
  * -120 when nothing was processed. */
 float walkie_rx_power_db(walkie_rx_t *rx);
 
-/* CTCSS tone heard right now: 1..38, 0 for none. */
-int walkie_rx_ctcss_heard(const walkie_rx_t *rx);
+/* The code heard right now: 1..121, 0 for none. */
+int walkie_rx_code_heard(const walkie_rx_t *rx);
 
 /* Amplitude of the strongest sub-audible tone, as a fraction of 2.5 kHz. */
 float walkie_rx_ctcss_level(const walkie_rx_t *rx);
@@ -132,11 +141,16 @@ typedef struct {
     float tone_phase, tone_step;        /* radians, a voice sample */
     float tone_amp;
 
+    uint32_t dcs_word;                  /* 0: not a DCS code */
+    float dcs_bit;                      /* place in the word, 0..23 */
+    walkie_bq_t dcs_lp;
+    int tail;                           /* turn-off samples left, -1 before */
+
     uint32_t underruns;
 } walkie_tx_t;
 
-/* ctcss: 0 for none, otherwise 1..38. */
-void walkie_tx_init(walkie_tx_t *tx, int ctcss);
+/* code: 0 for none, otherwise 1..121. */
+void walkie_tx_init(walkie_tx_t *tx, int code);
 
 /* Microphone gain applied before the limiter (default 4). */
 void walkie_tx_set_gain(walkie_tx_t *tx, float gain);
@@ -148,8 +162,13 @@ void walkie_tx_push(walkie_tx_t *tx, const int16_t *pcm, size_t n);
 int walkie_tx_queued(const walkie_tx_t *tx);
 
 /* Produce `nbytes` of modulation, MSB first, 1 = upper deviation. A starved
- * ring sends the tone alone and counts an underrun. */
+ * ring sends the code alone and counts an underrun. */
 void walkie_tx_pull(walkie_tx_t *tx, uint8_t *out, size_t nbytes);
+
+/* The voice is over. A DCS code ends with 180 ms of its turn-off tone, which
+ * closes the other radio before the carrier goes; call it until it returns
+ * true, pulling meanwhile. Without DCS it is true at once. */
+bool walkie_tx_finish(walkie_tx_t *tx);
 
 #ifdef __cplusplus
 }
