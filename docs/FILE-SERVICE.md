@@ -320,8 +320,8 @@ and a first install, with the full flasher under Advanced
 update everything. It is on GitHub Pages at `device/` and locally with:
 
 ```bash
-npm run web                         # catalogue from dist/apps/
-npm run web -- --apps <dir>         # another directory of .aeapp packages
+npm run web -- --page device/                # catalogue from dist/apps/
+npm run web -- --page device/ --apps <dir>   # another directory of .aeapp packages
 ```
 
 The bar offers **Connect by USB** where the browser has WebSerial (Chromium

@@ -1551,7 +1551,7 @@ static void hero_build(lv_obj_t *root)
     lv_obj_set_clickable(s_h_card, true);
     lv_obj_add_event_cb(s_h_card, hero_clicked, LV_EVENT_CLICKED, NULL);
 
-    /* §2's comfortable target: it is the one control on this screen people
+    /* The comfortable target: it is the one control on this screen people
      * reach for while walking towards the router. A height, not a minimum --
      * see os_metrics.h. */
     lv_obj_t *r = w_box(s_h_card, LV_FLEX_FLOW_ROW);

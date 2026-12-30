@@ -195,7 +195,7 @@ static void update_navbar(void)
     }
 
     /* The whole bar goes on Home: back has nowhere to go and you are already
-     * home. It returns its 96 px to the grid — UI-DESIGN §5.
+     * home. It returns its 96 px to the grid (docs/SHELL.md).
      *
      * The STATUS bar stays, because the clock lives there and it is the shade's
      * tap target in both orientations. Only the navigation bar hides. */
@@ -1273,7 +1273,7 @@ static lv_obj_t *sb_cluster(lv_obj_t *parent)
     return o;
 }
 
-/* The status bar in its two shapes (UI-DESIGN §4, "The camera hole").
+/* The status bar in its two shapes (docs/SHELL.md, "The camera hole").
  *
  * One line, 48 px: clock, date centred, cluster at the right end.
  * Ears, OS_CUTOUT_SAFE_TOP tall, portrait on a glass with the camera hole:
@@ -1382,7 +1382,7 @@ void os_core_start(void)
 
     /* Status bar: time (left) + title (centre) + unread dot and battery (right).
      *
-     * OS_STATUSBAR_H (48 px), with the title — UI-DESIGN §4. It is the same
+     * OS_STATUSBAR_H (48 px), with the title. It is the same
      * bar in both orientations and the clock never appears anywhere else. It
      * is READ, not operated, so its height is a type decision rather than a
      * touch one. */
@@ -1402,7 +1402,7 @@ void os_core_start(void)
      * scrollable, so a drag that starts on it is seen. The tap still works. */
     lv_obj_add_event_cb(sb, gesture_cb, LV_EVENT_GESTURE, NULL);
     /* 40 px tall, and legally so: a downward swipe opens the same shade this
-     * tap does, which is §2's exemption word for word. Declared rather than
+     * tap does, which is the exemption of docs/design/touch.md. Declared rather than
      * described, so --audit-touch can read it. */
     os_touch_exempt(sb);
 
@@ -1523,8 +1523,8 @@ void os_core_start(void)
     lv_obj_set_style_pad_all(s_content, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(s_content, false);
 
-    /* Navigation bar: back and home, 96 x 96 each, at the BOTTOM — UI-DESIGN
-     * §4. Nothing else goes here.
+    /* Navigation bar: back and home, 96 x 96 each, at the BOTTOM
+     * (docs/SHELL.md). Nothing else goes here.
      *
      * There is no recents because there is no multitasking to switch between:
      * os_app_open() replaces. Home is a dedicated control, so the way back to

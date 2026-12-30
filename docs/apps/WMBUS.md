@@ -1,10 +1,53 @@
 # wM-Bus
 
+**From the Store** · [Install wM-Bus](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD
+
+**Optional:** Keyboard accessory
+
+**Can pause:** [Meshtastic](MESHTASTIC.md)
+
+The water, heat, gas and electricity meters around you, as they transmit on
+868.95 MHz.
+
+![wM-Bus in portrait](../images/apps/wmbus-portrait.png)
+![wM-Bus in landscape](../images/apps/wmbus-landscape.png)
+
+## What it does
+
+- Lists every meter: what it measures, who made it, its number and whether it
+  can be read.
+- Shows its readings and warnings, from the models of nine makers and every
+  driver of wmbusmeters.
+- Opens the encrypted meters whose key you have.
+- Listens with the LoRa radio, the keyboard accessory's, or both at once.
+
+## What each radio receives
+
+Meters send in one of two modes, T1 or C1.
+
+V1 carries an SX1262 or an LR2021, depending on the model. V2 and the AIR carry
+an LR2021.
+
+| | CC1101 (keyboard accessory) | LR2021 | SX1262 |
+|---|:-:|:-:|:-:|
+| **T1 and C1** | Both at once | One, or both in turns of 30 s | Both at once |
+| **What pauses** | Nothing | Meshtastic | Meshtastic |
+
+## Good to know
+
+- Keys are written in a file on the card, not on the device.
+- Readings are kept only while it is open.
+- It only listens.
+
+## How it works
+
 The water, heat, gas and electricity meters around the device, as they send
 on 868.95 MHz (wireless M-Bus, EN 13757-4, modes T1 and C1). An external app:
 it lives on the microSD, is released apart from Aether (`app-wmbus-v<version>`)
 and listens through the app radio API, `os_rf.h` ([RADIO.md](../RADIO.md),
-[APPS-SDK.md](../APPS-SDK.md)). Its sources are `apps/wmbus/`. It only
+[SDK](../sdk/README.md)). Its sources are `apps/wmbus/`. It only
 listens: nothing is ever sent.
 
 ## 1. Screens

@@ -1,4 +1,4 @@
-# Build, flash and read the docs
+# Build and flash
 
 The npm entry points over the ESP-IDF tree:
 
@@ -6,9 +6,7 @@ The npm entry points over the ESP-IDF tree:
 |---|---|
 | `npm run build` | Clean-builds the five firmware images and collects them into `dist/`. |
 | `npm run build:fast` | Reuses configured build directories and collects the five images into `dist/`. |
-| `npm run web` | Serves the device page locally: it writes those images to a board over WebSerial, and installs apps and manages the card (§2). |
-| `npm run docs` | Serves this documentation as a local website, rendered from the Markdown (§3). |
-| `npm run docs:build` | Writes the same website as static files to `site/`, for GitHub Pages (§3). |
+| `npm run web` | Serves the whole website on this computer, as GitHub Pages has it: the documentation (§3) and the device page, which writes those images to a board and manages its card (§2). |
 
 Nothing here replaces `idf.py`. Both are drivers: they find the toolchain, run
 the same command lines the docs already state, and read the offsets out of the
@@ -293,9 +291,8 @@ in §2.5.
 "build:c5"     : --only coproc_c5
 "dist"         : re-collect dist/ from existing build dirs, compiling nothing
 "lint"         : clang-tidy on the C/C++ lines changed since HEAD (§1.6)
-"flasher"      : serve the page and open a browser
-"docs"         : serve the documentation site (§3)
-"docs:build"   : write the documentation site to site/ (§3)
+"lint:ui"      : the rules of the shared components (BUILT-IN-APPS)
+"web"          : serve the website, with the device page (§2, §3)
 ```
 
 Builds run sequentially. They are already `ninja -j$(nproc)` internally, so
@@ -431,35 +428,30 @@ One page, two places. On the documentation site, at **`<site>/device/`**
 (`<site>/flasher/` redirects to System), it
 writes **the newest GitHub release** — published beside it by the docs
 workflow (§3) — and needs nothing installed. `npm run web` serves the same
-page locally, where it writes **what `npm run build` left in `dist/`** and has
+page at the same address on this computer, where it writes **what `npm run build` left in `dist/`** and has
 the `/fetch` proxy (§2.8). The page asks for `firmware/manifest.json` (the
 release) and then `dist/manifest.json` (the local build), and the first that
-answers is its primary source; its paths are relative, so it works at `/` and
-under the site's base alike.
+answers is its primary source; its paths are relative, so it works under any
+base.
 
 ### 2.1 The server
 
-`tools/web/serve.mjs`, on `node:http`, **no dependencies of its own**.
-`npm run web` opens a browser at the System tab (`--tab apps` or `--tab files`
-for another, `--no-open` for none, `--port` for another port). It serves:
+`tools/web/serve.mjs`, on `node:http`. `npm run web` opens a browser at the home
+page; `--page device/` opens another one, `--no-open` none, and `--port` or `PORT`
+changes the port (7331, or the next one free). It listens on 127.0.0.1 only.
 
 | Route | From |
 |---|---|
-| `/` | `tools/web/public/` |
-| `/dist/*` | `dist/` |
-| `/flasher/vendor/esptool-js.js` | `node_modules/esptool-js/bundle.js` |
-| `/flasher/vendor/spark-md5.js` | `node_modules/spark-md5/spark-md5.js` |
-| `/catalog.json`, `/catalog.txt`, `/apps/*` | the store's catalogue for the page and for the device's Store, made from `--apps` (default `dist/apps/`) on every request ([FILE-SERVICE §7](FILE-SERVICE.md#7-the-web-page)) |
-| `/doc/coproc` | `coproc/README.md`, the one document a card links to |
-| `/fetch?url=…` | whatever that URL holds — §2.8 |
-
-Then it opens the browser (`open` / `xdg-open` / `start`). Port 7331, `--port`
-and `PORT` override, next free port if taken. `--no-open` for a headless run.
+| `/`, `/docs/…` | The documentation, rendered from the Markdown on each request (§3) |
+| `/device/` | `tools/web/public/` |
+| `/device/dist/*` | `dist/` |
+| `/device/catalog.json`, `/device/catalog.txt`, `/device/apps/*` | The store's catalogue, for the page and for the device's Store, made from `--apps` (default `dist/apps/`) on every request ([FILE-SERVICE §7](FILE-SERVICE.md#7-the-web-page)) |
+| `/fetch?url=…` | Whatever that URL holds: §2.8 |
 
 If `dist/manifest.json` is missing the page still loads and shows an empty state
-naming `npm run build`; on the site, before the first release, it says no
-release has been published yet. If esptool-js or spark-md5 is missing the server stops
-before opening anything and says `npm install`.
+naming `npm run build`; on the site, before the first release, it says no release has
+been published yet. If a dependency is missing the server stops before opening anything
+and says `npm install`.
 
 ### 2.2 esptool-js
 
@@ -846,57 +838,46 @@ when the user knows better.
 The device list stops filtering by chip whenever the source declares none —
 there is nothing to filter on — and the confirmation above is what covers it.
 
-## 3. The documentation site
+## 3. The website
+
+One renderer (`tools/docs/site.mjs`) makes the site twice: `npm run web` renders each
+page when it is asked for, and `tools/docs/build.mjs` writes them all as static files
+for **GitHub Pages**. The addresses are the same in both.
+
+- **The Markdown is the source.** Each `.md` is published at the same path as `.html`,
+  and reads well on GitHub too. Nothing is written back to the repository.
+- **The top bar** has Apps, Store, Device, Developers and Project. Each section's menu is
+  its own index: the `## Group` headings and `- [Title](file.md) — text` items of
+  `docs/apps/README.md`, `docs/design/README.md`, `docs/components/README.md`,
+  `docs/sdk/README.md` and `docs/README.md`.
+- **Pictures with code.** A picture of `docs/components/img/` alone in a paragraph is
+  shown with the code that drew it, `ex_<name>` in `sim/examples.inc`.
+  `tools/docs/shoot-examples.sh` takes them, and `tools/docs/draw-design.py` draws the
+  design guide's from the headers.
+- **The API from the headers.** A paragraph that is only a link to a header becomes its
+  functions with their comments; one to `sdk/api_symbols.csv`, the whole list
+  (`tools/docs/api.mjs`).
+- **Tabs.** `## Examples`, `## API` and `## How it works` split a page.
+- **Links work as written for GitHub.** Links into the code open a read-only view of this
+  checkout locally, and the file on GitHub in the published site. One into a submodule
+  goes to its own repository, at the commit this tree pins.
+- **Search** (`/`) runs in the browser over `search-index.json`: apps, components, guides
+  and functions, ignoring accents and case.
+- **Locally, a page reloads itself** when its file changes.
+- An address that moved redirects (`REDIRECTS` in `site.mjs`).
+
+The build checks the site, and `--strict` fails on what it finds: a link to nothing, a
+page in no menu, or code in a guide that calls something the app API does not have.
 
 ```bash
-npm run docs                     # serve it locally, on http://localhost:7340
-npm run docs -- --port 8080 --no-open
-npm run docs:build               # write it as static files to site/
-npm run docs:build -- --base /aether/ --repo https://github.com/avelad/aether
+node tools/docs/build.mjs --out site --strict
 ```
-
-One renderer (`tools/docs/site.mjs`) produces the site two ways: `npm run docs`
-serves it from the Markdown on each request, and `npm run docs:build` writes it
-to `site/` for **GitHub Pages**. Its one dependency is
-[`marked`](https://marked.js.org), the Markdown parser.
-
-- **The Markdown is the source.** Each `.md` is published at the same path as
-  `.html` (`docs/ROADMAP.md` → `docs/ROADMAP.html`); nothing is written back to
-  the repository, and `site/` is ignored by git.
-- **The home page** is a hero with the screenshots in `docs/images/`, followed
-  by the repository [README](../README.md) from its first `##` section, so the
-  board and app tables have one source.
-- **The sidebar is [docs/README.md](README.md)'s own index**: each `## Group`
-  heading and its `- [Title](file) — description` items. A document under
-  `docs/` that the index does not list still appears, under *Other*, so a new
-  file is never invisible. The static build writes every indexed page and every
-  page they link to.
-- **Links work as written for GitHub.** Relative `.md` links become pages and
-  heading anchors use GitHub's slugs. Links into the code (`file.c`, or an
-  IDE-style `file.c:215`) open a read-only source view at that line locally,
-  and the file on GitHub in the published site (`--repo`). A link into a
-  submodule under `libraries/` goes to that submodule's own repository at the
-  commit this tree pins (from `.gitmodules` and `git ls-tree`), because GitHub
-  serves no submodule file under this repository's URLs and the Pages build
-  checks out no submodules; where the submodule is checked out, the link check
-  still requires the file to exist. Images and other files the pages
-  reference are copied next to them.
-- **Search** (`/` to focus) runs in the browser over `search-index.json`, one
-  record per heading section: full text, accent- and case-insensitive, landing
-  on the section.
-- **Locally, pages reload themselves** when their file changes, keeping the
-  scroll position, so a document can be edited beside the browser. The local
-  server binds to 127.0.0.1 only.
-- Light and dark follow the system, with a toggle; the layout works down to a
-  phone's width, and printing drops the chrome. Every page carries the license
-  and trademark notice in its footer.
 
 **The device page** (§2) is part of the site, at `device/`, with esptool-js
 and spark-md5 copied beside it; `flasher/` is a redirect to its System tab.
 It carries the site's top bar and palette, light and dark, and the docs'
 theme toggle with the same stored choice, so switching on either page holds
-for both; served alone by `npm run web`, its top-bar links go to the
-published docs.
+for both.
 `--firmware <dir>` publishes a `dist/`-shaped
 directory (its `manifest.json`, the parts it lists and `update.json`) as
 `device/firmware/`, which is what the page writes; without it the page says
@@ -929,7 +910,7 @@ tools/buildsys/patches.mjs          tools/patches/ onto the submodules, before e
 tools/buildsys/collect-dist.mjs     flasher_args.json → dist/ + manifest.json
 tools/lint/lint.mjs                 §1.6, clang-tidy on changed lines
 .clang-tidy                         §1.6, the rules
-tools/web/serve.mjs                 §2.1, the device page's local server
+tools/web/serve.mjs                 §2.1, the website's local server
 tools/web/catalog.mjs               the store's catalogue (FILE-SERVICE §7)
 tools/web/public/index.html         the page: connection bar, System, Apps, Archive and Files tabs
 tools/web/public/shell.js           the bar, the tabs and the update offer
@@ -942,10 +923,9 @@ tools/web/public/flasher/app.js     flow (§2.5), devices (§2.6), writing (§2.
 tools/web/public/store/             the Apps, Archive and Files tabs (FILE-SERVICE §7);
                                     cardfmt.js reads and writes .sub, .ir, .nfc and the indexes
 tools/docs/site.mjs                 §3: rendering, index, home page, search index
-tools/docs/serve.mjs                §3: the local server, source viewer, live reload
 tools/docs/build.mjs                §3: the static build for GitHub Pages
-tools/docs/public/app.js            search, theme, table of contents, copy buttons
-tools/docs/public/style.css
+tools/docs/api.mjs                  §3: the API pages, read from the headers
+tools/docs/public/                  search, theme, top bar, tabs, copy buttons
 .github/workflows/docs.yml          §3: publishing to GitHub Pages
 .gitignore                          += dist/
 ```

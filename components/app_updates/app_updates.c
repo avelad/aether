@@ -18,7 +18,7 @@
  *
  * Portrait is one column. Sideways it is two -- what is installed on the left,
  * what is on the card on the right -- and it is rebuilt on rotation, because no
- * amount of flex turns one into the other (APP-PATTERN §5).
+ * amount of flex turns one into the other.
  */
 #include "esp_timer.h"
 #include "app_updates.h"
@@ -64,7 +64,6 @@ static const char *app_name(void)
     return T(A_NAME);
 }
 
-/* The palette every other screen uses (UI-DESIGN; the mockup matched it). */
 #define C_ACCENT OS_C_BLUE
 
 #define MAX_FILES 12

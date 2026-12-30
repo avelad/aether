@@ -1,7 +1,7 @@
 /*
  * os_empty — the state of a list with nothing in it: what is missing, and why.
  *
- * The second line is the reason this is a component (UI-DESIGN §13). A radio
+ * The second line is the reason this is a component. A radio
  * that has not heard anything yet looks exactly like a radio that is off, so
  * `hint` is a parameter: passing NULL is right for Notes, whose empty list
  * needs no explanation, but somebody has to decide it.

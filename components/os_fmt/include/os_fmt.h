@@ -3,7 +3,7 @@
  *
  * One function per kind of figure, so the same reading looks the same in every
  * app: the decimal mark, the space before the unit, the rounding and the words
- * for a time gone by belong here (UI-DESIGN §29).
+ * for a time gone by belong here (docs/components/figures.md).
  *
  * Every function writes at most `cap` bytes, always terminated, and may be
  * called from any task.

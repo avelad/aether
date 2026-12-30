@@ -202,7 +202,7 @@ enum {
 
 /* --------------------------------------------------------------- settings */
 
-/* APP-PATTERN §6: small settings in NVS, under the app's own namespace, loaded
+/* Small settings in NVS, under the app's own namespace, loaded
  * into defaults that are already valid. */
 static void settings_load(void)
 {
@@ -1238,8 +1238,8 @@ static void options_open(lv_event_t *ev)
 
     /* FOUR GROUPS DO NOT FIT IN A LANDSCAPE SHEET. Stacked, the last one and
      * the footnote fell off the bottom of a 568 px screen and only a scrollbar
-     * said so. Sideways the scarce axis is height and the free one is width --
-     * UI-DESIGN §4 again -- so the groups pair up into two columns. */
+     * said so. Sideways the scarce axis is height and the free one is width,
+     * so the groups pair up into two columns. */
     lv_obj_t *colA = card;
     lv_obj_t *colB = card;
     if (s_wide) {
@@ -1527,8 +1527,7 @@ static void build_face(lv_obj_t *root)
      * the span is in Options. Upright the row is 536 px and words do not fit
      * it -- three view chips, Pause and Options are ~650 px in Spanish; the
      * pill in German, the widest, is ~330. Sideways the bar merges into the
-     * telemetry strip (492 px of height has no separate row to give away,
-     * UI-DESIGN §4) and adds what its sheet has no room for: the band, and
+     * telemetry strip (492 px of height has no separate row to give away) and adds what its sheet has no room for: the band, and
      * 2.4 GHz's Wi-Fi layer. */
     const bool zoom_offered = zm_available(s_band);
     lv_obj_t *head = card_make(root);
@@ -1603,7 +1602,7 @@ static void build_face(lv_obj_t *root)
      * is that channel — one box, because two would make the user work out which
      * of them the colour belonged to.
      *
-     * SIDEWAYS IT IS A STRIP, NOT A STACK. 88 px is what UI-DESIGN §4 leaves
+     * SIDEWAYS IT IS A STRIP, NOT A STACK. 88 px is what is left
      * for it there, and three stacked lines do not fit in 88: the first draft
      * put them in a column and the simulator showed the occupancy and the chip
      * status simply clipped away. Portrait has 150 px and keeps the stack. */
@@ -1668,8 +1667,8 @@ static void build_face(lv_obj_t *root)
     lv_obj_set_style_border_width(s_stage, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_stage, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(s_stage, false);
-    /* APP-PATTERN §4: a full-surface touch target must not let the shell read
-     * the drag as "go back" or "open the shade". Maps closed itself this way. */
+    /* A surface that is dragged keeps its gestures, or the shell reads one as
+     * "open the shade" (docs/design/touch.md). */
     lv_obj_set_gesture_bubble(s_stage, false);
     lv_obj_set_clickable(s_stage, true);
     lv_obj_add_event_cb(s_stage, stage_draw, LV_EVENT_DRAW_POST_END, NULL);

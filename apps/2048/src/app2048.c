@@ -4,7 +4,7 @@
  * (docs/apps/EXTERNAL-APPS.md), and the example game of the app SDK.
  *
  * The rules are g2048.c; this file is the screen. A swipe on the board is
- * LVGL's gesture, with bubbling stopped at the board (APP-PATTERN §4): left
+ * LVGL's gesture, with bubbling stopped at the board (docs/design/touch.md): left
  * to bubble, a downward swipe reaches the screen and opens the shade.
  *
  * The game is kept on the card in /sdcard/appdata/2048/game (os_appdata.h):

@@ -1,4 +1,43 @@
-# Walkie Talkie — PMR446 on the LoRa radio
+# Walkie Talkie
+
+**From the Store** · [Install Walkie Talkie](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD
+
+**Pauses:** [Meshtastic](MESHTASTIC.md)
+
+Talks to ordinary analogue walkie-talkies on Europe's licence-free PMR446 band.
+
+![Walkie Talkie in portrait](../images/apps/walkie-portrait.png)
+![Walkie Talkie in landscape](../images/apps/walkie-landscape.png)
+
+## What it does
+
+- 16 channels and the 38 CTCSS codes.
+- Hold to talk or tap to talk, with a time limit.
+- Shows the code someone else is using on the channel, and adopts it with one
+  tap.
+- Squelch, a monitor button and a level meter.
+
+## What each radio can do
+
+V1 carries an SX1262 or an LR2021, depending on the model. V2 and the AIR carry
+an LR2021.
+
+| | LR2021 | SX1262 |
+|---|---|---|
+| **Talk and listen** | ✅ | ✅ |
+| **CTCSS codes** | ✅ | ✅ |
+| **Received sound** | Clean | Understandable, with more background noise |
+| **With nobody talking** | Noise with the squelch open | Silence |
+
+## Good to know
+
+- No scanning, voice activation, DCS codes or digital channels.
+
+## How it works
+
+PMR446 on the LoRa radio.
 
 A push-to-talk voice app for the licence-free PMR446 band, compatible with ordinary
 analogue walkie-talkies: 16 channels and CTCSS codes. It runs on the

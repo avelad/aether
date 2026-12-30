@@ -1,5 +1,27 @@
 # Gallery
 
+**Included with Aether**
+
+**Needs:** microSD
+
+The photos and pictures on the microSD.
+
+![Gallery in portrait](../images/apps/gallery-portrait.png)
+![Gallery in landscape](../images/apps/gallery-landscape.png)
+
+## What it does
+
+- Browses folders as a mosaic, by name or by date.
+- Swipe from one picture to the next.
+- Reads the QR codes in a picture.
+- Shows a file's details, and deletes it after asking.
+
+## Good to know
+
+- JPEG and PNG only. No video, zoom, editing or albums.
+
+## How it works
+
 Gallery browses JPEG and PNG files on the microSD. Availability belongs to the
 shell's `needs_sd` gate; the app has no separate missing-card screen or string.
 Status and board verification live in [ROADMAP](../ROADMAP.md#phase-2--core-apps).

@@ -1,5 +1,33 @@
 # Store
 
+**Included with Aether**
+
+**Needs:** microSD · Internet
+
+Installs apps on the microSD over the network, without a computer.
+
+![Store in portrait](../images/apps/store-portrait.png)
+![Store in landscape](../images/apps/store-landscape.png)
+
+## What it does
+
+- Lists every app with what it does and what it needs, by category.
+- Says whether an app can run on your board and, if not, why.
+- Checks every download before installing it.
+- Updates one app or all of them, and uninstalls after asking.
+
+## Good to know
+
+- It only installs apps signed with a key the system trusts.
+- Without a network it still lists and uninstalls the apps you have.
+
+## What it needs
+
+Apps can also be installed [from this
+site](https://avelad.github.io/aether/device/#apps).
+
+## How it works
+
 The Store installs the published external apps
 ([EXTERNAL-APPS.md](EXTERNAL-APPS.md)) onto the microSD over the network,
 without a computer. It reads the same catalogue the web store does
@@ -14,7 +42,7 @@ Code: `components/app_store` (the screen and the worker),
 
 The site publishes `device/catalog.txt` beside `device/catalog.json`
 (`tools/web/catalog.mjs`, `catalogText()`), and `npm run web` serves it at
-`/catalog.txt`. It says what the JSON says in the form `update.txt` uses: one
+the same address. It says what the JSON says in the form `update.txt` uses: one
 `key=value` a line, each app's keys prefixed with its id. The device needs no
 JSON parser, and the reader is a page of C pinned by
 `test/host/test_store_catalog.c`.

@@ -1,5 +1,5 @@
 /* Every Settings detail uses the documented margins, typography and targets.
- * The expectations are UI-DESIGN's geometry and known user inputs. */
+ * The expectations are the design guide's geometry and known user inputs. */
 #include "../components/app_settings/settings_internal.h"
 static const char *DETAIL_TITLES[6][21] = {
     {"Network", "Bluetooth", "Air traffic", "Meshtastic", "Antennas", "Display", "Sound & haptics",

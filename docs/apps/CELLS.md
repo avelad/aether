@@ -1,5 +1,46 @@
 # Cell Scanner
 
+**From the Store** · [Install Cell Scanner](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD
+
+**Can pause:** [Meshtastic](MESHTASTIC.md) · Bluetooth
+
+The mobile phone cells around you, read from what each one broadcasts to every
+phone.
+
+![Cell Scanner in portrait](../images/apps/cells-portrait.png)
+![Cell Scanner in landscape](../images/apps/cells-landscape.png)
+
+## What it does
+
+- Finds 2G cells at 900 MHz, NB-IoT at 800 MHz, and 4G and 5G between 1850 and
+  2700 MHz.
+- Lists them by operator, with their frequency, width and signal.
+- Opens a cell to read its networks, area, number and neighbours, and follows
+  its signal.
+- Draws the spectrum of each band with the cells over it.
+
+## What each board receives
+
+| | V1 with SX1262 | V1 with LR2021 | V2 and AIR | What pauses |
+|---|:-:|:-:|:-:|---|
+| **2G** · 925–960 MHz | — | ✅ | ✅ | Meshtastic |
+| **NB-IoT** · 791–821 MHz | — | ✅ | ✅ | Meshtastic |
+| **4G and 5G** · 1850–2700 MHz | ✅ | ✅ | — | Meshtastic and Bluetooth. Wi-Fi has to be off |
+
+2G and NB-IoT are received by the LR2021, and 4G and 5G by V1's ESP32-C6. V2 and
+the AIR have not been tried on real hardware yet.
+
+## Good to know
+
+- It does not receive 3G, or cells outside those bands: they appear only as
+  neighbours.
+- It does not place cells on a map: they do not broadcast where they are.
+- It joins no network, follows no phone and sends nothing.
+
+## How it works
+
 The 2G, 4G, 5G and NB-IoT cells around the device: whose they are, their frequency and
 width, how strong they are here and which neighbours they announce. An
 external app: it lives on the microSD, is released apart from Aether

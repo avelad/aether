@@ -2,7 +2,7 @@
   "name": "aether-firmware",
   "version": "0.0.0",
   "private": true,
-  "description": "Build driver, WebSerial flasher and documentation site for the Aether firmware. See docs/BUILD-AND-FLASH.md.",
+  "description": "Build driver and website (documentation, app store and WebSerial flasher) for the Aether firmware. See docs/BUILD-AND-FLASH.md.",
   "license": "GPL-3.0",
   "type": "module",
   "engines": {
@@ -19,9 +19,7 @@
     "dist": "node tools/buildsys/collect-dist.mjs",
     "lint": "node tools/lint/lint.mjs",
     "lint:ui": "node tools/ci/check-ui.mjs",
-    "web": "node tools/web/serve.mjs",
-    "docs": "node tools/docs/serve.mjs",
-    "docs:build": "node tools/docs/build.mjs"
+    "web": "node tools/web/serve.mjs"
   },
   "dependencies": {
     "esptool-js": "0.6.1",

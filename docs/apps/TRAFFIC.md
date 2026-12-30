@@ -1,8 +1,58 @@
-# Air traffic: Remote ID, ADS-B, FLARM, ADS-L and FANET
+# Air traffic
+
+**Included with Aether**
+
+**Optional:** LR2021 · GPS · Internet
+
+**Can pause:** [Meshtastic](MESHTASTIC.md) · Wi-Fi
+
+Everything around you that flies and broadcasts where it is, in one list, on a
+radar and on the map.
+
+![Air traffic in portrait](../images/apps/traffic-portrait.png)
+![Air traffic in landscape](../images/apps/traffic-landscape.png)
+
+## What it does
+
+- Receives drones' **Remote ID** over Bluetooth and Wi-Fi, on every board, and
+  notifies you of a new one with the app closed.
+- With the LoRa radio, also receives planes, gliders and paragliders.
+- Shows the registration, model and airline, from a database you download in
+  **Settings › Network › Aircraft**.
+- Shows a radar around you, from 1 to 400 km, and passes any aircraft to
+  [Maps](MAPS.md).
+- Has a **Monitor** with what the receivers hear, for trying antennas.
+
+## What each radio receives
+
+V1 carries an SX1262 or an LR2021, depending on the model. V2 and the AIR carry
+an LR2021.
+
+| | ESP32-C6 or C5, on every board | LR2021 | SX1262 |
+|---|:-:|:-:|:-:|
+| **Remote ID**: drones | ✅ | — | — |
+| **ADS-B**: planes and helicopters | — | ✅ | Very little |
+| **FLARM and ADS-L**: gliders and light aircraft | — | ✅ | — |
+| **FANET**: paragliders and hang gliders | — | ✅ | — |
+| **At the same time** | Always | One of the three | |
+| **What pauses** | Wi-Fi | Meshtastic | Meshtastic |
+
+The SX1262 is made for frequencies below 960 MHz and ADS-B is at 1090 MHz: it
+reads a few messages a minute at best, where an LR2021 reads hundreds.
+
+## Good to know
+
+- An empty list does not mean an empty sky: only what broadcasts nearby is
+  heard, and indoors very little.
+- What the LoRa radio listens to goes back to Nothing after every restart.
+- A FLARM shows only its address and signal: its position is encrypted.
+- No FLARM, ADS-L or FANET signal has been received on the air yet.
+
+## How it works
 
 > **Reasoning, not status.** What is built and verified lives in
 > [ROADMAP.md](../ROADMAP.md). The app's entry and its on-screen limits are in
-> [README.md](README.md#air-traffic). The co-processor side of Remote ID --
+> [README.md](TRAFFIC.md). The co-processor side of Remote ID --
 > capture, the link, the radio turns -- is [COPROCESSOR.md](../COPROCESSOR.md)
 > and [SCANNERS.md](../SCANNERS.md).
 
@@ -51,7 +101,7 @@ Nothing is written to the card either.
 A V1 with an SX1262 hears ADS-B alone (§8.7): the sheet and Settings offer
 Nothing and ADS-B under "SX1262 radio", and the Monitor names the SX1262.
 Its reception is very low: next to an LR2021 hearing hundreds of messages a
-minute, the SX1262 decodes a few an hour.
+minute, the SX1262 decodes a few a minute at best (§8.7).
 V2 and the AIR always carry the LR2021, and their builds compile none of the
 SX1262 code. A board with no LoRa radio has no choice at all: the sheet,
 Settings and the Monitor show Remote ID alone (`svc_air_lr_available()`).
@@ -399,7 +449,7 @@ A once-a-second OS tick folds frames into the table while neither app is open.
 The antenna is not chosen here: Settings › Antennas (V1) holds the LoRa
 radio's switch for every app that uses it. It borrows the LR2021 from
 Meshtastic (`board_lora_lend`), so the mesh is deaf and silent while it runs;
-the app says so, and so does the status bar (UI-DESIGN §4). **It is off at
+the app says so, and so does the status bar ([Status icons](../SHELL.md#status-icons)). **It is off at
 every boot**: a setting that survived a reboot would silence Meshtastic on a
 device whose owner had forgotten why. It runs while the LR2021's air-traffic
 choice is ADS-B (`svc_air`, §2), set from the app's

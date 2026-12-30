@@ -676,15 +676,13 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    components/meshtastic/mesh_proto.c -o /tmp/aether_meshtelemetry_test -lm
 /tmp/aether_meshtelemetry_test
 
-# UI-DESIGN §15: the rule that makes os_modal stick.
+# docs/SHELL.md, "The top layer": the rule that makes os_modal stick.
 #
 # "Outside os_modal, os_notify and os_input, nothing may call
 #  lv_obj_create(lv_layer_top())."
 #
 # One line, and unlike "remember to pin the font" it cannot be forgotten
-# quietly. The layer-top trap landed FIVE times with that rule written down in
-# APP-PATTERN §3 every time. A component with no check is a convention, and a
-# convention is exactly what failed.
+# quietly.
 #
 # SEVEN FILES ARE EXEMPT, each for a reason §14, §17 or §25 states rather than
 # because they were there first. Every one of them is a FULL SCREEN or something

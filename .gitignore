@@ -31,7 +31,7 @@ dependencies.lock
 
 # Claude Code local (per-user) settings
 .claude/settings.local.json
-# Per-machine preview servers for the desktop app (npm run docs / flasher).
+# Per-machine preview servers for the desktop app (npm run web).
 .claude/launch.json
 
 # Node tooling (only for optional web/lint helpers, if ever added)
@@ -66,7 +66,7 @@ dist/
 # UI mockups are review material, never committed
 docs/mockups/
 
-# The documentation site, built by `npm run docs:build` (published by CI).
+# The documentation site, built and published by CI (tools/docs/build.mjs).
 /site/
 
 # Release assets, written by tools/buildsys/release-assets.mjs.

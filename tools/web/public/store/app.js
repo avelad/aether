@@ -283,6 +283,12 @@ function catalogCard(app, iconUrl, onInstall) {
   body.append(top);
   const desc = aeapp.localized(app.description, LANG);
   if (desc) body.append(el("div", "desc", desc));
+  // Its page on the site: an app of this repository has one named after its id.
+  if (catalog?.apps.includes(app)) {
+    const more = el("a", "more", t("card.more"));
+    more.href = `../docs/apps/${app.id.toUpperCase()}.html`;
+    body.append(more);
+  }
   const net = netLine(app);
   if (net) body.append(net);
   const foot = el("div", "foot2");

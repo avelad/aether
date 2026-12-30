@@ -1,5 +1,5 @@
 /* The ring, the question before deleting, the long name, and a radio an app
- * borrowed (docs/COMPONENTS.md). */
+ * borrowed (docs/components/). */
 #include "os_confirm.h"
 #include "os_label.h"
 #include "os_loading.h"

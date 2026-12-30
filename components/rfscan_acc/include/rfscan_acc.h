@@ -3,8 +3,8 @@
  *
  * No LVGL, no ESP-IDF, no hardware: the board layer folds sweeps in, the app
  * reads numbers out, and test/host/test_rfscan_acc.c checks the numbers against
- * a brute-force recount. It exists as its own component for that last reason
- * (APP-PATTERN §7) -- a sliding window that drifts by one is invisible on a
+ * a brute-force recount. It exists as its own component for that last reason:
+ * a sliding window that drifts by one is invisible on a
  * screen and obvious in a test.
  *
  * TWO THINGS IT OWNS, AND THEY KEEP DIFFERENT TIME.

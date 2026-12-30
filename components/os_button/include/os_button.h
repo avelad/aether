@@ -4,7 +4,7 @@
  * MAIN is what the screen is for, in the app's accent, and a screen has one.
  * NORMAL is everything else. QUIET has no fill: "not now", beside a main one.
  * DANGER deletes something. All four are 96 px tall or more, because a long
- * translation takes a second line instead of being cut (UI-DESIGN §2).
+ * translation takes a second line instead of being cut (docs/design/touch.md).
  *
  * A button is as wide as its parent. In a parent that lays its children in a row
  * they share the width; os_buttons() is that row. os_button_fit() makes one as

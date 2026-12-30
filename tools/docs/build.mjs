@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-// Builds the documentation site as static files, for GitHub Pages.
+// Builds the website as static files, for GitHub Pages: what `npm run web`
+// serves locally. The Docs workflow runs it, and CI with --strict.
 //
-//   npm run docs:build
-//   npm run docs:build -- --base /aether/ --repo https://github.com/avelad/aether --out site
-//   npm run docs:build -- --firmware <dir>
-//   npm run docs:build -- --apps <dir>
+//   node tools/docs/build.mjs [--base /aether/] [--repo <url>] [--out site]
+//                             [--firmware <dir>] [--apps <dir>] [--strict]
 //
 // --base defaults to "/" (a user or custom-domain site); a project site needs
 // "/<repository>/". --repo is where links into the code point (default
-// https://github.com/avelad/aether, or AETHER_REPO_URL). --strict fails the build on a broken link (a missing file or
-// heading anchor); without it they are listed. The GitHub workflow
-// (.github/workflows/docs.yml) passes all three.
-// Every page reachable from the home page and docs/README.md is written, with
-// the images and files those pages reference. See docs/BUILD-AND-FLASH.md §3.
+// https://github.com/avelad/aether, or AETHER_REPO_URL). --strict fails the
+// build on a broken link (a missing file or heading anchor), an example with no
+// code, a function no header has or a document no menu lists; without it they
+// are listed.
+// Every page of the menus and those they reach are written, with the images and
+// files they reference. See docs/BUILD-AND-FLASH.md §3.
 //
 // The device page (tools/web: flasher, app store and file manager in tabs)
 // goes to device/, with esptool-js and spark-md5 beside it. --firmware names a
@@ -23,9 +23,9 @@
 // the newest release of each app); without it the catalogue is empty and the
 // page still installs a package from a file.
 
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { createSite, htmlPath, ROOT, PUBLIC, LOGO } from "./site.mjs";
+import { createSite, htmlPath, redirectPage, REDIRECTS, ROOT, PUBLIC, LOGO } from "./site.mjs";
 import { buildCatalog, catalogText } from "../web/catalog.mjs";
 
 function parseArgs(argv) {
@@ -64,8 +64,8 @@ function write(rel, data) {
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
-// Pages: the home page, every indexed document, and whatever they link to.
-const queue = [...site.loadNav().all];
+// Pages: the home page, every page of the menus, and whatever they link to.
+const queue = [...site.pages().keys()];
 const done = new Set();
 const anchors = new Map(); // page -> heading ids
 const refs = [];           // [from, ref]
@@ -87,6 +87,7 @@ while (queue.length) {
 write("search-index.json", JSON.stringify(site.searchIndex()));
 write("404.html", site.notFound(""));
 write(".nojekyll", "");
+for (const [from, to] of Object.entries(REDIRECTS)) write(from, redirectPage(opts.base + to));
 cpSync(PUBLIC, path.join(OUT, "static"), { recursive: true });
 copyFileSync(LOGO, path.join(OUT, "logo.svg"));
 copyFileSync(LOGO, path.join(OUT, "favicon.svg"));
@@ -101,6 +102,7 @@ for (const a of site.assets) {
 // dist/. flasher/ stays as a redirect to System, for the links already out.
 const DEVICE = path.join(OUT, "device");
 cpSync(path.join(ROOT, "tools", "web", "public"), DEVICE, { recursive: true });
+write(path.join("device", "index.html"), site.devicePage(readFileSync(path.join(ROOT, "tools", "web", "public", "index.html"), "utf8")));
 mkdirSync(path.join(DEVICE, "flasher", "vendor"), { recursive: true });
 for (const [from, to] of [
   ["node_modules/esptool-js/bundle.js", "flasher/vendor/esptool-js.js"],
@@ -137,12 +139,14 @@ for (const [from, r] of refs) {
   else if (r.hash && !/^L\d+$/.test(r.hash) && anchors.has(r.page) && !anchors.get(r.page).has(r.hash))
     broken.push(`${from}: ${r.href} (no heading #${r.hash} in ${r.page})`);
 }
+broken.push(...new Set(site.problems));
+for (const o of site.orphans()) broken.push(`${o}: no menu lists it (the README.md of its section does)`);
 if (broken.length) {
-  console.warn(`${broken.length} broken link(s):`);
+  console.warn(`${broken.length} problem(s):`);
   for (const b of broken) console.warn(`  ${b}`);
   if (opts.strict) process.exitCode = 1;
 }
 
-console.log(`Docs site: ${done.size} pages and ${site.assets.size} files -> ${path.relative(ROOT, OUT)}/ (base ${opts.base})`);
+console.log(`Site: ${done.size} pages and ${site.assets.size} files -> ${path.relative(ROOT, OUT)}/ (base ${opts.base})`);
 console.log(`Store: device/, ${catalog.apps.length} app(s)${opts.apps ? ` from ${opts.apps}` : ""}`);
 console.log(`Flasher: device/${opts.firmware ? `, writing ${opts.firmware}` : ", no firmware (no release yet)"}`);

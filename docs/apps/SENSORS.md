@@ -1,5 +1,54 @@
 # Sensors
 
+**From the Store** · [Install Sensors](https://avelad.github.io/aether/device/#apps)
+
+**Needs:** microSD
+
+**Optional:** Keyboard accessory
+
+**Can pause:** [Meshtastic](MESHTASTIC.md)
+
+The weather stations and tyre pressure sensors around you, in the bands they
+use: 315, 433.92, 868.3 and 915 MHz.
+
+![Sensors in portrait](../images/apps/sensors-portrait.png)
+![Sensors in landscape](../images/apps/sensors-landscape.png)
+
+## What it does
+
+- Lists every sensor heard with its temperature, humidity or pressure, and a
+  low battery.
+- Shows the lowest and highest value and a line of every transmission.
+- Names a sensor and pins it, so it is there next time.
+- Listens with every radio of the board at once, each on its own band.
+- Saves a signal it does not know as a Flipper `.sub` file.
+
+## What each radio receives
+
+V1 carries an SX1262 or an LR2021, depending on the model. V2 and the AIR carry
+an LR2021.
+
+| | CC1101 (keyboard accessory) | LR2021 | SX1262 |
+|---|:-:|:-:|:-:|
+| **OOK**: most weather stations, some tyres | ✅ | ✅ | ✅ |
+| **FSK**: most tyre sensors | ✅ | Not in Aether | Not possible |
+| **What pauses** | Nothing | Meshtastic | Meshtastic |
+
+**Not in Aether** is a limit of the firmware, not of the radio. This app needs
+the raw pulses. The SX1262 has no way to give them in FSK: it only hands over
+packets whose format is known beforehand, and its signal level is read about
+every 83 µs, while a tyre sensor's pulses last about 50.
+
+With the keyboard accessory attached, both radios can listen at once, each on
+its own band.
+
+## Good to know
+
+- Values are kept only while it is open.
+- It only listens.
+
+## How it works
+
 Weather stations and tyre pressure sensors around the device, as they send on
 315, 433.92, 868.3 and 915 MHz. An external app: it lives on the microSD, is
 released apart from Aether (`app-sensors-v<version>`) and listens through the
@@ -133,7 +182,8 @@ weather stations decode at either.
 ## 6. What it does not do
 
 - Log readings over time or across sessions: there is no wall clock in the API.
-- Receive FSK on the LR2021 or the SX1262: PULSES gives them OOK only.
+- Receive FSK on the LR2021, whose PULSES are OOK only in the firmware, or on
+  the SX1262, which cannot give raw FSK.
 - Send anything.
 
 ## 7. Settings and data

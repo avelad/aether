@@ -1,4 +1,4 @@
-/* What an app remembers when it is opened again (docs/COMPONENTS.md §3), and
+/* What an app remembers when it is opened again (docs/components/tabs.md), and
  * what the Wi-Fi app says when it has no networks. */
 int sim_net_surveys(void);
 

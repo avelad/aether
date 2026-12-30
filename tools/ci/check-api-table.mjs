@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The app API's version policy (docs/APPS-SDK.md §6), checked on a pull
+// The app API's version policy (docs/sdk/versions.md), checked on a pull
 // request against the last Aether release: sdk/api_symbols.csv and
 // AETHER_API_MAJOR/MINOR in sdk/include/aether/app.h. No device has a version
 // that only main carries, so names keep joining it until it is released.
@@ -101,7 +101,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const found = problems(state(base), state(head));
   if (found.length) {
     console.error(
-      "The app API's table and version disagree (docs/APPS-SDK.md §6):\n" +
+      "The app API's table and version disagree (docs/sdk/versions.md):\n" +
         found.map((p) => `  ${p}`).join("\n"),
     );
     process.exit(1);

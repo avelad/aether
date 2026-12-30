@@ -7,7 +7,7 @@
  * FILTER AND SORT are the same two chips over every list, in that order. A chip
  * says "Filter" or "Sort" while the list is as it comes, and names the choice,
  * lit, once it is not: a list that hides rows says so without being asked. Each
- * opens a sheet of chips with os_choice_open() (UI-DESIGN §31).
+ * opens a sheet of chips with os_choice_open() (docs/components/filter-sort.md).
  */
 #pragma once
 

@@ -2,7 +2,7 @@
  *
  * An lv_obj comes with the theme's fill, border, corners and gaps, scrolls,
  * and keeps every tap that lands on it from the row it is in. These start with
- * none of that: what one has is what its name says (docs/COMPONENTS.md §8).
+ * none of that: what one has is what its name says (docs/components/layout.md).
  * One that has to answer a tap, a swipe or a drag says so with
  * lv_obj_set_clickable(): LVGL scrolls only what a finger can hit. */
 #pragma once

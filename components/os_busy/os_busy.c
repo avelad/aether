@@ -62,13 +62,12 @@ void os_busy_begin(const char *icon, const char *title, const char *warning)
     lv_obj_set_clickable(s_root, true);
     lv_obj_add_event_cb(s_root, eat_cb, LV_EVENT_ALL, NULL);
     /* THE FONT, ON THE ROOT EVERYTHING DESCENDS FROM. Nothing on the top layer
-     * inherits the theme's, and forgetting it is how "PIN (6 dígitos)" once
-     * drew as "PIN (6 d□gitos)" -- APP-PATTERN §3, the trap that landed five
-     * times before os_modal was written to make it unforgettable. */
+     * inherits the theme's, and LVGL's own draws every accent as a box
+     * (docs/SHELL.md, "The top layer"). */
     lv_obj_set_style_text_font(s_root, &aether_font_20, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_root, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(s_root, 48, LV_PART_MAIN);   /* §6: `l`, 24 dp */
+    lv_obj_set_style_pad_hor(s_root, 48, LV_PART_MAIN);   /* 24 dp */
 
     s_icon = os_label(s_root, icon ? icon : AETHER_SYM_COPROC, &aether_icons_40, OS_C_WARN);
 

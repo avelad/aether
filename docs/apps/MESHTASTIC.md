@@ -1,4 +1,49 @@
-# Meshtastic over LoRa
+# Meshtastic
+
+**Included with Aether**
+
+**Needs:** microSD
+
+Messages over LoRa radio, with no phone, network or subscription. It talks to
+any [Meshtastic](https://meshtastic.org) device around you.
+
+![Meshtastic in portrait](../images/apps/meshtastic-portrait.png)
+![Meshtastic in landscape](../images/apps/meshtastic-landscape.png)
+
+## What it does
+
+- Channels and private, encrypted conversations, with delivery state, replies,
+  reactions and muting.
+- Lists the nodes heard: signal, battery, distance, position, telemetry and the
+  route to them.
+- Shares places as waypoints, with one person or a whole channel, and shows
+  them on [Maps](MAPS.md).
+- Joins and shares channels with a QR code.
+- Notifies you with the app closed, per channel and per conversation.
+- Lets you decide who receives your position, and how precisely.
+
+## What each radio can do
+
+V1 carries an SX1262 or an LR2021, depending on the model. V2 and the AIR carry
+an LR2021.
+
+| | LR2021 | SX1262 |
+|---|:-:|:-:|
+| **433 and 868 MHz** | ✅ | ✅ |
+| **2.4 GHz** | ✅ | — |
+
+## Good to know
+
+- It never relays other people's messages.
+- It has no internet bridge (MQTT), remote administration or store-and-forward.
+- The regions are the European ones and 2.4 GHz.
+- Other apps that borrow the LoRa radio pause it; the status bar says so.
+
+## What it needs
+
+Messages and nodes are kept on the microSD.
+
+## How it works
 
 > **Design, not status.** What is built and what has been checked on the air
 > lives in [ROADMAP.md](../ROADMAP.md) (Phase 6) and nowhere else. This file is
@@ -648,7 +693,7 @@ cards step down so they do not float; the TFT keeps its near-black.
 with its short name (or the last four hex digits, the firmware's default short
 name); a channel is a rounded square with a hash. The same colour heads that
 node's bubbles in a channel thread. Node rows add the signal's bars over its dBm
-([UI-DESIGN §29](../UI-DESIGN.md)), and a battery column sideways. Search, the favourites
+([Signal](../components/signal.md)), and a battery column sideways. Search, the favourites
 filter and the sort share one row; the sort is a sheet.
 
 **Node information** keeps the full name and role in the header only. The name
@@ -867,7 +912,7 @@ here the safe answer is "touch nothing".
 pattern: the launcher tile dims to 40 %, the app refuses to open, and a tap
 shows a five-second explanation. An in-app "insert a card" screen would be a
 second answer to a question the OS already answers. The only hand-written part is the `WHY_*` entry in
-`app_launcher.c` — see [APP-PATTERN.md](../APP-PATTERN.md).
+`app_launcher.c` — see [Built-in apps](../BUILT-IN-APPS.md).
 
 ### 4.2 The conversation thread
 

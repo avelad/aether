@@ -1,5 +1,31 @@
 # Network
 
+**Included with Aether**
+
+**Needs:** Wi-Fi or Ethernet
+
+Tools for the network you are connected to.
+
+![Network in portrait](../images/apps/net-portrait.png)
+![Network in landscape](../images/apps/net-landscape.png)
+
+## What it does
+
+- **Explore LAN** finds the devices on your network, with their name, address
+  and maker.
+- **Services** lists what they offer, such as printers and players.
+- **Ping**, with a graph.
+- **Route**: every hop to an address.
+- **Ports**: which of 20 common ones answer.
+
+## Good to know
+
+- No answer does not prove that a device is off or a port closed.
+- IPv4 only, and only your own network segment.
+- A port's usual service is shown; what really answers may be another.
+
+## How it works
+
 Network (`app_net`) provides IPv4 tools for the active Ethernet or Wi-Fi
 connection. Status lives in [ROADMAP](../ROADMAP.md).
 `svc_netscan` owns sockets and blocking queries on PSRAM-backed worker tasks;

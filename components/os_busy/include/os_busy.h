@@ -8,8 +8,7 @@
  * buttons on a device that may not be near a desk. Everything else in this OS
  * can be cancelled, backed out of, or simply left; this cannot.
  *
- * NOT AN os_modal, AND FOR THE SAME REASON THE POWER CURTAIN IS NOT ONE
- * (UI-DESIGN §14, §17): os_modal is a card over a scrim, and a scrim is a way
+ * NOT AN os_modal, for the same reason as the power curtain: os_modal is a card over a scrim, and a scrim is a way
  * out. There is no way out of this. It is a full screen, like the ringing
  * alarm and the shutdown curtain, and it is on the top layer so that leaving
  * the screen that started the work does not leave the work unattended.

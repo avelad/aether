@@ -417,15 +417,15 @@ static void check_dead_zones(lv_obj_t *o, const char *app, lv_obj_t *owner, int 
 
 /* --------------------------------------------------------------- touch
  *
- * UI-DESIGN §9: the floor from §2 is 88 px, which is 7.0 mm on this panel and
+ * The floor is 88 px (docs/design/touch.md), which is 7.0 mm on this panel and
  * the smaller of Material's 48 dp and Apple's 44 pt.
  *
- * THE NUMBER IS THE HIT AREA, NOT THE DRAWING. §2's central point is that the
+ * THE NUMBER IS THE HIT AREA, NOT THE DRAWING. The
  * two are separate decisions: a 46 px circle with ext_click_area 24 reaches 94
  * and is legal. lv_obj_get_click_area() returns exactly that expanded
  * rectangle, so this asks LVGL the same question the touch layer asks.
  *
- * And the reason this check has to exist at all, from APP-PATTERN §8: LOOKING
+ * And the reason this check has to exist at all: LOOKING
  * AT A SCREENSHOT IS NOT CHECKING A TOUCH TARGET. On a desk the panel is three
  * times its real size, and every one of these buttons looks comfortable. */
 #define TOUCH_FLOOR 88
@@ -692,8 +692,7 @@ static void check_scroll(lv_obj_t *o, const char *where, int depth)
          * one in this OS. Its tiles are placed by absolute position and the
          * ones at the edge hang past the viewport by design -- LVGL clips them,
          * the drag handler moves them, and making the container scrollable
-         * would put a scroll gesture in a fight with the pan (APP-PATTERN §4,
-         * which Maps already lost once).
+         * would put a scroll gesture in a fight with the pan.
          *
          * This only started firing when the simulator got a network and the map
          * finally had tiles to draw. Silence before that was the check having
@@ -1697,10 +1696,10 @@ static int run_story(void)
      * screenshot in this repo is correct; it is the return trip, under the
      * overlay, that lost something.
      *
-     * UI-DESIGN §17 asked whether a person can reach it. A person can: the lock
+     * A person can reach this: the lock
      * screen has no rotation control of its own, but auto-rotate is a system
      * setting and the sensor does not stop at the lock. So it goes here, in the
-     * scenario harness, where it is a regression test rather than a question. */
+     * scenario harness, as a regression test. */
     os_ui_set_rotation_mode(90);
     settle(400);
     os_ui_set_rotation_mode(-1);
@@ -1943,6 +1942,7 @@ static void type_keys(const char *keys)
 #include "espectro_tests.inc"
 #include "reopen_tests.inc"
 #include "waiting_tests.inc"
+#include "examples.inc"
 
 /* Swap a calibration into NVS just long enough for os_magcal_init() to load
  * it, then restore whatever was there. Frame 4, identity: the simulated field
@@ -2540,6 +2540,9 @@ int main(int argc, char **argv)
             printf("E shot: shell never started\n");
             return 1;
         }
+        if (!strcmp(shot_app, "examples")) {
+            return shoot_examples(shot_out);
+        }
         /* The rotation mode is PERSISTED, so turning the device on its side for
          * one screenshot left it that way for the next process — the scenario
          * after a --landscape one started sideways and compared a 1168x540
@@ -3019,21 +3022,10 @@ int main(int argc, char **argv)
             usleep(2000);
         }
         check_touch(lv_layer_top(), "lock", "portrait", 0);
-        /* PORTRAIT ONLY, and now for a reason that is measured rather than
-         * suspected.
-         *
-         * Rotating here and back made the app sweep report an empty calendar —
-         * two findings instead of 287 — and §17 wrote that up as a possible
-         * product bug. IT IS NOT ONE. The story harness now performs exactly
-         * that sequence with a real settle and the calendar comes up with all
-         * 728 of its objects.
-         *
-         * What actually happens is a budget: after a rotation the calendar
-         * needs roughly 600 ticks to repopulate its month scroller, and this
-         * sweep gives every app 90. Paying 600 x 22 apps x 2 orientations to
-         * check one screen is not a trade worth making, so the lock screen is
-         * checked standing up here and the landscape one is verified by
-         * photograph — `--shot lock --landscape`. */
+        /* PORTRAIT ONLY. After a rotation the calendar needs roughly 600 ticks
+         * to fill its month scroller, and this sweep gives every app 90: turning
+         * here and back would report an empty calendar. `--shot lock
+         * --landscape` photographs the other one. */
 
         harness_unlock();
 

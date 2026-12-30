@@ -1,5 +1,5 @@
 // tools/ci/check-api-table.mjs: the app API's version policy, case by case.
-// The expectations are the policy's own words (docs/APPS-SDK.md §6), not the
+// The expectations are the policy's own words (docs/sdk/versions.md), not the
 // checker's output.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

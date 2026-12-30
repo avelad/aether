@@ -66,11 +66,11 @@ docs hold the *why*.
   per full frame but halves LVGL's load on core 0 (V1) — the win is the
   freed CPU, so say which one you measured.
 - **Mock up any new screen before building it**, and **validate every UI change in the
-  simulator** (screenshot, compare to the mockup). See `docs/UI-DESIGN.md`
-  (**1 dp = 2 px**, so 48 dp = 96 px) and `docs/APP-PATTERN.md` (read before writing any
-  app — fonts and i18n bite).
-- **Build every screen from the shared components**, as `docs/COMPONENTS.md`
-  says: which one, when, with examples. Read it before writing or changing a
+  simulator** (screenshot, compare to the mockup). See `docs/design/`
+  (**1 dp = 2 px**, so 48 dp = 96 px), `docs/sdk/` (read before writing any app) and
+  `docs/BUILT-IN-APPS.md` (one that ships in the firmware).
+- **Build every screen from the shared components**, as `docs/components/`
+  says: which one, when, with a picture and its code. Read it before writing or changing a
   screen. No app draws its own tabs, chips, filter, sort, empty state, loading
   ring, delete question, signal, figures or colours. When none fits, extend the component or add one and
   document it there; never make a private copy. **Run `npm run lint:ui` before
@@ -96,7 +96,7 @@ docs hold the *why*.
   and the accessory, including physical-only mode: the first letter at the start
   of text, after a line break, or after `.?!` plus whitespace is capitalized.
   Loaded drafts and clipboard text retain their exact case. See
-  `docs/APP-PATTERN.md` §Text input and focus for manual case controls and limits.
+  `docs/BUILT-IN-APPS.md` §Typing.
 - **Probes must not block the LVGL task, and must be removed in the same session.** See
   the serial trap below — even a read-only monitor can freeze the UI.
 - Don't touch another session's in-flight files. **Commit with a pathspec**
@@ -203,8 +203,8 @@ bash -c 'source ~/.espressif/tools/activate_idf_v5.5.5.sh >/dev/null 2>&1; \
   pins it. Files are identified by their header (`components/fw_image`), never by name;
   each P4 image carries `aether_fw_desc_t` (board + carried co-processor). Rollback is on,
   so the running image must be confirmed — `os_update_boot()` does it once the shell is up.
-- The user-facing device page (flasher, apps, card files) is `npm run web`
-  (`docs/BUILD-AND-FLASH.md` §2).
+- The website, with the device page (flasher, apps, card files) and all the
+  documentation, is `npm run web` (`docs/BUILD-AND-FLASH.md` §2 and §3).
 - **Flashing speed is not console speed.** On the measured V1 USB-UART bridge
   `1a86:55d3`, CLI stub writes passed through **3000000** (`idf.py -b 3000000`),
   but CLI reads above **230400** failed — on the stream's first data packet, not
@@ -258,7 +258,7 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 - `apps/<id>/` — external apps (Walkie): built against the app SDK, loaded from
   `/apps` on the microSD, released apart with their own release-please; they
   may call only `sdk/api_symbols.csv` (`docs/apps/EXTERNAL-APPS.md`). Writing
-  and publishing one, and the API's version rules: `docs/APPS-SDK.md`.
+  and publishing one, and the API's version rules: `docs/sdk/`.
 - `components/app_*` — the built-in apps. `components/os_*` — the shell/services the apps sit on
   (`os_ui`, `os_core`, `os_input`, `os_i18n`, `os_store`, `os_notify`, …).
   `components/svc_*` — background services (`svc_mesh`, `svc_scan`, `svc_gnss`, …).
@@ -433,16 +433,26 @@ Host **unit tests** (logic, no UI) live in `test/host/`, run with `test/host/run
 
 ## Docs index
 
-`docs/README.md` is the map (and `npm run docs` serves it as a site). Status:
-`ROADMAP.md` (**authoritative**). System: `ARCHITECTURE.md`, `HARDWARE.md`
-(board facts, driver history), `ENGINEERING-NOTES.md` (cross-cutting lessons).
-Building: `BUILD-AND-FLASH.md`, `RELEASES.md` (versions, CI, release assets),
-`sim/README.md`. Apps and UI:
-`APP-PATTERN.md`, `COMPONENTS.md` (which shared component, when), `UI-DESIGN.md`, `APPS-SDK.md` (writing and publishing a card app). System: `COPROCESSOR.md`, `SCANNERS.md`,
-`WIFI.md`, `FILE-SERVICE.md` (the card over USB, the web page's Apps and
-Files tabs). **One document per app lives in `docs/apps/`**: `README.md` (every
-app and its on-screen limits), `TRAFFIC.md`, `MESHTASTIC.md`, `NFC.md`,
-`SUBGHZ.md`, `ESPECTRO.md`, `UPDATES.md`, `EXTERNAL-APPS.md` (apps from the card) — a new
-app-specific doc goes there.
+`npm run web` serves all of it as the website, in three parts:
+
+- **Apps** — `docs/apps/README.md` lists them by category. **One page per app**:
+  what it does, its limits and what it needs, for whoever uses it, and the
+  technical part under `## How it works`. No app has a second document.
+  `EXTERNAL-APPS.md`, how a card app is loaded, is there too.
+- **Developers** — `docs/design/` (how a screen looks), `docs/components/` (one
+  page per shared component) and `docs/sdk/` (writing, testing and publishing an
+  app).
+- **Project** — `docs/README.md`: `ROADMAP.md` (status, **authoritative**),
+  `ARCHITECTURE.md`, `SHELL.md`, `BUILT-IN-APPS.md`, `HARDWARE.md`,
+  `COPROCESSOR.md`, `SCANNERS.md`, `WIFI.md`, `RADIO.md`, `FILE-SERVICE.md`,
+  `ENGINEERING-NOTES.md`, `BUILD-AND-FLASH.md`, `RELEASES.md`, `sim/README.md`.
+
+The pictures of the guides come from real code: an example is a function
+`ex_<name>` in `sim/examples.inc`, `tools/docs/shoot-examples.sh` photographs it,
+and its page shows both. Take the pictures again after changing a component
+(`tools/docs/shoot-apps.sh` does the apps'). A page must be listed in its
+section's index, and `node tools/docs/build.mjs --out site --strict` must print no
+problem: CI runs it.
+
 Code cites `COPROCESSOR §n` / `SCANNERS §n` by number — keep the numbering
 stable.

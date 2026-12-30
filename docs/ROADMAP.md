@@ -94,7 +94,7 @@ LILYGO released together for the AIR's LR2021).
 | Board bring-up (V1) | ✅ | Display, touch, microSD (4-bit), fuel gauge, Ethernet, camera, codec, IMU, GNSS, SX1262/LR2021, keyboard accessory |
 | Multi-target build | ✅ | `npm run build` clean-builds V1, V2, AIR, C6 and C5 into `dist/`, including the microSD update files |
 | Web flasher | ✅ | `npm run web`, System › Advanced; several devices at once; card update files; verified P4 flash backup; V1 UART profile at 921600 (BUILD-AND-FLASH §2.7) |
-| Documentation site | ✅ | `npm run docs` locally, `npm run docs:build` for GitHub Pages, with a link check |
+| Documentation site | ✅ | `npm run web` locally, GitHub Pages from `main`, with a check of links and of the code in the guides |
 | Partition table | ✅ | Two 7.5 MiB OTA slots, 128 KB NVS, 832 KiB LittleFS `storage` (vendor tables on the card). Rollback enabled |
 | LILYGO driver | ✅ | Vendored as submodules at `d25dba8`; local patches in `tools/patches/` ([HARDWARE §7](HARDWARE.md#7-the-lilygo-driver-as-vendored)) |
 | Boot time (V1) | ✅ | Driver init 1.43 s, `app_main()` returns at 4.5 s (HARDWARE §0) |
@@ -115,13 +115,13 @@ LILYGO released together for the AIR's LR2021).
 
 ## Phase 1 — OS shell
 
-**State: ✅** · Detail: [ARCHITECTURE.md](ARCHITECTURE.md), [UI-DESIGN.md](UI-DESIGN.md), [APP-PATTERN.md](APP-PATTERN.md)
+**State: ✅** · Detail: [ARCHITECTURE.md](ARCHITECTURE.md), [SHELL.md](SHELL.md), [BUILT-IN-APPS.md](BUILT-IN-APPS.md)
 
 | Item | State | Notes |
 |---|---|---|
 | App framework (`os_core`) | ✅ | Registry, lifecycle, navigation stack with Back/Home controls (no global back gesture), gates (`needs_*`, `wants_*`, `needs_keyboard`, `present`) |
-| Shell layout (UI-DESIGN §4) | ✅ | 48 px status bar with title, 96 px navigation bar in portrait, 96 px rail in landscape, rounded-corner safe area; V1 TFT camera hole handled |
-| Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy`, `os_item` (rows), `os_field`, `os_dropdown`, `os_slider`, `os_notice`, `os_copy`; the whole list is [COMPONENTS](COMPONENTS.md) |
+| Shell layout ([SHELL.md](SHELL.md)) | ✅ | 48 px status bar with title, 96 px navigation bar in portrait, 96 px rail in landscape, rounded-corner safe area; V1 TFT camera hole handled |
+| Shared components | ✅ | `os_modal` (every modal; enforced by a grep gate), `os_empty`, `os_list` (virtualised rows), `os_swipe`, `os_busy`, `os_item` (rows), `os_field`, `os_dropdown`, `os_slider`, `os_notice`, `os_copy`; the whole list is [COMPONENTS](components/README.md) |
 | Home | ✅ | Grid sized per orientation (four columns portrait, eight landscape), paged when it overflows, drag to rearrange (order stored by app id), status-bar date |
 | Notifications | ✅ | Shade, banners with body, per-app mute, aggregated per-app cards, sound and vibration by ringer mode (four modes) |
 | Control centre | 🟢 | Round quick-control buttons; Settings editor for persistent visibility, drag/tap order, optional brightness/volume/media blocks and reset; default order starts with Sound, all controls selected except Screenshot, with microSD gate; host simulator coverage, physical-board interaction check owed |
@@ -756,7 +756,7 @@ from the firmware.
 
 | Item | State | Notes |
 |---|---|---|
-| Loader (`os_appload`) | ✅ | ELF from the card, code through an executable alias of PSRAM pages with the PMP left on, imports resolved only against API 2.0 (429 names, `sdk/api_symbols.csv`); 4–12 ms for the probe on V1 |
+| Loader (`os_appload`) | ✅ | ELF from the card, code through an executable alias of PSRAM pages with the PMP left on, imports resolved only against API 2.0 (538 names, `sdk/api_symbols.csv`); 4–12 ms for the probe on V1 |
 | Home tiles from manifests | ✅ | Name in six languages, colour, image icon (Home, shade, status chip), `requires` capabilities; no limit on how many |
 | Resource tracking | ✅ | Leaked task, timer, top-layer object, file and heap block released on close (V1) |
 | Refusals | ✅ | Missing symbol named on screen; newer API stated (V1) |
@@ -788,7 +788,7 @@ from the firmware.
 | Serial file service and web store | 🟢 | Access allowed on the screen; browse, copy, rename, delete and install over UART0, atomic writes, apps re-read without a restart; 3 Mbaud negotiated: 1 MiB at 280 KiB/s written and 162 KiB/s read on V1, byte-identical. One device page (`npm run web`, Pages `device/`) with one connection for System, Apps (catalogue by category, signature checked in the browser) and Files; file tabs connected and used on V1 in Chrome. Archive tab (remotes, NFC cards, key dictionaries, import) used on V1 in Chrome, and run against an in-memory card holding Flipper Zero's reference files. Installed vs newest Aether, Update everything (apps, then Aether, the port lent to the flasher and taken back) and the first-install path checked in the simulator; the device installs a system image sent over USB by itself, with the question and progress on its screen: run on V1 with `filesvc.py` (37–47 s, the new image confirmed, a cancel and a cut leave the running system), in the simulator, and the page against a simulated device; from the page on a board, and over Bluetooth, not yet run. V2 and AIR not run ([FILE-SERVICE.md](FILE-SERVICE.md)) |
 | File service over Bluetooth LE | 🟡 | A GATT peripheral on the co-processor relayed over `rid_link`, visible only while Settings › Bluetooth › Connect a computer or phone is open; LE Secure Connections with the passkey on the screen, peers remembered on the co-processor and listed by their own name with Forget and Forget all; access without a question; Connect over Bluetooth on the device page. On V1 with Chrome on macOS: paired, reconnected without the code, access taken by the page, copies to the card at about 30 KB/s (MTU 247, 2M PHY, 30 ms interval). Android, V2 and AIR not tried; first installs stay on USB ([FILE-SERVICE.md](FILE-SERVICE.md), [COPROCESSOR §7.4](COPROCESSOR.md)) |
 | Store app on the device | 🟢 | Reads `catalog.txt` from Pages, installs and updates over the network with length, SHA-256 and signature checked before the package replaces anything; Home picks the app up at once. Installed apps listed and uninstalled offline, with their data if asked (simulator). Update, untrusted and tampered refusals checked on V1 over Wi-Fi against a LAN catalogue, and with Update all in the simulator on both panels; not yet run against Pages, where no app is published ([STORE.md](apps/STORE.md)) |
-| Third-party apps | 🟢 | Published by pull request into `apps/` and signed with the project key at release ([APPS-SDK.md](APPS-SDK.md)). The build holds an app to its manifest's `api` (no import newer than it); CI holds the API table to its version (`check-api-table.mjs`, 11 host cases); an older-major app says so on its screen (simulator, both panels). An app written outside the repository and built with only the SDK tarball and the toolchain opened on V1 from an unsigned directory installed by `filesvc.py install`. No outside app published yet |
+| Third-party apps | 🟢 | Published by pull request into `apps/` and signed with the project key at release ([publishing](sdk/publish.md)). The build holds an app to its manifest's `api` (no import newer than it); CI holds the API table to its version (`check-api-table.mjs`, 11 host cases); an older-major app says so on its screen (simulator, both panels). An app written outside the repository and built with only the SDK tarball and the toolchain opened on V1 from an unsigned directory installed by `filesvc.py install`. No outside app published yet |
 
 ---
 

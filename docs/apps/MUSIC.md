@@ -1,5 +1,26 @@
 # Music
 
+**Included with Aether**
+
+**Needs:** microSD
+
+Plays the music on your microSD, also while you use other apps.
+
+![Music in portrait](../images/apps/music-portrait.png)
+![Music in landscape](../images/apps/music-landscape.png)
+
+## What it does
+
+- MP3 and WAV, with title, artist and cover.
+- Browses by folder, with a queue, shuffle and repeat.
+- Shows a small player across the system and on the lock screen.
+
+## Good to know
+
+- No FLAC, AAC or OGG, playlist files, streaming or Bluetooth speakers.
+
+## How it works
+
 Music plays WAV and MP3 from the card, through the V1's ES8311 or the
 ES8389 (V2) / ES8390 (AIR); the V2/AIR path is unverified on hardware. Status lives in
 [ROADMAP](../ROADMAP.md#phase-2--core-apps).

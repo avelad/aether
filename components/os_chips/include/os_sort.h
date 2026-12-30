@@ -1,7 +1,7 @@
 /*
  * os_sort — the order a list was left in, across openings and restarts.
  *
- * What an app remembers and what it does not: docs/COMPONENTS.md §5.
+ * What an app remembers and what it does not: docs/components/filter-sort.md.
  */
 #pragma once
 

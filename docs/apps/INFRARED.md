@@ -1,4 +1,29 @@
-# Infrared (AIR only)
+# Infrared
+
+**Included with Aether**
+
+**Needs:** T-Display-P4 AIR · microSD
+
+Turns the device into a remote control, and learns the ones you have.
+
+![Infrared in portrait](../images/apps/infrared-portrait.png)
+![Infrared in landscape](../images/apps/infrared-landscape.png)
+
+## What it does
+
+- Keeps remotes with named buttons and favourites.
+- Learns a button by pointing the original remote at it.
+- Tries the known codes of TVs, audio, projectors and air conditioners until
+  yours responds, and saves that one.
+- Opens Flipper `.ir` files.
+
+## Good to know
+
+- A signal it does not recognise is saved and sent at 38 kHz, the usual
+  frequency.
+- It has not been tried on an AIR yet.
+
+## How it works
 
 The app has the Sub-GHz workbench's shape: **Remotes / Capture / Files**, with
 **Universals inside Remotes**. It registers only in the AIR image and requires

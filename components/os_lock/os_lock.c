@@ -546,7 +546,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
     lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(grid, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(grid, 0, LV_PART_MAIN);
-    /* §2's gap: two controls closer than 16 px merge under a thumb. */
+    /* The touch gap: two controls closer than 16 px merge under a thumb. */
     lv_obj_set_style_pad_row(grid, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_style_pad_column(grid, OS_TOUCH_GAP, LV_PART_MAIN);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
@@ -563,7 +563,7 @@ static void build_keypad(lv_obj_t *head, lv_obj_t *parent)
         lv_obj_set_style_bg_color(b, lv_color_hex(OS_C_BTN), LV_PART_MAIN);
         lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
         lv_obj_t *l = lv_label_create(b);
-        /* §7's `title`. A 16 px digit in a 112 px circle reads as a mistake —
+        /* The title's 32 px. A 16 px digit in a 112 px circle reads as a mistake —
          * the key grew and the number in it did not. */
         lv_obj_set_style_text_font(l, &aether_font_32, LV_PART_MAIN);
         if (i < 9) {
@@ -699,7 +699,7 @@ static void show(void)
     os_notify_set_locked(true);
     os_input_hide();
     s_overlay = lv_obj_create(lv_layer_top());
-    /* THE LAYER-TOP TRAP, APP-PATTERN §3. Nothing parented here inherits the
+    /* THE TOP LAYER (docs/SHELL.md). Nothing parented here inherits the
      * theme font, so without this the PIN prompt and every digit render in
      * LVGL's Montserrat — which has no Latin-1, and "Introduce el PIN" is fine
      * while "PIN (6 dígitos)" is not. Set on the root so the whole tree gets

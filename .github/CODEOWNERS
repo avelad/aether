@@ -1,5 +1,5 @@
 # What decides which code the project's key signs and every device runs:
-# a change here asks the maintainer for review (docs/APPS-SDK.md §7).
+# a change here asks the maintainer for review (docs/sdk/publish.md).
 /apps/                            @avelad
 /sdk/                             @avelad
 /tools/apps/                      @avelad

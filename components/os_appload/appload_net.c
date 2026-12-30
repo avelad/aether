@@ -20,7 +20,7 @@
  *
  * The manifest decides who the app may talk to: "internet" for public
  * addresses, "lan" for the network's own, "server" to accept connections. It is
- * declaration, not isolation (docs/APPS-SDK.md): it keeps what the Store says
+ * declaration, not isolation (docs/sdk/internet.md): it keeps what the Store says
  * true to what the app does.
  */
 #include "appload_net.h"

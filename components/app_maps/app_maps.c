@@ -4169,7 +4169,7 @@ static void tick(lv_timer_t *t)
  * Reported as "the buttons are too small", which is what a control that does
  * its neighbour's job feels like from the outside.
  *
- * So the numbers are derived now instead of chosen. §2's standard target is 96,
+ * The numbers are derived, not chosen. The standard target is 96,
  * and its rule that two targets closer than OS_TOUCH_GAP merge under a thumb is
  * what sets the spacing: hit boxes 96 tall, 16 apart, so anchors go every 112.
  * The drawing grows 44 -> 64 (OS_CHIP_H, the same chip metric the rest of the

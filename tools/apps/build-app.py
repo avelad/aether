@@ -109,7 +109,7 @@ def main():
         target = sdk_api
     if target[0] != sdk_api[0] or target[1] > sdk_api[1]:
         sys.exit(f'{out}: built for API {fmt_api(target)}, but this SDK is API {fmt_api(sdk_api)}: the major '
-                 'must be the same and the minor no newer (docs/APPS-SDK.md §6)')
+                 'must be the same and the minor no newer (docs/sdk/versions.md)')
     defines += [f'-DAETHER_APP_API_MAJOR={target[0]}', f'-DAETHER_APP_API_MINOR={target[1]}']
     if i18n:
         gen_i18n(i18n, out.parent / 'i18n')
