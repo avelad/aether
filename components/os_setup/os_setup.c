@@ -1,6 +1,7 @@
 #include "aether_font.h"
 #include "aether_icons.h"
 #include "os_box.h"
+#include "os_words.h"
 #include "os_button.h"
 #include "os_dropdown.h"
 #include "os_field.h"
@@ -64,6 +65,8 @@ static lv_obj_t *s_header, *s_counter, *s_body, *s_intro, *s_fields, *s_actions;
 static lv_obj_t *s_band, *s_surface, *s_nav;
 static lv_obj_t *s_back, *s_next, *s_error, *s_name_ta, *s_pin_ta, *s_date_ta, *s_clock_ta;
 static lv_timer_t *s_card_timer;
+static lv_obj_t *s_card_text;
+static bool s_card_exfat;
 static atomic_bool s_card_busy;
 static void show_step(step_t step);
 
@@ -384,10 +387,18 @@ static void check_card(lv_event_t *e)
         }
     }
 }
+static void card_text(void)
+{
+    s_card_exfat = board_sd_exfat();
+    lv_label_set_text(s_card_text, s_card_exfat ? os_word(OS_W_CARD_EXFAT) : W(W_SD_MISSING));
+}
 static void card_tick(lv_timer_t *timer)
 {
     (void)timer;
     if (s_active && s_step == CARD) {
+        if (board_sd_exfat() != s_card_exfat) {
+            card_text();
+        }
         check_card(NULL);
     }
 }
@@ -593,7 +604,8 @@ static void step_fields(step_t step)
         lock_fields();
         break;
     case CARD:
-        os_label_wrap(s_fields, W(W_SD_MISSING), &aether_font_32, OS_C_TEXT);
+        s_card_text = os_label_wrap(s_fields, "", &aether_font_32, OS_C_TEXT);
+        card_text();
         os_button(s_fields, W(W_SD_CHECK), check_card, NULL);
         s_card_timer = lv_timer_create(card_tick, 1000, NULL);
         break;

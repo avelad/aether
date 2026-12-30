@@ -71,6 +71,7 @@ static const char *app_name(void)
 static EXT_RAM_BSS_ATTR os_update_file_t s_files[MAX_FILES];
 static int s_nfiles;
 static bool s_sd;
+static bool s_exfat;
 
 static lv_obj_t *s_root;
 static lv_timer_t *s_tick;
@@ -508,7 +509,8 @@ static void build_card_list(lv_obj_t *col)
     if (!s_sd || s_nfiles == 0) {
         lv_obj_t *box = os_column(card(col), 8);
         lv_obj_set_style_pad_ver(box, 24, LV_PART_MAIN);
-        os_label_wrap(box, T(s_sd ? A_EMPTY : OS_W_NO_CARD), &aether_font_26, OS_C_TEXT);
+        const int no_card = s_exfat ? OS_W_CARD_EXFAT : OS_W_NO_CARD;
+        os_label_wrap(box, T(s_sd ? A_EMPTY : no_card), &aether_font_26, OS_C_TEXT);
         if (s_sd) {
             os_label_wrap(box, T(A_EMPTY_HINT), &aether_font_20, OS_C_DIM);
         }
@@ -661,6 +663,7 @@ static void build_net(lv_obj_t *col)
 static void rescan(void)
 {
     s_sd = board_sd_mounted();
+    s_exfat = board_sd_exfat();
     s_nfiles = s_sd ? os_update_scan(s_files, MAX_FILES) : 0;
 }
 
@@ -766,7 +769,7 @@ static void tick_cb(lv_timer_t *t)
             net_bytes_render(&st);
         }
     }
-    if (board_sd_mounted() != s_sd && !os_modal_is_open()) {
+    if ((board_sd_mounted() != s_sd || board_sd_exfat() != s_exfat) && !os_modal_is_open()) {
         rescan();
         build();
     }

@@ -14,6 +14,7 @@
 #include "aether_icons.h"
 #include "board.h"
 #include "os_box.h"
+#include "os_words.h"
 #include "os_core.h"
 #include "os_haptic.h"
 #include "os_modal.h"
@@ -641,7 +642,7 @@ static void why_show(const os_app_t *a)
      * radio's switch would send the user to a tile that is itself blocked. */
     int reason;
     if (a->needs_sd && !board_sd_mounted()) {
-        reason = T_WHY_SD;
+        reason = board_sd_exfat() ? OS_W_CARD_EXFAT : T_WHY_SD;
     } else if (a->needs_gps && !svc_gnss_enabled()) {
         reason = T_WHY_GPS;
     } else if (a->needs_internet && !net_connected()) {
@@ -657,7 +658,7 @@ static void why_show(const os_app_t *a)
     } else {
         reason = T_WHY_RID;
     }
-    const char *msg = T(reason);
+    const char *msg = reason >= OS_W_FIRST ? os_word(reason) : T(reason);
 
     /* os_modal owns the scrim, the card, the font and the teardown. It is on
      * the top layer for the same two reasons it always was: it covers the shade,

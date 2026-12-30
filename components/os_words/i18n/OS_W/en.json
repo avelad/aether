@@ -1,5 +1,6 @@
 {
   "OS_W_CANCEL": "Cancel",
+  "OS_W_CARD_EXFAT": "This microSD is exFAT. Format it as FAT32 on a computer.",
   "OS_W_CARD_NOT_MOUNTED": "microSD not mounted",
   "OS_W_CARD_WRITE_FAILED": "Couldn't write to the card.",
   "OS_W_CLOSE": "Close",

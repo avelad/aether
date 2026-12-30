@@ -1385,7 +1385,7 @@ static void storage_detail(lv_obj_t *root)
     uint64_t total = 0;
     uint64_t freeb = 0;
     if (!board_sd_usage(&total, &freeb)) {
-        settings_info_row(c, "microSD", settings_d(D_SD_NONE));
+        settings_info_row(c, "microSD", board_sd_exfat() ? os_word(OS_W_CARD_EXFAT) : settings_d(D_SD_NONE));
         settings_filesvc_section(root);
         internal_storage(root);      /* the internal half does not need a card */
         return;
@@ -1777,7 +1777,7 @@ static void maps_detail(lv_obj_t *root)
     lv_obj_t *c = settings_detail_root(root, T(T_MAPS));
 
     if (!board_sd_mounted()) {
-        settings_info_row(c, "microSD", settings_d(D_SD_NONE));
+        settings_info_row(c, "microSD", board_sd_exfat() ? os_word(OS_W_CARD_EXFAT) : settings_d(D_SD_NONE));
         return;
     }
 

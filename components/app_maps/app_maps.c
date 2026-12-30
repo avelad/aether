@@ -4534,7 +4534,7 @@ static void on_create(lv_obj_t *root)
 
     lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
     if (!board_sd_mounted()) {
-        message(root, os_word(OS_W_CARD_NOT_MOUNTED));
+        message(root, os_word(board_sd_exfat() ? OS_W_CARD_EXFAT : OS_W_CARD_NOT_MOUNTED));
         return;
     }
     check_tiles_present();

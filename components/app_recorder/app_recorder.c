@@ -585,7 +585,7 @@ static void on_create(lv_obj_t *root)
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     if (!board_info()->sd_mounted) {
-        message(root, os_word(OS_W_CARD_NOT_MOUNTED));
+        message(root, os_word(board_sd_exfat() ? OS_W_CARD_EXFAT : OS_W_CARD_NOT_MOUNTED));
         return;
     }
     if (!board_info()->has_mic) {

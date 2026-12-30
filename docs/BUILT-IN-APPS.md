@@ -36,7 +36,7 @@ says itself what is missing.
 
 | Field | Unavailable while |
 | --- | --- |
-| `needs_sd` | There is no microSD |
+| `needs_sd` | There is no microSD, or it is exFAT and has to be FAT32 |
 | `needs_gps` | The receiver is switched off |
 | `needs_internet` | Neither Ethernet nor Wi-Fi has an IP address. It says nothing about a server |
 | `needs_radio` | None of the radios in its mask is on |

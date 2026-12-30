@@ -294,12 +294,20 @@ bool board_sd_mounted(void)
 {
     return sd_present();
 }
+/* AETHER_SIM_SD_EXFAT=1, with AETHER_SIM_SD at a path that is not there. */
+bool board_sd_exfat(void)
+{
+    return getenv("AETHER_SIM_SD_EXFAT") != NULL && !sd_present();
+}
 bool board_sd_poll(void)
 {
     return sd_present();
 }
 bool board_sd_usage(uint64_t *total, uint64_t *freeb)
 {
+    if (!sd_present()) {
+        return false;
+    }
     if (total) {
         *total = 32ULL * 1000 * 1000 * 1000;
     }

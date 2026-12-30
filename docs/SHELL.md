@@ -140,7 +140,8 @@ that fails leaves the mark unset and offers *Retry*.
   exist in the chosen zone.
 - Setting the time by itself does not switch a radio on.
 - The card has no detection line, so the wizard looks at the board's mount state and a
-  background task retries. It never formats a card.
+  background task retries. An exFAT card is named as such: it has to be FAT32. It never
+  formats a card.
 - The orientation chosen is kept with the rest.
 
 `test/host/run_setup.py --full` walks it on both panels, in both orientations and six

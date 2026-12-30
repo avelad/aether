@@ -795,6 +795,7 @@ microSD, GPS switched off, or Remote ID switched off simply do not open.
 |---|---|
 | `AETHER_SCAN_FEED` | Path to the scan feed. Default `/tmp/aether_scan_feed.txt`, which the bridge writes from this Mac's real radios. Point it elsewhere to drive the scanner apps from a fixed file — the only way to test multi-aircraft behaviour, since a real transmitter rotating through four technologies is out of BLE reach for minutes at a time. |
 | `AETHER_SIM_SD` | Path mounted as `/sdcard`. Default `sim/sdcard`. |
+| `AETHER_SIM_SD_EXFAT` | `1` with `AETHER_SIM_SD` at a path that is not there: the card in the slot is exFAT, so it does not mount and every screen says why. |
 | `AETHER_SIM_CAMERA` | An image file the camera shows instead of the Mac's, without needing the app bundle. |
 | `AETHER_PANEL` | `amoled` (default) or `tft`. Same choice as `--panel`; the flag simply sets this, because `board_sim` and `os_ui_sim` both need the answer and the environment is the one place neither has to initialise first. |
 | `AETHER_MESH_AIRTIME` | `<tx ms>,<channel ms>` — presets the fake radio's airtime this hour and its channel activity in the last minute, so the Airtime rows in Settings › Meshtastic can be looked at nearly spent or spent without transmitting for an hour. E.g. `331000,24600`. |

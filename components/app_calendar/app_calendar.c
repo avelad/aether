@@ -1369,7 +1369,7 @@ static void build_import_list(lv_obj_t *r)
     lv_obj_t *h = cap(r, T(T_CARD_TITLE), OS_C_TEXT);
     lv_obj_set_style_text_font(h, &aether_font_32, LV_PART_MAIN);
     if (!board_sd_mounted()) {
-        cap(r, os_word(OS_W_NO_CARD), OS_C_DIM);
+        cap(r, os_word(board_sd_exfat() ? OS_W_CARD_EXFAT : OS_W_NO_CARD), OS_C_DIM);
         return;
     }
 
