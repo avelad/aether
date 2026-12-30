@@ -9,7 +9,7 @@ In your copy of the repository:
 
 - [ ] `apps/<id>/`, as in [Structure of an app](structure.md), with `version.txt` and the manifest's `version` both at `0.1.0`.
 - [ ] Its texts in the six languages.
-- [ ] `docs/apps/<ID>.md`, the app's page: what it does, what it needs and what it cannot do. The lines `**Needs:**`, `**Optional:**`, `**Pauses:**` and `**Can pause:**` under its name become the chips; use the names other apps use. If it does different things on each radio, add a table. Add it to the [list of apps](../apps/README.md).
+- [ ] `docs/apps/<ID>.md`, the app's page: what it does, what it needs and what it cannot do. The lines `**Needs:**`, `**Optional:**`, `**Pauses:**` and `**Can pause:**` under its name become the chips; use the names other apps use, and leave out a line with nothing in it. If it does different things on each radio, add a table. Add it to the [list of apps](../apps/README.md).
 - [ ] An entry in `release-please-apps-config.json`. Copy Walkie's and change the name.
 
 Check it as the project will:

@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 **Optional:** microSD
 
 Your events and birthdays, by year, month or day.

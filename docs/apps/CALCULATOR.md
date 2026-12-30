@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 A calculator, basic or scientific, and a unit converter.
 
 ![Calculator in portrait](../images/apps/calculator-portrait.png)

@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 Everything you can adjust, in five sections.
 
 ![Settings in portrait](../images/apps/settings-portrait.png)

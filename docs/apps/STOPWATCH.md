@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 Elapsed time, with laps.
 
 ![Stopwatch in portrait](../images/apps/stopwatch-portrait.png)

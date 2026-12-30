@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 **Optional:** microSD
 
 Your address book. It stays on the device, so it survives a missing card and an

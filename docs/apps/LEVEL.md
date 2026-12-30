@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 A spirit level. Lay the device flat and it shows a bubble; hold it upright
 against a surface and it shows a horizon.
 

@@ -24,10 +24,6 @@ Tools for the network you are connected to.
 - IPv4 only, and only your own network segment.
 - A port's usual service is shown; what really answers may be another.
 
-## What it needs
-
-Ethernet is on V1.
-
 ## How it works
 
 Network (`app_net`) provides IPv4 tools for the active Ethernet or Wi-Fi

@@ -56,13 +56,12 @@ const EXAMPLE_IMG = "docs/components/img/";
 const API_PAGE = "docs/sdk/api.md";
 /** What an app can need or pause, and what each is. */
 const FACTS = {
-  Nothing: "It works on every board as it comes",
   microSD: "A microSD card in the device",
   GPS: "GPS switched on",
   Internet: "A connection to the internet",
   "Wi-Fi": "The Wi-Fi connection",
   "Wi-Fi off": "The Wi-Fi connection has to be off meanwhile",
-  "Wi-Fi or Ethernet": "A connection to a network",
+  "Wi-Fi or Ethernet": "A connection to a network. Ethernet is on V1",
   "Wi-Fi or Remote ID": "One of the two switched on",
   Bluetooth: "The search for Bluetooth devices",
   "Bluetooth or Remote ID": "One of the two switched on",
@@ -496,11 +495,9 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
    *  "**Needs:** microSD · GPS" that follow its kind. */
   function facts(rel, html) {
     if (!html.includes('<p class="kind')) return html;
-    let seen = false;
     const line = /<p><strong>(Needs|Optional|Pauses|Can pause):<\/strong> ([\s\S]*?)<\/p>\s*/;
     const rows = new RegExp(`(?:${line.source})+`).exec(html);
     const out = !rows ? "" : [...rows[0].matchAll(new RegExp(line, "g"))].map(([, label, items]) => {
-      seen ||= label === "Needs";
       return `<p><span>${label}</span>${items.split(" · ").map((item) => {
         const name = stripTags(item).trim();
         if (!(name in FACTS)) problems.push(`${rel}: "${name}" is not a chip (FACTS in tools/docs/site.mjs)`);
@@ -508,7 +505,6 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
         return `<span class="chip${warns ? " warn" : ""}" title="${esc(FACTS[name] ?? "")}">${item}</span>`;
       }).join("")}</p>`;
     }).join("");
-    if (!seen) problems.push(`${rel} does not say what it needs ("**Needs:** …")`);
     return rows ? html.replace(rows[0], `<div class="facts">${out}</div>\n`) : html;
   }
 

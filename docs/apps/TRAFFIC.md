@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 **Optional:** LR2021 · GPS · Internet
 
 **Can pause:** [Meshtastic](MESHTASTIC.md) · Wi-Fi

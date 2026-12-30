@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 **Optional:** Keyboard accessory
 
 **Can pause:** [Meshtastic](MESHTASTIC.md) · Bluetooth · Remote ID

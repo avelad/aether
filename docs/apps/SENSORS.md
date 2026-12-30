@@ -31,8 +31,12 @@ an LR2021.
 | | CC1101 (keyboard accessory) | LR2021 | SX1262 |
 |---|:-:|:-:|:-:|
 | **OOK**: most weather stations, some tyres | ✅ | ✅ | ✅ |
-| **FSK**: most tyre sensors | ✅ | — | — |
+| **FSK**: most tyre sensors | ✅ | Not in Aether | Not in Aether |
 | **What pauses** | Nothing | Meshtastic | Meshtastic |
+
+**Not in Aether** is a limit of the firmware, not of the radio: both LoRa chips
+receive FSK, but Aether takes the raw pulses this app needs from them in OOK
+only.
 
 With the keyboard accessory attached, both radios can listen at once, each on
 its own band.
@@ -177,7 +181,8 @@ weather stations decode at either.
 ## 6. What it does not do
 
 - Log readings over time or across sessions: there is no wall clock in the API.
-- Receive FSK on the LR2021 or the SX1262: PULSES gives them OOK only.
+- Receive FSK on the LR2021 or the SX1262: both chips can, but
+  the firmware's PULSES gives them OOK only.
 - Send anything.
 
 ## 7. Settings and data

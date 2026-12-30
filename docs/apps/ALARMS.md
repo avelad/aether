@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 Alarms that ring with the app closed, the screen off or the device locked.
 
 ![Alarms in portrait](../images/apps/alarms-portrait.png)

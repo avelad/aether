@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 A compass that stays right when you tilt the device.
 
 ![Compass in portrait](../images/apps/compass-portrait.png)

@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 A countdown that keeps going, and rings, with the app closed.
 
 ![Timer in portrait](../images/apps/timer-portrait.png)

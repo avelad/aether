@@ -2,8 +2,6 @@
 
 **Included with Aether**
 
-**Needs:** Nothing
-
 Switches the device off or restarts it. V1 has no power button, so this is the
 way to do it.
 
