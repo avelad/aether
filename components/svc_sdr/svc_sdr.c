@@ -365,7 +365,7 @@ static void sweep_task(void *arg)
 bool svc_sdr_supported(void)
 {
 #ifdef ESP_PLATFORM
-    /* TODO(c5): the C5's capture (coproc/firmware/main/sdr.c, ROADMAP). */
+    /* TODO(c5): the C5's capture (coproc/firmware/main/sdr.c). */
     const board_info_t *bi = board_info();
     return bi != NULL && bi->target == BOARD_TARGET_T_DISPLAY_P4;
 #else

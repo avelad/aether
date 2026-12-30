@@ -27,8 +27,6 @@ Everything you can adjust, in five sections.
 
 ## How it works
 
-Status: [Phase 1](../ROADMAP.md#phase-1--os-shell).
-
 - A control that the control centre also has follows it live, and the other way
   round.
 - Settings that need a network, a radio or a card say what is missing before

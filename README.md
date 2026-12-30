@@ -15,7 +15,7 @@ an ESP32-P4, with an ESP32-C6/C5 co-processor driving the radios.
 [![LVGL 9.6](https://img.shields.io/badge/LVGL-9.6-343839.svg)](https://lvgl.io)
 [![Target: ESP32-P4](https://img.shields.io/badge/target-ESP32--P4-4c8dff.svg)](https://www.espressif.com/en/products/socs/esp32-p4)
 
-[Website](https://avelad.github.io/aether/) · [Documentation](docs/README.md) · [Apps](docs/apps/README.md) · [Roadmap](docs/ROADMAP.md) · [Build and flash](docs/BUILD-AND-FLASH.md)
+[Website](https://avelad.github.io/aether/) · [Documentation](docs/README.md) · [Apps](docs/apps/README.md) · [What works](docs/SUPPORT.md) · [Build and flash](docs/BUILD-AND-FLASH.md)
 
 </div>
 
@@ -180,7 +180,8 @@ serves the same site on your computer.
 
 | | |
 |---|---|
-| [Roadmap](docs/ROADMAP.md) | What is finished and verified, per board. The single source of status. |
+| [What works on each board](docs/SUPPORT.md) | V1, V2 and AIR: what is tried, what is not yet and what is not there. |
+| [What's next](https://github.com/avelad/aether/issues) | The ideas for later. Comment on one, or propose yours. |
 | [Apps](docs/apps/README.md) | Every app: what it does, what it does not, and what it needs. |
 | [Developers](docs/DEVELOPERS.md) | Design, components and SDK: how to write an app. |
 | [Architecture](docs/ARCHITECTURE.md) | Boards, layers, components, services, storage and build. |

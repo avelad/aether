@@ -22,7 +22,5 @@ Records the microphone.
 
 ## How it works
 
-Status: [Phase 2](../ROADMAP.md#phase-2--core-apps).
-
 Recordings are 16-bit mono WAV at 16 kHz in `/sdcard/recordings`. Recording and
 playing share one codec. A board without a microphone says so.

@@ -2,7 +2,7 @@
 // on each request) and build.mjs (written to site/ for GitHub Pages).
 //
 // Every Markdown file keeps its path with .html for .md, under a base path:
-// docs/ROADMAP.md is <base>docs/ROADMAP.html. Links are written for GitHub and
+// docs/SUPPORT.md is <base>docs/SUPPORT.html. Links are written for GitHub and
 // rewritten here, and what a page asks for in plain Markdown grows on the site:
 //
 //   a picture in docs/components/img/   the picture with the code that draws it
@@ -44,6 +44,7 @@ export const REDIRECTS = {
   "docs/UI-DESIGN.html": "docs/design/README.html",
   "docs/COMPONENTS.html": "docs/components/README.html",
   "docs/APP-PATTERN.html": "docs/sdk/README.html",
+  "docs/ROADMAP.html": "docs/SUPPORT.html",
   "docs/APPS-SDK.html": "docs/sdk/README.html",
 };
 export const redirectPage = (to) =>

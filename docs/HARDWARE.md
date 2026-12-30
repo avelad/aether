@@ -1,9 +1,8 @@
 # Hardware: the boards, measured
 
-> **Facts and measurements, not status.** What works on each board lives in
-> [ROADMAP.md](ROADMAP.md). This document is what the hardware is when measured
+> What works on each board is in [SUPPORT.md](SUPPORT.md). This document is what the hardware is when measured
 > — which is not always what the datasheet or the vendor driver says — plus how
-> the LILYGO driver is used and the questions still open.
+> the LILYGO driver is used.
 >
 > Unless a variant is named, the measurements describe the V1 test unit. **V2
 > and the AIR have not been officially released by LILYGO yet**, and neither has
@@ -627,7 +626,7 @@ fatal — which is also the policy LILYGO's driver examples follow.
 The AIR uses `TDisplayP4AirDriver`, a separate class from V1/V2: its
 [header](../libraries/lilygo_device_driver/src/device/t_display_p4_air/driver.h),
 [implementation](../libraries/lilygo_device_driver/src/device/t_display_p4_air/driver.cpp)
-and config are linked in §5d. ROADMAP Phase 8 owns the status.
+and config are linked in §5d.
 
 **No onboard Ethernet.** The AIR's
 [`svc_net` build](../components/svc_net/CMakeLists.txt) selects

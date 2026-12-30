@@ -1,7 +1,6 @@
 # Scanners: Bluetooth, the Wi-Fi survey, trackers and GATT
 
-> **Design, not status.** What is built and verified lives in
-> [ROADMAP.md](ROADMAP.md) (Phase 5). This document is why the scanners are
+> What works on each board is in [SUPPORT.md](SUPPORT.md). This document is why the scanners are
 > shaped the way they are.
 >
 > **Section numbers are stable** and continue [COPROCESSOR.md](COPROCESSOR.md)

@@ -32,8 +32,6 @@ The microSD is only for importing and exporting.
 
 ## How it works
 
-Status: [C3](../ROADMAP.md#c--codes-contacts-and-calendar).
-
 - The book is a real vCard file, `/store/contacts.vcf`, on the internal
   partition. Properties the app does not know are kept and written back
   untouched.

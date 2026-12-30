@@ -36,8 +36,6 @@ else the device knows: aircraft, Meshtastic nodes, waypoints and your position.
 
 ## How it works
 
-Status: [Phases 3–4](../ROADMAP.md#phase-3--gnss-and-offline-maps).
-
 ### Tiles
 
 - Tiles are `{z}/{x}/{y}` JPEG or PNG files. Reading and decoding run on the

@@ -10,8 +10,9 @@ per-app notifications, Settings); an ESP32-**C6/C5** co-processor runs the radio
 (Meshtastic, Remote ID, Wi-Fi survey). One repo builds both.
 
 This file is the fast path. Depth lives in `docs/` — follow the pointers rather than
-re-deriving. **`docs/ROADMAP.md` is the single source of truth for status**; the other
-docs hold the *why*.
+re-deriving. **`docs/SUPPORT.md` says what works on each board**,
+`docs/internal/CHECKS.md` what is still to be tried on hardware, and the ideas for
+later are GitHub issues; there is no roadmap file. The other docs hold the *why*.
 
 ## Golden rules (these override defaults)
 
@@ -450,7 +451,7 @@ documents:
   hardware). No place, serial number, cell, base, callsign, device address or
   network name goes in them. What a user would notice changes `docs/SUPPORT.md`
   too: what works on each board.
-- **Project** — `docs/README.md`: `SUPPORT.md`, `ROADMAP.md`,
+- **Project** — `docs/README.md`: `SUPPORT.md`,
   `ARCHITECTURE.md`, `SHELL.md`, `BUILT-IN-APPS.md`, `HARDWARE.md`,
   `COPROCESSOR.md`, `SCANNERS.md`, `WIFI.md`, `RADIO.md`, `FILE-SERVICE.md`,
   `ENGINEERING-NOTES.md`, `BUILD-AND-FLASH.md`, `RELEASES.md`, `sim/README.md`.

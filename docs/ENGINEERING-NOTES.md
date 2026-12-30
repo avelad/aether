@@ -1,7 +1,6 @@
 # Aether — Engineering notes
 
-> **Design, not status.** What is finished and what is not lives in
-> [ROADMAP.md](ROADMAP.md) and nowhere else. This file holds the cross-cutting
+> What works on each board is in [SUPPORT.md](SUPPORT.md). This file holds the cross-cutting
 > design decisions that have no topic document of their own, with the
 > measurements behind them.
 >

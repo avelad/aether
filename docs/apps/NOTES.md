@@ -27,8 +27,6 @@ them.
 
 ## How it works
 
-Status: [Phase 2](../ROADMAP.md#phase-2--core-apps).
-
 Each note is one file in `/sdcard/notes`. It is written only when it changed,
 whole, through `os_save.h`. When the card refuses, the app says so and asks
 before leaving. A note that is too long, not all text, or that the card cannot

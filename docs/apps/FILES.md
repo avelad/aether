@@ -25,8 +25,7 @@ The folders and files on your microSD.
 ## How it works
 
 Files browses the microSD from its root. It shows the card's actual folders;
-there are no preset locations, category shortcuts or Locations menu. Status
-belongs to [ROADMAP](../ROADMAP.md#phase-2--core-apps).
+there are no preset locations, category shortcuts or Locations menu.
 
 ## Navigation and actions
 

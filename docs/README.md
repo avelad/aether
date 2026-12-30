@@ -3,14 +3,13 @@
 How Aether is built, for whoever works on the system itself. To use it, see
 [Apps](apps/README.md); to write an app, [Developers](DEVELOPERS.md).
 
-What is done, and what has been checked on which board, is only in the
-[roadmap](ROADMAP.md). Every other document describes how things are, why, and what
-was measured. What changed, and when, is in Git.
+What has been tried on which board is in [What works on each board](SUPPORT.md), and
+the ideas for later are [issues on GitHub](https://github.com/avelad/aether/issues). Every other document
+describes how things are and why. What changed, and when, is in Git.
 
 ## Status
 
 - [What works on each board](SUPPORT.md) — V1, V2 and AIR: what is tried, what is not yet and what is not there.
-- [Roadmap](ROADMAP.md) — What works, on which board, and what comes next.
 - [Releases](RELEASES.md) — Versions, the checks of a pull request and what each release carries.
 
 ## The system

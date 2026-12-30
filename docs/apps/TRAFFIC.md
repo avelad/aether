@@ -50,9 +50,7 @@ reads a few messages a minute at best, where an LR2021 reads hundreds.
 
 ## How it works
 
-> **Reasoning, not status.** What is built and verified lives in
-> [ROADMAP.md](../ROADMAP.md). The app's entry and its on-screen limits are in
-> [README.md](TRAFFIC.md). The co-processor side of Remote ID --
+> What works on each board is in [SUPPORT.md](../SUPPORT.md). The co-processor side of Remote ID --
 > capture, the link, the radio turns -- is [COPROCESSOR.md](../COPROCESSOR.md)
 > and [SCANNERS.md](../SCANNERS.md).
 
@@ -401,7 +399,7 @@ What the LR2021 receives (V1, measured with a feasibility build):
 - **Antenna:** internal path 0 frames in two 45-s runs; external (MMCX) 80 and
   141 in the runs interleaved with them. **Indoors, in a building** -- which
   may be the reason rather than the internal antenna itself. The app does not
-  restrict the internal antenna; outdoors is owed (ROADMAP).
+  restrict the internal antenna.
 - **Outdoors** (same day, by the owner, the app on V1): internal antenna 1
   aircraft at 15 frames/min; external antenna 12 aircraft at 350 frames/min.
   The antenna, not the demodulator, is the first-order limit.

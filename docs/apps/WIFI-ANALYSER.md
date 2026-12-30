@@ -30,7 +30,6 @@ The Wi-Fi networks around you, and which channel is the best for yours.
 
 ## How it works
 
-Status: [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth).
 The survey is described in [Scanners](../SCANNERS.md) and the connection in
 [Wi-Fi](../WIFI.md).
 

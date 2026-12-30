@@ -18,8 +18,6 @@ Elapsed time, with laps.
 
 ## How it works
 
-Status: [Phase 2](../ROADMAP.md#phase-2--core-apps).
-
 The time comes from a monotonic clock that neither the network nor GPS can move.
 Rotating the screen keeps the run and its laps. `--test-clocks` in the simulator
 covers it on both panels, in both orientations and six languages.

@@ -23,9 +23,6 @@ Takes photos and reads QR codes.
 
 ## How it works
 
-Status: [Phase 2](../ROADMAP.md#phase-2--core-apps); codes:
-[C](../ROADMAP.md#c--codes-contacts-and-calendar).
-
 The preview comes from the MIPI-CSI sensor (OV2710) and is rotated by the PPA to
 the display's applied angle. The shutter writes a hardware JPEG to
 `/sdcard/DCIM`. The code reader takes four frames a second on its own task, and

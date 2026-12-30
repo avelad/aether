@@ -43,8 +43,7 @@ The AIR has not been tried on real hardware yet.
 
 ## How it works
 
-> **Design and structure, not status.** What works on hardware lives in
-> [ROADMAP.md](../ROADMAP.md) (section K). This document is why NFC runs
+> What works on each board is in [SUPPORT.md](../SUPPORT.md). This document is why NFC runs
 > Flipper's code, how the port is put together, and the traps it handles.
 
 V1 and V2 carry the ST25R3916 on the keyboard accessory over SPI, so `app_nfc`
@@ -174,8 +173,7 @@ and shows unavailable bytes as `--`.
 NFC-V uses RFAL for generic ISO15693
 and ICODE SLIX polling, with native Flipper models for storage and emulation.
 The official
-[reading guide](https://docs.flipper.net/zero/nfc/read) is the functional baseline;
-its coverage and the remaining integration work are tracked in ROADMAP §K.
+[reading guide](https://docs.flipper.net/zero/nfc/read) is the functional baseline.
 
 ## Selective reading
 

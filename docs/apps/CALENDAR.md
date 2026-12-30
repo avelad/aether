@@ -30,8 +30,6 @@ The microSD is only for importing and exporting.
 
 ## How it works
 
-Status: [C4](../ROADMAP.md#c--codes-contacts-and-calendar).
-
 - Events are a real iCalendar file, `/store/calendar.ics`, on the internal
   partition.
 - Events repeat daily, weekly, monthly or yearly. Alerts are at the time, 5, 15

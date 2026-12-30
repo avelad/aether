@@ -20,8 +20,6 @@ A compass that stays right when you tilt the device.
 
 ## How it works
 
-Status: [Phase 2](../ROADMAP.md#phase-2--core-apps).
-
 The heading comes from `svc_motion`, which fuses the accelerometer, gyroscope
 and magnetometer at 50 Hz with LILYGO's fusion, and is then corrected for the
 display's rotation. The calibration is stored in NVS. The axes on V2 and the AIR

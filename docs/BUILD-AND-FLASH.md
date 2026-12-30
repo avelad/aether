@@ -22,7 +22,7 @@ sources, and renaming them would be a repository-wide change with nothing to
 gain. The manifest carries a `label` so the two vocabularies meet in one place.
 
 The V1 identifier has no `_v1` in it: `t_display_p4` means V1.0 and nothing
-else. It names the build directory, the sdkconfig file and the ROADMAP's rows,
+else. It names the build directory and the sdkconfig file,
 and renaming it would rewrite more files than it would clarify.
 
 ---

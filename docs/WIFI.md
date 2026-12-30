@@ -1,7 +1,6 @@
 # Wi-Fi: joining a network, and where the password lives
 
-> **Design, not status.** What is built and verified lives in
-> [ROADMAP.md](ROADMAP.md) (Phase 5). The station itself runs on the
+> What works on each board is in [SUPPORT.md](SUPPORT.md). The station itself runs on the
 > co-processor ([COPROCESSOR.md](COPROCESSOR.md)): it associates and moves
 > layer-2 frames over the link, and DHCP, DNS, TLS and every socket live on the
 > P4 (`coproc/firmware/main/sta.h`, `components/svc_net`).

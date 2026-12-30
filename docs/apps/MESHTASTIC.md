@@ -45,8 +45,8 @@ Messages and nodes are kept on the microSD.
 
 ## How it works
 
-> **Design, not status.** What is built and what has been checked on the air
-> lives in [ROADMAP.md](../ROADMAP.md) (Phase 6) and nowhere else. This file is
+> What works on each board is in [SUPPORT.md](../SUPPORT.md), and what is still
+> to be checked on the air in [CHECKS.md](../internal/CHECKS.md). This file is
 > how the client works, why, and the evidence its decisions rest on.
 
 **Scope, decided:** LoRa only. **No MQTT** — no internet bridge, no
@@ -120,14 +120,13 @@ V2's and the AIR's LR2021 take 2.4 GHz through the HF RF-switch DIOs their
 drivers configure. Settings offers LORA_24 only for LR2021. The LR2021 HF PA is limited to 5 dBm on this board; its sub-GHz PA is
 limited by the fitted band and driver table. V1's LR2021 is verified on air on
 868 MHz against a stock node and at 2.4 GHz by the user. V2's and the AIR's
-LR2021 need hardware checks. Hardware evidence
-and remaining gates belong in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
+LR2021 need hardware checks
+([CHECKS.md](../internal/CHECKS.md)).
 
 ### 1.1 Radio interrupts
 
 Radio events are GPIO interrupts that notify one radio task, with bounded
-recovery checks behind them. Measured on V1 below; V2/AIR hardware validation is
-tracked in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
+recovery checks behind them. Measured on V1 below; not tried on V2 or the AIR.
 
 #### How it works
 
@@ -430,7 +429,6 @@ checkpoint wire fixture in `test_mesh_history.c`. The production service runs
 separate-process restart, movement, clock, channel-binding, corruption and
 failed-write checks through `test/host/run_mesh_history.py`. The six-language
 controls run through `test/host/run_mesh_air.py` on both panels/orientations.
-Physical validation is recorded in ROADMAP Phase 6.
 
 ---
 
@@ -1003,8 +1001,7 @@ is marked and kept without the BEL. One per conversation every 30 s.
 
 Checked in the simulator on both panels (`--test-meshtastic`): both received
 forms, muted conversation, once-a-minute, 60 s stop, Silence, Open, and the
-frame we send decoded off the air. The user has validated hardware functionality;
-status is recorded in ROADMAP Phase 6.
+frame we send decoded off the air. It works on V1.
 
 ### 4.5 Node status
 
@@ -1043,8 +1040,7 @@ Checked: the codec against `StatusMessage` bytes serialized by Google's
 protobuf from the upstream `mesh.proto` (host); in the simulator, a received
 status through the radio path into the list (one line, scrolling) and the
 detail, ours sent on a change and cleared with an empty one, both panels and
-both orientations; V1 compile. The user has validated hardware functionality;
-status is recorded in ROADMAP Phase 6.
+both orientations; V1 compile. It works on V1.
 
 ### 4.6 Detection sensors
 
@@ -1076,8 +1072,7 @@ carry (U+F04E, Remote ID's), not a regenerated font.
 Checked: the classifier and the store tokens against the firmware's own texts
 (host); in the simulator, a heartbeat, an event and a BEL event through the
 radio path — unread, notification, ring, the row and the detail card — and the
-thread on both panels; V1 compile. The user has validated hardware functionality;
-status is recorded in ROADMAP Phase 6.
+thread on both panels; V1 compile. It works on V1.
 
 ### 4.7 Acknowledged pages (Aether private v1)
 
@@ -1162,7 +1157,7 @@ card bytes, malformed cases, direction/peer checks and protected-history limits.
 real pointer hold/taps, the send menu, privacy under lock, silence and
 read negative controls, sealed packets in both directions, lost-receipt retries,
 late confirmations and card reload. It captures both panels/orientations and the
-receiver in all six languages. Hardware checks are tracked in ROADMAP, not here.
+receiver in all six languages.
 
 ### 4.8 Mesh beacons
 
@@ -1321,8 +1316,8 @@ in the mesh host suites. `test/host/run_mesh_discovery.py` checks the production
 service's passive gate, storage isolation, completion/interruption, restore
 failure/retry and selected-channel persistence. Its six-language UI flow checks
 both panels and orientations, including wrapping, button centring and metric
-separation. Multi-preset reception from stock nodes remains a hardware check in
-[ROADMAP](../ROADMAP.md#meshtastic-28-coverage-and-remaining-gaps).
+separation. Multi-preset reception from stock nodes remains to be
+checked on hardware.
 
 ### More features
 
@@ -1425,8 +1420,8 @@ separation. Multi-preset reception from stock nodes remains a hardware check in
     notifications, background GNSS and share preflight, plus native controls
     and screenshots in six languages, both orientations and both panels.
     Physical GPS boundary walks, battery impact, crowded-mesh soak and stock
-    2.8 geofence exchange remain hardware checks. Point waypoints and PKI
-    shares have separate stock-node and mobile-client validation in ROADMAP.
+    2.8 geofence exchange remain hardware checks. Point waypoints and
+    PKI shares are checked with a stock node.
 - **Replies and emoji reactions.** Text replies
   carry `reply_id`; tapbacks carry the emoji flag and the referenced packet ID.
   The chat shows a compact quote above replies and reaction counts on the
@@ -1491,7 +1486,7 @@ inferred from our own log.
 | Telemetry, both ways | ✓ battery (101 on USB), voltage, Channel Util, Air Util TX |
 | Their position | ✓ stored as sent, already truncated by *their* channel's `position_precision` |
 | Quoted reply and reaction, both ways | ✓ `reply_id`, `emoji = 1` |
-| Alert (port 11) from them | ✓ received; full-screen ring and sending validation are recorded in ROADMAP Phase 6 (§4.4) |
+| Alert (port 11) from them | ✓ received; full-screen ring and sending in §4.4 |
 | Traceroute, both ways | ✓ the reply comes back, SNR towards and back reported |
 | Waypoints, both ways, on a channel and sealed to one node | ✓ icon, expiry, description; the sealed one acked |
 | DM retries with the T-Deck unable to transmit | ✓ SENDING through three attempts, then UNACKED; acked on a retry once it transmits again |
@@ -1539,7 +1534,7 @@ inferred from our own log.
   paired. The app labels every channel *Unencrypted* because it calls any key
   shorter than 3 bytes that (`SaveChannelQRCode.swift`,
   `psk.count < 3 ? "Unencrypted" : "Encrypted"`); the link does carry the
-  one-byte default key. Functional hardware validation is recorded in ROADMAP Phase 6.
+  one-byte default key.
 
 ### Position broadcast, Aether to Aether
 
@@ -1823,8 +1818,8 @@ Independent channel-policy vectors and production-service tests cover private
 periodic sends, channel-specific/PKI query permissions, public precision caps,
 prepared-response withdrawal and time-source priority. Separate process restarts
 check weak-clock provenance. Both panels/orientations and all six languages run
-through `test/host/run_mesh_position.py`; physical stock-peer interoperability
-remains tracked separately in ROADMAP.
+through `test/host/run_mesh_position.py`; it is not
+checked against a stock node.
 
 
 ## 7. Storage
@@ -2382,11 +2377,10 @@ and CRC, RFC 8032 group arithmetic, and OpenSSL-backed Ed25519/AES-CCM;
 `AETHER_TEST_MESH_SECURITY_ONLY=1 --test-meshtastic` exercises the production
 receive/transmit gates, first contact, rejected packets sharing an ID with a
 valid packet, signed announcements, proved ACKs and AEAD/Strict interaction.
-Physical interoperability status belongs in ROADMAP Phase 6.
+It is not checked against a stock 2.8 node.
 
 ### 9.2e Official reference and compatibility boundaries
 
-Status and priorities belong in [ROADMAP Phase 6](../ROADMAP.md#phase-6--meshtastic).
 The reference set is:
 
 - Firmware [`v2.8.2.d5f1619`](https://github.com/meshtastic/firmware/tree/v2.8.2.d5f1619),

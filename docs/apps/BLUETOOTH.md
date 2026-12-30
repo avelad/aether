@@ -35,7 +35,6 @@ Manufacturers**, to the microSD.
 
 ## How it works
 
-Status: [Phase 5](../ROADMAP.md#phase-5--co-processor-remote-id-wi-fi-and-bluetooth).
 How the co-processor listens, how devices are identified and what the tracker
 watch can catch are in [Scanners](../SCANNERS.md).
 

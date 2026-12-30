@@ -61,8 +61,6 @@ signal between two steps does not show.
 
 ## How it works
 
-Status lives in [ROADMAP.md](../ROADMAP.md). This is how it works, and why.
-
 The keyboard accessory carries an nRF24L01+ beside the CC1101 and the ST25R3916.
 The nRF24 is a 2.4 GHz transceiver, not a spectrum analyser, and the difference
 is the whole design of §1–5. The CC1101 can say how strong a signal is, and §7
@@ -877,7 +875,7 @@ A spur at 2000 MHz shows at every gain: the chip's own.
 Options adds **capture width** (40 / 20 / 10 MHz) and **range**: the whole
 1850–2700 MHz in 2 MHz steps, or the ISM band, the 2100 MHz (B1) or 2600 MHz
 (B7) downlink in 250 kHz steps. Either change restarts the band. The source is
-offered where the co-processor can capture — the C6; the C5 is owed (ROADMAP).
+offered where the co-processor can capture — the C6, not the C5.
 
 ### 10.5 Raw bursts for apps
 

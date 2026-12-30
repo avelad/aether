@@ -187,7 +187,7 @@ SX1262 and the CC1101 at once.
 The last radio in the list on V1 is `OS_RF_CHIP_C6`, "ESP32-C6": the
 co-processor's Wi-Fi receiver, its baseband copied raw into its own RAM
 ([ESPECTRO §10](apps/ESPECTRO.md)). It takes `OS_RF_IQ` only. V2 and AIR do
-not list it (the C5's capture is owed, ROADMAP).
+not list it (the C5's capture is not built).
 
 ```c
 os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_IQ,

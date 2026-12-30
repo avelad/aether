@@ -19,7 +19,5 @@ way to do it.
 
 ## How it works
 
-Status: [Phase 0](../ROADMAP.md#phase-0--platform-build-and-bring-up).
-
 The card is unmounted before the power goes. On V2 and the AIR a restart is a
 full power cycle that lets the rails discharge. The menu is `os_powermenu`.

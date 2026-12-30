@@ -30,8 +30,7 @@ Without the internet, it installs a file you copy to the microSD.
 
 The Updates app installs the system (the P4's image) and the co-processor's
 (C6/C5) from files on the microSD, or downloads the newest release's system
-image from GitHub and installs it the same way. Status lives in [ROADMAP.md](../ROADMAP.md);
-this is how it is built, and why.
+image from GitHub and installs it the same way. This is how it is built, and why.
 
 The code: `components/fw_image` (what a file is, and what a release offers —
 pure C, host-tested), `components/os_update` (the service: scan, verify, write,

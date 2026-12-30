@@ -471,7 +471,7 @@ size_t sdr_read(uint16_t offset, uint16_t count, uint8_t *out, size_t cap)
 /* TODO(c5): the C5's dump engine, LO plan, filter registers (BBTOP 6/7) and
  * real range are unmeasured here -- esp-sdr reports 2200-2650 and 5180-5800
  * MHz for it. Until a board is here to measure them the C5 image does not
- * claim the capability, and the P4 never offers the source (ROADMAP). */
+ * claim the capability, and the P4 never offers the source. */
 bool sdr_supported(void)
 {
     return false;

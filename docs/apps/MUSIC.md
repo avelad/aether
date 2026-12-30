@@ -22,8 +22,7 @@ Plays the music on your microSD, also while you use other apps.
 ## How it works
 
 Music plays WAV and MP3 from the card, through the V1's ES8311 or the
-ES8389 (V2) / ES8390 (AIR); the V2/AIR path is unverified on hardware. Status lives in
-[ROADMAP](../ROADMAP.md#phase-2--core-apps).
+ES8389 (V2) / ES8390 (AIR); the V2/AIR path is unverified on hardware.
 
 ## Screens and navigation
 

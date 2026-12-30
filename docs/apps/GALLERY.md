@@ -24,7 +24,6 @@ The photos and pictures on the microSD.
 
 Gallery browses JPEG and PNG files on the microSD. Availability belongs to the
 shell's `needs_sd` gate; the app has no separate missing-card screen or string.
-Status and board verification live in [ROADMAP](../ROADMAP.md#phase-2--core-apps).
 
 ## Browsing and viewing
 

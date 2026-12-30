@@ -86,3 +86,22 @@ Which bands and modulations each radio covers is in the page of each app:
 | [Sky](apps/SKY.md) | **In part**: satellites not tried on a board | **In part**: the same | Untested | Untested |
 | [Cheat sheets](apps/CHEATSHEETS.md) | **Yes** | **Yes** | Untested | Untested |
 | [2048](apps/2048.md) | Untested | Untested | Untested | Untested |
+
+## Not planned
+
+These are decided, not forgotten:
+
+- **MQTT in Meshtastic**, remote administration, store and forward, range test, canned
+  messages, ignored nodes and compressed text. Aether never relays other nodes'
+  messages.
+- **Encrypting what the device keeps** (Wi-Fi passwords, Meshtastic keys, the PIN) and
+  secure boot. Both lock the chip for ever, and you must be able to put any firmware on
+  your board.
+- **Thread and Matter**, and listening to IEEE 802.15.4.
+- **A history of the drones seen**: they are forgotten when Aether restarts.
+- **Synchronising contacts and calendars** with an account, and phone calls.
+- **Chinese, Japanese, Korean and Cyrillic text**: they would need fonts
+  of their own on the card.
+
+What may come later, and where to propose something, is in the
+[issues on GitHub](https://github.com/avelad/aether/issues).
