@@ -31,31 +31,58 @@ typedef struct {
     uint32_t usable_hz;
 } view_def_t;
 
-/* ESPECTRO §10.2: the flat stretch of each, with a margin inside it. */
-static const view_def_t VIEWS[SVC_SDR_VIEW_COUNT] = {
-    [SVC_SDR_VIEW_40] = {RID_LINK_SDR_RATE_80M, 80000000u, 12, 18000000u},
-    [SVC_SDR_VIEW_20] = {RID_LINK_SDR_RATE_40M, 40000000u, RID_LINK_SDR_FILTER_CAL, 10000000u},
-    [SVC_SDR_VIEW_10] = {RID_LINK_SDR_RATE_16M, 16000000u, 60, 5000000u},
+/* The C6's (ESPECTRO §10.2), then the C5's (§10.6): the flat stretch of each,
+ * with a margin inside it. */
+static const view_def_t VIEWS[2][SVC_SDR_VIEW_COUNT] = {
+    {
+        [SVC_SDR_VIEW_40] = {RID_LINK_SDR_RATE_80M, 80000000u, 12, 18000000u},
+        [SVC_SDR_VIEW_20] = {RID_LINK_SDR_RATE_40M, 40000000u, RID_LINK_SDR_FILTER_CAL, 10000000u},
+        [SVC_SDR_VIEW_10] = {RID_LINK_SDR_RATE_16M, 16000000u, 60, 5000000u},
+    },
+    {
+        [SVC_SDR_VIEW_40] = {RID_LINK_SDR_RATE_80M, 80000000u, 0, 18000000u},
+        [SVC_SDR_VIEW_20] = {RID_LINK_SDR_RATE_40M, 40000000u, RID_LINK_SDR_FILTER_CAL, 10000000u},
+        [SVC_SDR_VIEW_10] = {RID_LINK_SDR_RATE_20M, 20000000u, 60, 5000000u},
+    },
 };
+
+static const svc_sdr_chip_t CHIPS[2] = {
+    {.name = "ESP32-C6", .tag = "C6", .gain = 60, .gain_max = 79, .samples_quick = RID_LINK_SDR_SAMPLES_MAX,
+        .band_count = 1, .band = {{RID_LINK_SDR_MIN_KHZ, 2700000u}}},
+    {.name = "ESP32-C5", .tag = "C5", .c5 = true, .gain = 60, .gain_max = 82, .band_count = 2,
+        .band = {{RID_LINK_SDR_C5_LO_MIN_KHZ, RID_LINK_SDR_C5_LO_MAX_KHZ},
+            {RID_LINK_SDR_C5_HI_MIN_KHZ, RID_LINK_SDR_C5_HI_MAX_KHZ}}},
+};
+
+const svc_sdr_chip_t *svc_sdr_chip(void)
+{
+    const board_info_t *bi = board_info();
+    return &CHIPS[bi != NULL && bi->target != BOARD_TARGET_T_DISPLAY_P4 ? 1 : 0];
+}
+
+static const view_def_t *views(void)
+{
+    return VIEWS[svc_sdr_chip()->c5 ? 1 : 0];
+}
 
 /* The converter's offset and the LO leaking through sit on the centre; the
  * bins within this much of it are left out of every step (sdr_dsp_steps). */
 #define NOTCH_HZ 200000.0
 
-#define MAX_HOPS 96 /* 1850-2700 MHz in the 10 MHz view is 85 */
+#define MAX_HOPS 160 /* in the 10 MHz view, 1850-2700 MHz is 85 and 4720-6200 is 148 */
 
 static SemaphoreHandle_t s_mutex;
 static volatile svc_sdr_state_t s_state;
 static volatile bool s_stop;
 static volatile bool s_task;
 
-EXT_RAM_BSS_ATTR static uint32_t s_freqs[BOARD_SPECTRUM_STEPS_MAX];
+EXT_RAM_BSS_ATTR static uint32_t s_khz[BOARD_SPECTRUM_STEPS_MAX];
 static uint16_t s_n;
 static view_def_t s_view;
 static uint8_t s_gain;
 static uint8_t s_row_sweeps;
 
-static uint32_t s_hop[MAX_HOPS];
+static uint32_t s_hop[MAX_HOPS]; /* centres, kHz */
 static uint16_t s_hops;
 
 EXT_RAM_BSS_ATTR static spec_acc_t s_acc;
@@ -71,33 +98,41 @@ static svc_sdr_info_t s_info;
  *
  * Bursts edge to edge across the steps: each one's usable stretch starts
  * where the last one's ended, the first centred one stretch above the lowest
- * step. A centre is a whole kHz, which is what the request carries. */
-static void plan_hops(void)
+ * step. A centre stays inside the receiver's band, `hi_khz` its top. */
+static void plan_hops(uint32_t hi_khz)
 {
     s_hops = 0;
-    const uint32_t span = 2u * s_view.usable_hz;
-    uint32_t centre = s_freqs[0] + s_view.usable_hz;
+    const uint32_t half = s_view.usable_hz / 1000u;
+    uint32_t centre = s_khz[0] + half;
     for (;;) {
-        uint32_t c = (centre + 500u) / 1000u * 1000u;
-        if (c < RID_LINK_SDR_MIN_KHZ * 1000u) {
-            c = RID_LINK_SDR_MIN_KHZ * 1000u;
-        }
-        s_hop[s_hops++] = c;
-        if (c + s_view.usable_hz > s_freqs[s_n - 1] || s_hops == MAX_HOPS) {
+        s_hop[s_hops++] = centre < hi_khz ? centre : hi_khz;
+        if (centre + half > s_khz[s_n - 1] || s_hops == MAX_HOPS) {
             break;
         }
-        centre += span;
+        centre += 2u * half;
     }
+}
+
+/* The band the steps are all inside, or -1. */
+static int band_of(const uint32_t *khz, uint16_t n)
+{
+    const svc_sdr_chip_t *c = svc_sdr_chip();
+    for (int b = 0; b < c->band_count; b++) {
+        if (khz[0] >= c->band[b].lo_khz && khz[n - 1] <= c->band[b].hi_khz) {
+            return b;
+        }
+    }
+    return -1;
 }
 
 /* --- one burst --------------------------------------------------------------- */
 
 #ifdef ESP_PLATFORM
 
-static bool capture(uint32_t centre_hz, rid_link_sdr_cap_t *cap)
+static bool capture(uint32_t centre_khz, rid_link_sdr_cap_t *cap)
 {
     const rid_link_sdr_req_t req = {
-        .centre_khz = centre_hz / 1000u,
+        .centre_khz = centre_khz,
         .rate = s_view.rate,
         .filter = s_view.filter,
         .gain = s_gain,
@@ -108,12 +143,13 @@ static bool capture(uint32_t centre_hz, rid_link_sdr_cap_t *cap)
 
 #else
 
-/* THE SIMULATOR'S AIR. No radio, so a burst is made up: the floor the C6
- * shows with nothing on (a few counts of noise), Wi-Fi on channels 1, 6 and
- * 11 coming and going, a Bluetooth hop or two, and the B1 downlink at
- * 2110-2170 MHz as a steady block -- the screen then has what it has on a
- * real board to draw. Delivered upside down, as the C6 delivers it, so the
- * same arithmetic turns it round. */
+/* THE SIMULATOR'S AIR. No radio, so a burst is made up: the floor the
+ * chip shows with nothing on (a few counts of noise), Wi-Fi on channels 1, 6
+ * and 11, and 42, 52 and 149, coming and going, a Bluetooth hop or two, and
+ * channel 100, the first of 6 GHz Wi-Fi at 5955 MHz and the B1 downlink at
+ * 2140 MHz as steady blocks -- the screen then
+ * has what it has on a real board to draw. Delivered upside down, as both
+ * chips deliver it, so the same arithmetic turns it round. */
 static uint32_t s_rng = 0x1234567u;
 static float frand(void)
 {
@@ -137,7 +173,7 @@ static void add_block(int16_t *iq, unsigned n, double rel_hz, double width_hz, d
     }
 }
 
-static void sim_air(uint32_t centre_hz, double rate, int16_t *iq, unsigned n)
+static void sim_air(uint32_t centre_khz, double rate, int16_t *iq, unsigned n)
 {
     for (unsigned s = 0; s < n; s++) {
         const float u1 = frand(), u2 = frand(), u3 = frand(), u4 = frand();
@@ -150,21 +186,23 @@ static void sim_air(uint32_t centre_hz, double rate, int16_t *iq, unsigned n)
         {2412e6, 18e6, 9, 0.5}, {2437e6, 18e6, 14, 0.8}, {2462e6, 18e6, 6, 0.3},
         {2140e6, 18e6, 7, 1.0}, {2402e6, 1e6, 20, 0.15}, {2480e6, 1e6, 18, 0.15},
         {2655e6, 18e6, 4, 1.0},
+        {5210e6, 76e6, 9, 0.7}, {5260e6, 18e6, 5, 0.3}, {5500e6, 18e6, 12, 1.0}, {5745e6, 18e6, 7, 0.4},
+        {5955e6, 18e6, 8, 1.0},
     };
     for (size_t i = 0; i < sizeof air / sizeof air[0]; i++) {
-        const double rel = air[i].f - (double)centre_hz;
+        const double rel = air[i].f - centre_khz * 1e3;
         if (fabs(rel) - air[i].w / 2 < rate / 2 && frand() < air[i].duty) {
             add_block(iq, n, rel, air[i].w, air[i].amp, rate);
         }
     }
 }
 
-static bool capture(uint32_t centre_hz, rid_link_sdr_cap_t *cap)
+static bool capture(uint32_t centre_khz, rid_link_sdr_cap_t *cap)
 {
-    sim_air(centre_hz, s_view.hz, s_iq, RID_LINK_SDR_SAMPLES_MAX);
+    sim_air(centre_khz, s_view.hz, s_iq, RID_LINK_SDR_SAMPLES_MAX);
     vTaskDelay(pdMS_TO_TICKS(4)); /* what a burst and its reads cost on the link */
     *cap = (rid_link_sdr_cap_t){
-        .lo_khz = centre_hz / 1000u, .n = RID_LINK_SDR_SAMPLES_MAX, .rate = s_view.rate,
+        .lo_khz = centre_khz, .n = RID_LINK_SDR_SAMPLES_MAX, .rate = s_view.rate,
         .flags = RID_LINK_SDR_COMPLETE, .gain_min = 62, .gain_max = 64,
     };
     return true;
@@ -230,7 +268,8 @@ static svc_sdr_state_t enter_mode(bool long_mode)
 
 static bool enter(void)
 {
-    const svc_sdr_state_t st = enter_mode(false);
+    /* A chip that keeps nothing for the capture has only the long mode. */
+    const svc_sdr_state_t st = enter_mode(svc_sdr_chip()->samples_quick == 0);
     if (st != SVC_SDR_RUNNING) {
         s_state = st;
         return false;
@@ -326,8 +365,8 @@ static void sweep_task(void *arg)
             gmax = cap.gain_max > gmax ? cap.gain_max : gmax;
             clipped = (uint16_t)(clipped + cap.clipped);
             if (sdr_dsp_psd(s_iq, cap.n, true, s_psd)) {
-                sdr_dsp_steps(s_psd, s_view.hz, (double)s_hop[h], s_view.usable_hz,
-                    NOTCH_HZ, s_freqs, s_n, s_db, s_filled);
+                sdr_dsp_steps(s_psd, s_view.hz, s_hop[h] * 1e3, s_view.usable_hz,
+                    NOTCH_HZ, s_khz, s_n, s_db, s_filled);
             }
         }
         if (s_stop) {
@@ -364,13 +403,7 @@ static void sweep_task(void *arg)
 
 bool svc_sdr_supported(void)
 {
-#ifdef ESP_PLATFORM
-    /* TODO(c5): the C5's capture (coproc/firmware/main/sdr.c). */
-    const board_info_t *bi = board_info();
-    return bi != NULL && bi->target == BOARD_TARGET_T_DISPLAY_P4;
-#else
-    return true;
-#endif
+    return board_info() != NULL;
 }
 
 static bool task_create(void)
@@ -382,10 +415,14 @@ static bool task_create(void)
 #endif
 }
 
-bool svc_sdr_start(const uint32_t *freqs, uint16_t n, svc_sdr_view_t view, uint8_t gain, uint8_t row_sweeps)
+bool svc_sdr_start(const uint32_t *khz, uint16_t n, svc_sdr_view_t view, uint8_t gain, uint8_t row_sweeps)
 {
-    if (freqs == NULL || n == 0 || n > BOARD_SPECTRUM_STEPS_MAX || view >= SVC_SDR_VIEW_COUNT ||
+    if (khz == NULL || n == 0 || n > BOARD_SPECTRUM_STEPS_MAX || view >= SVC_SDR_VIEW_COUNT ||
         !svc_sdr_supported()) {
+        return false;
+    }
+    const int band = band_of(khz, n);
+    if (band < 0) {
         return false;
     }
     svc_sdr_stop();
@@ -406,12 +443,12 @@ bool svc_sdr_start(const uint32_t *freqs, uint16_t n, svc_sdr_view_t view, uint8
             return false;
         }
     }
-    memcpy(s_freqs, freqs, sizeof(uint32_t) * n);
+    memcpy(s_khz, khz, sizeof(uint32_t) * n);
     s_n = n;
-    s_view = VIEWS[view];
+    s_view = views()[view];
     s_gain = gain;
     s_row_sweeps = row_sweeps ? row_sweeps : 1;
-    plan_hops();
+    plan_hops(svc_sdr_chip()->band[band].hi_khz);
     spec_acc_init(&s_acc, n, s_row_sweeps, s_rows);
     s_rate_x10 = 0;
     s_step_us = 0;
@@ -513,9 +550,8 @@ bool svc_sdr_view_info(svc_sdr_view_t view, svc_sdr_view_info_t *out)
     if (out == NULL || (unsigned)view >= SVC_SDR_VIEW_COUNT) {
         return false;
     }
-    *out = (svc_sdr_view_info_t){
-        .rate_hz = VIEWS[view].hz, .flat_hz = VIEWS[view].usable_hz, .rate = VIEWS[view].rate,
-        .filter = VIEWS[view].filter};
+    const view_def_t *v = &views()[view];
+    *out = (svc_sdr_view_info_t){.rate_hz = v->hz, .flat_hz = v->usable_hz, .rate = v->rate, .filter = v->filter};
     return true;
 }
 
@@ -565,7 +601,7 @@ bool svc_sdr_iq_burst(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, in
     /* The views' rates: rid_link.c is not part of the simulator. */
     uint32_t rate = 0;
     for (int v = 0; v < SVC_SDR_VIEW_COUNT; v++) {
-        rate = VIEWS[v].rate == req->rate ? VIEWS[v].hz : rate;
+        rate = views()[v].rate == req->rate ? views()[v].hz : rate;
     }
     if (!s_iq_held || rate == 0 || req->n == 0 || req->n > RID_LINK_SDR_SAMPLES_LONG) {
         return false;
@@ -584,7 +620,7 @@ bool svc_sdr_iq_burst(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, in
     }
     /* A timed trigger lands on its time (1-2 us late on V1). */
     cap->t_trig = (req->flags & RID_LINK_SDR_AT) ? req->at : sim_clock();
-    sim_air(req->centre_khz * 1000u, rate, iq, req->n);
+    sim_air(req->centre_khz, rate, iq, req->n);
     vTaskDelay(pdMS_TO_TICKS(4)); /* what a burst and its reads cost on the link */
     cap->n = req->n;
     cap->flags = RID_LINK_SDR_COMPLETE;

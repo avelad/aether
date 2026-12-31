@@ -27,6 +27,7 @@ strong.
   conversations.
 - It does not know who made a base or how far it is.
 - Europe's DECT only.
+- V2 and the AIR do not support it: their co-processor does not receive that band.
 
 ## How it works
 
@@ -75,7 +76,9 @@ know the new ones from the old. Nothing sends them.
 
 ## 2. What can be received
 
-Only the T-Display-P4 V1 has the receiver, its ESP32-C6 (capability `iq`).
+Only the T-Display-P4 V1 has the receiver, its ESP32-C6 (capability `iq`). The
+ESP32-C5 of V2 and the AIR starts at 2095 MHz, and the Store says there that the
+app is not supported.
 Europe's DECT is ten carriers from 1881.792 to 1897.344 MHz, 1.728 MHz apart;
 the bands of other regions are not looked at, nor DECT NR+.
 

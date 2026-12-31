@@ -36,3 +36,8 @@ static inline cf turn(double t)
 #define DR_FFT_MAX 4096
 /* In place; n a power of two up to DR_FFT_MAX. */
 void dr_fft(cf *x, int n);
+
+/* `n` samples taken at 20 MS/s, as at 16: 4n/5 of them, sample m where 5m/4
+ * was, their offset removed. Returns how many; the rest of `cap` is zeros. A
+ * frame's 9 MHz pass whole; what folds in lands past 6 MHz. */
+int dr_from20(const int16_t *in, int n, int16_t *out, int cap);

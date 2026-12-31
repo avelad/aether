@@ -1248,6 +1248,8 @@ static void test_sdr(void)
     uint8_t bad[14];
     memcpy(bad, want_req, 14);
     bad[4] = 3;
+    CHECK(rid_link_sdr_req_decode(bad, 14, &r) && r.rate == RID_LINK_SDR_RATE_20M, "code 3 is the C5's 20 MS/s");
+    bad[4] = 4;
     CHECK(!rid_link_sdr_req_decode(bad, 14, &r), "an unknown rate is refused");
     memcpy(bad, want_req, 14);
     bad[7] = 0x00;
@@ -1260,6 +1262,7 @@ static void test_sdr(void)
     CHECK(!rid_link_sdr_req_decode(bad, 14, &r), "a filter code past six bits is refused");
     CHECK(!rid_link_sdr_req_decode(want_req, 8, &r), "a short request is refused");
     ieq((long)rid_link_sdr_rate_hz(RID_LINK_SDR_RATE_16M), 16000000, "16 MS/s");
+    ieq((long)rid_link_sdr_rate_hz(RID_LINK_SDR_RATE_20M), 20000000, "20 MS/s");
 
     const rid_link_sdr_cap_t cap = {.lo_khz = 2000000, .n = 2048, .rate = RID_LINK_SDR_RATE_80M,
         .flags = RID_LINK_SDR_DIVIDED | RID_LINK_SDR_COMPLETE, .gain_min = 50, .gain_max = 78, .clipped = 0x0102,

@@ -53,8 +53,38 @@ static double normal(void)
 {
     return sqrt(-2 * log(1 - uniform())) * cos(6.283185307179586 * uniform());
 }
+/* 1.25 on a C5: the same air at 20 MS/s, of which a burst holds less. */
+static double s_over = 1;
+/* A signal drawn at 16 MS/s, as a C5 takes it: by its own spectrum, not by
+ * the filter under test. */
+static void faster(const float *f, float *out)
+{
+    enum { HALF = 40 };
+    for (int i = 0; i < DR_BURST; i++) {
+        const double at = i / 1.25;
+        double re = 0;
+        double im = 0;
+        for (int k = (int)at - HALF; k <= (int)at + HALF; k++) {
+            const double t = at - k;
+            if (k >= 0 && k < DR_BURST && fabs(t) < HALF) {
+                const double s = fabs(t) < 1e-9 ? 1 : sin(3.14159265358979 * t) / (3.14159265358979 * t);
+                const double w = s * (.5 + .5 * cos(3.14159265358979 * t / HALF));
+                re += w * f[2 * k];
+                im += w * f[2 * k + 1];
+            }
+        }
+        out[2 * i] = (float)re;
+        out[2 * i + 1] = (float)im;
+    }
+}
 static void to_samples(const float *f, double noise, int16_t *iq)
 {
+    static float fast[2 * DR_BURST];
+    if (s_over > 1) {
+        faster(f, fast);
+        f = fast;
+        noise *= sqrt(s_over); /* the same density over more band */
+    }
     for (int i = 0; i < 2 * DR_BURST; i++) {
         const double v = f[i] + noise * normal() + (i & 1 ? -21 : 34); /* the converter's offset */
         iq[i] = (int16_t)(v > 511 ? 511 : v < -512 ? -512 : lrint(v));
@@ -110,6 +140,11 @@ static void test_code(void)
 static dr_code_t receive(const int16_t *iq, dr_found_t *f, float *snr, uint8_t *block)
 {
     static float soft[DR_SOFT];
+    static int16_t slow[2 * DR_BURST];
+    if (s_over > 1) {
+        assert(dr_from20(iq, DR_BURST, slow, DR_BURST) == 13107);
+        iq = slow;
+    }
     dr_find(iq, f);
     return dr_is_frame(f) && dr_demod(iq, f, soft, snr) ? dr_decode(soft, block) : DR_CODE_BAD;
 }
@@ -131,6 +166,9 @@ static void test_frames(void)
         {10, 29000, 4000.4, false, false}, {10, -31000, 4000.8, true, false}, {15, 1000, 12, false, false},  {15, 1000, 7200, true, false},
     };
     for (unsigned c = 0; c < sizeof CASE / sizeof CASE[0]; c++) {
+        if (s_over > 1 && CASE[c].at + DR_FRAME > 13107) {
+            continue; /* past the end of a C5's burst */
+        }
         air_encrypted(c & 1, session, c + 9, block);
         air_frame(block, CASE[c].nine, &f);
         memset(x, 0, sizeof x);
@@ -310,6 +348,9 @@ bool os_rf_info(int i, os_rf_info_t *f)
 {
     f->modes = OS_RF_IQ;
     f->iq_samples_max = DR_BURST;
+    f->iq_rate_count = 2;
+    f->iq_rate_hz[0] = 40000000;
+    f->iq_rate_hz[1] = s_over > 1 ? 20000000 : 16000000;
     return i == 0;
 }
 static bool s_wifi;
@@ -320,7 +361,7 @@ bool os_rf_wifi_on(void)
 os_rf_err_t os_rf_open(int i, const os_rf_cfg_t *c, os_rf_session_t **out)
 {
     (void)i;
-    assert(c->mode == OS_RF_IQ && c->iq_rate_hz == 16000000 && !c->iq_period_ticks);
+    assert(c->mode == OS_RF_IQ && c->iq_rate_hz == (s_over > 1 ? 20000000 : 16000000) && !c->iq_period_ticks);
     if (s_refuse != OS_RF_OK) {
         return s_refuse;
     }
@@ -788,6 +829,17 @@ static void test_rounds(void)
     assert(!s_tunings && !s_st.link.id && !s_st.first && s_tuned == 2414500000u);
 }
 
+/* V2 and the AIR: a drone of each kind on a C5. */
+static void test_c5(void)
+{
+    s_over = 1.25;
+    test_frames();
+    test_new();
+    test_old();
+    test_several();
+    s_over = 1;
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -796,7 +848,7 @@ int main(int argc, char **argv)
     } TEST[] = {{"code", test_code}, {"frames", test_frames}, {"noise", test_noise}, {"messages", test_messages},
         {"new", test_new}, {"old", test_old}, {"takeoff", test_takeoff}, {"several", test_several},
         {"session", test_session}, {"slow", test_slow}, {"link", test_link},
-        {"rounds", test_rounds}};
+        {"rounds", test_rounds}, {"c5", test_c5}};
     for (unsigned i = 0; i < sizeof TEST / sizeof TEST[0]; i++) {
         if (argc < 2 || !strcmp(argv[1], TEST[i].name)) {
             TEST[i].run();

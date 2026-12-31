@@ -56,7 +56,8 @@ Store says all of this before installing.
 | `lora` | A LoRa radio |
 | `pulses` | Remotes and sensors, pulse by pulse |
 | `wmbus` | Wireless M-Bus meters |
-| `iq` | The co-processor's raw signal |
+| `iq` | The co-processor's raw signal, 1850 to 2700 MHz at 16 MS/s: V1 |
+| `iq24` | The same at 2.4 GHz, at 16 or 20 MS/s: every board |
 | `lr2021` | The LR2021 radio |
 | `fm` | Broadcast FM |
 | `walkie` | Voice on PMR446 |

@@ -934,6 +934,11 @@ bool os_appload_cap_present(const char *cap)
     return appload_cap_known(cap) && appload_cap_present(cap);
 }
 
+bool os_appload_cap_possible(const char *cap)
+{
+    return appload_cap_known(cap) && appload_cap_possible(cap);
+}
+
 bool os_appload_info(size_t i, os_appload_info_t *out)
 {
     if (i >= s_count || s_slots[i]->gone) {

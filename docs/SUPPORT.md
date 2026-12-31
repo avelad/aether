@@ -62,7 +62,8 @@ see [Regions and radio rules](REGIONS.md).
 | Sub-GHz: send, FM | With the keyboard | Untested | Untested | Untested |
 | Espectro below 1 GHz | **Yes** | **Yes** | Untested | Untested |
 | Espectro at 2.4 GHz | With the keyboard | **Yes** | Untested | Untested |
-| Espectro from 1850 to 2700 MHz | **Yes** | **Yes** | No | No |
+| Espectro from 1850 to 2700 MHz | **Yes** | **Yes** | Untested, from 2095 | Untested, from 2095 |
+| Espectro at 5 GHz | No | No | Untested | Untested |
 | Planes, by ADS-B | **In part**: very few | **Yes** | Untested | Untested |
 | Gliders, by FLARM, ADS-L and FANET | No | Untested in the air | Untested | Untested |
 | NFC: read cards | With the keyboard | With the keyboard | With the keyboard, not tried | Untested |
@@ -82,7 +83,7 @@ Which bands and modulations each radio covers is in the page of each app:
 | [Cell Scanner](apps/CELLS.md), 2G and NB-IoT | No | **Yes** | Untested | Untested |
 | [Cell Scanner](apps/CELLS.md), 4G and 5G | **Yes** | **Yes** | No | No |
 | [DECT Scanner](apps/DECT.md) | **Yes** | **Yes** | No | No |
-| [Drone Detector](apps/DRONES.md) | **In part**: one drone model tried | **In part**: the same | No | No |
+| [Drone Detector](apps/DRONES.md) | **In part**: one drone model tried | **In part**: the same | Untested | Untested |
 | [LoRaWAN](apps/LORAWAN.md) | **Yes** | **Yes** | Untested | Untested |
 | [APRS](apps/APRS.md) | **Yes** | **Yes** | Untested | Untested |
 | [wM-Bus](apps/WMBUS.md) | **Yes** | **Yes** | Untested | Untested |

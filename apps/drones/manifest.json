@@ -21,6 +21,6 @@
   "color": "#31d35a",
   "category": "radio",
   "requires": [
-    "iq"
+    "iq24"
   ]
 }

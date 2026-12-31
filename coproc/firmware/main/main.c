@@ -287,7 +287,11 @@ static void set_mode(uint8_t mode, uint8_t want)
 static void send_status(void)
 {
     rid_link_status_t st = {
+#if CONFIG_IDF_TARGET_ESP32C5
+        .chip = RID_LINK_CHIP_C5,
+#else
         .chip = RID_LINK_CHIP_C6,
+#endif
         .mode = s_mode_set ? s_mode : (uint8_t)RID_LINK_MODE_RID_SCAN,
 #if CONFIG_IDF_TARGET_ESP32C5
         .bands = RID_LINK_BAND_2G4 | RID_LINK_BAND_5G,

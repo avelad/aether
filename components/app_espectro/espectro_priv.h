@@ -67,7 +67,7 @@ enum {
     ESP_BAND_LRSUB,         /* 87.5-1500 MHz unbroken, the LR2021's LF path */
     ESP_BAND_LRHF,          /* 1.5-2.74 GHz, the LR2021's HF path */
     ESP_BAND_SXSUB,         /* 100-1100 MHz, V1's SX1262 */
-    ESP_BAND_SDR,           /* 1.85-2.7 GHz in dBFS, the co-processor's receiver */
+    ESP_BAND_SDR,           /* the co-processor's receiver, in dBFS */
     ESP_BAND_COUNT,
 };
 
@@ -120,19 +120,23 @@ uint8_t sg_hold(void);
 void sg_set_hold(uint8_t idx);
 
 /* The co-processor SDR's two settings: the capture width (svc_sdr_view_t)
- * and the stretch of 1.85-2.7 GHz swept (SDR_RANGE_*). Changing either is a
- * restart of the band. */
+ * and the stretch swept (SDR_RANGE_*). Changing either is a restart of the
+ * band. */
 enum {
-    SDR_RANGE_FULL = 0,  /* 1850-2700 MHz */
+    SDR_RANGE_FULL = 0,  /* the receiver's lower band: 1850-2700 MHz, 2095-2700 on a C5 */
     SDR_RANGE_ISM,       /* 2400-2483.5 */
     SDR_RANGE_B1,        /* 2110-2170, the LTE 2100 downlink */
     SDR_RANGE_B7,        /* 2620-2690, the LTE 2600 downlink */
+    SDR_RANGE_WIFI5,     /* 5150-5895, the 5 GHz Wi-Fi channels: a C5 only */
+    SDR_RANGE_HIGH,      /* 4720-6200, the whole of the C5's upper band */
     SDR_RANGE_COUNT
 };
 uint8_t sg_sdr_width(void);
 void sg_sdr_set_width(uint8_t w);
 uint8_t sg_sdr_range(void);
 void sg_sdr_set_range(uint8_t r);
+/* How many of them the board's co-processor has: the first ones. */
+int sg_sdr_ranges(void);
 
 /* The occupancy view's colour-scale top as drawn, per-mille. */
 uint16_t esp_occ_top_permille(void);

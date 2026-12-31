@@ -92,15 +92,22 @@ export function localized(field, lang) {
   return field[lang] ?? field.en ?? Object.values(field)[0] ?? "";
 }
 
+/** What the keyboard expansion alone brings: the rest a device has or never will. */
+const EXPANSION = ["keyboard", "nrf24"];
+
 /** Can this device open it? "ok", "api" (needs a newer Aether), "old" (made for
- *  an older major: it needs a version of its own) or "caps" (hardware it lacks). */
+ *  an older major: it needs a version of its own), "caps" (it lacks an
+ *  accessory) or "board" (hardware the board does not have). */
 export function fits(m, device) {
   const [maj, min] = String(m.api ?? "1.0").split(".").map(Number);
   const [dmaj, dmin] = String(device.api ?? "0.0").split(".").map(Number);
-  if (maj < dmaj) return "old";
-  if (maj > dmaj || min > dmin) return "api";
+  const newer = maj > dmaj || (maj === dmaj && min > dmin); // it may name what this one does not know
   const caps = new Set(device.caps ?? []);
-  return (m.requires ?? []).every((c) => caps.has(c)) ? "ok" : "caps";
+  const lacks = (m.requires ?? []).filter((c) => !caps.has(c));
+  if (!newer && lacks.some((c) => !EXPANSION.includes(c))) return "board";
+  if (maj < dmaj) return "old";
+  if (newer) return "api";
+  return lacks.length ? "caps" : "ok";
 }
 
 /** What an app may do on the network, in the order it is told. */

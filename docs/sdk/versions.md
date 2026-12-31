@@ -4,7 +4,7 @@ The API has a version of its own, apart from Aether's: **2.0**.
 
 | Change | Means |
 | --- | --- |
-| 2.0 → 2.1 | There are new functions. Apps for 2.0 go on working |
+| 2.0 → 2.1 | There are new functions or capabilities. Apps for 2.0 go on working |
 | 2.x → 3.0 | Something was removed or changed. Apps have to be built again |
 
 A device opens an app when the first number is its own and the second is not newer.

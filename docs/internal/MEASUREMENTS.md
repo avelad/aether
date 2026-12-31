@@ -330,6 +330,23 @@ The ESP32-C6 of V1.
   42. Within 3 dB of full scale it no longer tells how strong a signal is.
 - **It needs the Wi-Fi driver started**, or the converter reads nothing.
 
+An ESP32-C5 board (rev 1.0, 48 MHz crystal), on its own over a serial port:
+
+- **Range 2095–2700 and 4720–6200 MHz.** Rates 80, 40, 20, 10, 8 and 4 MS/s; no 16.
+- **Level of an empty channel**, in counts, by gain: 2.4 GHz 4 at 50, 9 at 60, 25 at
+  70, 85 at 80; 5500 MHz 2.6, 6, 17 and 53.
+- **A timed burst** starts 7 to 12 ticks of 62.5 ns late.
+- **5G**: with the centre on the cell its MIB came from 1 of 40 bursts spread over the
+  20 ms, twice, and from 5 of 14 timed ones. A search of 40 with the centre 2 MHz above
+  it found nothing, and the reason is not known.
+- **Its memory**: with the C6's configuration, Wi-Fi does not start once Bluetooth has.
+  Moving to the flash the FreeRTOS functions, the heap and the ring buffers gives
+  10.6 KB; part of the Wi-Fi driver, 6.1; the ROM's flash driver, 11.4; the Bluetooth
+  controller, 21.9. The Wi-Fi driver whole would give 19 more, and slows the receiver.
+  Turning off periodic advertising in NimBLE gives nothing.
+- **Advertisements heard a second**, from the first start: 85 with the controller in RAM
+  and 79 in the flash, 8 s each, so no difference beyond the air's own.
+
 ## What the radio apps hear
 
 ### APRS

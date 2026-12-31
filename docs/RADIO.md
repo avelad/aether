@@ -23,7 +23,7 @@ Five modes:
   microseconds (positive high, negative low), cut into bursts by an RSSI
   squelch, for the app's own decoders in the manner of rtl_433 (§6).
 - **IQ**: raw complex baseband (§5). From V1's ESP32-C6, 1850–2700 MHz at 80,
-  40 or 16 MS/s, up to 16 384 samples a burst, at once or at times on the
+  40 or 16 MS/s, or the ESP32-C5 of V2 and the AIR, 2095–2700 at 80, 40 or 20, up to 16 384 samples a burst, at once or at times on the
   co-processor's clock. From the LR2021, 250 kS/s without a gap. The app does its own signal processing.
 - **LORA**: LoRa packets with a header, on a frequency, bandwidth, sync word
   and polarity the app chooses, on up to four spreading factors at once (§7).
@@ -90,7 +90,7 @@ while (os_rf_read(s, &rec, buf, sizeof buf, 1000)) { ... }
 
 An app that needs a radio says so in its manifest: `radio` (a radio with
 PACKET: any sub-GHz one), `wmbus` (a radio with the wM-Bus FRAME mode, which
-all of those have), `pulses` (a radio with PULSES), `lora` (a LoRa chip, which has LORA) or `iq` (the co-processor's bursts; an app for the LR2021's asks for `radio` and looks for its rate) (EXTERNAL-APPS §6).
+all of those have), `pulses` (a radio with PULSES), `lora` (a LoRa chip, which has LORA) `iq` (the bursts of V1's co-processor) or `iq24` (either co-processor's, at 2.4 GHz; an app for the LR2021's asks for `radio` and looks for its rate) (EXTERNAL-APPS §6).
 
 ## 2. The radios
 
@@ -184,10 +184,13 @@ SX1262 and the CC1101 at once.
 
 ### The co-processor's bursts
 
-The last radio in the list on V1 is `OS_RF_CHIP_C6`, "ESP32-C6": the
+The last radio in the list is the co-processor's: `OS_RF_CHIP_C6`, "ESP32-C6",
+on V1 and `OS_RF_CHIP_C5`, "ESP32-C5", on V2 and the AIR: the
 co-processor's Wi-Fi receiver, its baseband copied raw into its own RAM
-([ESPECTRO §10](apps/ESPECTRO.md)). It takes `OS_RF_IQ` only. V2 and AIR do
-not list it (the C5's capture is not built).
+([ESPECTRO §10](apps/ESPECTRO.md)). It takes `OS_RF_IQ` only.
+The C5 offers 2095–2700 MHz: its 5 GHz side, which Espectro sweeps, does not fit
+the API's 32 bits of hertz. An app reads the rates from `info`: the C5 has
+20 MS/s where the C6 has 16.
 
 ```c
 os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_IQ,
@@ -195,7 +198,7 @@ os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_IQ,
                    .iq_rate_hz = 16000000u,     /* one of info.iq_rate_hz */
                    .iq_samples = 16384,         /* up to info.iq_samples_max */
                    .iq_period_ticks = 80000,    /* every 5 ms; 0: back to back */
-                   .iq_gain = 60};              /* OS_RF_IQ_GAIN_AGC, or 1..79 */
+                   .iq_gain = 60};              /* OS_RF_IQ_GAIN_AGC, or 1..info.iq_gain_max */
 ```
 
 - **A record is a burst**: `OS_RF_REC_IQ`, `iq_samples` pairs of `int16` I
@@ -204,18 +207,21 @@ os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_IQ,
   counts) and the LO's leak at the centre are left in: remove them first.
   `iq_t` is the trigger on the co-processor's 16 MHz clock (at 16 MS/s one
   tick is one sample), with the burst's gain span and clipped samples.
-- **The rates and what each is good for**, from ESPECTRO §10.2:
+- **The rates and what each is good for**, from ESPECTRO §10.2 and
+  §10.6:
 
   | `iq_rate_hz` | Filter | Flat (`iq_flat_hz`) | Longest burst |
   |---|---|---|---|
-  | 80 MS/s | code 12 | ±18 MHz | 205 µs |
+  | 80 MS/s | code 12, or 0 on the C5 | ±18 MHz | 205 µs |
   | 40 MS/s | the PHY's own | ±10 MHz | 410 µs |
-  | 16 MS/s | code 60 | ±5 MHz | 1.024 ms |
+  | 16 MS/s, C6 | code 60 | ±5 MHz | 1.024 ms |
+  | 20 MS/s, C5 | code 60 | ±5 MHz | 819 µs |
 
 - **Up to 4092 samples a session opens at once; more** (to 16 384, the
   engine's own limit) **power-cycles the co-processor first**, about 2.1 s,
   because a longer burst needs 64 KiB of its RAM that the scanner otherwise
-  uses (COPROCESSOR §14).
+  uses (COPROCESSOR §14). On the C5 every session does: `info.iq_samples_quick`
+  is 0.
 - **Timed bursts.** With `iq_period_ticks` the bursts fall on a grid of the
   co-processor's clock: the first as soon as it can, the rest every period
   from it. `os_rf_iq_at()` moves the grid: an app that found where something

@@ -49,6 +49,7 @@
   "A_UNINSTALL_HINT": "Elle est supprimée de la carte et quitte l'accueil. Vous pouvez la réinstaller depuis la boutique.",
   "A_UNINSTALL_Q": "Désinstaller %s ?",
   "A_UNSUPPORTED": "Incompatible",
+  "A_UNSUPPORTED_ON": "Incompatible avec %s",
   "A_UPDATE": "Mettre à jour",
   "A_UPDATES": "%d à mettre à jour",
   "A_UPDATE_ALL": "Tout mettre à jour",
