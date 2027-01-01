@@ -96,6 +96,11 @@ size_t sx_fm_rx(sx_fm_rx_t *rx, float dbm, int16_t out[2])
     return n;
 }
 
+float sx_fm_sum_db(float a, float b)
+{
+    return 10.0f * log10f(powf(10.0f, a / 10.0f) + powf(10.0f, b / 10.0f));
+}
+
 double sx_fm_power(float dbm)
 {
     /* The app shows dB under full scale; -40 dBm is ours. */

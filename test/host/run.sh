@@ -290,6 +290,13 @@ cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -O1 \
    -o /tmp/aether_sx1262_fm_test -lm
 /tmp/aether_sx1262_fm_test
 
+# The same radio from the signs of its I and Q, on pins drawn as the chip does.
+cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -O2 \
+   -I components/board \
+   test/host/test_sx1262_sign.c components/board/sx1262_sign.c \
+   -o /tmp/aether_sx1262_sign_test -lm
+/tmp/aether_sx1262_sign_test
+
 # 2048's slides, merges, score and save file, against positions worked by
 # hand from the game's rules.
 cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I apps/2048/src \

@@ -2,7 +2,8 @@
  * The arithmetic behind PMR446 voice on V1's SX1262 (board_sx1262_fm.cpp), in
  * pure C so the host tests build the same code (test/host/test_sx1262_fm.c).
  *
- * RECEIVE. The chip gives neither I/Q nor a discriminator, only its RSSI. With
+ * RECEIVE, when the signs of I and Q cannot be used (sx1262_sign.h): from the
+ * RSSI alone. With
  * its 9.7 kHz filter tuned a few kHz above the carrier, the carrier sits on the
  * filter's edge and frequency deviation becomes level: the RSSI in dB follows
  * the voice. sx_fm_pick() finds that spot from the carrier itself, whatever the
@@ -59,6 +60,9 @@ void sx_fm_rx_init(sx_fm_rx_t *rx);
 /* One RSSI reading in dBm. Writes 1 or 2 samples at 15,625 a second, 65536 per
  * turn per 31.25 kS/s sample as the LR2021's; returns how many. */
 size_t sx_fm_rx(sx_fm_rx_t *rx, float dbm, int16_t out[2]);
+
+/* Two powers together, in dB. */
+float sx_fm_sum_db(float a, float b);
 
 /* Mean level in dBm as the sum of |z|^2 board_walkie_rx_take_power() returns
  * for one sample. */
