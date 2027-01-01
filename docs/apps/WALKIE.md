@@ -30,7 +30,7 @@ an LR2021.
 | **Talk and listen** | ✅ | ✅ |
 | **CTCSS codes** | ✅ | ✅ |
 | **DCS codes** | ✅ | ✅ |
-| **Received sound** | Clean | Understandable, with more background noise |
+| **Received sound** | Clean | Clean; noisier while a stronger radio talks on a channel close to yours |
 | **With nobody talking** | Noise with the squelch open | Silence |
 
 ## Good to know
@@ -51,7 +51,7 @@ T-Display-P4's LoRa radio, the **LR2021** or V1's **SX1262**, and borrows that c
 the way Espectro does ([ESPECTRO §8.3](ESPECTRO.md#83-meshtastics-radio-is-lent)).
 The CC1101 is not supported: it has no analogue audio path, though the chip can
 carry PMR voice from board to board when its carrier is moved and its
-discriminator read by hand, as the SX1262 is here.
+discriminator read by hand.
 
 **An external app.** Walkie is not in the firmware: it is built from `apps/walkie/`,
 released on its own (tag `app-walkie-v<version>`) and installed by copying
@@ -152,7 +152,7 @@ samples are lost and no code is recognised, since every tone and bit arrives
 faster than it is.
 
 **DCS is correlated, not sliced.** The DC blocks on the way (20 Hz here, 6 Hz more
-in the SX1262 driver) take away the slow part of a word, whose harmonics start at
+in the SX1262's reception on the filter's edge) take away the slow part of a word, whose harmonics start at
 5.84 Hz, so its level wanders: on a simulated SX1262 a bit slicer reads 5 of the 83
 codes even without noise. `walkie_dcs.c` takes the last two words, four samples a
 bit, and scores them against every code, at every start, as those filters leave
@@ -194,19 +194,36 @@ Transmit power steps are the chip's −5 / 3 / 9 dBm.
 
 ### On V1's SX1262
 
-The chip has no FM demodulator and no I/Q, so `board_sx1262_fm.cpp` works
-another way and hands the app the same FM16 samples (arithmetic:
-`sx1262_fm_dsp.c`, host test `test/host/test_sx1262_fm.c`).
+The chip has no FM demodulator, so `board_sx1262_fm.cpp` works another way and
+hands the app the same FM16 samples.
 
-- **Receive** is slope detection: with the 9.7 kHz filter tuned 3-7 kHz above
-  the carrier, deviation becomes level, and the P4 reads the RSSI 12,500 times
-  a second. The offset is found from each carrier (levels at +3 to +9 kHz), so
-  the crystals' error does not matter, and a neighbour is rejected. While
-  nobody talks it looks 2 ms in every 10. Between carriers it delivers silence:
-  squelch 0 plays no noise.
+- **Waiting for a carrier**, it looks at the level 2 ms in every 10 through the
+  9.7 kHz filter. A level above the floor is read again at +3 to +9 kHz, which
+  tells a carrier on this channel from noise or a neighbour. Between carriers it
+  delivers silence: squelch 0 plays no noise.
+- **Receive** is from the signs of I and Q (`sx1262_sign.c`, host test
+  `test/host/test_sx1262_sign.c`). Register `0x0587` at `0xE4` puts a 16 MHz
+  clock on BUSY and, on MISO, the sign of I while it is high and of Q while it
+  is low: 125,000 of each a second behind the 58.6 kHz filter. The P4's parallel
+  port samples both pins 2.5 million times a second into a ring in PSRAM
+  (`sx1262_sign_cap.c`, 65 ms), a vote decides each sign, a mixer takes out the
+  7.8 kHz the chip is tuned below the channel, and the rest is the LR2021's own
+  receiver (`pram/fm_rx.h`).
+- **The samples right after an edge of BUSY do not vote**: MISO follows it some
+  nanoseconds late. Counting them costs 4 dB of SINAD.
+- **The signs have no level**, and SPI cannot read while MISO carries them. Twice
+  a second the pins go back to SPI for 0.2 ms: the level is read and the bus
+  offered to whoever waits. The sound across it is a line between its ends. The
+  carrier's end shows in the share of the power that is in the channel.
+- **One bit follows the strongest signal in the filter**, from about 37 kHz below
+  the channel to 21 above. When the level in the 58.6 kHz filter is more than
+  3 dB over the channel's own, a neighbour is stronger, and reception is by slope
+  detection instead (`sx1262_fm_dsp.c`, host test `test/host/test_sx1262_fm.c`):
+  with the 9.7 kHz filter tuned 3-7 kHz above the carrier, deviation becomes
+  level, and the P4 reads the RSSI 12,500 times a second.
 - **Transmit** is a plain carrier moved by `SetRfFrequency` every 60 us, from
   the same 100 kbit/s stream, low-passed.
-- **A timer's interrupt sends those commands** (`sx1262_paced.c`), writing the
+- **A timer's interrupt sends the commands of both** (`sx1262_paced.c`), writing the
   SPI peripheral's registers from internal RAM; tasks only fill or empty its
   ring, 60 ms ahead when sending. The SPI driver, called from a task, runs from
   PSRAM, which the display saturates: with the whole system up a command took
@@ -216,16 +233,27 @@ another way and hands the app the same FM16 samples (arithmetic:
 The filter's loss against how far above the carrier it is tuned: 1.75 dB at
 3 kHz, 6 at 5, 15.75 at 7, 40 at 9.
 
-Measured on V1 against a V1 with an LR2021, the card app open and its own talk
-button pressed: speech is understood in both directions (STOI 0.84-0.92 sending,
-0.85-0.88 receiving). In-band SINAD is 14-21 dB sending and 9-11 dB receiving,
-so reception has more background noise than the LR2021's. With the driver alone,
-CTCSS 01 is found every time, a wrong code and a carrier one channel away stay
-silent, and reception holds from -73 to -95 dBm and with the carrier 1.5 kHz off
-either way.
+Measured on V1 receiving a V1 with an LR2021, the whole system running: a 1 kHz
+tone at 1.5 kHz of deviation with CTCSS 01 under it.
 
-With an analogue walkie-talkie set to CTCSS 01, it is heard on the board and
-hears the board only when the app sends that code. **Owed:** range.
+| Reception | Level | SINAD | The tone reads |
+|---|---|---|---|
+| Signs of I and Q | -91 dBm | 22-23 dB (from 14 to 25 in its parts) | 1484 Hz |
+| Signs of I and Q | -103 dBm | 18-20 dB (from 11 to 21 in its parts) | 1481 Hz |
+| Filter's edge | -103 dBm | 8 dB | 920 Hz |
+
+With Maps on screen it is the same: no block lost, and the screen's longest stall
+is the one it has without the radio. The decoder takes 10 % of a core while
+somebody talks. A carrier on the next channel stays silent, and Meshtastic
+receives after the radio is given back. The choice of the filter's edge beside a
+stronger neighbour is tried only by forcing it: **owed**, with two transmitters.
+
+Sending, the card app open and its own talk button pressed, speech is understood
+(STOI 0.84-0.92) and in-band SINAD is 14-21 dB.
+
+With an analogue walkie-talkie set to CTCSS 01, the board is heard only when the
+app sends that code. **Owed:** range, and that walkie-talkie heard through the
+signs of I and Q.
 
 ## 5. The radio is lent
 
@@ -280,8 +308,10 @@ hardware.
   runs the GFSK transmit chain; stubs elsewhere. The receiver hands the app
   `BOARD_WALKIE_RX_FM16` audio or `BOARD_WALKIE_RX_IQ16` pairs.
 - `components/board/board_sx1262_fm.cpp`: the SX1262 behind the same interface;
-  `sx1262_fm_dsp.c` is its arithmetic, `sx1262_paced.c` the interrupt that talks
-  to the chip, `board_sx1262_spi.cpp` its two commands through the SPI driver.
+  `sx1262_sign.c` is the receiver from the signs of I and Q and
+  `sx1262_sign_cap.c` their capture, `sx1262_fm_dsp.c` the arithmetic of the
+  filter's edge and of sending, `sx1262_paced.c` the interrupt that talks to the
+  chip, `board_sx1262_spi.cpp` its two commands through the SPI driver.
 - `components/board/pram/fm_rx.h`: the chip's half of the receive chain, built
   into `radio.bin` (`pram/build.sh`) and by the host tests.
 - `apps/walkie/src`: `walkie_radio.c` (DSP, TX and mic tasks, PTT handshake with

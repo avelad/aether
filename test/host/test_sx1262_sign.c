@@ -99,9 +99,11 @@ static size_t run(const air_t *a, int16_t *audio, double *share)
         for (int b = 0; b < SX_SIGN_BYTES; b++) {
             unsigned byte = 0;
             for (int j = 0; j < 4; j++, photo++) {
-                const double c = (double)photo * 16e6 / SX_SIGN_PHOTOS + 0.13;
+                /* The chip's crystal 6.5 ppm high, and MISO 8 ns behind BUSY. */
+                const double c = (double)photo * 16e6 * (1 + 6.5e-6) / SX_SIGN_PHOTOS;
+                const double late = c - 0.13;
                 const bool high = gap ? (k & 16) != 0 : c - floor(c) < 0.5;
-                const bool miso = gap ? uniform() > 0.5 : (high ? i : q) > 0;
+                const bool miso = gap ? uniform() > 0.5 : (late - floor(late) < 0.5 ? i : q) > 0;
                 byte |= (unsigned)((high ? 2u : 0u) | (miso ? 1u : 0u)) << (2 * j);
             }
             block[fill++] = (uint8_t)byte;

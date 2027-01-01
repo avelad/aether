@@ -7,7 +7,7 @@
  * a carrier on this channel from noise or a neighbour and finds where to tune,
  * whatever the two crystals' error. FOLLOWING then takes the signs of I and Q
  * from the chip's pins (sx1262_sign.h) until the carrier goes. Twice a second
- * the pins go back to SPI for ~0.3 ms: a reading of the level, and the bus and
+ * the pins go back to SPI for 0.2 ms: a reading of the level, and the bus and
  * the radio's lock offered to whoever waits. One bit follows the strongest
  * signal in 58 kHz, so beside a stronger neighbour FOLLOWING reads the RSSI on
  * the filter's edge instead, 12,500 times a second: a narrower filter and a
@@ -96,7 +96,7 @@ static volatile uint32_t s_restarts;
 struct RxStats {
     uint32_t calls, rejected, reads, late, failed;
     uint32_t signs, lost, peeks; /* followed by I/Q, of them cut by an overrun, register reads */
-    uint32_t dsp_us, signs_ms;
+    uint32_t dsp_us, signs_ms, peek_us; /* of the decoder, of I/Q, of the longest read */
 };
 
 static bool rx_setup_locked(const void *c, uint32_t hz, sx126x_gfsk_bw_t filter)
@@ -348,17 +348,18 @@ static Followed follow_signs(Sx126xContext *c, float level, float quiet, RxStats
         if (now - alive > 100000) {
             ok = false; /* the DMA stopped */
         } else if (!gone && now >= peek) {
-            /* The photographs go on: the samples keep their count. */
+            /* The photographs go on: the samples keep their count. Only the
+             * level is read, as quickly as it goes: this is heard. */
             peek = now + kPeekUs;
             st->peeks++;
-            ok = pins_back(c, was);
-            if (ok) {
-                const float at = sx1262_read_rssi_locked(c);
-                radio_bus_unlock();
-                radio_bus_lock();
-                level = isnan(at) ? level : at;
-                ok = pins_write(c, kPinsSigns);
-            }
+            const int64_t a = esp_timer_get_time();
+            ok = pins_write(c, was);
+            const float at = sx1262_read_rssi_locked(c);
+            radio_bus_unlock();
+            radio_bus_lock();
+            ok = pins_write(c, kPinsSigns) && ok;
+            level = isnan(at) ? level : at;
+            st->peek_us = std::max(st->peek_us, (uint32_t)(esp_timer_get_time() - a));
         }
     }
     sx_cap_stop();
@@ -450,7 +451,8 @@ static bool listen(Sx126xContext *c, RxStats *st)
             for (; next < esp_timer_get_time(); next += kIdleUs) {
                 deliver(silence, kIdleSamples, centre);
             }
-            if (!follow_best(c, offset, centre, edge, floor.floor, quiet, st)) {
+            /* A carrier can come before the first quiet level. */
+            if (!follow_best(c, offset, centre, edge, floor.floor, quiet < 0.0f ? quiet : floor.floor, st)) {
                 return false;
             }
             next = esp_timer_get_time();
@@ -494,11 +496,12 @@ static void rx_task(void *)
         const bool ok = ready && listen(c, &st);
         const int64_t ms = (esp_timer_get_time() - t0) / 1000;
         ESP_LOGI(TAG,
-            "RX %lu Hz %lld ms: %lu carriers, %lu rejected, %lu failed; I/Q %lu in %lu ms, %lu overrun, %lu reads, "
-            "DSP %lu ms; edge %lu readings, %lu late%s",
+            "RX %lu Hz %lld ms: %lu carriers, %lu rejected, %lu failed; I/Q %lu in %lu ms, %lu overrun, %lu reads "
+            "(%lu us), DSP %lu ms; edge %lu readings, %lu late%s",
             (unsigned long)s_hz, (long long)ms, (unsigned long)st.calls, (unsigned long)st.rejected,
             (unsigned long)st.failed, (unsigned long)st.signs, (unsigned long)st.signs_ms, (unsigned long)st.lost,
-            (unsigned long)st.peeks, (unsigned long)(st.dsp_us / 1000), (unsigned long)st.reads, (unsigned long)st.late,
+            (unsigned long)st.peeks, (unsigned long)st.peek_us, (unsigned long)(st.dsp_us / 1000),
+            (unsigned long)st.reads, (unsigned long)st.late,
             ready ? "" : ", setup failed");
         if (ok) {
             continue; /* told to stop */

@@ -66,7 +66,8 @@ On the air:
 - [ ] Espectro: a sent message seen after the SX1262 is given back; the co-processor
       from 2700 to 2920 MHz against a reference; its refusal with Wi-Fi connected.
 - [ ] Walkie Talkie: range, transmit power and harmonics; the released package
-      against a hand-held.
+      against a hand-held. On the SX1262, a hand-held heard through the signs of I
+      and Q, and beside a stronger one two or three channels away.
 - [ ] NFC, each with real cards or readers: Classic Mini and 4K, writing and
       restoring, NTAG and Ultralight writing, passwords and the Ultralight C
       dictionary, SLIX, FeliCa, ST25TB, DESFire with keys, Type 4, magic cards,

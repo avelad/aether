@@ -8,7 +8,12 @@
  * sign: four photographs to a byte, the first in the low bits, MISO in the
  * even ones and BUSY in the odd ones.
  *
- * THE CHAIN. Twenty photographs vote for each I and Q. The chip is tuned
+ * THE CHAIN. MISO follows BUSY's edge some nanoseconds late, so a photograph
+ * taken right after one shows I as Q or Q as I. Five photographs are two turns
+ * of the clock: the one two places on was taken 12.5 ns earlier in its turn,
+ * and when it saw the other level the edge was in between and neither I nor Q
+ * gets a vote. Counting them costs 4 dB of SINAD (V1, a carrier at -103 dBm).
+ * The rest of the twenty vote for each sign. The chip is tuned
  * SX_SIGN_OFFSET from the channel, a sixteenth of the sign rate, and a mixer
  * takes that out: the limiter's harmonics stay off the channel. From there it
  * is the LR2021's own receiver (pram/fm_rx.h): channel filter, power and
@@ -66,7 +71,8 @@ extern "C" {
 #define SX_SIGN_OUT       (8 * SX_SIGN_BYTES)           /* input bytes for one output sample */
 
 typedef struct {
-    uint32_t votes[256];        /* a byte's BUSY count, Q votes and I votes */
+    uint32_t votes[256];        /* four photographs: BUSY's count, Q's and I's votes of the first two */
+    uint8_t held;               /* the last byte: its votes need the next one */
     struct fm_rx fm;
     struct fm_ring ring;
     int16_t out[FM_RING_N];

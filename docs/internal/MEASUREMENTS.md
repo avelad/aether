@@ -295,9 +295,15 @@ from an LVGL timer, and printed from a priority-2 task.
   speed that reading up raise the floor by 30 dB and break it.
 - **Leaving transmission takes 690–720 µs**, whatever the power, so OOK keeps the carrier
   on and moves it out of the way in the gaps. Changes of power are ignored meanwhile.
+- **It gives the signs of I and Q**, with register `0x0587` at `0xE4`: I on MISO while
+  BUSY, then a 16 MHz clock, is high, and Q while it is low. 125,000 a second behind the
+  58.6 kHz filter and a million behind the 467 kHz one, which gives 125 kS/s with none
+  lost in 12 s on Home, Maps and Compass, for 38 % of a core. MISO follows BUSY's edge
+  some nanoseconds late: samples right after an edge are wrong and cost 4 dB. One bit has
+  no level, and the strongest signal in the filter takes it.
 - **Voice**: sending, by writing the frequency 16,000 times a second, gives 31 dB of
-  signal to noise and distortion; receiving, from the level at the edge of a filter,
-  9–13 dB. In the full system those writes come late unless a timer interrupt makes them
+  signal to noise and distortion; receiving, from the signs of I and Q, 18–20 dB at
+  −103 dBm and 22–23 at −91, and from the level at the edge of a filter 8–13 dB. In the full system those writes come late unless a timer interrupt makes them
   from internal memory.
 
 ## CC1101
@@ -552,7 +558,6 @@ apart, stock antennas, through `os_rf.h` itself:
 | What | What happens |
 |---|---|
 | FM radio on the SX1262 | It tunes, and hears no station that the LR2021 hears beside it. What shows between 88 and 107 MHz is the mobile network, through the 9th harmonic |
-| Raw FSK on the SX1262 | The chip has no output for it |
 | CPU frequency scaling | The board hangs within minutes, with any floor: ESP-IDF retunes the PSRAM at each change ([HARDWARE §6.1](../HARDWARE.md)) |
 | Radiosondes on the LR2021 | One 5–35 km away, at a window with the external antenna, does not rise above the noise. It would need an antenna for 400 MHz, outdoors |
 | HRPT weather satellites | They need about 3 MHz of width; the LR2021 gives 250 kS/s |
