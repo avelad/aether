@@ -176,25 +176,25 @@ static double step_power(const float *psd, double bin_hz, double rel_lo, double 
 }
 
 void sdr_dsp_steps(const float *psd, double rate_hz, double centre_hz, double usable_hz, double notch_hz,
-    const uint32_t *freq_hz, uint16_t n, float *db, bool *filled)
+    const uint32_t *khz, uint16_t n, float *db, bool *filled)
 {
-    if (psd == NULL || freq_hz == NULL || db == NULL || filled == NULL || n == 0 || rate_hz <= 0) {
+    if (psd == NULL || khz == NULL || db == NULL || filled == NULL || n == 0 || rate_hz <= 0) {
         return;
     }
     const double bin_hz = rate_hz / (double)SDR_DSP_NFFT;
     for (uint16_t i = 0; i < n; i++) {
-        const double f = freq_hz[i];
+        const double f = khz[i] * 1e3;
         if (f < centre_hz - usable_hz || f >= centre_hz + usable_hz) {
             continue;
         }
         /* Each step stands for the stretch halfway to its neighbours. */
         double below = bin_hz / 2;
         if (i > 0) {
-            below = (f - freq_hz[i - 1]) / 2;
+            below = (f - khz[i - 1] * 1e3) / 2;
         } else if (n > 1) {
-            below = (freq_hz[1] - f) / 2;
+            below = (khz[1] * 1e3 - f) / 2;
         }
-        const double above = i + 1 < n ? (freq_hz[i + 1] - f) / 2 : below;
+        const double above = i + 1 < n ? (khz[i + 1] * 1e3 - f) / 2 : below;
         const double sum =
             step_power(psd, bin_hz, f - below - centre_hz, f + above - centre_hz, f - centre_hz, notch_hz);
         db[i] = (float)(10.0 * log10(sum > 1e-13 ? sum : 1e-13));

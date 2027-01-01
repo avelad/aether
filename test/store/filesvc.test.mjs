@@ -223,7 +223,11 @@ test("aeapp: a package signed with node:crypto reads and verifies", async () => 
   assert.equal(await aeapp.verify(bad), false);
   assert.deepEqual(aeapp.manifest(pkg.subarray(0, 120), pkg.length), manifest, "from the leading bytes");
   assert.equal(aeapp.fits(manifest, { api: "1.0", caps: ["lora"] }), "ok");
-  assert.equal(aeapp.fits(manifest, { api: "1.0", caps: [] }), "caps");
+  assert.equal(aeapp.fits(manifest, { api: "1.0", caps: [] }), "board");
+  assert.equal(aeapp.fits({ api: "1.0", requires: ["keyboard", "nrf24"] }, { api: "1.0", caps: ["lora"] }), "caps");
+  // Hardware the board lacks comes before an old API, and after a newer one.
+  assert.equal(aeapp.fits({ api: "1.0", requires: ["iq"] }, { api: "2.1", caps: ["iq24"] }), "board");
+  assert.equal(aeapp.fits({ api: "2.1", requires: ["iq24"] }, { api: "2.0", caps: ["iq"] }), "api");
   assert.equal(aeapp.fits({ ...manifest, api: "1.1" }, { api: "1.0", caps: ["lora"] }), "api");
   assert.equal(aeapp.fits(manifest, { api: "2.0", caps: ["lora"] }), "old");
   assert.equal(aeapp.fits({ ...manifest, api: "2.0" }, { api: "1.9", caps: ["lora"] }), "api");

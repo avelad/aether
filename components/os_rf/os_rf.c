@@ -113,8 +113,8 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED; /* every session's rin
 
 /* The open sessions, by board_radio_chip_t. Opened and closed from one task
  * at a time: the app's, or the loader's as it closes the app. */
-#define CHIPS 5
-_Static_assert((int)OS_RF_CHIP_C6 < CHIPS, "the co-processor has its slot");
+#define CHIPS 6
+_Static_assert((int)OS_RF_CHIP_C5 < CHIPS, "the co-processor has its slot");
 static os_rf_session_t *s_open[CHIPS];
 
 /* By address only: a closed session's memory is freed, never read. */
@@ -130,8 +130,8 @@ static bool is_open(const os_rf_session_t *s)
 
 /* ---- the radios ---- */
 
-/* The co-processor is not one of board_radio's chips: it is OS_RF_CHIP_C6,
- * after them. */
+/* The co-processor is not one of board_radio's chips: it comes after them, and
+ * takes the C6's slot whichever it is. */
 #define CHIP_IQ ((board_radio_chip_t)OS_RF_CHIP_C6)
 
 static board_radio_chip_t chip_at(int index)
@@ -150,18 +150,23 @@ int os_rf_count(void)
     return (int)board_radio_list(chips, sizeof chips / sizeof chips[0]) + (svc_sdr_supported() ? 1 : 0);
 }
 
-/* svc_sdr's views, fastest first. */
-static int iq_views(os_rf_iq_view_t *out)
+/* The board's co-processor as svc_sdr tells it, its views fastest first. Its
+ * lower band only: 5 GHz does not fit the API's 32 bits of Hz. */
+static os_rf_iq_radio_t iq_radio(void)
 {
+    const svc_sdr_chip_t *c = svc_sdr_chip();
+    os_rf_iq_radio_t r = {.chip = c->c5 ? OS_RF_CHIP_C5 : OS_RF_CHIP_C6, .name = c->name,
+        .lo_hz = c->band[0].lo_khz * 1000u, .hi_hz = c->band[0].hi_khz * 1000u, .gain_max = c->gain_max,
+        .samples_quick = c->samples_quick};
     static const svc_sdr_view_t ORDER[] = {SVC_SDR_VIEW_40, SVC_SDR_VIEW_20, SVC_SDR_VIEW_10};
-    int n = 0;
     for (size_t i = 0; i < sizeof ORDER / sizeof ORDER[0]; i++) {
         svc_sdr_view_info_t v;
         if (svc_sdr_view_info(ORDER[i], &v)) {
-            out[n++] = (os_rf_iq_view_t){.rate_hz = v.rate_hz, .flat_hz = v.flat_hz, .rate = v.rate, .filter = v.filter};
+            r.view[r.n++] =
+                (os_rf_iq_view_t){.rate_hz = v.rate_hz, .flat_hz = v.flat_hz, .rate = v.rate, .filter = v.filter};
         }
     }
-    return n;
+    return r;
 }
 
 bool os_rf_info(int index, os_rf_info_t *info)
@@ -175,8 +180,8 @@ bool os_rf_info(int index, os_rf_info_t *info)
     const uint32_t size = info->size;
     os_rf_info_t full;
     if (chip == CHIP_IQ) {
-        os_rf_iq_view_t views[SVC_SDR_VIEW_COUNT];
-        os_rf_iq_info(views, iq_views(views), &full);
+        const os_rf_iq_radio_t r = iq_radio();
+        os_rf_iq_info(&r, &full);
     } else {
         os_rf_info_from_caps(chip, &caps, &full);
     }
@@ -689,8 +694,8 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
     uint32_t decode = 0;
     os_rf_iq_plan_t plan = {0};
     if (chip == CHIP_IQ) {
-        os_rf_iq_view_t views[SVC_SDR_VIEW_COUNT];
-        const os_rf_err_t e = os_rf_iq_check(views, iq_views(views), &full, &plan);
+        const os_rf_iq_radio_t r = iq_radio();
+        const os_rf_err_t e = os_rf_iq_check(&r, &full, &plan);
         if (e != OS_RF_OK) {
             return e;
         }
@@ -795,7 +800,8 @@ os_rf_err_t os_rf_open(int index, const os_rf_cfg_t *cfg, os_rf_session_t **out)
 os_rf_err_t os_rf_tune(os_rf_session_t *s, uint32_t freq_hz)
 {
     if (is_open(s) && s->chip == CHIP_IQ) {
-        if (!os_rf_iq_freq_ok(freq_hz)) {
+        const os_rf_iq_radio_t r = iq_radio();
+        if (!os_rf_iq_freq_ok(&r, freq_hz)) {
             return OS_RF_E_FREQ;
         }
         s->tune_hz = freq_hz;

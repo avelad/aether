@@ -215,6 +215,7 @@ SPP are impossible at the silicon. Every Bluetooth feature here is BLE.
 | Radio | C6 | Notes |
 |---|---|---|
 | Wi-Fi | 802.11ax, **2.4 GHz only** | The C5 (V2, AIR) adds 5 GHz |
+| As a receiver of raw signal | 1850–2700 MHz, 80, 40 or 16 MS/s | The C5: 2095–2700 and 4720–6200 MHz, 80, 40 or 20 ([ESPECTRO §10.6](apps/ESPECTRO.md)) |
 | Bluetooth | BLE 5.3: 1M, 2M, Coded PHY, extended advertising | No classic BT |
 | 802.15.4 | Thread / Zigbee | Shares the 2.4 GHz front end; not used (§7.3) |
 
@@ -372,7 +373,27 @@ for long and timed bursts); one that cannot answers the mode change with the
 mode it stayed in. **The long capture** keeps 48 KiB of the bank that every
 other mode gives to the heap, so it is only the first mode after a power
 cycle, and an IQ session that needs it restarts the co-processor
-(ESPECTRO §10.5).
+(ESPECTRO §10.5). A C5 has only the long capture, so there the sweep restarts
+it too.
+
+**The C5 has less memory**: 384 KB of SRAM where the C6 has 512. With the C6's
+configuration Bluetooth and Wi-Fi do not fit in it together, so
+`coproc/firmware/sdkconfig.defaults.esp32c5` moves to the flash what runs well
+from it: FreeRTOS, the heap, the flash driver (the ROM has one), part of the
+Wi-Fi driver and the Bluetooth controller. The scanner's Wi-Fi buffers are
+fewer, and the station's have half the C6's ceiling. Free heap, measured on an
+ESP32-C5 board on its own:
+
+| | Free | The least it reached |
+|---|---|---|
+| Quiet, before anything started | 174 KB | |
+| Bluetooth and the Wi-Fi scanner | 52 KB | 52 KB |
+| Bluetooth and a station, no transfer | 40 KB | 39 KB |
+| The Wi-Fi scanner, Bluetooth paused | 55 KB | |
+| The capture, before the bank is given back | 85 KB | 83 KB |
+
+Bluetooth never gives its memory back once started. A station's transfer has not
+been measured on a C5.
 
 **Airplane mode silences transmitters**, so GNSS and Ethernet stay on, as on
 phones. Leaving it restores nothing: a mode whose exit powers radios back up

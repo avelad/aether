@@ -1278,9 +1278,10 @@ static void options_open(lv_event_t *ev)
             static const char *width[SVC_SDR_VIEW_COUNT] = {"40 MHz", "20 MHz", "10 MHz"};
             char ism[16] = "ISM ";
             os_fmt_num(ism + strlen(ism), sizeof ism - strlen(ism), 2.4, 1, 1);
-            const char *range[SDR_RANGE_COUNT] = {"1850–2700", ism, "B1 2100", "B7 2600"};
+            const char *full = svc_sdr_chip()->c5 ? "2095–2700" : "1850–2700";
+            const char *range[SDR_RANGE_COUNT] = {full, ism, "B1 2100", "B7 2600", "Wi-Fi 5 GHz", "4720–6200"};
             sheet_group(colA, T(T_SDR_WIDTH), G_SDR_WIDTH, width, SVC_SDR_VIEW_COUNT);
-            sheet_group(colB, T(T_RANGE), G_SDR_RANGE, range, SDR_RANGE_COUNT);
+            sheet_group(colB, T(T_RANGE), G_SDR_RANGE, range, sg_sdr_ranges());
             os_label_wrap(card, T(T_FOOT_SDR), &aether_font_16, OS_C_FAINT);
             return;
         }

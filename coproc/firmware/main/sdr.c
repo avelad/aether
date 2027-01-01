@@ -34,6 +34,15 @@
  * an LTE cell's PSS fell on a straight line over 2 s of them to 0.3 sample
  * (ESPECTRO §10.5). The CPU's cycle counter is no clock for this: it stops in
  * WFI.
+ *
+ * THE C5 has the same engine behind other registers, and three things of its
+ * own (ESPECTRO §10.6): its rates are 80, 40 and 20 MS/s, it tunes 2.095-2.7
+ * and 4.72-6.2 GHz, and the bank the radio takes is 0x40820000-0x4083ffff,
+ * where this image's .bss and its tasks' stacks are. So its burst runs on a
+ * stack of its own below the bank, and touches no variable and calls nothing
+ * while the bank is away. And it keeps no 16 KiB: its 384 KB do not hold them
+ * beside Bluetooth and Wi-Fi, so on a C5 every capture is the long mode, with
+ * the power cycle before it.
  */
 #include "sdr.h"
 
@@ -52,31 +61,84 @@
 #include "sta.h"
 #include "wifi.h"
 
-#if CONFIG_IDF_TARGET_ESP32C6
 #include "heap_memory_layout.h"
 #include "soc/soc.h"
+
+#if CONFIG_IDF_TARGET_ESP32C5
+#include "esp_attr.h"
+#include "esp_expression_with_stack.h"
+#include "esp_private/esp_modem_clock.h"
+#include "soc/systimer_reg.h"
 #endif
 
 static bool s_up;
 
-#if CONFIG_IDF_TARGET_ESP32C6
-
 static const char *TAG = "sdr";
 
+#if CONFIG_IDF_TARGET_ESP32C5
+#define BANK_BASE 0x40830000u /* where the engine writes, in the upper half of the bank */
+#else
 #define BANK_BASE 0x40840000u
 #define BANK_END  0x40860000u
-#define IQ_WORDS  4096u   /* kept for good; RID_LINK_SDR_SAMPLES_MAX leaves a guard */
+#endif
+#if CONFIG_IDF_TARGET_ESP32C5
+#define IQ_WORDS 0u       /* nothing is kept once the long mode is given up */
+#else
+#define IQ_WORDS 4096u    /* kept for good; RID_LINK_SDR_SAMPLES_MAX leaves a guard */
+#endif
 #define LONG_WORDS 16384u /* kept until the first MODE_SET that is not the long mode */
 SOC_RESERVE_MEMORY_REGION(BANK_BASE, BANK_BASE + LONG_WORDS * 4u, sdr_dump);
 #define IQ ((volatile uint32_t *)BANK_BASE)
-_Static_assert(RID_LINK_SDR_SAMPLES_MAX < IQ_WORDS, "the capture must fit the reservation");
+_Static_assert(IQ_WORDS == 0 || RID_LINK_SDR_SAMPLES_MAX < IQ_WORDS, "the capture must fit the reservation");
 _Static_assert(RID_LINK_SDR_SAMPLES_LONG <= LONG_WORDS, "the long capture must fit the long reservation");
+
+#define TICKS_PER_US (RID_LINK_SDR_CLOCK_HZ / 1000000u)
+
+#if CONFIG_IDF_TARGET_ESP32C5
+
+/* The system timer, read here and not through esp_timer, whose reader keeps a
+ * variable in the bank. */
+static inline __attribute__((always_inline)) uint32_t now_ticks(void)
+{
+    REG_WRITE(SYSTIMER_UNIT0_OP_REG, SYSTIMER_TIMER_UNIT0_UPDATE);
+    while (!(REG_READ(SYSTIMER_UNIT0_OP_REG) & SYSTIMER_TIMER_UNIT0_VALUE_VALID)) {
+    }
+    return REG_READ(SYSTIMER_UNIT0_VALUE_LO_REG);
+}
+#define NOW() now_ticks()
+
+#define SRAM_OWNER 0x60095004u
+#define DUMP_CTRL  0x600a9004u
+#define DUMP_MODE  0x600a9008u
+#define DUMP_LANE  0x600a9018u
+#define CLK_A      0x600a9c04u
+#define CLK_B      0x600a0800u
+#define DUMP_GATE  0x600a20b4u
+#define GAIN_REG   0x600a702cu /* bits 14:8, the highest calibrated gain index */
+
+/* The PHY's own entry points, in libphy. */
+extern void phy_set_freq(unsigned mhz, int khz);
+extern void phy_set_chanfreq(unsigned mhz, unsigned mode);
+extern void phy_stop_tx_tone(unsigned);
+extern void phy_pbus_workmode(void);
+extern void phy_pbus_xpd_tx_off(void);
+extern void phy_pbus_xpd_rx_on(unsigned);
+extern void phy_set_rxclk_en(unsigned);
+extern unsigned phy_chip_i2c_readReg(unsigned block, unsigned host, unsigned reg);
+extern void phy_i2c_writeReg(unsigned block, unsigned host, unsigned reg, unsigned value);
+#define rom_chip_i2c_readReg  phy_chip_i2c_readReg
+#define rom_chip_i2c_writeReg phy_i2c_writeReg
+
+#define FILTER_REG_A 6 /* of block 0x67: the I and Q capacitor codes */
+#define FILTER_REG_B 7
+#define GAIN_INDEXES 96u
+
+#else
 
 /* esp_timer's own read of the system timer, 16 MHz: not in a public header,
  * and the only clock here that keeps counting through WFI at that rate. */
 extern uint64_t esp_timer_impl_get_counter_reg(void);
 #define NOW() ((uint32_t)esp_timer_impl_get_counter_reg())
-#define TICKS_PER_US (RID_LINK_SDR_CLOCK_HZ / 1000000u)
 
 #define SRAM_OWNER 0x60095004u
 #define DUMP_CTRL  0x600a9004u
@@ -98,6 +160,12 @@ extern void ram_pbus_xpd_rx_on(unsigned);
 extern void set_rxclk_en(unsigned);
 extern unsigned rom_chip_i2c_readReg(unsigned block, unsigned host, unsigned reg);
 extern void rom_chip_i2c_writeReg(unsigned block, unsigned host, unsigned reg, unsigned value);
+#define FILTER_REG_A 4 /* of block 0x67: the I and Q capacitor codes */
+#define FILTER_REG_B 5
+#define GAIN_INDEXES 80u
+
+#endif
+
 /* librftest: hold the receiver at one gain index, or hand it back to the AGC. */
 extern void force_rx_gain(unsigned manual, unsigned index, unsigned unused);
 
@@ -114,10 +182,11 @@ static bool s_long;            /* in the long mode */
 static bool s_tuned;
 static rid_link_sdr_req_t s_last;
 static bool s_divided;
-static unsigned s_f4, s_f5;    /* the PHY's filter codes, while ours is written */
+static unsigned s_fa, s_fb;    /* the PHY's filter codes, while ours is written */
 static bool s_filter_ours;
 static void filter_restore(void);
 
+#if CONFIG_IDF_TARGET_ESP32C6
 /* THE 5/6 DIVIDER. Below 2210 MHz the synthesiser does not lock where the
  * receiver needs it, so it is programmed six fifths higher and CKGEN 0x62
  * (host 1, register 16, bit 3) divides it back down -- set only after the
@@ -132,11 +201,12 @@ static void lo_divider(bool on)
         rom_chip_i2c_writeReg(0x62, 1, 16, v);
     }
 }
+#endif
 
 static unsigned gain_top(void)
 {
     const unsigned top = (REG_READ(GAIN_REG) >> 8) & 127u;
-    return top < 80u ? top : 0u; /* never an uncalibrated slot */
+    return top < GAIN_INDEXES ? top : 0u; /* never an uncalibrated slot */
 }
 
 /* The force crosses into the receiver's clock domain: a low then a high, with
@@ -156,11 +226,141 @@ static void gain_set(uint8_t gain)
     esp_rom_delay_us(2);
     force_rx_gain(1, idx, 0);
     esp_rom_delay_us(2);
+#if CONFIG_IDF_TARGET_ESP32C5
+    /* The C5 takes the index only when its field changes: another, then it. */
+    const uint32_t held = (REG_READ(GAIN_REG) & 0x00ffffffu) | (1u << 23);
+    REG_WRITE(GAIN_REG, held | ((idx ? idx - 1u : 1u) << 24));
+    esp_rom_delay_us(2);
+    REG_WRITE(GAIN_REG, held | (idx << 24));
+    esp_rom_delay_us(2);
+#endif
     s_manual_gain = true;
 }
 
-static bool tune(uint32_t khz)
+#if CONFIG_IDF_TARGET_ESP32C5
+
+/* What the synthesiser follows, measured against the crystal's harmonics
+ * (ESPECTRO §10.6). Outside, a burst completes and is of somewhere else. */
+static bool in_range(uint32_t khz)
 {
+    return (khz >= RID_LINK_SDR_C5_LO_MIN_KHZ && khz <= RID_LINK_SDR_C5_LO_MAX_KHZ) ||
+        (khz >= RID_LINK_SDR_C5_HI_MIN_KHZ && khz <= RID_LINK_SDR_C5_HI_MAX_KHZ);
+}
+
+/* Returns whether a divider is in use: never here. The mode is the PHY's
+ * channel width, 0 = 20 MHz and 1 = 40, which sets the filter's range. */
+static bool tune(uint32_t khz, uint8_t rate)
+{
+    const unsigned mhz = khz / 1000u;
+    const unsigned mode = rate == RID_LINK_SDR_RATE_20M ? 0 : 1;
+    if (khz % 1000u) {
+        phy_set_chanfreq(mhz, mode);
+        phy_set_freq(mhz, (int)(khz % 1000u));
+    } else {
+        phy_set_freq(mhz, 0); /* a fraction stays in force until it is cleared */
+        phy_set_chanfreq(mhz, mode);
+    }
+    phy_stop_tx_tone(1);
+    phy_pbus_workmode();
+    phy_pbus_xpd_tx_off();
+    phy_pbus_xpd_rx_on(1);
+    phy_set_rxclk_en(1);
+    return false;
+}
+
+/* What burst_on_own_stack() takes and gives: in the bank, so read before the
+ * radio has it and written after. */
+static struct {
+    unsigned n, clock;
+    bool timed;
+    uint32_t at;
+    bool done;
+    uint32_t t_trig, us;
+} s_job;
+
+/* Below the bank, which is what .iram.data is for here. */
+static IRAM_DATA_ATTR __attribute__((aligned(16))) uint8_t s_stack[CONFIG_ESP_MINIMAL_SHARED_STACK_SIZE];
+static SemaphoreHandle_t s_stack_lock;
+
+/* THE BURST. From the owner's switch until it comes back everything is in
+ * registers or on s_stack: no static, no call, no constant from .rodata. */
+static void IRAM_ATTR __attribute__((noinline)) burst_on_own_stack(void)
+{
+    const uint32_t n = s_job.n;
+    const uint32_t clock = s_job.clock;
+    const bool timed = s_job.timed;
+    const uint32_t at = s_job.at;
+    const uint32_t s_a = REG_READ(CLK_A);
+    const uint32_t s_b = REG_READ(CLK_B);
+    const uint32_t s_mode = REG_READ(DUMP_MODE);
+    const uint32_t s_lane = REG_READ(DUMP_LANE);
+    const uint32_t s_gate = REG_READ(DUMP_GATE);
+
+    portENTER_CRITICAL(&s_mux);
+    const uint32_t owner = REG_READ(SRAM_OWNER);
+    REG_WRITE(CLK_A, 0xffffffffu);
+    REG_WRITE(CLK_B, s_b | 4u);
+    REG_WRITE(DUMP_CTRL, n);
+    REG_WRITE(DUMP_LANE, (s_lane & 0xfe000000u) | 0x016da658u);
+    REG_WRITE(DUMP_GATE, s_gate & ~1u);
+    REG_WRITE(DUMP_MODE, (s_mode & ~0x00fe0000u) | (15u << 17) | (clock << 21)); /* source 15: the ADC */
+    /* The bank to the radio, and bit 16 for its upper half: without it the
+     * samples land on .data. */
+    REG_WRITE(SRAM_OWNER, (owner & ~0x10f00u) | 0x10200u);
+    __asm__ volatile("fence rw,rw" ::: "memory");
+    (void)REG_READ(SRAM_OWNER);
+    const uint32_t ctl = n | (1u << 31);
+    REG_WRITE(DUMP_CTRL, ctl);
+    if (timed) {
+        /* 7 to 12 ticks late, under a microsecond (ESPECTRO §10.6). */
+        while ((int32_t)(NOW() - at) < 0) {
+        }
+    }
+    const uint32_t t0 = NOW();
+    REG_WRITE(DUMP_CTRL, ctl | (1u << 19)); /* trigger */
+    REG_WRITE(DUMP_CTRL, ctl);
+    bool done;
+    do {
+        done = (REG_READ(DUMP_CTRL) & (1u << 18)) != 0;
+    } while (!done && NOW() - t0 < 20000u * TICKS_PER_US);
+    const uint32_t t1 = NOW();
+    REG_WRITE(DUMP_CTRL, 0);
+    REG_WRITE(SRAM_OWNER, owner);
+    __asm__ volatile("fence rw,rw" ::: "memory");
+    (void)REG_READ(SRAM_OWNER);
+    REG_WRITE(DUMP_MODE, s_mode);
+    REG_WRITE(DUMP_LANE, s_lane);
+    REG_WRITE(DUMP_GATE, s_gate);
+    REG_WRITE(CLK_A, s_a);
+    REG_WRITE(CLK_B, s_b);
+    portEXIT_CRITICAL(&s_mux);
+    s_job.done = done;
+    s_job.t_trig = t0;
+    s_job.us = (t1 - t0) / TICKS_PER_US;
+}
+
+static bool burst(unsigned n, unsigned clock, bool timed, uint32_t at, uint32_t *t_trig, uint32_t *us)
+{
+    s_job.n = n;
+    s_job.clock = clock;
+    s_job.timed = timed;
+    s_job.at = at;
+    esp_execute_shared_stack_function(s_stack_lock, s_stack, sizeof s_stack, burst_on_own_stack);
+    *t_trig = s_job.t_trig;
+    *us = s_job.us;
+    return s_job.done;
+}
+
+#else
+
+static bool in_range(uint32_t khz)
+{
+    return khz >= RID_LINK_SDR_MIN_KHZ && khz <= RID_LINK_SDR_MAX_KHZ;
+}
+
+static bool tune(uint32_t khz, uint8_t rate)
+{
+    (void)rate;
     lo_divider(false);
     /* On the Wi-Fi grid the channel is the tune; off it, channel 1 and then
      * the synthesiser moved to the frequency, as the PHY itself does for
@@ -247,6 +447,28 @@ static bool burst(unsigned n, unsigned clock, bool timed, uint32_t at, uint32_t 
     return done;
 }
 
+#endif
+
+/* The dump divider of a rate, -1 for one this chip has not. */
+static int clock_of(uint8_t rate)
+{
+    switch (rate) {
+    case RID_LINK_SDR_RATE_80M:
+        return 0;
+    case RID_LINK_SDR_RATE_40M:
+        return 1;
+#if CONFIG_IDF_TARGET_ESP32C5
+    case RID_LINK_SDR_RATE_20M:
+        return 2;
+#else
+    case RID_LINK_SDR_RATE_16M:
+        return 3;
+#endif
+    default:
+        return -1;
+    }
+}
+
 bool sdr_supported(void)
 {
     return true;
@@ -258,6 +480,18 @@ bool sdr_start(bool long_mode)
         return true;
     }
     s_long = long_mode && s_kept;
+#if CONFIG_IDF_TARGET_ESP32C5
+    if (!s_long) {
+        ESP_LOGW(TAG, "a capture needs a restart first");
+        return false;
+    }
+    if (s_stack_lock == NULL) {
+        s_stack_lock = xSemaphoreCreateMutex();
+    }
+    if (s_stack_lock == NULL) {
+        return false;
+    }
+#endif
     /* Everything that could touch the bank or the radio stands down: the
      * station, both ears, a GATT walk and the management peripheral
      * (sniff_stop() takes that one). */
@@ -289,6 +523,11 @@ bool sdr_start(bool long_mode)
     /* Promiscuous with no callback: the receiver stays on the channel and the
      * driver drops what it hears. The bursts were measured this way. */
     esp_wifi_set_promiscuous(true);
+#if CONFIG_IDF_TARGET_ESP32C5
+    esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO);
+    esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
+    modem_clock_module_enable(PERIPH_BT_MODULE); /* the dump's clock hangs from it */
+#endif
     s_n = 0;
     s_up = true;
     ESP_LOGI(TAG, "up; gain index up to %u", gain_top());
@@ -301,8 +540,13 @@ void sdr_stop(void)
         return;
     }
     filter_restore();
+#if CONFIG_IDF_TARGET_ESP32C6
     lo_divider(false);
+#endif
     gain_set(RID_LINK_SDR_GAIN_AGC);
+#if CONFIG_IDF_TARGET_ESP32C5
+    modem_clock_module_disable(PERIPH_BT_MODULE);
+#endif
     esp_wifi_set_promiscuous(false);
     esp_wifi_stop();
     esp_wifi_deinit();
@@ -327,8 +571,8 @@ void sdr_give_back(void)
 static void filter_restore(void)
 {
     if (s_filter_ours) {
-        rom_chip_i2c_writeReg(0x67, 1, 4, s_f4);
-        rom_chip_i2c_writeReg(0x67, 1, 5, s_f5);
+        rom_chip_i2c_writeReg(0x67, 1, FILTER_REG_A, s_fa);
+        rom_chip_i2c_writeReg(0x67, 1, FILTER_REG_B, s_fb);
         s_filter_ours = false;
     }
 }
@@ -364,10 +608,12 @@ uint8_t sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *out)
     if (!s_up) {
         return RID_LINK_ST_BAD_STATE;
     }
-    if (req->centre_khz < RID_LINK_SDR_MIN_KHZ || req->centre_khz > RID_LINK_SDR_MAX_KHZ ||
+    const int clock = clock_of(req->rate);
+    if (!in_range(req->centre_khz) || clock < 0 ||
         req->n > (s_long ? RID_LINK_SDR_SAMPLES_LONG : RID_LINK_SDR_SAMPLES_MAX)) {
         return RID_LINK_ST_BAD_STATE;
     }
+#if CONFIG_IDF_TARGET_ESP32C6
     /* THE STACK MUST NOT BE IN THE BANK. While the radio owns it, a spill to
      * the stack reads back garbage. */
     const uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
@@ -375,6 +621,7 @@ uint8_t sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *out)
         ESP_LOGE(TAG, "the caller's stack is in the capture bank");
         return RID_LINK_ST_FAILED;
     }
+#endif
 
     const bool timed = (req->flags & RID_LINK_SDR_AT) != 0;
     if (timed) {
@@ -394,13 +641,13 @@ uint8_t sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *out)
         /* The filter code is written after the tune, which recalibrates it,
          * and the PHY's own goes back before the next tune. */
         filter_restore();
-        s_divided = tune(req->centre_khz);
+        s_divided = tune(req->centre_khz, req->rate);
         gain_set(req->gain);
-        s_f4 = rom_chip_i2c_readReg(0x67, 1, 4);
-        s_f5 = rom_chip_i2c_readReg(0x67, 1, 5);
+        s_fa = rom_chip_i2c_readReg(0x67, 1, FILTER_REG_A);
+        s_fb = rom_chip_i2c_readReg(0x67, 1, FILTER_REG_B);
         if (req->filter != RID_LINK_SDR_FILTER_CAL) {
-            rom_chip_i2c_writeReg(0x67, 1, 4, (s_f4 & ~63u) | req->filter);
-            rom_chip_i2c_writeReg(0x67, 1, 5, (s_f5 & ~63u) | req->filter);
+            rom_chip_i2c_writeReg(0x67, 1, FILTER_REG_A, (s_fa & ~63u) | req->filter);
+            rom_chip_i2c_writeReg(0x67, 1, FILTER_REG_B, (s_fb & ~63u) | req->filter);
             s_filter_ours = true;
         }
         esp_rom_delay_us(3000); /* the synthesiser and the AGC settle */
@@ -417,10 +664,9 @@ uint8_t sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *out)
         }
     }
 
-    static const uint8_t CLOCK[] = {0, 1, 3}; /* the dump divider for 80 / 40 / 16 MS/s */
     uint32_t us = 0;
     uint32_t t_trig = 0;
-    const bool done = burst(req->n, CLOCK[req->rate], timed, req->at, &t_trig, &us);
+    const bool done = burst(req->n, (unsigned)clock, timed, req->at, &t_trig, &us);
     const bool divided = s_divided;
 
     uint8_t gmin = 0xFF;
@@ -428,7 +674,7 @@ uint8_t sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *out)
     uint16_t clipped = 0;
     for (unsigned i = 0; i < req->n; i++) {
         const uint32_t w = IQ[i];
-        const uint8_t g = (uint8_t)(w >> 20);
+        const uint8_t g = (uint8_t)(w >> 20) & 127u; /* above it, a flag the C5 sets now and then */
         gmin = g < gmin ? g : gmin;
         gmax = g > gmax ? g : gmax;
         const uint32_t a = w & 0x3FFu;
@@ -445,7 +691,7 @@ uint8_t sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *out)
         .gain_max = gmax,
         .clipped = clipped,
         .burst_us = (uint16_t)(us > 0xFFFFu ? 0xFFFFu : us),
-        .filter = req->filter == RID_LINK_SDR_FILTER_CAL ? (uint8_t)(s_f4 & 63u) : req->filter,
+        .filter = req->filter == RID_LINK_SDR_FILTER_CAL ? (uint8_t)(s_fa & 63u) : req->filter,
         .t_trig = t_trig,
         .now = NOW(),
     };
@@ -465,50 +711,6 @@ size_t sdr_read(uint16_t offset, uint16_t count, uint8_t *out, size_t cap)
     }
     return rid_link_sdr_pack(iq, count, out, cap);
 }
-
-#else /* !CONFIG_IDF_TARGET_ESP32C6 */
-
-/* TODO(c5): the C5's dump engine, LO plan, filter registers (BBTOP 6/7) and
- * real range are unmeasured here -- esp-sdr reports 2200-2650 and 5180-5800
- * MHz for it. Until a board is here to measure them the C5 image does not
- * claim the capability, and the P4 never offers the source. */
-bool sdr_supported(void)
-{
-    return false;
-}
-
-bool sdr_start(bool long_mode)
-{
-    (void)long_mode;
-    return false;
-}
-
-void sdr_stop(void)
-{
-    s_up = false;
-}
-
-void sdr_give_back(void)
-{
-}
-
-uint8_t sdr_capture(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *out)
-{
-    (void)req;
-    (void)out;
-    return RID_LINK_ST_BAD_STATE;
-}
-
-size_t sdr_read(uint16_t offset, uint16_t count, uint8_t *out, size_t cap)
-{
-    (void)offset;
-    (void)count;
-    (void)out;
-    (void)cap;
-    return 0;
-}
-
-#endif
 
 bool sdr_running(void)
 {

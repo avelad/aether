@@ -138,7 +138,7 @@ static void test_steps(void)
     float db[41];
     bool filled[41];
     for (int i = 0; i < 41; i++) {
-        f[i] = 2422000000u + (uint32_t)i * 1000000u; /* 2422..2462 MHz */
+        f[i] = 2422000u + (uint32_t)i * 1000u; /* 2422..2462 MHz */
         db[i] = -999;
         filled[i] = false;
     }
@@ -151,7 +151,7 @@ static void test_steps(void)
     CHECK(filled[20] && db[20] < -60, "the centre step is filled from outside the notch");
 
     /* Steps narrower than a bin take the nearest one. */
-    uint32_t fine[3] = {2446990000u, 2447000000u, 2447010000u};
+    uint32_t fine[3] = {2446990u, 2447000u, 2447010u};
     float dbf[3];
     bool ff[3] = {false, false, false};
     sdr_dsp_steps(p, 80e6, 2442e6, 18e6, 150e3, fine, 3, dbf, ff);

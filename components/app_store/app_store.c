@@ -26,6 +26,7 @@
 
 #include "aether_font.h"
 #include "aether_icons.h"
+#include "board.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -473,9 +474,10 @@ static void cancel(int i)
 
 /* --- what an app is, here ----------------------------------------------------- */
 
-typedef enum { ST_INSTALL, ST_UPDATE, ST_INSTALLED, ST_OTHER_API, ST_MISSING } state_t;
+typedef enum { ST_INSTALL, ST_UPDATE, ST_INSTALLED, ST_OTHER_API, ST_MISSING, ST_NEVER } state_t;
 
-/* Writes the capabilities this board lacks into `missing`, comma-separated. */
+/* Writes the capabilities this board lacks into `missing`, comma-separated.
+ * ST_MISSING is an accessory away; ST_NEVER is hardware the board has not. */
 static state_t state_of(int i, char *installed, size_t cap, char *missing, size_t mcap)
 {
     const store_cat_app_t *a = &W.cat.apps[i];
@@ -488,6 +490,7 @@ static state_t state_of(int i, char *installed, size_t cap, char *missing, size_
         missing[0] = '\0';
     }
     bool lacks = false;
+    bool never = false;
     for (int k = 0; k < a->requires_count; k++) {
         if (!os_appload_cap_present(a->requires[k])) {
             if (missing && mcap) {
@@ -495,11 +498,15 @@ static state_t state_of(int i, char *installed, size_t cap, char *missing, size_
                 snprintf(missing + n, mcap - n, "%s%s", lacks ? ", " : "", a->requires[k]);
             }
             lacks = true;
+            never |= !os_appload_cap_possible(a->requires[k]);
         }
     }
     const bool newer = on_card && store_cat_version_cmp(a->version, have) > 0;
     if (on_card && !newer) {
         return ST_INSTALLED;
+    }
+    if (never) {
+        return ST_NEVER; /* no version of either would change it */
     }
     if (!os_appload_api_ok(a->api)) {
         return ST_OTHER_API;
@@ -840,7 +847,7 @@ static void build_row(lv_obj_t *list, int i)
                                     .note = cap,
                                     .clicked = row_cb,
                                     .user_data = (void *)(intptr_t)i});
-    if (st == ST_OTHER_API || st == ST_MISSING) {
+    if (st == ST_OTHER_API || st == ST_MISSING || st == ST_NEVER) {
         lv_obj_set_style_opa(r, LV_OPA_60, LV_PART_MAIN);
     }
     s_glyph[i] = tile(r, i, 64, &aether_icons_28);
@@ -1250,6 +1257,8 @@ static void build_detail(void)
         char buf[STORE_CAT_DESC];
         if (st == ST_MISSING) {
             snprintf(buf, sizeof buf, "%s: %s", T(A_NEEDS), missing);
+        } else if (st == ST_NEVER) {
+            snprintf(buf, sizeof buf, T(A_UNSUPPORTED_ON), board_info()->model);
         } else {
             snprintf(buf, sizeof buf, "%s", T(os_appload_api_old(W.cat.apps[i].api) ? A_OLDER : A_NEWER));
         }

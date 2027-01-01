@@ -310,7 +310,8 @@ LR2021, because those use the antenna it switches.
 | `gps` | the board has a GNSS receiver |
 | `haptic` | the board has a vibration motor |
 | `internet` | always (the tile dims without a connection) |
-| `iq` | `os_rf.h` has the co-processor's IQ bursts (V1's C6) |
+| `iq` | `os_rf.h` has the IQ bursts of V1's C6 co-processor: 1850–2700 MHz, 16 MS/s among its rates |
+| `iq24` | `os_rf.h` has either co-processor's IQ bursts, which both take at 2.4 GHz: 16 MS/s on the C6, 20 on the C5 of V2 and the AIR |
 | `keyboard` | the keyboard accessory is attached |
 | `lan` | always (the tile dims without a connection) |
 | `lora` | any LoRa radio was identified |

@@ -9,7 +9,7 @@ keyboard and the co-processor. It only receives.
 | `OS_RF_FRAME` | Wireless M-Bus meters, decoded | `wmbus` |
 | `OS_RF_PULSES` | Remotes and sensors, as pulses in microseconds | `pulses` |
 | `OS_RF_LORA` | LoRa packets | `lora` |
-| `OS_RF_IQ` | The raw signal | `iq` |
+| `OS_RF_IQ` | The raw signal | `iq`, or `iq24` at 2.4 GHz |
 
 ## Listening
 

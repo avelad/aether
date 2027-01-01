@@ -570,6 +570,8 @@ export function createSite({ base = "/", repoUrl = "", branch = "main", live = f
     <p><strong>Aether</strong> is free software under the
       <a href="${repoUrl ? `${esc(repoUrl)}/blob/${branch}/LICENSE` : "#"}">GNU GPL v3.0</a>.
       An independent project, not affiliated with or endorsed by Meshtastic LLC, LILYGO, Espressif Systems or Flipper Devices Inc.</p>
+    <p>Made for the European Union's radio rules. Elsewhere, use it at your own risk:
+      <a href="${url("docs/REGIONS.html")}">Regions and radio rules</a>.</p>
     <p class="tm">${esc(TRADEMARKS)}</p>
   </div>
 </footer>`;
@@ -654,9 +656,12 @@ ${footer()}
     return end < 0 ? rest : rest.slice(0, end);
   }
 
-  /** The home page. Its table of boards is the README's. */
+  /** The home page. Its region notice and its table of boards are the README's. */
   function home() {
     const { body, links, refs } = render(HOME_SRC, sectionOf(HOME_SRC, "Supported hardware"));
+    const region = render(HOME_SRC, sectionOf(HOME_SRC, "Region"));
+    for (const l of region.links) links.add(l);
+    refs.push(...region.refs);
     const shot = (f, alt, cls = "") => {
       assets.add(`docs/images/${f}`);
       return `<img class="${cls}" src="${url(`docs/images/${f}`)}" alt="${esc(alt)}" loading="lazy">`;
@@ -688,6 +693,7 @@ ${footer()}
         <a class="btn" href="${url("device/#apps")}">Get apps</a>
         <a class="btn" href="${url("docs/DEVELOPERS.html")}">Make an app</a>
       </div>
+      <p class="region">Made for the European Union. Elsewhere, <a href="${url("docs/REGIONS.html")}">at your own risk</a>.</p>
     </div>
     <div class="hero-shots">
       ${shot("apps/launcher-portrait.png", "Home screen", "phone")}
@@ -714,6 +720,10 @@ ${footer()}
     <a class="btn primary" href="${url("docs/DEVELOPERS.html")}">Go to Developers</a>
   </div>
   <div class="strip">${["tabs", "item", "switch", "chips"].map(part).join("")}</div>
+</section>
+<section class="band">
+  <h2>Region</h2>
+  <article class="md">${region.body}</article>
 </section>
 <section class="band">
   <h2>Supported hardware</h2>

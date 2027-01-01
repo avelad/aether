@@ -49,6 +49,7 @@
   "A_UNINSTALL_HINT": "Se borra de la tarjeta y sale de Inicio. Puedes volver a instalarla desde la tienda.",
   "A_UNINSTALL_Q": "¿Desinstalar %s?",
   "A_UNSUPPORTED": "No compatible",
+  "A_UNSUPPORTED_ON": "No compatible con %s",
   "A_UPDATE": "Actualizar",
   "A_UPDATES": "%d por actualizar",
   "A_UPDATE_ALL": "Actualizar todo",

@@ -1692,6 +1692,8 @@ uint32_t rid_link_sdr_rate_hz(uint8_t rate)
         return 40000000u;
     case RID_LINK_SDR_RATE_16M:
         return 16000000u;
+    case RID_LINK_SDR_RATE_20M:
+        return 20000000u;
     default:
         return 0;
     }

@@ -386,7 +386,7 @@ cc -std=gnu11 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined -fno-saniti
    test/host/test_drones.c test/host/drones_air.c $DR/dr_rx.c $DR/dr_code.c $DR/dr_dsp.c \
    $DR/dr_msg.c $DR/dr_track.c $DR/dr_link.c -o /tmp/aether_drones_test -lm
 drones_pids=
-for t in code frames noise messages new old takeoff several session slow link rounds; do
+for t in code frames noise messages new old takeoff several session slow link rounds c5; do
    /tmp/aether_drones_test $t & drones_pids="$drones_pids $!"
 done
 for p in $drones_pids; do wait "$p"; done

@@ -72,6 +72,19 @@ static bool radio_iq(void)
     return false;
 }
 
+static bool radio_iq24(void)
+{
+    /* 2.4 GHz at 16 MS/s or 20: either co-processor's. */
+    os_rf_info_t info = {.size = sizeof info};
+    for (int i = 0; os_rf_info(i, &info); i++) {
+        if ((info.chip == OS_RF_CHIP_C6 || info.chip == OS_RF_CHIP_C5) && (info.modes & OS_RF_IQ)) {
+            return true;
+        }
+        info.size = sizeof info;
+    }
+    return false;
+}
+
 static bool always(void)
 {
     return true;
@@ -93,6 +106,7 @@ static const cap_t CAPS[] = {
     {"haptic", board_haptic_available},
     {"internet", always},
     {"iq", radio_iq},
+    {"iq24", radio_iq24},
     {"keyboard", board_keyboard_present},
     {"lan", always},
     {"lora", lora_any},
@@ -131,6 +145,20 @@ size_t appload_caps_json(char *out, size_t cap)
         k += (size_t)snprintf(out + k, cap - k, "]");
     }
     return k < cap ? k : cap - 1;
+}
+
+bool appload_cap_possible(const char *name)
+{
+    /* What the keyboard expansion alone brings, and the boards that take it. */
+    static const char *const EXPANSION[] = {"keyboard", "nrf24"};
+    const board_info_t *bi = board_info();
+    const bool takes = bi && bi->target != BOARD_TARGET_T_DISPLAY_P4_AIR;
+    for (size_t i = 0; takes && i < sizeof EXPANSION / sizeof EXPANSION[0]; i++) {
+        if (strcmp(EXPANSION[i], name) == 0) {
+            return true;
+        }
+    }
+    return !appload_cap_known(name) || appload_cap_present(name);
 }
 
 bool appload_cap_present(const char *name)
