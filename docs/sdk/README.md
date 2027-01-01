@@ -13,6 +13,7 @@ flashed: an app is installed, updated and removed from the
 ## Getting started
 
 - [Your first app](first-app.md) — From an empty folder to an app on the screen.
+- [Aether Designer](designer.md) — A simple app without writing code.
 - [Structure of an app](structure.md) — Its files, its manifest and its life.
 - [Languages](languages.md) — Texts in the six languages of Aether.
 

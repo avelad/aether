@@ -293,6 +293,7 @@ in §2.5.
 "lint"         : clang-tidy on the C/C++ lines changed since HEAD (§1.6)
 "lint:ui"      : the rules of the shared components (BUILT-IN-APPS)
 "web"          : serve the website, with the device page (§2, §3)
+"designer"     : make simple apps in the browser (docs/sdk/designer.md)
 ```
 
 Builds run sequentially. They are already `ninja -j$(nproc)` internally, so
