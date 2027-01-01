@@ -8,9 +8,11 @@
 #include "board_lora_iq.h"
 #include "board_lora_lend.h"
 #include "board_lora_pram.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 
 extern "C" {
@@ -135,7 +137,7 @@ static void rx_task(void *)
     if (!board_lora_lend_take(&s_stop)) {
         ESP_LOGW(TAG, "the LR2021 could not be borrowed");
         s_task = NULL;
-        vTaskDelete(NULL);
+        vTaskDeleteWithCaps(NULL);
         return;
     }
     int failed = 0;
@@ -191,7 +193,7 @@ static void rx_task(void *)
         }
     }
     s_task = NULL;
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 bool board_lora_fm_rx_start(
@@ -210,7 +212,11 @@ bool board_lora_fm_rx_start(
     s_restarts = 0;
     s_rssi = -127.0f;
     s_stop = false;
-    if (xTaskCreatePinnedToCore(rx_task, "lora_fm", 4096, NULL, 4, &s_task, 1) != pdPASS) {
+    /* The stack out of LP RAM, where a plain xTaskCreate may put it and each
+     * access is so slow that the chip's ring overruns between two polls. */
+    if (xTaskCreatePinnedToCoreWithCaps(
+            rx_task, "lora_fm", 4096, NULL, 4, &s_task, 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) != pdPASS &&
+        xTaskCreatePinnedToCoreWithCaps(rx_task, "lora_fm", 4096, NULL, 4, &s_task, 1, MALLOC_CAP_SPIRAM) != pdPASS) {
         s_task = NULL;
         return false;
     }

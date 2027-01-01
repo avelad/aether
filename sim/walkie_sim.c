@@ -7,7 +7,8 @@
  * the LR2021's own receiver code (components/board/pram/fm_rx.h) and reaches
  * the app as the board's FM16 does; AETHER_SIM_WALKIE_IQ=1 hands the I/Q over
  * instead, the board's fallback. AETHER_SIM_WALKIE=<s> shifts
- * the cycle by that many seconds, which is how a screenshot catches the keyed state. That is enough to
+ * the cycle by that many seconds, which is how a screenshot catches the keyed state;
+ * AETHER_SIM_WALKIE_DCS=1 sends DCS 023 instead of the tone. That is enough to
  * walk the squelch, the tone gate and the whole screen without a radio.
  */
 #include <math.h>
@@ -48,6 +49,8 @@ static void *rx_main(void *arg)
     uint32_t seed = 1, n = 0;
     const char *shift = getenv("AETHER_SIM_WALKIE");
     const double offset = shift ? atof(shift) : 0.0;
+    const char *dcs = getenv("AETHER_SIM_WALKIE_DCS");
+    const bool digital = dcs && atoi(dcs);
     static struct fm_rx fm;
     static int16_t ring[FM_RING_N], audio[FM_RING_N];
     struct fm_ring r = {ring, 0, 0, 0};
@@ -60,7 +63,11 @@ static void *rx_main(void *arg)
             tv += dt;
             double dev = 0;
             if (keyed) {
-                dev = 2500.0 * (0.12 * sin(2 * M_PI * 67.0 * tv) + 0.5 * sin(2 * M_PI * 1000.0 * tv));
+                double sub = sin(2 * M_PI * 67.0 * tv);
+                if (digital) {      /* 023's word (sdrtrunk's table), 134.4 bit/s */
+                    sub = 0x640E37 >> (22 - (int)fmod(tv * 134.4, 23)) & 1 ? 1 : -1;
+                }
+                dev = 2500.0 * (0.12 * sub + 0.5 * sin(2 * M_PI * 1000.0 * tv));
             }
             ph += 2 * M_PI * dev * dt;
             seed = seed * 1664525u + 1013904223u;

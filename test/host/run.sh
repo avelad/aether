@@ -270,9 +270,17 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -I components
 # against signals synthesised from FM theory and the CTCSS tone list.
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -O1 \
    -I apps/walkie/src -I components/board/pram \
-   test/host/test_walkie_engine.c apps/walkie/src/walkie_engine.c \
+   test/host/test_walkie_engine.c apps/walkie/src/walkie_engine.c apps/walkie/src/walkie_dcs.c \
    -o /tmp/aether_walkie_test -lm
 /tmp/aether_walkie_test
+
+# Its DCS codes, against sdrtrunk's words, through both radios' receivers.
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O2 \
+   -I apps/walkie/src -I components/board \
+   test/host/test_walkie_dcs.c apps/walkie/src/walkie_engine.c apps/walkie/src/walkie_dcs.c \
+   components/board/sx1262_fm_dsp.c \
+   -o /tmp/aether_walkie_dcs_test -lm
+/tmp/aether_walkie_dcs_test
 
 # The walkie on V1's SX1262: slope detection against the chip's measured filter
 # curve, and the sigma-delta stream as synthesizer steps.

@@ -263,7 +263,7 @@ static void dsp_follow_format(dsp_state_t *st)
     __atomic_store_n(&s_iq_rd, __atomic_load_n(&s_iq_wr, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
     ESP_LOGI(TAG, "receiving %s", st->fmt == BOARD_WALKIE_RX_FM16 ? "FM" : "I/Q");
 }
-/* The voice branch has the sub-audible tone filtered out, and a voice peak
+/* The voice branch has the sub-audible code filtered out, and a voice peak
  * can make the detector blink, so a match is held for a moment. */
 static bool dsp_gate(dsp_state_t *st, bool open, int heard, const walkie_cfg_t *cfg, uint32_t t)
 {
@@ -271,10 +271,10 @@ static bool dsp_gate(dsp_state_t *st, bool open, int heard, const walkie_cfg_t *
         st->tone_until = 0;
         return false;
     }
-    if (cfg->squelch <= 0 || !cfg->ctcss) {
+    if (cfg->squelch <= 0 || !cfg->code) {
         return true;
     }
-    if (heard == cfg->ctcss) {
+    if (heard == cfg->code) {
         st->tone_until = t + TONE_HANG_MS;
     }
     return (int32_t)(st->tone_until - t) > 0;
@@ -301,7 +301,7 @@ static void dsp_block(
     const uint32_t t = now_ms();
     const walkie_cfg_t cfg = s_cfg;
     const bool open = walkie_squelch_update(&st->sq, st->p, cfg.squelch, t);
-    const int heard = walkie_rx_ctcss_heard(s_rx);
+    const int heard = walkie_rx_code_heard(s_rx);
     const bool gate = dsp_gate(st, open, heard, &cfg, t);
     s_sq_open = open;
     s_gate = gate;
@@ -480,7 +480,7 @@ static void tx_source(uint8_t *dst, size_t n, void *ctx)
     }
     if (s_phase == 2) {
         __atomic_store_n(&s_mic_rd, s_mic_wr, __ATOMIC_RELAXED);
-        if (walkie_tx_queued(s_tx) == 0) {
+        if (walkie_tx_queued(s_tx) == 0 && walkie_tx_finish(s_tx)) {
             s_keep = false;
         }
     }
@@ -504,7 +504,7 @@ static void run_tx(void)
     bool ok = s_dsp_parked;
 
     if (ok) {
-        walkie_tx_init(s_tx, cfg.ctcss);
+        walkie_tx_init(s_tx, cfg.code);
         /* V1's ES8311 already scales its ADC by 30 dB (board_audio_rec_start),
          * 12 dB above the 18 dB the engine's default gain of 4 was set
          * against. Measured on V1: the same speech reads +12.6 dB at 30 dB.
