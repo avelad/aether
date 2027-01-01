@@ -124,6 +124,8 @@ jobs:
         run: node --test test/flasher/serial-session.test.mjs
       - name: Store and CI-check tests
         run: node --test test/store/*.test.mjs test/ci/*.test.mjs
+      - name: Aether Designer tests
+        run: node --test test/designer/*.test.mjs
       - name: UI rules (docs/BUILT-IN-APPS.md)
         run: node tools/ci/check-ui.mjs
       - name: Documentation site

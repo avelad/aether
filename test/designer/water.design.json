@@ -1,0 +1,33 @@
+{
+  "designer": 1,
+  "id": "water",
+  "version": "0.1.0",
+  "lang": "en",
+  "name": {"en": "Water", "es": "Hidrátate"},
+  "description": {"en": "Counts the glasses of water you drink.", "es": "Cuenta los vasos de agua que bebes."},
+  "color": "#38bdf8",
+  "category": "utilities",
+  "icon": "drop",
+  "data": [
+    {"id": "glasses", "type": "number", "first": 0},
+    {"id": "goal", "type": "number", "first": 3},
+    {"id": "tell", "type": "yesno", "first": true}
+  ],
+  "screens": [
+    {"id": "s1", "name": "Today", "items": [
+      {"id": "i1", "type": "figure", "data": "glasses"},
+      {"id": "i2", "type": "text", "text": {"en": "of {goal} glasses, 100% water", "es": "de {goal} vasos, 100 % agua"}},
+      {"id": "i3", "type": "button", "kind": "main", "text": {"en": "Add a glass", "es": "Añadir vaso"}, "action": "add", "target": "glasses", "ask": false},
+      {"id": "i4", "type": "button", "kind": "normal", "text": {"en": "Start again", "es": "Empezar de nuevo"}, "action": "zero", "target": "glasses", "ask": true, "question": {"en": "Start again?", "es": "¿Empezar de nuevo?"}},
+      {"id": "i5", "type": "button", "kind": "normal", "text": {"en": "Settings", "es": "Ajustes"}, "action": "open", "target": "s2", "ask": false}
+    ]},
+    {"id": "s2", "name": "Settings", "items": [
+      {"id": "i6", "type": "slider", "text": {"en": "Daily goal", "es": "Meta diaria"}, "data": "goal", "min": 1, "max": 15},
+      {"id": "i7", "type": "switch", "text": {"en": "Tell me when I get there", "es": "Avisar al llegar"}, "data": "tell"},
+      {"id": "i8", "type": "text", "text": {"en": "A \"glass\" is a quarter of a litre.", "es": "Un vaso es un cuarto de litro."}}
+    ]}
+  ],
+  "rules": [
+    {"when": "glasses", "reaches": "goal", "only": "tell", "text": {"en": "Goal reached", "es": "Meta conseguida"}}
+  ]
+}

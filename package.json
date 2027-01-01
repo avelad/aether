@@ -19,7 +19,8 @@
     "dist": "node tools/buildsys/collect-dist.mjs",
     "lint": "node tools/lint/lint.mjs",
     "lint:ui": "node tools/ci/check-ui.mjs",
-    "web": "node tools/web/serve.mjs"
+    "web": "node tools/web/serve.mjs",
+    "designer": "node tools/designer/serve.mjs"
   },
   "dependencies": {
     "esptool-js": "0.6.1",
