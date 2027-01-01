@@ -29,7 +29,7 @@ an LR2021.
 |---|---|---|
 | **Talk and listen** | ✅ | ✅ |
 | **CTCSS codes** | ✅ | ✅ |
-| **DCS codes** | ✅ | Not tried on a board yet |
+| **DCS codes** | ✅ | ✅ |
 | **Received sound** | Clean | Understandable, with more background noise |
 | **With nobody talking** | Noise with the squelch open | Silence |
 
@@ -63,11 +63,12 @@ released on its own (tag `app-walkie-v<version>`) and installed by copying
 against analogue PMR446 walkie-talkies on both.** The signal engine has host tests
 (`test/host/test_walkie_engine.c`, `test_walkie_dcs.c`); the UI passes the font audit and the smoke sweep on both panels and orientations.
 
-**DCS works both ways with a real walkie-talkie on the LR2021.** Its words match
+**DCS works both ways with a real walkie-talkie, on both radios.** Its words match
 sdrtrunk's table and its receiver is tested on signals made from that table, on
 the host and on V1's P4. V1 with the LR2021 hears code 39 (023) from an analogue
-PMR446 radio, and that radio opens for V1's 39 every time. The other codes and the
-SX1262 are still to be tried ([CHECKS](../internal/CHECKS.md)).
+PMR446 radio, and that radio opens for V1's 39 every time. V1 with the
+SX1262 talks with it on 39 both ways too. 45 (047, which is 023 upside down), 66
+(172) and 121 (754) work as well.
 
 ## 1. The band
 

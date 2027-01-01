@@ -125,6 +125,9 @@ the screen during these installs.
 | Walkie's DCS receiver on the P4, V1 with the LR2021 | All 83 codes read from signals made on the board; 40–55 ms a second of DSP with the channel quiet, 15 ms the longest 10 ms block, no samples lost |
 | Walkie hearing DCS 39 from an analogue PMR446 radio, V1 with the LR2021 | Heard and the sound opened; 15,625 samples a second. With the FM task's stack in LP RAM, 13,200 and no code: the word's bits read 023, 18 % too fast |
 | Walkie sending DCS 39 to an analogue PMR446 radio, V1 with the LR2021 | Opens every time at 500 Hz of deviation with some distance between them. Side by side it opens only some of the times, whatever the level (300 to 750 Hz): the radio's receiver is overloaded, so levels compared there say nothing. 12,490 bytes a second of the 12,500 due, the FIFO never empty |
+| Walkie sending DCS 39 to an analogue PMR446 radio, V1 with the SX1262 | The voice is heard at 9 dBm; transmissions of 2.2 and 2.6 s, none failed |
+| Walkie hearing DCS 39 from an analogue PMR446 radio, V1 with the SX1262 | The voice sounds good, by ear, in a run where the app loader warned that the DSP task's stack was in LP RAM |
+| Walkie on DCS 45, 66 and 121 with an analogue PMR446 radio, V1 | Work, by ear; 45 is 39 upside down, so the polarity is right |
 | `os_map_put()`, on the V1 with the LR2021 and the one with the SX1262 | 512 points in 88 and 96 ms, on the LVGL task |
 | An app's layer after a restart, app not opened | In Layers with its 5 points and their age; the point's card and its button back to the app |
 | Signed package (3.8 KB) | Loaded in 4 ms after its signature check; the tampered and the untrusted package each refused with its screen |
