@@ -16,11 +16,13 @@
 extern "C" {
 #endif
 
-#define SX_CAP_BLOCK  640               /* bytes: 1.024 ms of photographs */
+#define SX_CAP_BLOCK  640               /* bytes: 1.024 ms at 2.5 million photographs a second */
+#define SX_CAP_WIDE   2560              /* the same time at 10 million */
 #define SX_CAP_BLOCKS 64                /* 65 ms */
 
-/* The ring and the DMA channel; false, and nothing held, without them. */
-bool sx_cap_open(void);
+/* A ring of SX_CAP_BLOCKS blocks of `block` bytes (a multiple of 128, under
+ * 4096) and the DMA channel; false, and nothing held, without them. */
+bool sx_cap_open(size_t block);
 void sx_cap_close(void);
 
 void sx_cap_start(int miso_pin, int busy_pin, uint32_t photos_per_s);

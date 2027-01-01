@@ -507,8 +507,9 @@ static void lr2021_rx_stop(void)
 }
 
 #if HAS_SX1262
-/* V1's SX1262: the runs come from its RSSI, sliced on the P4
- * (board_sx1262_ook.cpp), into the same worker, list and recorder. */
+/* V1's SX1262: an AM preset's runs come from its RSSI, sliced on the P4
+ * (board_sx1262_ook.cpp), and an FM one's from its I and Q (board_lora_fsk.h),
+ * into the same worker, list and recorder. */
 static int64_t s_sx_rssi_at;
 
 static void sx1262_run(int32_t run_us, void *)
@@ -525,7 +526,6 @@ static bool sx1262_rx_start(uint32_t frequency_hz, uint8_t preset)
 {
     s_frequency = frequency_hz;
     s_preset = preset;
-    /* One envelope: the preset only picks the decoding. */
     flipper_subghz_rx_set_radio(frequency_hz, preset);
     s_signal_count = 0;
     s_last_pulse_count = 0;
@@ -533,6 +533,14 @@ static bool sx1262_rx_start(uint32_t frequency_hz, uint8_t preset)
         return false;
     }
     s_sx_rssi_at = 0;
+    /* One envelope for the AM presets; an FM one comes from its I and Q. */
+    if (const uint32_t dev = preset_deviation(preset)) {
+        if (board_lora_fsk_rx_start(frequency_hz, dev, fsk_run, nullptr)) {
+            return true;
+        }
+        flipper_subghz_rx_stop();
+        return false;
+    }
     if (!board_sx1262_ook_rx_start(frequency_hz, sx1262_run, nullptr)) {
         flipper_subghz_rx_stop();
         return false;
@@ -543,6 +551,7 @@ static bool sx1262_rx_start(uint32_t frequency_hz, uint8_t preset)
 static void sx1262_rx_stop(void)
 {
     board_sx1262_ook_rx_stop();
+    board_lora_fsk_rx_stop();
     flipper_subghz_rx_stop();
 }
 #endif

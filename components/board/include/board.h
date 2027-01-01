@@ -588,7 +588,8 @@ typedef enum {
     BOARD_SUBGHZ_RADIO_CC1101,
     BOARD_SUBGHZ_RADIO_LR2021,
     /* V1's SX1262: OOK sliced from its RSSI, polled by the P4, and sent as a
-     * carrier keyed over SPI (SUBGHZ §8.5). Meshtastic pauses meanwhile. */
+     * carrier keyed over SPI (SUBGHZ §8.5); FM from the signs of its I and Q
+     * (§8.6), received only. Meshtastic pauses meanwhile. */
     BOARD_SUBGHZ_RADIO_SX1262,
 } board_subghz_radio_t;
 board_subghz_radio_t board_subghz_radio(void);
@@ -1299,7 +1300,7 @@ bool board_lora_spectrum_available(void);
 /* True where board_lora_spectrum_start() runs: every LR2021, and V1's SX1262
  * (GFSK filters up to 467 kHz, 150-960 MHz specified and 100-1300 MHz
  * measured, ESPECTRO §8.6). board_lora_spectrum_available() stays the LR2021's
- * whole toolset -- 2.4 GHz, occupancy, zoom -- which the SX1262 has none of. */
+ * whole toolset: 2.4 GHz and occupancy, which the SX1262 has none of. */
 bool board_lora_sweep_available(void);
 bool board_lora_spectrum_start(
     const uint32_t *freqs, uint16_t n, uint32_t rbw_hz, uint16_t dwell_us, uint8_t row_sweeps);
@@ -1322,12 +1323,13 @@ void board_lora_reserve(bool on);
  * independent hold yields background borrowers; foreground tools still win. */
 void board_lora_session_reserve(bool on);
 
-/* --- the LR2021's own FFT ---------------------------------------------------
+/* --- the LoRa chip's zoom ---------------------------------------------------
  *
- * A narrow window around one frequency, transformed by the LR2021 itself: a
+ * A narrow window around one frequency. The LR2021 transforms it itself: a
  * program for its internal CPU (lr2021-re's, in its Patch RAM) captures the
  * raw baseband and returns 256 bins of power, so the P4 only reads them back
- * and sleeps while the chip computes (board_lora_fft.cpp; ESPECTRO §9).
+ * and sleeps while the chip computes. V1's SX1262 gives the signs of its
+ * baseband and the P4 does the transform (board_lora_fft.cpp; ESPECTRO §9).
  * `rate_hz` is the sample rate and so the span: 250,000 (±125 kHz, bins of
  * 977 Hz) or 125,000 (±62.5 kHz). Only `passband_hz` around the centre is
  * inside the chip's filter; the rest of the span is its roll-off.

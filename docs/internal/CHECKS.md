@@ -59,8 +59,9 @@ On the air:
 
 ### Radios
 
-- [ ] Sub-GHz: a real FM remote decoded, and one sent by the LR2021 decoded by
-      another radio.
+- [ ] Sub-GHz: a real FM remote decoded, on the LR2021 and on the SX1262, and one
+      sent by the LR2021 decoded by another radio.
+- [ ] Sensors: a real tyre sensor on the SX1262, in FSK.
 - [ ] Air traffic: one FLARM, ADS-L or FANET packet, at a gliding or paragliding site.
 - [ ] ADS-B on the SX1262, outdoors with a 1090 MHz antenna.
 - [ ] Espectro: a sent message seen after the SX1262 is given back; the co-processor

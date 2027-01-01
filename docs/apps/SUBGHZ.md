@@ -30,17 +30,15 @@ an LR2021.
 | | CC1101 (keyboard accessory) | LR2021 | SX1262 |
 |---|:-:|:-:|:-:|
 | **Listen and record, AM** | ✅ | ✅ | ✅ |
-| **Listen and record, FM** | ✅ | ✅ | Not possible |
+| **Listen and record, FM** | ✅ | ✅ | ✅ |
 | **Send, AM** | ✅ | ✅ | ✅ |
 | **Send, FM** | ✅ | ✅ | Not in Aether |
 | **Analyse** | ✅ | ✅ | ✅ |
 | **What pauses** | Nothing | Meshtastic | Meshtastic |
 
 **Not in Aether** is a limit of the firmware, not of the radio. Receiving any FM
-signal takes its raw pulses. The LR2021 gives its samples, and Aether makes the
-pulses from them (§8.6). The SX1262 gives neither: it only hands over FM (FSK)
-packets whose format is known beforehand, and its signal level is read about
-every 83 µs, too slowly to rebuild the pulses.
+signal takes its raw pulses. The LR2021 gives its samples and the SX1262 their
+signs, and Aether makes the pulses from them (§8.6).
 
 Almost every fixed-code remote is AM. On the SX1262 an FM signal is sent as AM,
 so its receiver will not answer.
@@ -733,13 +731,14 @@ A ceiling fan's receiver answers it on 433.92 MHz. FM presets are sent as OOK:
 this path has no deviation to key. Borrowing the chip pauses Meshtastic, as
 with the LR2021.
 
-### 8.6 The LR2021 in FM
+### 8.6 The LoRa chips in FM
 
-No pin of the LR2021 carries the demodulated bit in FSK either, and its packet
-modem needs the format beforehand. The runs of FM238 and FM476, and of
-`os_rf.h`'s FSK PULSES, are made on the P4 from the chip's samples.
+No pin of the LR2021 or the SX1262 carries the demodulated bit in FSK either, and
+their packet modems need the format beforehand. The runs of FM238 and FM476, and
+of `os_rf.h`'s FSK PULSES, are made on the P4 from the chip's samples
+(`board_lora_fsk.cpp`).
 
-**The stream** is broadcast FM's (`board_iq.h`): 250 kS/s behind the chip's
+**The LR2021's stream** is broadcast FM's (`board_iq.h`): 250 kS/s behind the chip's
 250 kHz filter, flat to about ±100 kHz. The 125 kS/s stream of §8.3 passes
 ±40 kHz, less than a tyre sensor's two tones once its transmitter is off
 frequency. The chip's own CPU, which slices OOK, has no Patch RAM left for this
@@ -789,6 +788,27 @@ decoders from the PULSES bursts.
 | The stream | 55 % | |
 | The slicer, FM476 and tyre sensors | | 16 % |
 | The slicer, FM238 | | 6 % |
+
+**The SX1262's stream** is made from the signs of its I and Q, which it can put
+on two pins (`sx1262_band.h`, `board_sx1262_iq.cpp`): 250 kS/s again, flat to
+±100 kHz behind the chip's 467 kHz filter, into the same slicer. SPI cannot read
+while the pins carry the signs, so the level is read between frames, four times a
+second; during one it is worked out from the signal's share of the power, which
+stops growing 20 dB over the noise.
+
+Measured through `os_rf.h`'s driver on V1 at 433.92 MHz, FSK frames of 160 bits
+sent by the LR2021 of another board:
+
+| Signal | Frames | Pulse widths, mean error |
+|---|---|---|
+| ±40 kHz, 50 µs (a tyre sensor's), −84 dBm | 20 of 20, and 20 of 20 with Maps open | 1 µs |
+| FM476, 200 µs, −81 dBm | 10 of 10 | under 1 µs |
+| FM238, 250 µs, −78 dBm | 10 of 10 | 9 µs |
+| ±40 kHz, 50 µs, 19 dB weaker | 17 of 20 | 2 µs |
+
+The stream takes 42 % of core 1, 48 % with Maps open, and lost nothing in any of
+those runs of 16 s. Both FM presets of this app open on it; no real FM remote has
+been tried.
 
 Host tests (`test/host/test_fsk_slicer.c`) slice signals built from a pulse
 list, up to 20 kHz off frequency, 15 to 18 dB over the noise: every case gives

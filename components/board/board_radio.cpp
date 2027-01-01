@@ -666,23 +666,25 @@ static board_radio_err_t lp_start(board_radio_chip_t chip, const board_radio_rx_
      * chip's program does not start, for the Sub-GHz app. Here the session
      * reports the failure instead. */
     bool ok = false;
+    if (board_lora_ook_rx_running() || board_lora_fsk_rx_running()) {
+        return BOARD_RADIO_E_BUSY;
+    }
+#if HAS_SX1262
+    if (board_sx1262_ook_rx_running()) {
+        return BOARD_RADIO_E_BUSY;
+    }
+#endif
+    if (cfg->pulse_mod == BOARD_RADIO_PULSE_FSK) {
+        /* 0, as on the CC1101: its FM476 preset. */
+        const uint32_t dev = cfg->deviation_hz ? cfg->deviation_hz : 47607u;
+        return board_lora_fsk_rx_start(cfg->freq_hz, dev, runs_sink, &s_lora_runs) ? BOARD_RADIO_OK
+                                                                                  : BOARD_RADIO_E_BUSY;
+    }
     if (chip == BOARD_RADIO_LR2021) {
-        if (board_lora_ook_rx_running() || board_lora_fsk_rx_running()) {
-            return BOARD_RADIO_E_BUSY;
-        }
-        if (cfg->pulse_mod == BOARD_RADIO_PULSE_FSK) {
-            /* 0, as on the CC1101: its FM476 preset. */
-            const uint32_t dev = cfg->deviation_hz ? cfg->deviation_hz : 47607u;
-            return board_lora_fsk_rx_start(cfg->freq_hz, dev, runs_sink, &s_lora_runs) ? BOARD_RADIO_OK
-                                                                                      : BOARD_RADIO_E_BUSY;
-        }
         ok = board_lora_ook_rx_start(cfg->freq_hz, runs_sink, &s_lora_runs, nullptr);
     }
 #if HAS_SX1262
     if (chip == BOARD_RADIO_SX1262) {
-        if (board_sx1262_ook_rx_running()) {
-            return BOARD_RADIO_E_BUSY;
-        }
         ok = board_sx1262_ook_rx_start(cfg->freq_hz, runs_sink, &s_lora_runs);
     }
 #endif
@@ -691,7 +693,7 @@ static board_radio_err_t lp_start(board_radio_chip_t chip, const board_radio_rx_
 
 static bool lp_running(board_radio_chip_t chip, float *rssi)
 {
-    if (chip == BOARD_RADIO_LR2021 && board_lora_fsk_rx_running()) {
+    if (board_lora_fsk_rx_running()) {
         *rssi = board_lora_fsk_rx_rssi();
         return true;
     }
@@ -710,9 +712,9 @@ static bool lp_running(board_radio_chip_t chip, float *rssi)
 
 static void lp_stop(board_radio_chip_t chip)
 {
+    board_lora_fsk_rx_stop();
     if (chip == BOARD_RADIO_LR2021) {
         board_lora_ook_rx_stop();
-        board_lora_fsk_rx_stop();
     }
 #if HAS_SX1262
     if (chip == BOARD_RADIO_SX1262) {

@@ -7,6 +7,7 @@
 
 #include <string.h>
 
+#include "board.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -14,6 +15,16 @@
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "fsk_slicer.h"
+#include "sdkconfig.h"
+
+/* V1 can carry an SX1262 instead of the LR2021: the same samples, another
+ * stream. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#define HAS_SX1262 1
+#include "board_sx1262_iq.h"
+#else
+#define HAS_SX1262 0
+#endif
 
 static const char *TAG = "lora_fsk";
 
@@ -63,6 +74,53 @@ static void on_iq(const int8_t *iq, size_t bytes, uint32_t, bool first, void *)
     }
 }
 
+/* ---- the stream of whichever chip this board carries ---- */
+
+#if HAS_SX1262
+static bool on_sx1262(void)
+{
+    return board_lora_kind() == BOARD_LORA_SX1262;
+}
+#endif
+
+static board_iq_state_t stream_state(void)
+{
+#if HAS_SX1262
+    if (on_sx1262()) {
+        return sx1262_iq_state();
+    }
+#endif
+    return board_iq_state();
+}
+
+static bool stream_start(uint32_t hz)
+{
+#if HAS_SX1262
+    if (on_sx1262()) {
+        return sx1262_iq_start(hz, on_iq, nullptr);
+    }
+#endif
+    if (!board_iq_start(hz, kGain, on_iq, nullptr)) {
+        return false;
+    }
+    board_iq_rssi_period(kRssiPeriodUs);
+    return true;
+}
+
+static uint32_t stream_stop(void)
+{
+#if HAS_SX1262
+    if (on_sx1262()) {
+        const uint32_t cuts = sx1262_iq_restarts();
+        sx1262_iq_stop();
+        return cuts;
+    }
+#endif
+    const uint32_t cuts = board_iq_restarts();
+    board_iq_stop();
+    return cuts;
+}
+
 static void slice_task(void *)
 {
     uint32_t cut = 0;
@@ -87,6 +145,10 @@ static void slice_task(void *)
             fsk_slicer_feed(&s_slicer, s_ring + at, n / 2u);
             __atomic_store_n(&s_tail, tail + n, __ATOMIC_RELEASE);
         }
+#if HAS_SX1262
+        /* Its level is read between frames, never in one. */
+        sx1262_iq_quiet(!s_slicer.carrier && s_slicer.turning == 0);
+#endif
     }
     s_task = nullptr;
     vTaskDeleteWithCaps(nullptr);
@@ -108,7 +170,7 @@ bool board_lora_fsk_rx_holds(board_iq_sink sink)
 bool board_lora_fsk_rx_start(uint32_t frequency_hz, uint32_t deviation_hz, board_lora_run_sink sink, void *ctx)
 {
     /* board_iq_start() ends whatever streams: not from here. */
-    if (s_on || s_task || board_iq_state() != BOARD_IQ_OFF || !sink || !deviation_hz) {
+    if (s_on || s_task || stream_state() != BOARD_IQ_OFF || !sink || !deviation_hz) {
         return false;
     }
     s_sink = sink;
@@ -129,11 +191,10 @@ bool board_lora_fsk_rx_start(uint32_t frequency_hz, uint32_t deviation_hz, board
         return false;
     }
     s_task = task;
-    if (!board_iq_start(frequency_hz, kGain, on_iq, nullptr)) {
+    if (!stream_start(frequency_hz)) {
         slice_stop();
         return false;
     }
-    board_iq_rssi_period(kRssiPeriodUs);
     s_on = true;
     ESP_LOGI(TAG, "receiving at %lu Hz, +/-%lu Hz", (unsigned long)frequency_hz, (unsigned long)deviation_hz);
     return true;
@@ -144,8 +205,7 @@ void board_lora_fsk_rx_stop(void)
     if (!s_on) {
         return;
     }
-    const uint32_t cuts = board_iq_restarts();
-    board_iq_stop();
+    const uint32_t cuts = stream_stop();
     slice_stop();
     s_on = false;
     ESP_LOGI(TAG, "stopped: %lu runs, the stream cut %lu times, %lu blocks dropped", (unsigned long)s_runs,
@@ -154,10 +214,15 @@ void board_lora_fsk_rx_stop(void)
 
 bool board_lora_fsk_rx_running(void)
 {
-    return s_on && board_iq_state() != BOARD_IQ_FAILED && board_iq_state() != BOARD_IQ_OFF;
+    return s_on && stream_state() != BOARD_IQ_FAILED && stream_state() != BOARD_IQ_OFF;
 }
 
 float board_lora_fsk_rx_rssi(void)
 {
+#if HAS_SX1262
+    if (s_on && on_sx1262()) {
+        return sx1262_iq_rssi();
+    }
+#endif
     return s_on ? board_iq_rssi() : -127.0f;
 }

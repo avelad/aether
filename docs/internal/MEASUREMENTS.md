@@ -287,9 +287,11 @@ from an LVGL timer, and printed from a priority-2 task.
 
 ## SX1262
 
-- **One step of a sweep is 270–290 µs**, and with a filter of 234 kHz or more the first
-  reading is already right. Narrower filters answer −128 for a while: 140 µs at
-  58.6 kHz, over 1 ms at 4.8. It tunes from 36 to 1300 MHz; image calibration takes
+- **One step of a sweep is 140 µs and the filter's settling** when the chip stays in
+  receive and only the frequency is written: 100 µs at 58.6 kHz, 60 is too few; under
+  30 at 234 kHz. Entering receive at each step takes 270–290 µs; then narrow filters
+  answer −128 for a while: 140 µs at 58.6 kHz, over 1 ms at 4.8. The levels are the
+  same both ways within 0.7 dB on average. It tunes from 36 to 1300 MHz; image calibration takes
   13.3 ms and changes nothing.
 - **Reading the level every 50–65 µs is enough to decode a remote.** The registers that
   speed that reading up raise the floor by 30 dB and break it.
@@ -301,6 +303,12 @@ from an LVGL timer, and printed from a priority-2 task.
   lost in 12 s on Home, Maps and Compass, for 38 % of a core. MISO follows BUSY's edge
   some nanoseconds late: samples right after an edge are wrong and cost 4 dB. One bit has
   no level, and the strongest signal in the filter takes it.
+- **From the million signs a second** come 250 kS/s, flat to ±100 kHz, for 42 % of a core.
+  FSK frames with 50 µs pulses come whole at −84 dBm, 20 of 20, and 17 of 20 when 19 dB
+  weaker. Beside a carrier the spectrum shows others 22 to 24 dB under it.
+- **It does not go deaf between FSK packets**: 300 of 300, of 40 bytes at 50 kb/s with
+  about 6 ms between them. Other projects report that it does, and clear register
+  `0x089F` after each one; Aether does not need to.
 - **Voice**: sending, by writing the frequency 16,000 times a second, gives 31 dB of
   signal to noise and distortion; receiving, from the signs of I and Q, 18–20 dB at
   −103 dBm and 22–23 at −91, and from the level at the edge of a filter 8–13 dB. In the full system those writes come late unless a timer interrupt makes them

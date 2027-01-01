@@ -1,6 +1,7 @@
 /*
  * Espectro, zoom: a narrow window around one frequency, transformed by the
- * LR2021 itself (board_lora_fft_*; docs/apps/ESPECTRO.md §9).
+ * LR2021 itself or, with V1's SX1262, by the P4 (board_lora_fft_*;
+ * docs/apps/ESPECTRO.md §9).
  *
  * WHAT THE AXES CAN CLAIM. The chip's FFT is relative power in half-dB, with
  * no calibration to dBm, so the trace is labelled dB and every reading is in
@@ -8,7 +9,7 @@
  * filter. A number in dBm here would be invented.
  *
  * THE SPAN IS WIDER THAN THE FILTER. At 250 kS/s the bins reach ±125 kHz but
- * only ±50 kHz is inside the chip's filter; the rest is its roll-off, where a
+ * only ±50 kHz is inside the LR2021's filter and ±100 the SX1262's; the rest is its roll-off, where a
  * signal is attenuated and the floor falls away. That part is hatched and
  * labelled, as the sub-GHz view hatches the stretches it does not sweep, so a
  * quiet skirt is not read as a quiet band. Peaks are looked for inside the
@@ -85,10 +86,16 @@ static uint32_t clamp_hz(uint32_t hz)
     return hz;
 }
 
+/* The zoom is the LoRa chip's, whoever sweeps the band. */
+static const char *chip_name(void)
+{
+    return board_lora_kind() == BOARD_LORA_SX1262 ? "SX1262" : "LR2021";
+}
+
 bool zm_available(int band)
 {
     /* The SDR's band is the co-processor's, and its stretch is past the
-     * LR2021's zoom; the zoom is for what the LoRa chip and the keyboard sweep. */
+     * zoom's; the zoom is for what the LoRa chip and the keyboard sweep. */
     return band > ESP_BAND_24 && band < ESP_BAND_COUNT && band != ESP_BAND_SDR &&
            sg_band_source(band) != ESP_SRC_NONE &&
            board_lora_fft_available();
@@ -723,7 +730,7 @@ void zm_build(lv_obj_t *body, bool wide)
         lv_obj_set_flex_align(
             tagrow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         esp_stat_tag(tagrow, T(T_CENTRE));
-        s_dot = esp_status(tagrow, "LR2021");
+        s_dot = esp_status(tagrow, chip_name());
     } else {
         esp_stat_tag(c1, T(T_CENTRE));
     }
@@ -761,7 +768,7 @@ void zm_build(lv_obj_t *body, bool wide)
         c4 = esp_stat_col(tel, false);
         esp_stat_tag(c4, T(T_FFTS));
         s_rate = value_label(c4, &aether_font_26);
-        s_dot = esp_status(tel, "LR2021");
+        s_dot = esp_status(tel, chip_name());
     }
 
     if (wide) {

@@ -1,7 +1,7 @@
 /*
  * FSK level runs from baseband: what the CC1101 puts on GDO0, made on the P4
- * from the LR2021's stream (board_iq.h), whose chip has no pin with the bit on
- * it. Plain C, tested on the host (test/host/test_fsk_slicer.c).
+ * from the stream of the LR2021 (board_iq.h) or of V1's SX1262 (sx1262_band.h),
+ * which have no pin with the bit on it. Plain C, tested on the host (test/host/test_fsk_slicer.c).
  *
  *   250 kS/s int8 I/Q
  *   -> narrow deviations only (<= FSK_NARROW_DEV_HZ): second-order CIC, 4:1

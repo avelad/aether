@@ -103,7 +103,7 @@ all of those have), `pulses` (a radio with PULSES), `lora` (a LoRa chip, which h
 | Packet | 1–512 bytes | 1–255 bytes | 1–255 bytes |
 | Sync word | 1–8 bytes | 1–8 bytes | 2 bytes |
 | Bitrate tolerance (`bitrate_tol_ppm`) | 0: must match | ±2 % | −2 … +4 % |
-| PULSES | OOK, 8 µs; FSK, 4 µs (16 µs at ≤ 12 kHz deviation) | OOK, ~83 µs | OOK and FSK, 1 µs |
+| PULSES | OOK, 8 µs; FSK, 4 µs (16 µs at ≤ 12 kHz deviation) | OOK, ~83 µs; FSK, as the LR2021 | OOK and FSK, 1 µs |
 | LORA spreading factors at once | 4 | 1 | – |
 | Pauses Meshtastic | yes | yes | no |
 
@@ -329,10 +329,11 @@ os_rf_cfg_t cfg = {.size = sizeof cfg, .mode = OS_RF_PULSES,
     250 kS/s stream of §5 (`board_lora_fsk_rx_start`), so an IQ session and an
     FSK one exclude each other; `deviation_hz` 0 takes FM476's 47.6 kHz. A
     50 µs half-bit survives as long as `pulse_min_us` is under it. Costs, reach
-    and what was decoded: [SUBGHZ §8.6](apps/SUBGHZ.md#86-the-lr2021-in-fm).
+    and what was decoded: [SUBGHZ §8.6](apps/SUBGHZ.md#86-the-lora-chips-in-fm).
   - **SX1262**: the RSSI against a threshold, read every ~83 µs
     (`board_sx1262_ook_rx_start`): pulses shorter than ~170 µs are not
-    resolved.
+    resolved. In FSK, the LR2021's discriminator over the signs of its I and Q
+    (`board_sx1262_iq.h`).
 - **The Sub-GHz app and a PULSES session exclude each other** on a chip:
   whichever has it first keeps it, and the other gets `OS_RF_E_BUSY` (the
   Sub-GHz app, its "busy" screen).

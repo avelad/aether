@@ -220,9 +220,6 @@ static bool follow(Sx126xContext *c, float centre, float lost, float floor, floa
 
 /* ---- receiving: the signs of I and Q ------------------------------------- */
 
-static constexpr uint16_t kPinsReg = 0x0587;        /* what the chip puts on BUSY and MISO */
-static constexpr uint8_t kPinsSigns = 0xE4;
-static constexpr int kMisoPin = 4;                  /* V1's SPI2, the only board with this chip */
 static constexpr int64_t kPeekUs = 500000;
 static constexpr int kGoneBlocks = 10;              /* blocks of 1 ms behind one verdict */
 /* The channel's share of the power: 0.2 for noise alone, 0.33 for a carrier
@@ -233,47 +230,6 @@ static constexpr float kWiderDb = 7.8f;
 static constexpr float kNeighbourDb = 3.0f;
 
 enum class Followed { kDone, kLost, kFailed };
-
-/* BUSY may be the clock, so nobody waits for it. */
-static bool pins_write(Sx126xContext *c, uint8_t value)
-{
-    static uint8_t *s_cmd;
-    static constexpr size_t kLine = CONFIG_CACHE_L1_CACHE_LINE_SIZE;
-    if (!s_cmd) {
-        s_cmd = static_cast<uint8_t *>(
-            heap_caps_aligned_calloc(kLine, 1, kLine, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-        if (!s_cmd) {
-            return false;
-        }
-    }
-    s_cmd[0] = 0x0D; /* WriteRegister */
-    s_cmd[1] = kPinsReg >> 8;
-    s_cmd[2] = kPinsReg & 0xFF;
-    s_cmd[3] = value;
-    const bool ok = c->bus->Write(s_cmd, 4);
-    esp_rom_delay_us(20);
-    return ok;
-}
-
-/* The pins back to SPI, proved by reading the register. A chip left without
- * its BUSY would answer nobody, Meshtastic included, so the last resort is to
- * reset it and set it up as at boot. */
-static bool pins_back(Sx126xContext *c, uint8_t was)
-{
-    for (int i = 0; i < 3; i++) {
-        uint8_t now = 0;
-        if (pins_write(c, was) && sx126x_read_register(c, kPinsReg, &now, 1) == SX126X_STATUS_OK && now == was) {
-            return true;
-        }
-    }
-    ESP_LOGE(TAG, "the chip did not give its pins back: reset");
-    auto *chip = board_lora_lend_sx1262();
-    const int32_t spi_hz = c->frequency_hz;
-    if (!chip || !chip->Deinit(false) || !chip->Init(spi_hz)) {
-        ESP_LOGE(TAG, "the SX1262 did not come back");
-    }
-    return false;
-}
 
 /* The chip behind its 58.6 kHz filter, beside the channel as sx1262_sign.h
  * wants it. Returns the level there, NAN when the bus fails. */
@@ -302,18 +258,18 @@ static Followed follow_signs(Sx126xContext *c, float level, float quiet, RxStats
         s_dsp = static_cast<sx_sign_t *>(heap_caps_malloc(sizeof *s_dsp, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     }
     uint8_t was = 0;
-    if (!s_dsp || !sx_cap_open()) {
+    if (!s_dsp || !sx_cap_open(SX_CAP_BLOCK)) {
         return Followed::kLost;
     }
     sx_sign_init(s_dsp);
     radio_bus_lock();
-    if (sx126x_read_register(c, kPinsReg, &was, 1) != SX126X_STATUS_OK || was == kPinsSigns) {
+    if (!sx1262_pins_signs(c, &was)) {
         radio_bus_unlock();
         sx_cap_close();
         return Followed::kFailed;
     }
-    bool ok = pins_write(c, kPinsSigns);
-    sx_cap_start(kMisoPin, c->busy_pin, SX_SIGN_PHOTOS);
+    bool ok = true;
+    sx_cap_start(SX1262_MISO_PIN, c->busy_pin, SX_SIGN_PHOTOS);
     st->signs++;
 
     const int64_t t0 = esp_timer_get_time();
@@ -353,17 +309,17 @@ static Followed follow_signs(Sx126xContext *c, float level, float quiet, RxStats
             peek = now + kPeekUs;
             st->peeks++;
             const int64_t a = esp_timer_get_time();
-            ok = pins_write(c, was);
+            ok = sx1262_pins_put(c, was);
             const float at = sx1262_read_rssi_locked(c);
             radio_bus_unlock();
             radio_bus_lock();
-            ok = pins_write(c, kPinsSigns) && ok;
+            ok = sx1262_pins_put(c, SX1262_PINS_SIGNS) && ok;
             level = isnan(at) ? level : at;
             st->peek_us = std::max(st->peek_us, (uint32_t)(esp_timer_get_time() - a));
         }
     }
     sx_cap_stop();
-    const bool back = pins_back(c, was);
+    const bool back = sx1262_pins_back(c, was);
     radio_bus_unlock();
     sx_cap_close();
     st->signs_ms += (uint32_t)((esp_timer_get_time() - t0) / 1000);

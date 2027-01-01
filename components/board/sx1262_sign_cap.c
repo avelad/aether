@@ -25,6 +25,7 @@ static gdma_channel_handle_t s_dma;
 static dma_descriptor_align8_t *s_desc;
 static uint8_t *s_raw;
 static unsigned s_next;
+static size_t s_block;
 
 /* The DMA writes the descriptors too: both sides use the uncached alias. */
 static volatile dma_descriptor_align8_t *desc(unsigned n)
@@ -39,7 +40,7 @@ static volatile uint32_t *desc_word(unsigned n)
 
 static void arm(unsigned n)
 {
-    *desc_word(n) = SX_CAP_BLOCK | OWNER_DMA;
+    *desc_word(n) = s_block | OWNER_DMA;
 }
 
 static bool full(unsigned n)
@@ -47,12 +48,13 @@ static bool full(unsigned n)
     return !(*desc_word(n) & OWNER_DMA);
 }
 
-bool sx_cap_open(void)
+bool sx_cap_open(size_t block)
 {
     if (s_dma) {
-        return true;
+        return false;
     }
-    const size_t raw = (size_t)SX_CAP_BLOCK * SX_CAP_BLOCKS;
+    s_block = block;
+    const size_t raw = block * SX_CAP_BLOCKS;
     s_raw = heap_caps_aligned_calloc(ALIGN, 1, raw, MALLOC_CAP_SPIRAM);
     s_desc = heap_caps_aligned_calloc(ALIGN, SX_CAP_BLOCKS, sizeof *s_desc, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     const gdma_channel_alloc_config_t alloc = {.direction = GDMA_CHANNEL_DIRECTION_RX};
@@ -111,12 +113,12 @@ void sx_cap_start(int miso_pin, int busy_pin, uint32_t photos_per_s)
     parlio_ll_rx_set_sample_clock_edge(hw, PARLIO_SAMPLE_EDGE_POS);
     parlio_ll_rx_set_bit_pack_order(hw, PARLIO_BIT_PACK_ORDER_LSB);
     parlio_ll_rx_set_soft_recv_mode(hw);
-    parlio_ll_rx_set_recv_bit_len(hw, SX_CAP_BLOCK * 8);
+    parlio_ll_rx_set_recv_bit_len(hw, s_block * 8);
     parlio_ll_rx_set_eof_condition(hw, PARLIO_LL_RX_EOF_COND_RX_FULL);
     parlio_ll_rx_enable_timeout(hw, false);
     parlio_ll_rx_update_config(hw);
     for (unsigned n = 0; n < SX_CAP_BLOCKS; n++) {
-        desc(n)->buffer = s_raw + (size_t)n * SX_CAP_BLOCK;
+        desc(n)->buffer = s_raw + n * s_block;
         desc(n)->next = &s_desc[(n + 1) % SX_CAP_BLOCKS];
         arm(n);
     }
@@ -151,8 +153,8 @@ const uint8_t *sx_cap_next(bool *lost)
     if (!full(s_next)) {
         return NULL;
     }
-    uint8_t *p = s_raw + (size_t)s_next * SX_CAP_BLOCK;
-    esp_cache_msync(p, SX_CAP_BLOCK, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
+    uint8_t *p = s_raw + s_next * s_block;
+    esp_cache_msync(p, s_block, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
     return p;
 }
 

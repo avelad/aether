@@ -6,13 +6,17 @@
 #include "board_lora_lend.h"
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "sdkconfig.h"
 #include "sx126x/sx126x_context.h"
 #include "sx126x/sx126x_driver.h"
 
 static constexpr size_t kDmaAlign = CONFIG_CACHE_L1_CACHE_LINE_SIZE;
-static constexpr uint8_t kGetRssiInst = 0x15, kSetRfFrequency = 0x86;
+static constexpr uint8_t kWriteRegister = 0x0D, kGetRssiInst = 0x15, kSetRfFrequency = 0x86;
+static constexpr uint16_t kPinsReg = 0x0587;
+
+static const char *TAG = "sx1262_spi";
 
 static uint8_t *s_tx, *s_rx;
 
@@ -75,4 +79,38 @@ bool sx1262_set_freq_locked(usp_cpp_bus_driver::Sx126xContext *c, uint32_t word)
     s_tx[3] = (uint8_t)(word >> 8);
     s_tx[4] = (uint8_t)word;
     return c->bus->Write(s_tx, 5);
+}
+
+bool sx1262_pins_put(usp_cpp_bus_driver::Sx126xContext *c, uint8_t value)
+{
+    s_tx[0] = kWriteRegister;
+    s_tx[1] = kPinsReg >> 8;
+    s_tx[2] = kPinsReg & 0xFF;
+    s_tx[3] = value;
+    const bool ok = c->bus->Write(s_tx, 4);
+    esp_rom_delay_us(20);
+    return ok;
+}
+
+bool sx1262_pins_signs(usp_cpp_bus_driver::Sx126xContext *c, uint8_t *was)
+{
+    return sx126x_read_register(c, kPinsReg, was, 1) == SX126X_STATUS_OK && *was != SX1262_PINS_SIGNS &&
+           sx1262_pins_put(c, SX1262_PINS_SIGNS);
+}
+
+bool sx1262_pins_back(usp_cpp_bus_driver::Sx126xContext *c, uint8_t was)
+{
+    for (int i = 0; i < 3; i++) {
+        uint8_t now = 0;
+        if (sx1262_pins_put(c, was) && sx126x_read_register(c, kPinsReg, &now, 1) == SX126X_STATUS_OK && now == was) {
+            return true;
+        }
+    }
+    ESP_LOGE(TAG, "the chip did not give its pins back: reset");
+    auto *chip = board_lora_lend_sx1262();
+    const int32_t spi_hz = c->frequency_hz;
+    if (!chip || !chip->Deinit(false) || !chip->Init(spi_hz)) {
+        ESP_LOGE(TAG, "the SX1262 did not come back");
+    }
+    return false;
 }
