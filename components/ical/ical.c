@@ -19,6 +19,7 @@
 
 #include "dirfmt.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -617,7 +618,7 @@ static void event_line(ical_event_t *e, const char *line, char *work, bool *in_a
     } else if (dirfmt_ieq(name, "TRIGGER")) {
         int m = parse_trigger(value);
         if (m >= 0) {
-            e->alarm_min = (int16_t)m;
+            e->alarm_min = m;
         }
     }
 }
@@ -792,7 +793,7 @@ size_t ical_emit(const ical_event_t *e, char *out, size_t max)
     if (e->alarm_min >= 0) {
         char buf[ICAL_SUMMARY_MAX + 128];
         snprintf(buf, sizeof buf,
-            "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT%dM\r\n"
+            "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT%" PRId32 "M\r\n"
             "DESCRIPTION:%s\r\nEND:VALARM\r\n",
             e->alarm_min, e->summary[0] ? e->summary : "Event");
         put(&o, buf);

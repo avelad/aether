@@ -315,7 +315,7 @@ static int run_lock_test(void)
                 label && a.y1 >= 0 && a.y2 < lv_display_get_vertical_resolution(NULL) &&
                     lv_obj_get_height(lv_obj_get_parent(label)) >= 96);
             revision = os_notify_revision();
-            os_notify_update("lock-test-b", "Preview B", "Updated body");
+            os_notify_update("lock-test-b", "b", "Updated body");
             lock_test_refresh();
             step("body-only updates refresh with an unchanged count",
                 os_notify_revision() != revision && lock_test_says(lv_layer_top(), "Updated body"));

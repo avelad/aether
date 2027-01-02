@@ -986,9 +986,7 @@ static void refresh_notes(bool interrupt)
  * detail; two or more collapse into a single summary that opens the Pins tab --
  * the rule messages follow. Nothing is posted for a waypoint that EXPIRES (the
  * store only ever reports new or changed ones), a muted channel stays silent,
- * and a retraction takes the line down. The titles start with the pushpin so
- * they can never collide with a text notification, which os_notify_update()
- * would otherwise merge on app id and title. */
+ * and a retraction takes the line down. */
 static char s_wp_note_ref[16];
 static bool s_wp_summary;
 

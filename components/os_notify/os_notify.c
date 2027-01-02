@@ -875,9 +875,9 @@ void os_notify_open_shade(void)
     }
 }
 
-bool os_notify_update(const char *app_id, const char *title, const char *body)
+bool os_notify_update(const char *app_id, const char *ref, const char *body)
 {
-    if (!app_id || !title) {
+    if (!app_id || !ref) {
         return false;
     }
     bool found = false;
@@ -887,7 +887,7 @@ bool os_notify_update(const char *app_id, const char *title, const char *body)
         if (strcmp(s_notes[idx].app_id, app_id) != 0) {
             continue;
         }
-        if (strcmp(s_notes[idx].title, title) != 0) {
+        if (strcmp(s_notes[idx].ref, ref) != 0) {
             continue;
         }
         strlcpy(s_notes[idx].body, body ? body : "", sizeof(s_notes[idx].body));

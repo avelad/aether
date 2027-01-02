@@ -42,6 +42,7 @@
 #include "os_palette.h"
 #include "os_switch.h"
 #include "os_ui.h"
+#include "os_notify.h"
 #include "os_time.h"
 #include "os_words.h"
 #include "esp_attr.h"
@@ -1677,6 +1678,15 @@ static void on_create(lv_obj_t *root)
     s_sel_y = s_today_y;
     s_sel_m = s_today_m;
     s_sel_d = s_today_d;
+    /* Opened from a reminder: on the day it is about. */
+    int y;
+    int m;
+    int d;
+    if (svc_calendar_ref_day(os_notify_take_ref("calendar"), &y, &m, &d)) {
+        s_year = s_sel_y = y;
+        s_month = s_sel_m = m;
+        s_sel_d = d;
+    }
     /* Behind the editor, the month the event is in: Save comes back here, and
      * the new dot should be on screen rather than months away. */
     if (s_pending && s_pending_ev.start.year >= CAL_YEAR_MIN && s_pending_ev.start.year <= CAL_YEAR_MAX) {
@@ -1728,23 +1738,32 @@ static const os_app_t APP = {
 
 /* --- the words the service posts ------------------------------------------ */
 
-static void reminder_words(const ical_event_t *e, int minutes, char *out, size_t max)
+static void reminder_words(const cal_reminder_t *r, char *out, size_t max)
 {
     char at[16];
-    snprintf(at, sizeof at, "%02d:%02d", e->start.hour, e->start.minute);
-    /* "in 15 min", "now", "10 min ago" — and the clock time either way, which
-     * is the part that stays true however long the notification sits there. */
-    char rel[32];
-    if (minutes > 1) {
-        snprintf(rel, sizeof rel, T(T_IN_MIN), minutes);
-    } else if (minutes >= 0) {
+    snprintf(at, sizeof at, "%02d:%02d", r->start.hour, r->start.minute);
+    /* How long there is, or the day when that is more than an hour — and the
+     * clock time either way, which is the part that stays true however long
+     * the notification sits there. */
+    char rel[48];
+    if (r->minutes > 60 && r->days == 0) {
+        snprintf(rel, sizeof rel, "%s", T(T_TODAY));
+    } else if (r->minutes > 60 && r->days == 1) {
+        snprintf(rel, sizeof rel, "%s", T(T_TOMORROW));
+    } else if (r->minutes > 60) {
+        snprintf(rel, sizeof rel, "%s %d %s",
+            os_time_weekday_name(cal_weekday(r->start.year, r->start.month, r->start.day)), r->start.day,
+            os_time_month_abbr(r->start.month));
+    } else if (r->minutes > 1) {
+        snprintf(rel, sizeof rel, T(T_IN_MIN), r->minutes);
+    } else if (r->minutes >= 0) {
         snprintf(rel, sizeof rel, "%s", os_word(OS_W_NOW));
     } else {
-        snprintf(rel, sizeof rel, T(T_AGO_MIN), -minutes);
+        snprintf(rel, sizeof rel, T(T_AGO_MIN), -r->minutes);
     }
 
-    if (e->location[0]) {
-        snprintf(out, max, "%s · %s · %s", rel, at, e->location);
+    if (r->event->location[0]) {
+        snprintf(out, max, "%s · %s · %s", rel, at, r->event->location);
     } else {
         snprintf(out, max, "%s · %s", rel, at);
     }

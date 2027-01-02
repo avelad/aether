@@ -229,6 +229,7 @@ static void test_alarm(void)
     } T[] = {
         {"-PT1H", 60},
         {"-P1D", 1440},
+        {"-P4W", 40320},
         {"-PT2H30M", 150},
         {"-PT0M", 0},
     };

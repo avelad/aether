@@ -583,8 +583,9 @@ invented.
 **Three timing rules in the service.** A reminder more than an hour late does not
 fire, so a device switched on after a week does not dump yesterday into the
 shade. A live reminder is **updated** rather than re-posted —
-`os_notify_update` changes the body in place — and only when the phrase would
-read differently. Birthdays are not scheduled at all: they are a question about
+`os_notify_update()` changes the body in place — and only when the phrase would
+read differently. Several can be live at once, each matched by its reference,
+which also carries the day the app opens on. Birthdays are not scheduled at all: they are a question about
 the address book, asked at boot and on unlock, with the last day shown kept in
 NVS; because the lock screen is optional, the day-change tick is the second way
 in.
