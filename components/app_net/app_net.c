@@ -597,7 +597,7 @@ static void result_target(lv_obj_t *parent)
 
 static void metric(lv_obj_t *parent, const char *key, const char *value, uint32_t color)
 {
-    lv_obj_t *card = column(parent, LV_SIZE_CONTENT, false);
+    lv_obj_t *card = os_card(parent);
     if (s_wide) {
         lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
         lv_obj_set_style_pad_column(card, 16, LV_PART_MAIN);
@@ -605,10 +605,6 @@ static void metric(lv_obj_t *parent, const char *key, const char *value, uint32_
     }
     lv_obj_set_width(card, 0);
     lv_obj_set_flex_grow(card, 1);
-    lv_obj_set_style_pad_all(card, 12, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
     lv_obj_t *k = label(card, key, OS_C_DIM, false);
     lv_obj_set_width(k, s_wide ? 0 : LV_PCT(100));
     if (s_wide) {

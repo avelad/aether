@@ -21,6 +21,7 @@
 #include "os_dropdown.h"
 #include "os_field.h"
 #include "os_item.h"
+#include "os_notice.h"
 #include "os_sort.h"
 #include "os_palette.h"
 #include "os_swipe.h"
@@ -534,19 +535,6 @@ static lv_obj_t *line(lv_obj_t *parent, const char *t, uint32_t colour)
     lv_obj_set_width(l, LV_PCT(100));
     lv_obj_set_style_text_color(l, lv_color_hex(colour), LV_PART_MAIN);
     return l;
-}
-
-/* A grouped card, the way Settings draws its sections: one rounded surface,
- * rows inside it, hairlines between them. Clipped, so a row's pressed state
- * and a swipe row's trash keep to the corners. */
-static lv_obj_t *group_card(lv_obj_t *parent)
-{
-    lv_obj_t *c = os_column(parent, 0);
-    lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(c, 24, LV_PART_MAIN);
-    lv_obj_set_style_clip_corner(c, true, LV_PART_MAIN);
-    return c;
 }
 
 /* The hairline between two rows of a card, starting where the text does. */
@@ -1127,9 +1115,7 @@ static lv_obj_t *view_title(lv_obj_t *body, const char *t)
  * card running to the bottom of the screen. */
 static void list_as_card(lv_obj_t *list, int total, int32_t row_h)
 {
-    lv_obj_set_style_bg_color(list, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(list, 24, LV_PART_MAIN);
+    os_card_ground(list);
     lv_obj_set_style_clip_corner(list, true, LV_PART_MAIN);
     lv_obj_set_style_margin_bottom(list, 16, LV_PART_MAIN);
     const int32_t rows = total > 0 ? total * (row_h + 8) - 8 : 0;
@@ -1139,21 +1125,11 @@ static void list_as_card(lv_obj_t *list, int total, int32_t row_h)
 /* A free-standing card for forms and standalone information. */
 static lv_obj_t *row_card(lv_obj_t *parent)
 {
-    lv_obj_t *c = lv_obj_create(parent);
-    lv_obj_set_width(c, LV_PCT(100));
-    lv_obj_set_height(c, LV_SIZE_CONTENT);
+    lv_obj_t *c = os_card(parent);
     /* The touch floor: a card is often the thing tapped. */
     lv_obj_set_style_min_height(c, OS_ROW_MIN, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(c, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(c, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(c, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(c, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(c, 4, LV_PART_MAIN);
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_text_font(c, &aether_font_26, LV_PART_MAIN);   /* §7: body */
-    lv_obj_set_scrollable(c, false);
     return c;
 }
 
@@ -1880,7 +1856,7 @@ static void tx_err_set(const char *t)
     if (s_tx_err == NULL) {
         return;
     }
-    lv_label_set_text(s_tx_err, t ? t : "");
+    lv_label_set_text(lv_obj_get_child(s_tx_err, 0), t ? t : "");
     lv_obj_set_hidden(s_tx_err, t == NULL || t[0] == '\0');
 }
 
@@ -3119,7 +3095,7 @@ static void send_long_cb(lv_event_t *e)
     s_send_long = true;
     lv_obj_t *card = os_modal_open(OS_MODAL_SHEET);
     lv_obj_set_style_pad_hor(card, 24, 0);
-    lv_obj_t *list = group_card(card);
+    lv_obj_t *list = os_card_rows(card);
     lv_obj_set_style_bg_color(list, lv_color_hex(c_s2()), LV_PART_MAIN);
     sheet_action(list, AETHER_SYM_SEND, M(M_SEND_MSG), send_plain_cb, OS_C_TEXT);
     if (lv_obj_get_child_count(list) > 0) {
@@ -3339,12 +3315,7 @@ static void thread_create(lv_obj_t *root)
      * budget still governs whether it can, and both say no by returning a
      * REASON -- shown above the field rather than swallowed, because a message
      * that silently did not go is worse than one that visibly did not. */
-    s_tx_err = os_label_wrap(body, "", &aether_font_20, 0xf5d08a);
-    lv_obj_set_style_bg_color(s_tx_err, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_tx_err, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_tx_err, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(s_tx_err, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(s_tx_err, 12, LV_PART_MAIN);
+    s_tx_err = lv_obj_get_parent(os_notice(body, OS_NOTICE_WARN, ""));
     lv_obj_set_style_margin_bottom(s_tx_err, 8, LV_PART_MAIN);
     lv_obj_set_hidden(s_tx_err, true);
 
@@ -3789,7 +3760,7 @@ static void conv_item(lv_obj_t *parent, int index, void *user)
         section_label(parent, M(M_KEPT_PROFILES));
         return;
     case IT_KEPT: {
-        lv_obj_t *card = group_card(parent);
+        lv_obj_t *card = os_card_rows(parent);
         for (int i = 0; i < s_kept_n; i++) {
             if (i > 0) {
                 hairline(card, 20 + AVATAR + 20);
@@ -3802,7 +3773,7 @@ static void conv_item(lv_obj_t *parent, int index, void *user)
         break;
     }
     const bool dm = kinds[index] == IT_DMS;
-    lv_obj_t *card = group_card(parent);
+    lv_obj_t *card = os_card_rows(parent);
     const int from = dm ? first_dm : 0;
     const int to = dm ? s_conv_n : first_dm;
     for (int i = from; i < to; i++) {
@@ -3969,13 +3940,7 @@ static void kept_forget_cb(lv_event_t *e)
 /* The warning that heads both the kept view and a kept channel's thread. */
 static lv_obj_t *away_note(lv_obj_t *parent, const char *t)
 {
-    lv_obj_t *l = os_label_wrap(parent, t, &aether_font_20, 0xf5d08a);
-    lv_obj_set_style_bg_color(l, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(l, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(l, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(l, 12, LV_PART_MAIN);
-    return l;
+    return lv_obj_get_parent(os_notice(parent, OS_NOTICE_WARN, t));
 }
 
 static void switch_label(char *out, size_t cap, uint32_t id)
@@ -4015,7 +3980,7 @@ static void kept_create(lv_obj_t *root)
     away_note(body, note);
 
     section_label(body, M(M_CHANNELS));
-    lv_obj_t *card = group_card(body);
+    lv_obj_t *card = os_card_rows(body);
     s_kept_conv_n = 0;
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         if (!mesh_profiles_channel_kept(p, i, id)) {
@@ -4453,17 +4418,7 @@ static void bubble_long_cb(lv_event_t *e)
     if (mine && message->state == MESH_MSG_UNACKED) {
         char t[96];
         snprintf(t, sizeof t, M(M_UNACKED), (int)(message->tries ? message->tries : 1));
-        lv_obj_t *w = os_row(card, 14);
-        lv_obj_set_style_bg_color(w, lv_color_hex(OS_C_BAD_DIM), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(w, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_radius(w, 20, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(w, 20, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(w, 14, LV_PART_MAIN);
-        glyph(w, AETHER_SYM_WARNING, &aether_icons_28, OS_C_BAD);
-        lv_obj_t *wl = os_label(w, t, &aether_font_20, OS_C_BAD);
-        lv_label_set_long_mode(wl, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_width(wl, 0);
-        lv_obj_set_flex_grow(wl, 1);
+        os_notice(card, OS_NOTICE_BAD, t);
     }
 
     /* The reactions, across. 64 px drawn, 88 reached. */
@@ -4488,7 +4443,7 @@ static void bubble_long_cb(lv_event_t *e)
     s_sheet_err = os_label_wrap(card, "", &aether_font_20, OS_C_BAD);
     lv_obj_set_hidden(s_sheet_err, true);
 
-    lv_obj_t *actions = group_card(card);
+    lv_obj_t *actions = os_card_rows(card);
     lv_obj_set_style_bg_color(actions, lv_color_hex(c_s2()), LV_PART_MAIN);
     if (mine && (message->state == MESH_MSG_UNACKED ||
                     (message->paging && message->page_late && !message->page_confirmed))) {
@@ -4552,7 +4507,7 @@ static void msg_details_create(lv_obj_t *root)
     os_label(q, who, &aether_font_20, mine ? C_MINE_TXT : node_colour(m->from));
     os_label_wrap(q, m->text, &aether_font_26, mine ? OS_C_WHITE : OS_C_TEXT);
 
-    lv_obj_t *c = group_card(body);
+    lv_obj_t *c = os_card_rows(body);
     char v[96];
     when_full(v, sizeof v, m->time_s);
     kv_row(c, mine ? M(M_SENT) : M(M_RECEIVED), v, OS_C_TEXT);
@@ -4784,7 +4739,7 @@ static void chan_info_create(lv_obj_t *root)
     os_label(colA, sub, &aether_font_20, OS_C_DIM);
     security_chip(colA, channel_security(s_info_ch), true);
 
-    lv_obj_t *card = group_card(colB);
+    lv_obj_t *card = os_card_rows(colB);
     lv_obj_t *ar = info_row(card, AETHER_SYM_BELL, M(M_CH_ALERTS), NULL, OS_C_TEXT, NULL);
     os_switch_in(ar, !svc_mesh_alert_muted(&c), C_ACC, chan_alert_cb, NULL);
     lv_obj_t *aead_row = info_row(card, AETHER_SYM_SETTINGS, N(N_AEAD), NULL, OS_C_TEXT, NULL);
@@ -4799,7 +4754,7 @@ static void chan_info_create(lv_obj_t *root)
     info_row(card, AETHER_SYM_QR, M(M_CH_SHARE), M(M_CH_SHARE_SUB), OS_C_TEXT, chan_share_cb);
     info_row(card, AETHER_SYM_SETTINGS, M(M_CH_SETTINGS), M(M_CH_SETTINGS_SUB), OS_C_TEXT, chan_settings_cb);
 
-    lv_obj_t *danger = group_card(colB);
+    lv_obj_t *danger = os_card_rows(colB);
     info_row(danger, AETHER_SYM_DELETE, M(M_CH_CLEAR), NULL, OS_C_BAD, chan_clear_cb);
     if (s_info_ch != 0) {
         info_row(danger, AETHER_SYM_CLOSE, M(M_CH_REMOVE), NULL, OS_C_BAD, chan_remove_cb);
@@ -4951,16 +4906,9 @@ static void grid_fill(lv_obj_t *grid)
 /* A measurement: its name small above, its value large, a note under. */
 static lv_obj_t *stat_tile(lv_obj_t *row, const char *k, const char *v, const char *sub)
 {
-    lv_obj_t *t = os_box(row);
-    lv_obj_set_size(t, LV_PCT(48), LV_SIZE_CONTENT);
+    lv_obj_t *t = os_card(row);
+    lv_obj_set_width(t, LV_PCT(48));
     lv_obj_set_style_min_height(t, 120, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(t, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(t, 24, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(t, 20, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(t, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(t, 2, LV_PART_MAIN);
-    lv_obj_set_flex_flow(t, LV_FLEX_FLOW_COLUMN);
     os_label(t, k, &aether_font_20, OS_C_FAINT);
     lv_obj_t *vr = os_flex(t, LV_FLEX_FLOW_ROW, 12);
     lv_obj_set_flex_align(vr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
@@ -5116,12 +5064,7 @@ static void node_status_card(lv_obj_t *colA, const mesh_node_t *n)
      * Under their identity, the full width and the whole sentence: it is the one
      * thing on this screen they wrote, and the reason it is worth opening. */
     if (n->status[0]) {
-        lv_obj_t *t = os_column(colA, 6);
-        lv_obj_set_style_bg_color(t, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_radius(t, 24, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(t, 20, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(t, 14, LV_PART_MAIN);
+        lv_obj_t *t = os_card(colA);
         lv_obj_t *head = os_row(t, 8);
         glyph(head, AETHER_SYM_NOTES, &aether_icons_20, OS_C_FAINT);
         lv_obj_t *k = os_label(head, M(M_STATUS), &aether_font_20, OS_C_FAINT);
@@ -5141,12 +5084,7 @@ static void node_sensor_card(lv_obj_t *colB, const mesh_node_t *n)
     sensor_sum_t ss;
     sensor_summary(n->num, &ss);
     if (ss.any) {
-        lv_obj_t *t = os_column(colB, 6);
-        lv_obj_set_style_bg_color(t, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_radius(t, 24, LV_PART_MAIN);
-        lv_obj_set_style_pad_hor(t, 20, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(t, 14, LV_PART_MAIN);
+        lv_obj_t *t = os_card(colB);
         lv_obj_t *head = os_row(t, 8);
         glyph(head, SYM_SENSOR, &aether_icons_20, OS_C_WARN);
         lv_obj_t *k = os_label(head, M(M_SENSOR), &aether_font_20, OS_C_FAINT);
@@ -5278,7 +5216,7 @@ static void node_weather_tile(lv_obj_t *colB, const mesh_node_t *n)
 static void node_facts_card(lv_obj_t *colB, const mesh_node_t *n)
 {
     char v[80];
-    lv_obj_t *c = group_card(colB);
+    lv_obj_t *c = os_card_rows(colB);
     if (n->has_pos) {
         os_fmt_coords(v, sizeof v, n->lat / 1e7, n->lon / 1e7, 4);
         kv_row(c, M(M_POS), v, OS_C_TEXT);
@@ -5750,12 +5688,7 @@ static void trace_card_create(lv_obj_t *parent, uint32_t target)
     }
     ctx->next = s_trace_cards;
     s_trace_cards = ctx;
-    ctx->root = os_column(parent, 8);
-    lv_obj_set_style_bg_color(ctx->root, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_bg_opa(ctx->root, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(ctx->root, 24, 0);
-    lv_obj_set_style_pad_hor(ctx->root, 20, 0);
-    lv_obj_set_style_pad_bottom(ctx->root, 20, 0);
+    ctx->root = os_card(parent);
     lv_obj_add_event_cb(ctx->root, trace_card_deleted, LV_EVENT_DELETE, ctx);
     trace_redraw(ctx);
     ctx->timer = lv_timer_create(trace_tick, 200, ctx);
@@ -6875,17 +6808,7 @@ static void wp_editor_create(lv_obj_t *view)
     lv_obj_set_style_text_font(ls, &aether_font_20, LV_PART_MAIN);
     s_e_lock_sw = os_switch_in(lock, s_e.locked_to != 0, C_ACC, NULL, NULL);
 
-    s_e_priv = lv_label_create(colB);
-    lv_obj_set_width(s_e_priv, LV_PCT(100));
-    lv_label_set_long_mode(s_e_priv, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_font(s_e_priv, &aether_font_20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_e_priv, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_e_priv, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_e_priv, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_e_priv, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_e_priv, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_e_priv, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_e_priv, 12, LV_PART_MAIN);
+    s_e_priv = os_notice(colB, OS_NOTICE_WARN, "");
 
     /* The send bar. */
     lv_obj_t *bar = lv_obj_create(root);
@@ -7241,7 +7164,7 @@ static void wp_detail_create(lv_obj_t *root)
     s_wp_err = os_label_wrap(colA, "", &aether_font_20, OS_C_BAD);
     lv_obj_set_hidden(s_wp_err, true);
 
-    lv_obj_t *c = group_card(colB);
+    lv_obj_t *c = os_card_rows(colB);
     char v[160];
     char who[64];
     char ch[48];
@@ -8021,7 +7944,7 @@ static void beacon_sheet_open(uint32_t id)
 
     /* What it offers, beside what we have: the radio decides the button. */
     if (e.beacon.has_channel) {
-        lv_obj_t *c = group_card(card);
+        lv_obj_t *c = os_card_rows(card);
         lv_obj_set_style_bg_color(c, lv_color_hex(c_s2()), LV_PART_MAIN);
         const bool same_modem = plan.modem && plan.our_modem && !strcmp(plan.modem, plan.our_modem);
         char v[96];

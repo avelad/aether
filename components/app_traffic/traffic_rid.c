@@ -174,11 +174,8 @@ static bool s_field_position;
 
 static lv_obj_t *group(lv_obj_t *parent, const char *title)
 {
-    lv_obj_t *card = os_column(parent, 18);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(card, 18, LV_PART_MAIN);
+    lv_obj_t *card = os_card(parent);
+    lv_obj_set_style_pad_row(card, 16, LV_PART_MAIN);
 
     os_label_wrap(card, title, &aether_font_20, OS_C_DIM);
 

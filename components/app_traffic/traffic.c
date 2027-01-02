@@ -788,11 +788,7 @@ static uint32_t mon_shape(void)
 
 static lv_obj_t *mon_card(lv_obj_t *parent, const char *caption)
 {
-    lv_obj_t *c = os_column(parent, 12);
-    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_radius(c, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(c, 18, LV_PART_MAIN);
+    lv_obj_t *c = os_card(parent);
     lv_obj_t *l = os_label(c, "", &aether_font_20, OS_C_DIM);
     lv_label_set_text(l, caption);
     return c;

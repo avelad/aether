@@ -24,6 +24,7 @@
 #include "os_fmt.h"
 #include "os_label.h"
 #include "os_loading.h"
+#include "os_notice.h"
 #include "os_palette.h"
 #include "os_words.h"
 #include "aether_font.h"
@@ -229,12 +230,7 @@ void settings_aircraft_detail(lv_obj_t *root)
 
     settings_group_head(root, settings_q(Q_MANAGE));
     c = settings_card(root);
-    s_warn = os_label_wrap(c, settings_d(D_VDB_NEED_NET), &aether_font_26, OS_C_WARN);
-    lv_obj_set_style_bg_color(s_warn, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_warn, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_warn, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_warn, 16, LV_PART_MAIN);
-    lv_obj_set_style_margin_top(s_warn, 8, LV_PART_MAIN);
+    s_warn = lv_obj_get_parent(os_notice(c, OS_NOTICE_WARN, settings_d(D_VDB_NEED_NET)));
     lv_obj_set_hidden(s_warn, true);
 
     s_update = os_button_main(c, settings_d(D_VDB_UPDATE), OS_C_BLUE, update_cb, NULL);

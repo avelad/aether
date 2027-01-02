@@ -252,6 +252,7 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *label, action_t a, int v, bo
 
 static lv_obj_t *trow(lv_obj_t *parent, bool shaded)
 {
+    /* ui-ok(cards): the shade of every other row of a table */
     lv_obj_t *r = os_box_fill(parent, OS_C_CARD, 12);
     lv_obj_set_style_bg_opa(r, shaded ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_width(r, lv_pct(100));
@@ -867,12 +868,7 @@ static void res_draw(lv_obj_t *parent, int width, bool selectable)
 static void res_value(lv_obj_t *parent)
 {
     cs_res_t r;
-    lv_obj_t *card = os_box_fill(parent, OS_C_CARD, 16);
-    lv_obj_set_width(card, lv_pct(100));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(card, 16, LV_PART_MAIN);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(card, 4, LV_PART_MAIN);
+    lv_obj_t *card = os_card(parent);
     if (!cs_res_decode(s_bands, s_nb, &r)) {
         os_label(card, "\xE2\x80\x93", &aether_font_32, OS_C_DIM);
         return;

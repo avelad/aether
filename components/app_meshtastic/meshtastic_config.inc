@@ -225,9 +225,9 @@ static void telemetry_create(lv_obj_t *root)
     lv_obj_t *left;
     lv_obj_t *right;
     split_create(body, &left, &right);
-    lv_obj_t *card = group_card(left);
+    lv_obj_t *card = os_card_rows(left);
     s_telemetry_share = telemetry_switch(card, AETHER_SYM_NODES, N(N_TELEM_SHARE), NULL, 0);
-    card = group_card(left);
+    card = os_card_rows(left);
     s_telemetry_every = position_dropdown_row(card, AETHER_SYM_CLOCK, N(N_POS_EVERY), telemetry_changed);
     os_dropdown_set(s_telemetry_every, "15 min\n30 min\n1 h\n2 h\n4 h\n6 h\n12 h\n24 h", 0);
     s_telemetry_effective = config_caption(left, "");
@@ -235,7 +235,7 @@ static void telemetry_create(lv_obj_t *root)
     s_telemetry_note = config_caption(left, "");
     config_caption(left, N(N_TELEM_UNAVAILABLE));
     config_caption(right, N(N_TELEM_FIELDS));
-    card = group_card(right);
+    card = os_card_rows(right);
     const char *symbols[] = {AETHER_SYM_BATTERY, AETHER_SYM_PLUG, AETHER_SYM_NODES, AETHER_SYM_NODES,
         AETHER_SYM_CLOCK, AETHER_SYM_BATT_CHG};
     for (unsigned i = 0; i < 6; i++) {
@@ -462,7 +462,7 @@ static void own_editor_create(lv_obj_t *root)
     lv_obj_set_hidden(s_own_error, true);
     lv_obj_set_style_text_color(s_own_error, lv_color_hex(OS_C_BAD), 0);
     config_caption(body, N(N_NAME_NOTE));
-    lv_obj_t *security = group_card(left);
+    lv_obj_t *security = os_card_rows(left);
     s_own_policy = position_dropdown_row(security, AETHER_SYM_SETTINGS, N(N_SIGNATURES), NULL);
     os_dropdown_set(s_own_policy, N(N_SIGNATURE_OPTIONS), 0);
     lv_dropdown_set_selected(s_own_policy, cfg.signature_policy);
@@ -531,7 +531,7 @@ static void own_build(lv_obj_t *parent)
     lv_obj_t *right;
     view_title(body, N(N_MY_NODE));
     split_create(body, &left, &right);
-    lv_obj_t *card = group_card(left);
+    lv_obj_t *card = os_card_rows(left);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_set_style_pad_row(card, 16, 0);
     lv_obj_t *name = os_label_wrap(card, cfg.long_name, &aether_font_32, OS_C_TEXT);
@@ -547,7 +547,7 @@ static void own_build(lv_obj_t *parent)
     }
     os_button(left, N(N_EDIT_NODE), own_edit_open, NULL);
     wide_button(left, AETHER_SYM_SETTINGS, M(M_CH_SETTINGS), false, chan_settings_cb, NULL);
-    card = group_card(right);
+    card = os_card_rows(right);
     char radio[64];
     char count[48];
     const mesh_region_t *region = mesh_region_by_code(cfg.region);

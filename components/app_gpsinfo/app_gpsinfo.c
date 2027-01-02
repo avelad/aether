@@ -14,8 +14,8 @@
 #include <string.h>
 
 #include "aether_icons.h"
+#include "os_box.h"
 #include "os_button.h"
-#include "os_copy.h"
 #include "os_core.h"
 #include "os_label.h"
 #include "os_metrics.h"
@@ -246,18 +246,10 @@ static struct {
 
 static void build_signal_row(lv_obj_t *parent, int i)
 {
-    lv_obj_t *row = lv_obj_create(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(row, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, 10, LV_PART_MAIN);
+    lv_obj_t *row = os_row(parent, 8);
+    os_card_ground(row);
+    lv_obj_set_style_pad_hor(row, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_column(row, 8, LV_PART_MAIN);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(row, false);
 
     lv_obj_t *prn = lv_label_create(row);
     lv_label_set_text(prn, "");
@@ -364,26 +356,7 @@ static lv_obj_t *s_fix_lbl;
 
 static lv_obj_t *status_row(lv_obj_t *card, const char *key)
 {
-    lv_obj_t *r = lv_obj_create(card);
-    lv_obj_set_width(r, LV_PCT(100));
-    lv_obj_set_height(r, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(r, 9, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(r, 0, LV_PART_MAIN);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(r, false);
-
-    lv_obj_t *k = lv_label_create(r);
-    lv_label_set_text(k, key);
-    lv_obj_set_style_text_color(k, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
-
-    lv_obj_t *v = lv_label_create(r);
-    lv_label_set_text(v, "-");
-    lv_obj_set_style_text_color(v, lv_color_hex(OS_C_TEXT), LV_PART_MAIN);
-    os_copy_on_hold(v);
-    return v;
+    return os_pair(card, key, "-", OS_C_TEXT);
 }
 
 static lv_obj_t *s_share;
@@ -413,16 +386,7 @@ static void build_status(lv_obj_t *tab)
 
     s_fix_lbl = os_label(tab, T(G_NOFIX), &aether_font_16, OS_C_DIM);
 
-    lv_obj_t *card = lv_obj_create(tab);
-    lv_obj_set_width(card, LV_PCT(100));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(card, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(card, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(card, 14, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(card, 2, LV_PART_MAIN);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(card, false);
+    lv_obj_t *card = os_card(tab);
 
     static const int KEYS[] = {G_LAT, G_LON, G_ALT, G_SPEED, G_COURSE, G_ACC, G_TIME};
     for (int i = 0; i < 7; i++) {

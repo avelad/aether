@@ -326,13 +326,6 @@ void svc_gnss_start(void)
     xTaskCreatePinnedToCore(gnss_task, "gnss", 6144, NULL, 3, &s_task, 1);
 }
 
-void svc_gnss_stop(void)
-{
-    s_holds = 0;
-    s_linger_until_us = 0;
-    s_sync_pending = false;
-}
-
 bool svc_gnss_running(void)
 {
     return s_powered;

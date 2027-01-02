@@ -26,6 +26,7 @@
 #include "os_core.h"
 #include "os_appload.h"
 #include "os_metrics.h"
+#include "os_notice.h"
 #include "os_palette.h"
 
 static lv_obj_t *s_int, *s_ext;
@@ -159,16 +160,8 @@ void settings_antenna_detail(lv_obj_t *root)
     }
 
     /* Said before the switch is touched: what goes out through the socket. */
-    lv_obj_t *warn = settings_note_create(root);
-    lv_label_set_text(warn, settings_d(lr2021 ? D_ANT_WARN_LR : D_ANT_WARN_SX));
-    lv_label_set_long_mode(warn, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(warn, LV_PCT(100));
-    lv_obj_set_style_text_font(warn, &aether_font_26, LV_PART_MAIN);
-    lv_obj_set_style_text_color(warn, lv_color_hex(OS_C_WARN), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(warn, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(warn, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(warn, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(warn, 16, LV_PART_MAIN);
+    os_notice(
+        settings_page_parent(root), OS_NOTICE_WARN, settings_d(lr2021 ? D_ANT_WARN_LR : D_ANT_WARN_SX));
 
     settings_hint(root, settings_d(lr2021 ? D_ANT_NOTE_LR : D_ANT_NOTE_SX));
 }

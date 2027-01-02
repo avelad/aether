@@ -99,23 +99,9 @@ lv_obj_t *settings_card(lv_obj_t *root)
         }
         root = p->group;
     }
-    lv_obj_t *c = os_column(root, 0);
+    lv_obj_t *c = os_card(root);
     bool detail = page_for(c) != NULL;
     lv_obj_set_style_text_font(c, &aether_font_20, 0);
-    uint32_t color;
-    if (detail) {
-        if (os_ui_panel_amoled()) {
-            color = 0x0e161e;
-        } else {
-            color = 0x101820;
-        }
-    } else {
-        color = OS_C_CARD;
-    }
-    lv_obj_set_style_bg_color(c, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(c, detail ? 16 : 14, 0);
-    lv_obj_set_style_pad_hor(c, detail ? 24 : 14, 0);
     lv_obj_set_style_pad_ver(c, detail ? 16 : 4, 0);
     lv_obj_set_style_pad_row(c, detail ? 16 : 2, 0);
     if (p) {

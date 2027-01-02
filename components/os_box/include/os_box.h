@@ -35,6 +35,14 @@ void os_fill_width(lv_obj_t *o);
 /* A column on OS_C_CARD, with its margins. */
 lv_obj_t *os_card(lv_obj_t *parent);
 
+/* A card whose rows reach its edges, each with its own margins: what a row shows
+ * while it is pressed keeps to the card's corners. */
+lv_obj_t *os_card_rows(lv_obj_t *parent);
+
+/* The colour and the corners of a card, for an object that is something else
+ * already: a list, a panel over a map. */
+void os_card_ground(lv_obj_t *o);
+
 /* A column that takes the height left in its parent and scrolls. */
 lv_obj_t *os_scroller(lv_obj_t *parent, int32_t gap);
 

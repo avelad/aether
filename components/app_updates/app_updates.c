@@ -112,10 +112,7 @@ static lv_obj_t *section(lv_obj_t *parent, const char *str)
 
 static lv_obj_t *card(lv_obj_t *parent)
 {
-    lv_obj_t *c = os_column(parent, 0);
-    lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(c, 16, LV_PART_MAIN);
+    lv_obj_t *c = os_card_rows(parent);
     lv_obj_set_style_pad_hor(c, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_ver(c, 8, LV_PART_MAIN);
     return c;

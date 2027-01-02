@@ -265,12 +265,12 @@ static void position_schedule_create(lv_obj_t *root)
     lv_obj_t *right;
     split_create(body, &left, &right);
     config_caption(left, N(N_POS_COMMON));
-    lv_obj_t *card = group_card(left);
+    lv_obj_t *card = os_card_rows(left);
     ui->every =
         position_ui_dropdown(ui, card, AETHER_SYM_CLOCK, N(N_POS_EVERY), "15 min\n30 min\n1 h\n2 h\n4 h");
     ui->effective = config_caption(left, "");
     config_caption(left, N(N_EFFECTIVE_NOTE));
-    card = group_card(right);
+    card = os_card_rows(right);
     ui->smart = position_ui_switch(
         ui, info_row(card, AETHER_SYM_ROUTE, N(N_POS_MOVE), N(N_POS_MOVE_NOTE), OS_C_TEXT, NULL));
     ui->distance =
@@ -300,7 +300,7 @@ static void position_channel_create(lv_obj_t *root)
     lv_obj_t *left;
     lv_obj_t *right;
     split_create(body, &left, &right);
-    lv_obj_t *card = group_card(left);
+    lv_obj_t *card = os_card_rows(left);
     ui->share = position_ui_switch(
         ui, info_row(card, AETHER_SYM_PIN, N(N_POS_ALLOW), N(N_POS_ONLY_CHANNEL), OS_C_TEXT, NULL));
     char options[192] = {0};
@@ -320,7 +320,7 @@ static void position_channel_create(lv_obj_t *root)
     ui->precision = position_ui_dropdown(ui, card, AETHER_SYM_GPSINFO, N(N_POS_PREC), options);
     config_caption(
         left, N(mesh_channel_position_precision(ch, 32) <= 15 ? N_POS_PUBLIC_NOTE : N_POS_PRIVATE_NOTE));
-    card = group_card(right);
+    card = os_card_rows(right);
     position_row_wrap(info_row(
         card, AETHER_SYM_CLOCK, N(N_POS_SCHEDULE), N(N_POS_COMMON), OS_C_TEXT, position_schedule_open));
     ui->state = config_caption(right, "");
@@ -345,14 +345,14 @@ static void location_create(lv_obj_t *root)
     lv_obj_t *left;
     lv_obj_t *right;
     split_create(body, &left, &right);
-    lv_obj_t *card = group_card(left);
+    lv_obj_t *card = os_card_rows(left);
     ui->share =
         position_ui_switch(ui, info_row(card, AETHER_SYM_PIN, N(N_POS), N(N_POS_NOTE), OS_C_TEXT, NULL));
-    card = group_card(left);
+    card = os_card_rows(left);
     position_row_wrap(info_row(
         card, AETHER_SYM_CLOCK, N(N_POS_SCHEDULE), N(N_POS_COMMON), OS_C_TEXT, position_schedule_open));
     config_caption(right, N(N_POS_CHANNELS));
-    card = group_card(right);
+    card = os_card_rows(right);
     for (int i = 0; i < MESH_CHANNEL_SLOTS; i++) {
         if (s_position_cfg.channels[i].enabled) {
             lv_obj_t *row =
@@ -365,7 +365,7 @@ static void location_create(lv_obj_t *root)
             ui->channels[i] = middle ? lv_obj_get_child(middle, 1) : NULL;
         }
     }
-    card = group_card(right);
+    card = os_card_rows(right);
     lv_obj_set_style_pad_hor(card, 20, 0);
     lv_obj_set_style_pad_ver(card, 16, 0);
     lv_obj_set_style_pad_row(card, 12, 0);

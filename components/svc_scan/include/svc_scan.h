@@ -128,9 +128,6 @@ bool svc_scan_link_request(uint8_t op, const void *arg, size_t len);
  * empty, which is almost always. */
 void svc_scan_link_send_pending(void);
 
-void svc_scan_set_active(bool active);
-bool svc_scan_active(void);
-
 /* Fold in everything that has arrived since the last call and age the tables.
  * `now_ms` is a free-running millisecond clock; it is allowed to wrap. */
 void svc_scan_poll(uint32_t now_ms);

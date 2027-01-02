@@ -11,7 +11,6 @@
 static scan_dev_table_t s_dev;
 static scan_net_table_t s_net;
 static bool s_running;
-static bool s_active;
 static uint32_t s_last_poll_ms;
 static scan_source_t s_source = SCAN_SOURCE_NONE;
 static rid_table_t s_rid;
@@ -844,15 +843,6 @@ bool svc_scan_running(void)
 scan_source_t svc_scan_source(void)
 {
     return s_source;
-}
-
-void svc_scan_set_active(bool active)
-{
-    s_active = active;
-}
-bool svc_scan_active(void)
-{
-    return s_active;
 }
 
 void svc_scan_poll(uint32_t now_ms)

@@ -29,6 +29,7 @@
 #include "os_core.h"
 #include "os_item.h"
 #include "os_metrics.h"
+#include "os_notice.h"
 #include "os_palette.h"
 #include "os_power.h"
 #include "os_i18n.h"
@@ -787,15 +788,7 @@ static void view_rating(lv_obj_t *parent)
 
     snprintf(buf, sizeof buf, "%s: %d, %d, %d", T(T_BEST), ranked > 0 ? rank[0] : 0, ranked > 1 ? rank[1] : 0,
         ranked > 2 ? rank[2] : 0);
-    lv_obj_t *best = lv_obj_create(parent);
-    lv_obj_set_width(best, LV_PCT(100));
-    lv_obj_set_height(best, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(best, lv_color_hex(OS_C_GOOD_DIM), LV_PART_MAIN);
-    lv_obj_set_style_border_width(best, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(best, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(best, 12, LV_PART_MAIN);
-    lv_obj_set_scrollable(best, false);
-    small_label(best, buf, OS_C_GOOD);
+    os_notice(parent, OS_NOTICE_GOOD, buf);
 
     /* Header row. */
     lv_obj_t *hdr = os_flex(parent, LV_FLEX_FLOW_ROW, 0);

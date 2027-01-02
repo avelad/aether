@@ -888,9 +888,7 @@ static void build_catalogue(void)
         pill(head, buf, update_all_cb, NULL);
     } else if (updates) {
         lv_obj_t *card = os_row(s_root, 16);
-        lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_radius(card, 16, LV_PART_MAIN);
+        os_card_ground(card);
         lv_obj_set_style_pad_hor(card, 24, LV_PART_MAIN);
         lv_obj_set_style_pad_ver(card, 8, LV_PART_MAIN);
         char buf[64];
@@ -1178,11 +1176,8 @@ static void net_card(const store_cat_app_t *a)
         }
         if (!card) {
             os_label(s_d_root, T(A_NET_CAN), &aether_font_20, OS_C_DIM);
-            card = os_column(s_d_root, 24);
-            lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_set_style_radius(card, 12, LV_PART_MAIN);
-            lv_obj_set_style_pad_all(card, 24, LV_PART_MAIN);
+            card = os_card(s_d_root);
+            lv_obj_set_style_pad_row(card, 24, LV_PART_MAIN);
         }
         const bool guests = strcmp(NET_CAPS[k].cap, "server") == 0;
         lv_obj_t *r = os_row(card, 24);

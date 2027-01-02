@@ -31,9 +31,6 @@ void os_list_update(lv_obj_t *list, int total, os_list_row_cb row, void *user);
  * underlying data changed, e.g. an item was deleted). */
 void os_list_refresh(lv_obj_t *list);
 
-/* Rows shown per page (first page and each "Show more"). Default 60. */
-void os_list_set_page_size(lv_obj_t *list, int rows);
-
 /* Opt in to a bounded, continuously scrolling window. Every row callback must
  * create exactly one direct child of the list, with the given fixed height.
  * Call before os_list_set(). There is no "Show more" button in this mode.

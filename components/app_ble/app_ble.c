@@ -13,7 +13,6 @@
 #include "os_box.h"
 #include "os_button.h"
 #include "os_chips.h"
-#include "os_copy.h"
 #include "os_item.h"
 #include "os_notice.h"
 #include "os_sort.h"
@@ -113,28 +112,7 @@ static void fmt_distance(char *out, size_t cap, const scan_dev_t *d)
 
 static lv_obj_t *kv_row(lv_obj_t *parent, const char *k, const char *v, uint32_t color)
 {
-    lv_obj_t *row = lv_obj_create(parent);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_ver(row, 8, LV_PART_MAIN);
-    lv_obj_set_style_pad_hor(row, OS_MARGIN, LV_PART_MAIN);
-    lv_obj_set_scrollable(row, false);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t *kl = lv_label_create(row);
-    lv_label_set_text(kl, k);
-    lv_obj_set_style_text_color(kl, lv_color_hex(OS_C_DIM), LV_PART_MAIN);
-
-    lv_obj_t *vl = lv_label_create(row);
-    lv_label_set_text(vl, v);
-    lv_obj_set_style_text_color(vl, lv_color_hex(color), LV_PART_MAIN);
-    lv_label_set_long_mode(vl, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_flex_grow(vl, 1);
-    lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    return row;
+    return lv_obj_get_parent(os_pair(parent, k, v, color));
 }
 
 static lv_obj_t *group(lv_obj_t *parent, const char *title)
@@ -146,16 +124,7 @@ static lv_obj_t *group(lv_obj_t *parent, const char *title)
         lv_obj_set_style_pad_left(h, 12, LV_PART_MAIN);
         lv_obj_set_style_pad_top(h, 10, LV_PART_MAIN);
     }
-    lv_obj_t *g = lv_obj_create(parent);
-    lv_obj_set_width(g, LV_PCT(100));
-    lv_obj_set_height(g, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(g, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(g, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(g, 10, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(g, 4, LV_PART_MAIN);
-    lv_obj_set_scrollable(g, false);
-    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_COLUMN);
-    return g;
+    return os_card(parent);
 }
 
 /* -------------------------------------------------------- filter and sort */
@@ -297,7 +266,6 @@ static lv_obj_t *detail_column(lv_obj_t *parent, int32_t width)
 static lv_obj_t *detail_value(lv_obj_t *parent, const char *key, const char *value)
 {
     lv_obj_t *row = kv_row(parent, key, value, OS_C_TEXT);
-    os_copy_on_hold(lv_obj_get_child(row, 1));
     if (!value[0] || strlen(value) > 24) {
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_width(lv_obj_get_child(row, 0), LV_PCT(100));
@@ -1004,9 +972,7 @@ static void refresh(void)
         snprintf(buf, sizeof buf, T(T_COUNT_FMT), (int)dt->n);
     }
     if (s_count) {
-        char line[80];
-        snprintf(line, sizeof line, "%s · %s", buf, svc_scan_active() ? T(T_ACTIVE) : T(T_PASSIVE));
-        lv_label_set_text(s_count, line);
+        lv_label_set_text(s_count, buf);
     }
 
     uint32_t now = lv_tick_get();

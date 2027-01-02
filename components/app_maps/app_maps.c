@@ -3474,8 +3474,7 @@ static void choice_open(const lv_point_t *p, int32_t reach)
     lv_obj_set_height(s_choice, LV_PCT(80));
     lv_obj_center(s_choice);
     lv_obj_set_flex_flow(s_choice, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_bg_color(s_choice, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_bg_opa(s_choice, LV_OPA_COVER, 0);
+    os_card_ground(s_choice);
     lv_obj_set_scroll_dir(s_choice, LV_DIR_VER);
     char head[96];
     snprintf(head, sizeof head, "%s  %s", T(M_CHOOSE), LV_SYMBOL_CLOSE);
@@ -4000,10 +3999,8 @@ static void build_gps_sheet(void)
     lv_obj_set_scroll_dir(s_gpssheet, LV_DIR_VER);
     lv_obj_set_height(s_gpssheet, LV_SIZE_CONTENT);
     lv_obj_center(s_gpssheet);
-    lv_obj_set_style_bg_color(s_gpssheet, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_gpssheet, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_gpssheet, 12, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_gpssheet, 14, LV_PART_MAIN);
+    os_card_ground(s_gpssheet);
+    lv_obj_set_style_pad_all(s_gpssheet, 24, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_gpssheet, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_gpssheet, 8, LV_PART_MAIN);
     lv_obj_set_scrollable(s_gpssheet, true);
@@ -4219,10 +4216,8 @@ static void build_wp_help(void)
     s_wp_help = os_box(s_stage);
     lv_obj_set_height(s_wp_help, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(s_wp_help, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_bg_color(s_wp_help, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_bg_opa(s_wp_help, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(s_wp_help, 16, 0);
-    lv_obj_set_style_pad_all(s_wp_help, 20, 0);
+    os_card_ground(s_wp_help);
+    lv_obj_set_style_pad_all(s_wp_help, 24, 0);
     lv_obj_set_style_pad_column(s_wp_help, 16, 0);
     os_label(s_wp_help, AETHER_SYM_PIN, &aether_icons_28, WP_PURPLE);
     lv_obj_t *copy = os_box(s_wp_help);
@@ -4247,11 +4242,8 @@ static void build_pick_panel(void)
 {
     s_pick_panel = lv_obj_create(s_stage);
     lv_obj_set_height(s_pick_panel, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(s_pick_panel, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_bg_opa(s_pick_panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_pick_panel, 0, 0);
-    lv_obj_set_style_radius(s_pick_panel, 16, 0);
-    lv_obj_set_style_pad_all(s_pick_panel, 16, 0);
+    os_card_ground(s_pick_panel);
+    lv_obj_set_style_pad_all(s_pick_panel, 24, 0);
     lv_obj_set_style_pad_row(s_pick_panel, 12, 0);
     lv_obj_set_flex_flow(s_pick_panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(s_pick_panel, false);
@@ -4388,11 +4380,7 @@ static void build_layers_sheet(void)
     lv_obj_set_height(s_layers, LV_SIZE_CONTENT);
     /* map_layout positions this independently of its opening control. */
     lv_obj_center(s_layers);
-    lv_obj_set_style_bg_color(s_layers, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_layers, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_layers, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_layers, lv_color_hex(OS_C_LINE), 0);
-    lv_obj_set_style_radius(s_layers, 18, LV_PART_MAIN);
+    os_card_ground(s_layers);
     lv_obj_set_style_pad_all(s_layers, 24, LV_PART_MAIN);
     lv_obj_set_style_pad_top(s_layers, 0, 0);
     lv_obj_set_style_pad_bottom(s_layers, 16, 0);
@@ -4620,11 +4608,8 @@ static void on_create(lv_obj_t *root)
 
     s_card = lv_obj_create(s_stage);
     lv_obj_set_height(s_card, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(s_card, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_bg_opa(s_card, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_card, 0, 0);
-    lv_obj_set_style_radius(s_card, 16, 0);
-    lv_obj_set_style_pad_all(s_card, 16, 0);
+    os_card_ground(s_card);
+    lv_obj_set_style_pad_all(s_card, 24, 0);
     lv_obj_set_style_pad_row(s_card, 8, 0);
     lv_obj_set_flex_flow(s_card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_hidden(s_card, true);

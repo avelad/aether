@@ -207,8 +207,8 @@ static void remote_node_create(lv_obj_t *body, lv_obj_t *left, lv_obj_t *right, 
     ctx->left = left;
     ctx->right = right;
     ctx->kind = s_remote_target == target ? s_remote_kind : SVC_MESH_QUERY_DEVICE;
-    ctx->root = group_card(left);
-    ctx->readings = group_card(right);
+    ctx->root = os_card_rows(left);
+    ctx->readings = os_card_rows(right);
     lv_obj_set_style_pad_all(ctx->root, 20, 0);
     lv_obj_set_style_pad_row(ctx->root, 12, 0);
     lv_obj_set_style_pad_all(ctx->readings, 20, 0);

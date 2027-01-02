@@ -103,6 +103,21 @@ test("a piece that scrolls has to be hit by a finger", () => {
   assert.deepEqual(rules(src("    lv_obj_set_clickable(s->list, true);\n")), []);
 });
 
+test("a card made by hand is told from a picture, a square and a circle", () => {
+  const app = "components/app_x/app_x.c";
+  const hand = (r) => `    lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), 0);\n    lv_obj_set_style_radius(c, ${r}, 0);`;
+  assert.deepEqual(rules(hand("12"), app), ["1:cards"]);
+  assert.deepEqual(rules(hand("16"), app), ["1:cards"]);
+  assert.deepEqual(rules(hand("LV_RADIUS_CIRCLE"), app), []);
+  assert.deepEqual(rules(hand("0"), app), []);
+  assert.deepEqual(rules(hand("12").replace("CARD", "WARN_DIM"), app), ["1:cards"]);
+  assert.deepEqual(rules(hand("12"), "components/os_box/os_box.c"), []);
+  assert.deepEqual(rules(`/* ui-ok(cards): a picture */\n${hand("12")}`, app), []);
+  assert.deepEqual(rules("    lv_obj_t *c = os_box_fill(p, OS_C_CARD, 10);", app), ["1:cards"]);
+  assert.deepEqual(rules("    lv_obj_t *c = os_box_fill(p, OS_C_CARD, 16);", app), []);
+  assert.deepEqual(rules("    lv_obj_t *c = os_card(p);", app), []);
+});
+
 test("buttons and switches come from the shared pieces", () => {
   assert.deepEqual(rules("    lv_obj_t *b = lv_button_create(p);", "components/app_x/app_x.c"), ["1:buttons"]);
   assert.deepEqual(rules("    lv_obj_t *s = lv_switch_create(p);", "apps/x/src/x.c"), ["1:buttons"]);

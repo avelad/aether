@@ -710,9 +710,7 @@ static void detail_create(lv_obj_t *root)
     lv_obj_t *card = lv_obj_create(root);
     lv_obj_set_width(card, LV_PCT(100));
     lv_obj_set_flex_grow(card, 1);
-    lv_obj_set_style_bg_color(card, lv_color_hex(OS_C_CARD), 0);
-    lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_radius(card, 16, 0);
+    os_card_ground(card);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_set_scroll_dir(card, LV_DIR_VER);
     s_detail_body = os_label_wrap(card, "", &aether_font_26, OS_C_TEXT);
@@ -1186,11 +1184,8 @@ static void build_browser(void)
         lv_obj_scroll_to_y(s_list, scroll, LV_ANIM_OFF);
     }
     if (s_wide && !s_selecting && !s_searching && !s_loading && !s_read_error) {
-        s_inspector = os_box_fill(body, OS_C_CARD, 16);
+        s_inspector = os_card(body);
         lv_obj_set_size(s_inspector, LV_PCT(37), LV_PCT(100));
-        lv_obj_set_style_pad_all(s_inspector, 16, 0);
-        lv_obj_set_style_pad_row(s_inspector, 12, 0);
-        lv_obj_set_flex_flow(s_inspector, LV_FLEX_FLOW_COLUMN);
         request_preview();
     }
     if (s_selecting) {

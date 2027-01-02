@@ -107,14 +107,6 @@ bool svc_sdr_iq_burst(const rid_link_sdr_req_t *req, rid_link_sdr_cap_t *cap, in
 uint8_t svc_sdr_iq_features(void);
 void svc_sdr_iq_release(void);
 
-/* The last burst's AGC gain span and clipped samples, for the status line. */
-typedef struct {
-    uint8_t gain_min, gain_max;
-    uint16_t clipped;
-    uint16_t hops;   /* bursts one sweep takes */
-} svc_sdr_info_t;
-void svc_sdr_info(svc_sdr_info_t *out);
-
 #ifdef __cplusplus
 }
 #endif

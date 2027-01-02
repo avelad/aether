@@ -8,7 +8,7 @@
 #include "os_palette.h"
 #include "os_ui.h"
 
-#define DEFAULT_PAGE         60
+#define DEFAULT_PAGE         60 /* rows of the first page and of each "Show more" */
 #define ROW_GAP              8
 #define OVERSCAN_ROWS        8
 #define SCROLL_TAP_SETTLE_MS 120
@@ -29,7 +29,6 @@ typedef struct {
 typedef struct {
     int total;
     int shown;
-    int page;
     int virtual_height;
     mounted_row_t *mounted;
     int mounted_n;
@@ -281,7 +280,7 @@ static void more_cb(lv_event_t *e)
     if (!st) {
         return;
     }
-    st->shown += st->page;
+    st->shown += DEFAULT_PAGE;
     render(list);
 }
 
@@ -343,7 +342,6 @@ lv_obj_t *os_list_create(lv_obj_t *parent)
 
     list_state_t *st = calloc(1, sizeof(list_state_t));
     if (st) {
-        st->page = DEFAULT_PAGE;
         lv_obj_set_user_data(list, st);
         lv_obj_add_event_cb(list, free_state_cb, LV_EVENT_DELETE, st);
     }
@@ -359,7 +357,7 @@ void os_list_set(lv_obj_t *list, int total, os_list_row_cb row, void *user)
     st->total = total;
     st->row = row;
     st->user = user;
-    st->shown = st->page;
+    st->shown = DEFAULT_PAGE;
     render(list);
 }
 
@@ -373,8 +371,8 @@ void os_list_update(lv_obj_t *list, int total, os_list_row_cb row, void *user)
     st->total = total;
     st->row = row;
     st->user = user;
-    if (st->shown < st->page) {
-        st->shown = st->page;
+    if (st->shown < DEFAULT_PAGE) {
+        st->shown = DEFAULT_PAGE;
     }
     if (virtual_available(st)) {
         lv_obj_set_layout(list, LV_LAYOUT_NONE);
@@ -392,21 +390,13 @@ void os_list_refresh(lv_obj_t *list)
     if (!st) {
         return;
     }
-    if (st->shown < st->page) {
-        st->shown = st->page;
+    if (st->shown < DEFAULT_PAGE) {
+        st->shown = DEFAULT_PAGE;
     }
     if (virtual_available(st)) {
         virtual_render(list, lv_obj_get_scroll_y(list));
     } else {
         render(list);
-    }
-}
-
-void os_list_set_page_size(lv_obj_t *list, int rows)
-{
-    list_state_t *st = lv_obj_get_user_data(list);
-    if (st && rows > 0) {
-        st->page = rows;
     }
 }
 

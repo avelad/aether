@@ -201,6 +201,7 @@ npm run lint:ui
 | `figures` | Decimals, percentages and sizes put together with `printf` |
 | `tabs`, `chips`, `signal` | A home-made version of the shared component |
 | `pieces` | A function that only repeats `os_label()` or `os_box()` |
+| `cards` | A card or a notice with corners and a colour of its own |
 | `buttons` | A button or a switch made by hand |
 | `fields` | A text field, a drop-down list or a slider made by hand |
 | `wide` | The two resolutions compared instead of `os_wide()` |
