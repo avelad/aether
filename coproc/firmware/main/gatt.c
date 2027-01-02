@@ -516,6 +516,34 @@ static void subscribe(void)
 
 /* --------------------------------------------------------------- the link */
 
+/* The attempt ended, well or badly: start what the link is for. */
+static void connected(int status, uint16_t conn)
+{
+    if (s_state != ST_CONNECTING) {
+        if (status == 0) {
+            s_closing = conn;
+            ble_gap_terminate(s_closing, BLE_ERR_REM_USER_CONN_TERM);
+        }
+        return;
+    }
+    if (status != 0) {
+        s_conn = BLE_HS_CONN_HANDLE_NONE;
+        finish(ST_FAILED, ER_CONNECT, "it would not answer");
+        return;
+    }
+    s_conn = conn;
+    s_progress_ms = now_ms();
+    if (s_live_chr != 0xFF) {
+        subscribe();
+        return;
+    }
+    s_nsvc = s_nchr = 0;
+    say_state(ST_DISCOVERING, ER_NONE, NULL);
+    if (ble_gattc_disc_all_svcs(s_conn, svc_cb, (void *)(uintptr_t)s_generation) != 0) {
+        finish(ST_FAILED, ER_DISCOVER, "discovery would not start");
+    }
+}
+
 static int gap_cb(struct ble_gap_event *ev, void *arg)
 {
     bool ending_attempt = ev->type == BLE_GAP_EVENT_CONNECT && (uintptr_t)arg == s_attempt_generation;
@@ -534,38 +562,10 @@ static int gap_cb(struct ble_gap_event *ev, void *arg)
     }
     switch (ev->type) {
     case BLE_GAP_EVENT_CONNECT:
-        if (s_state != ST_CONNECTING) {
-            if (ev->connect.status == 0) {
-                s_closing = ev->connect.conn_handle;
-                ble_gap_terminate(s_closing, BLE_ERR_REM_USER_CONN_TERM);
-            }
-            if (ending_attempt) {
-                s_attempt_pending = false;
-            }
-            return 0;
-        }
-        if (ev->connect.status != 0) {
-            s_conn = BLE_HS_CONN_HANDLE_NONE;
-            finish(ST_FAILED, ER_CONNECT, "it would not answer");
-            if (ending_attempt) {
-                s_attempt_pending = false;
-            }
-            return 0;
-        }
-        s_conn = ev->connect.conn_handle;
-        s_progress_ms = now_ms();
         if (ending_attempt) {
             s_attempt_pending = false;
         }
-        if (s_live_chr != 0xFF) {
-            subscribe();
-            return 0;
-        }
-        s_nsvc = s_nchr = 0;
-        say_state(ST_DISCOVERING, ER_NONE, NULL);
-        if (ble_gattc_disc_all_svcs(s_conn, svc_cb, (void *)(uintptr_t)s_generation) != 0) {
-            finish(ST_FAILED, ER_DISCOVER, "discovery would not start");
-        }
+        connected(ev->connect.status, ev->connect.conn_handle);
         return 0;
 
     case BLE_GAP_EVENT_DISCONNECT:
