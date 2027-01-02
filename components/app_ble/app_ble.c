@@ -3,6 +3,7 @@
  * down its request and drops the selected result. */
 #include "app_ble.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -28,6 +29,7 @@
 #include "os_loading.h"
 #include "os_signal.h"
 #include "os_words.h"
+#include "ble_value.h"
 #include "scan_metrics.h"
 #include "svc_gatt.h"
 #include "svc_scan.h"
@@ -235,6 +237,7 @@ static lv_obj_t *s_detail_fields[7], *s_detail_battery;
 static lv_obj_t *s_detail_services, *s_detail_service_title;
 static lv_obj_t *s_detail_groups[GATT_MAX_SVC];
 static lv_obj_t *s_detail_chr_value[GATT_MAX_CHR];
+static lv_obj_t *s_detail_chr_live[GATT_MAX_CHR]; /* the button; NULL for one that sends nothing by itself */
 static lv_timer_t *s_detail_tick;
 static bool s_detail_wide, s_detail_can_read;
 static uint8_t s_detail_built_services, s_detail_built_chars;
@@ -280,6 +283,8 @@ static lv_obj_t *detail_value(lv_obj_t *parent, const char *key, const char *val
     return row;
 }
 
+static const char *live_kind_name(ble_value_kind_t kind);
+
 static const char *detail_chr_name(const char *uuid)
 {
     if (!strcmp(uuid, "2A29")) {
@@ -300,10 +305,7 @@ static const char *detail_chr_name(const char *uuid)
     if (!strcmp(uuid, "2A28")) {
         return T(T_SOFTWARE);
     }
-    if (!strcmp(uuid, "2A19")) {
-        return T(T_BATTERY);
-    }
-    return NULL;
+    return live_kind_name(ble_value_kind(uuid, NULL, 0));
 }
 
 static const char *detail_service_name(uint16_t uuid)
@@ -361,12 +363,13 @@ static const char *detail_error_text(gatt_err_t error)
     }
 }
 
+#include "ble_live.inc"
+
 /* The progress line, its bar and the scan note. */
 static void detail_status_paint(const gatt_result_t *g)
 {
     char buf[192];
-    bool active = g->state == GATT_CONNECTING || g->state == GATT_DISCOVERING || g->state == GATT_READING ||
-                  g->state == GATT_LIVE;
+    bool active = g->state == GATT_CONNECTING || g->state == GATT_DISCOVERING || g->state == GATT_READING;
     const char *status;
     if (g->state == GATT_CONNECTING) {
         status = os_word(OS_W_CONNECTING);
@@ -463,6 +466,12 @@ static void detail_tree_grow(const gatt_result_t *g)
             c->props & GATT_PROP_NOTIFY ? T(T_PROP_NOTIFY) : "");
         detail_label(column, buf, OS_C_DIM);
         s_detail_chr_value[index] = detail_label(column, "", OS_C_TEXT);
+        if (c->props & GATT_PROP_NOTIFY) {
+            lv_obj_t *live = os_button(column, T(T_LIVE), live_open, (void *)(uintptr_t)index);
+            os_button_fit(live);
+            lv_obj_set_hidden(live, true);
+            s_detail_chr_live[index] = live;
+        }
     }
 }
 
@@ -503,6 +512,9 @@ static void detail_paint(void)
         } else {
             detail_text(s_detail_chr_value[i], detail_value_text(c));
         }
+        if (s_detail_chr_live[i]) {
+            lv_obj_set_hidden(s_detail_chr_live[i], g->state != GATT_DONE);
+        }
     }
 }
 
@@ -518,6 +530,7 @@ static void detail_build(lv_obj_t *root)
     s_detail_built_services = s_detail_built_chars = 0;
     memset(s_detail_groups, 0, sizeof s_detail_groups);
     memset(s_detail_chr_value, 0, sizeof s_detail_chr_value);
+    memset(s_detail_chr_live, 0, sizeof s_detail_chr_live);
     lv_obj_t *bar = detail_column(root, LV_PCT(100));
     s_detail_bar = bar;
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
@@ -654,6 +667,9 @@ static void detail_action_cb(lv_event_t *ev)
 static void detail_tick_cb(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
+    if (s_live_root) {
+        return; /* the link is the live value's, and so is its state */
+    }
     svc_gatt_poll(lv_tick_get());
     if (s_detail_root) {
         detail_paint();

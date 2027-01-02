@@ -679,23 +679,16 @@ above.
 | Live values (heart rate `0x2A37`…) | constantly — but these want **notify on a held connection**, which polling is the wrong tool for |
 
 **Everything except battery is immutable for the life of the device.** A polling
-interval re-reads, at cost, data identical to what is already stored. The right
-mechanism is a **cache**.
+interval re-reads, at cost, data identical to what is already on screen. One read
+is enough.
 
-#### 5. The cache key — and why it works
+#### 5. Nothing is kept
 
-Address randomisation would make an address-keyed cache worthless — but look at
-which devices do which:
-
-| | Rotates its address | Answers a GATT walk |
-|---|---|---|
-| Phones, Apple accessories, privacy-conscious kit | **yes** | only the basic identity (§11.5) |
-| Sensors, dev boards, unconfigured smart-home kit | mostly no — public static | **yes** |
-
-**The cache is valid precisely where GATT works.** The devices that would break
-it are the ones that never let you populate it in the first place. So the walk
-result and its timestamp are kept by address, and opening the detail of a known
-device shows the cached identity **instantly and with the radio idle**.
+What a read brings belongs to the open detail and goes with it. Opening the same
+device again reads it again: a couple of seconds, for data that is certainly this
+device's. An address is not an identity — phones and Apple accessories rotate
+theirs — so a store of results by address would show one device's model under
+another's name.
 
 #### 6. The externality a timer creates
 
@@ -712,14 +705,12 @@ device shows the cached identity **instantly and with the radio idle**.
 |---|---|
 | List | passive scan |
 | Which devices | **one, chosen by the user** |
-| Trigger | **explicit tap on the detail screen** |
+| Trigger | **opening its detail** |
 | Walk → read → disconnect | **yes, immediately** |
-| Freshness | **a cache; the data is immutable** |
-| Battery, the one mutable field | read again on request |
-| Live characteristics | a deliberate "live" mode holding the connection **while the screen is open**, with Remote ID visibly paused (not exercised on the board) |
+| Freshness | read once each time the detail opens; the data is immutable |
+| Live characteristics | **See it live**, on each one that notifies or indicates: a connection of its own, held **while that screen is open**, with the pause of Remote ID said on it (not exercised on the board) |
 
-There is no polling setting: a cache plus an on-demand read is less work, faster
-on screen, and does not blind Remote ID or disturb the neighbours.
+There is no polling setting: a read on demand is less work and does not blind Remote ID or disturb the neighbours.
 
 ### 11.10 The scope of `app_ble`
 
@@ -728,15 +719,15 @@ on screen, and does not blind Remote ID or disturb the neighbours.
 | List with identification, sorted by signal / name / last seen | 1 | **passive** |
 | Sort sheet, filters, empty state | 3 | passive |
 | Detail per type: Continuity, tracker, iBeacon, Eddystone, sensor with telemetry, unconfigured smart-home device, silent device, random address | 8 | **passive** |
-| Identity cache, scanner settings | 2 | none |
 | Tracker alert (`svc_trackers`) | 1 | passive |
 | Connect and read one device (§11.9) | — | **transmits**, on request |
+| One value live, with its last minute | 1 | **transmits**, while it is open |
 
 **Three rules the design enforces on screen**, not merely in the code:
 
 1. **Passive by default.** Active scanning is an explicit switch in settings,
    with its cost stated: it emits a `SCAN_REQ`. That keeps §8's guarantee exact.
-2. **Every field carries its provenance** — advertisement, GATT, cache, or our
+2. **Every field carries its provenance** — advertisement, GATT, or our
    own arithmetic.
 3. **The limitations belong on screen**, not in the documentation: distance is
    an estimate, a tracker that rotates its address quickly is not detected, and
@@ -795,8 +786,17 @@ watch gave their maker and model, and a speaker its name; one walk ran with the
 Wi-Fi station associated and the network carried on (16/16 pings after it). The
 co-processor lists all services before any characteristic, so `app_ble` groups
 characteristics by `chr.svc`, and `gatt_svc_t.first_chr` is set by the first
-characteristic that arrives. **Not exercised on the board:** the live view
-(subscribing to a notify characteristic).
+characteristic that arrives.
+
+**A live value has a link of its own.** The walk hangs up when it ends, so
+`gatt_live()` connects again to the same device with the handles the walk read,
+writes the characteristic's `0x2902` (1 to be notified, 2 for one that only
+indicates) and forwards each packet as it comes. It has no deadline: a sensor may
+be quiet for minutes, and only a lost link or `gatt_cancel()` ends it.
+`components/ble_adv/ble_value.c` says what a packet measures — heart rate,
+temperature, humidity, pressure, battery, power, speed and cadence, in the
+Bluetooth SIG's formats — and anything else is shown as bytes. **Not exercised on
+the board.**
 
 ### `app_ble`: why the decoded payload is not a union
 

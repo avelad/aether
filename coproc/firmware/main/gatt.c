@@ -93,17 +93,19 @@ static struct {
     uint16_t end;                   /* of the characteristic, for its descriptors */
     uint8_t svc;
     uint8_t props;
+    bool indicates;                 /* and does not notify: it wants another bit in the switch */
     char uuid[40];
 } s_chr[RID_LINK_GATT_MAX_CHR];
 static uint8_t s_nchr;
+/* The handles above were read whole, from s_peer: a live value needs no second walk. */
+static bool s_tree;
 
 static uint8_t s_disc_i;            /* the service whose characteristics are due */
 static uint8_t s_read_i;            /* the characteristic being read */
 static uint8_t s_reads_done, s_reads_total;
 static bool s_auth_refused;
 
-/* The live subscription, which is the only reason a link outlives a walk. */
-static char s_live_uuid[40];
+/* The characteristic to hold a link open for; 0xFF while the link is a walk's. */
 static uint8_t s_live_chr = 0xFF;
 static uint16_t s_live_cccd;
 
@@ -224,6 +226,7 @@ static void finish(uint8_t st, uint8_t err, const char *why)
         return;
     }
     release_radio();
+    s_tree |= st == ST_DONE;
     say_state(st, err, why);
     /* The sniffer takes the radio back on the next pass of radios_tick(),
      * which is within the second: nothing here restarts it, so a walk that
@@ -234,6 +237,14 @@ static void finish(uint8_t st, uint8_t err, const char *why)
 
 static void start_reads(void);
 static void read_next(void);
+
+/* Whether what it answered is that it wants a bond first. */
+static bool wants_bond(int status)
+{
+    const int att = status - BLE_HS_ERR_ATT_BASE;
+    return att == BLE_ATT_ERR_INSUFFICIENT_AUTHEN || att == BLE_ATT_ERR_INSUFFICIENT_AUTHOR ||
+           att == BLE_ATT_ERR_INSUFFICIENT_ENC || att == BLE_ATT_ERR_INSUFFICIENT_KEY_SZ;
+}
 
 static int read_cb(uint16_t conn, const struct ble_gatt_error *err, struct ble_gatt_attr *attr, void *arg)
 {
@@ -256,13 +267,9 @@ static int read_cb(uint16_t conn, const struct ble_gatt_error *err, struct ble_g
          * telling apart from a link that died, because "pair with it" is
          * something a person can act on. */
         uint8_t flags = RID_LINK_GATT_V_FAILED;
-        if (err->status >= BLE_HS_ERR_ATT_BASE) {
-            const int att = err->status - BLE_HS_ERR_ATT_BASE;
-            if (att == BLE_ATT_ERR_INSUFFICIENT_AUTHEN || att == BLE_ATT_ERR_INSUFFICIENT_AUTHOR ||
-                att == BLE_ATT_ERR_INSUFFICIENT_ENC || att == BLE_ATT_ERR_INSUFFICIENT_KEY_SZ) {
-                flags |= RID_LINK_GATT_V_AUTH;
-                s_auth_refused = true;
-            }
+        if (wants_bond(err->status)) {
+            flags |= RID_LINK_GATT_V_AUTH;
+            s_auth_refused = true;
         }
         emit(RID_LINK_GATT_VAL, i, flags, 0, NULL, 0);
     } else if (attr && attr->om) {
@@ -366,6 +373,8 @@ static int chr_cb(uint16_t conn, const struct ble_gatt_error *err, const struct 
     s_chr[i].end = s_svc[s_disc_i].end;
     s_chr[i].svc = s_disc_i;
     s_chr[i].props = 0;
+    s_chr[i].indicates =
+        (chr->properties & (BLE_GATT_CHR_PROP_NOTIFY | BLE_GATT_CHR_PROP_INDICATE)) == BLE_GATT_CHR_PROP_INDICATE;
     if (chr->properties & BLE_GATT_CHR_PROP_READ) {
         s_chr[i].props |= PROP_READ;
     }
@@ -452,7 +461,7 @@ static int cccd_write_cb(
         return 0;
     }
     if (err && err->status != 0) {
-        finish(ST_FAILED, ER_OTHER, "it would not subscribe");
+        finish(ST_FAILED, wants_bond(err->status) ? ER_AUTH : ER_OTHER, "it would not subscribe");
         return 0;
     }
     s_progress_ms = now_ms();
@@ -482,10 +491,11 @@ static int dsc_cb(uint16_t conn, const struct ble_gatt_error *err, uint16_t chr_
     }
 
     /* 0x2902, the Client Characteristic Configuration. Writing 1 into it is
-     * what "subscribe" actually is. */
+     * what "subscribe" actually is, and 2 for one that only indicates: a
+     * medical thermometer, for one. */
     if (ble_uuid_u16(&dsc->uuid.u) == 0x2902) {
         s_live_cccd = dsc->handle;
-        static const uint8_t on[2] = {0x01, 0x00};
+        const uint8_t on[2] = {s_chr[s_live_chr].indicates ? 0x02 : 0x01, 0x00};
         if (ble_gattc_write_flat(
                 s_conn, s_live_cccd, on, sizeof on, cccd_write_cb, (void *)(uintptr_t)s_generation) != 0) {
             finish(ST_FAILED, ER_OTHER, "it would not subscribe");
@@ -494,34 +504,14 @@ static int dsc_cb(uint16_t conn, const struct ble_gatt_error *err, uint16_t chr_
     return 0;
 }
 
-bool gatt_live(uint8_t seq, const char *uuid)
+/* The link is up: look for the characteristic's switch and turn it on. */
+static void subscribe(void)
 {
-    if (!uuid || s_state != ST_DONE || s_conn == BLE_HS_CONN_HANDLE_NONE) {
-        return false;
-    }
-
-    s_seq = seq;
-    s_live_chr = 0xFF;
-    s_live_cccd = 0;
-    snprintf(s_live_uuid, sizeof s_live_uuid, "%s", uuid);
-    for (uint8_t i = 0; i < s_nchr; i++) {
-        if (strcmp(s_chr[i].uuid, uuid) == 0 && (s_chr[i].props & PROP_NOTIFY)) {
-            s_live_chr = i;
-            break;
-        }
-    }
-    if (s_live_chr == 0xFF) {
-        return false;
-    }
-
-    s_state = ST_DISCOVERING;      /* so finish() still considers this live */
-    s_progress_ms = now_ms();
+    say_state(ST_DISCOVERING, ER_NONE, NULL);
     if (ble_gattc_disc_all_dscs(s_conn, s_chr[s_live_chr].val_handle, s_chr[s_live_chr].end, dsc_cb,
             (void *)(uintptr_t)s_generation) != 0) {
         finish(ST_FAILED, ER_OTHER, "no notify switch");
-        return false;
     }
-    return true;
 }
 
 /* --------------------------------------------------------------- the link */
@@ -564,13 +554,17 @@ static int gap_cb(struct ble_gap_event *ev, void *arg)
         }
         s_conn = ev->connect.conn_handle;
         s_progress_ms = now_ms();
+        if (ending_attempt) {
+            s_attempt_pending = false;
+        }
+        if (s_live_chr != 0xFF) {
+            subscribe();
+            return 0;
+        }
         s_nsvc = s_nchr = 0;
         say_state(ST_DISCOVERING, ER_NONE, NULL);
         if (ble_gattc_disc_all_svcs(s_conn, svc_cb, (void *)(uintptr_t)s_generation) != 0) {
             finish(ST_FAILED, ER_DISCOVER, "discovery would not start");
-        }
-        if (ending_attempt) {
-            s_attempt_pending = false;
         }
         return 0;
 
@@ -615,12 +609,9 @@ static int gap_cb(struct ble_gap_event *ev, void *arg)
     }
 }
 
-bool gatt_connect(uint8_t seq, uint8_t addr_type, const uint8_t addr[6])
+/* Connects to s_peer. What for is s_live_chr's to say: a walk, or one value. */
+static void connect_peer(uint8_t seq)
 {
-    if (!addr) {
-        return false;
-    }
-
     /* A walk in progress loses. There is one radio, and the P4 does not send a
      * second request without a person having asked for it. */
     if (s_attempt_pending) {
@@ -629,14 +620,7 @@ bool gatt_connect(uint8_t seq, uint8_t addr_type, const uint8_t addr[6])
     release_radio();
     s_generation++;
     s_state = ST_IDLE;
-
     s_seq = seq;
-    s_nsvc = s_nchr = s_disc_i = s_read_i = 0;
-    s_reads_done = s_reads_total = 0;
-    s_auth_refused = false;
-    s_live_uuid[0] = '\0';
-    s_live_chr = 0xFF;
-    s_live_cccd = 0;
     s_progress_ms = now_ms();
 
     /* THE EARS STAND DOWN FIRST, and not as a courtesy: NimBLE refuses to
@@ -648,6 +632,22 @@ bool gatt_connect(uint8_t seq, uint8_t addr_type, const uint8_t addr[6])
     sniff_listen(false);
     wifi_sniff_listen(false);
 
+    say_state(ST_CONNECTING, ER_NONE, NULL);
+    s_start_pending = true;
+}
+
+bool gatt_connect(uint8_t seq, uint8_t addr_type, const uint8_t addr[6])
+{
+    if (!addr) {
+        return false;
+    }
+    s_nsvc = s_nchr = s_disc_i = s_read_i = 0;
+    s_reads_done = s_reads_total = 0;
+    s_auth_refused = false;
+    s_tree = false;
+    s_live_chr = 0xFF;
+    s_live_cccd = 0;
+
     /* MOST SIGNIFICANT BYTE FIRST on the wire, because that is what the P4
      * prints; NimBLE wants it the other way round. Same swap the observer
      * does, in the other direction. */
@@ -655,11 +655,26 @@ bool gatt_connect(uint8_t seq, uint8_t addr_type, const uint8_t addr[6])
     for (int i = 0; i < 6; i++) {
         peer.val[i] = addr[5 - i];
     }
-
-    say_state(ST_CONNECTING, ER_NONE, NULL);
-
     s_peer = peer;
-    s_start_pending = true;
+    connect_peer(seq);
+    return true;
+}
+
+bool gatt_live(uint8_t seq, const char *uuid)
+{
+    if (!uuid || !s_tree) {
+        return false;
+    }
+    uint8_t i = 0;
+    while (i < s_nchr && !(strcmp(s_chr[i].uuid, uuid) == 0 && (s_chr[i].props & PROP_NOTIFY))) {
+        i++;
+    }
+    if (i == s_nchr) {
+        return false;
+    }
+    s_live_chr = i;
+    s_live_cccd = 0;
+    connect_peer(seq);
     return true;
 }
 

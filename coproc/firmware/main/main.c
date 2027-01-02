@@ -373,7 +373,7 @@ static void req_gatt_connect(uint8_t op, const uint8_t *arg, size_t arglen)
 /* One of its characteristics, live: a sequence number and the UUID. */
 static void req_gatt_live(uint8_t op, const uint8_t *arg, size_t arglen)
 {
-    if (arglen < 2) {
+    if (arglen < 2 || sdr_running()) {
         reply(op, RID_LINK_ST_BAD_STATE, NULL, 0);
         return;
     }

@@ -295,6 +295,11 @@ echo "$home_log" | grep -E '^  |^E harness:|^launcher:|^E launcher:|^E overlay:'
 [ "$home_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "a Bluetooth device read, and one of its values live:"
+python3 "$ROOT/test/ui/ble_session.py" || fail=$((fail+1))
+python3 "$ROOT/test/ui/ble_live.py" || fail=$((fail+1))
+
+echo
 echo "a calendar reminder a day ahead, and where it opens:"
 CALENDAR_OUT=$(mktemp -d /tmp/aether-ui-calendar.XXXXXX)
 mkdir -p "$CALENDAR_OUT/sdcard" "$CALENDAR_OUT/store"

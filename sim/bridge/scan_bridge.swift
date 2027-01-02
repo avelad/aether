@@ -185,7 +185,9 @@ final class Gatt: NSObject, CBPeripheralDelegate {
     private(set) var lines: [String] = []
     private var target: CBPeripheral?
     private var closing: CBPeripheral?
-    private var pending: (CBPeripheral, CBCentralManager, Int)?
+    private var pending: (CBPeripheral, CBCentralManager, Int, String?)?
+    private var walked: CBPeripheral?        // the last device read, for live()
+    private var wanted: String?              // the characteristic to subscribe to, or a whole walk
     private var seq = 0
     private var pendingSvcs = 0
     private var reads = 0, readsDone = 0
@@ -199,12 +201,14 @@ final class Gatt: NSObject, CBPeripheralDelegate {
     private func emit(_ s: String) { lines.append("G\t\(seq)\t" + s); writeGatt() }
     private func state(_ s: String) { emit("state\t\(s)") }
 
-    func begin(_ p: CBPeripheral, central c: CBCentralManager, seq n: Int) {
+    func begin(_ p: CBPeripheral, central c: CBCentralManager, seq n: Int, live uuid: String? = nil) {
         cancel(silent: true)
         if closing != nil {
-            pending = (p, c, n)
+            pending = (p, c, n, uuid)
             return
         }
+        wanted = uuid
+        walked = p
         lines = []; seq = n; finished = false
         reads = 0; readsDone = 0; pendingSvcs = 0
         target = p; central = c
@@ -275,8 +279,8 @@ final class Gatt: NSObject, CBPeripheralDelegate {
         closing = nil
         let next = pending
         pending = nil
-        if let (peripheral, manager, request) = next {
-            begin(peripheral, central: manager, seq: request)
+        if let (peripheral, manager, request, uuid) = next {
+            begin(peripheral, central: manager, seq: request, live: uuid)
         }
         return true
     }
@@ -290,13 +294,19 @@ final class Gatt: NSObject, CBPeripheralDelegate {
         guard !svcs.isEmpty else { fail("discover", "no services"); return }
         pendingSvcs = svcs.count
         for s in svcs {
-            emit("svc\t\(s.uuid.uuidString)")
+            if wanted == nil { emit("svc\t\(s.uuid.uuidString)") }
             p.discoverCharacteristics(nil, for: s)
         }
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
         guard p === target, !finished else { return }
+        if wanted != nil {
+            subscribe(s)
+            pendingSvcs -= 1
+            if pendingSvcs <= 0 && notifying == nil { fail("other", "the characteristic is gone") }
+            return
+        }
         for c in s.characteristics ?? [] {
             var props = ""
             if c.properties.contains(.read)   { props += "R" }
@@ -353,28 +363,39 @@ final class Gatt: NSObject, CBPeripheralDelegate {
         finished = true
         state("done")
         deadline?.cancel(); deadline = nil
-        if let p = target, notifying == nil {
+        if let p = target {
             // Read and drop. Holding the link open is what the analysis said not
-            // to do; the live view asks for it explicitly instead.
+            // to do; the live view connects again for its one characteristic.
             closing = p
             central?.cancelPeripheralConnection(p)
             target = nil
         }
     }
 
-    /// Subscribe to a characteristic and keep the link up while the live screen
-    /// is in front. This is the one case that justifies holding a connection.
-    func live(_ uuid: String) {
-        guard let p = target ?? nil, let svcs = p.services else { return }
-        for s in svcs {
-            for c in s.characteristics ?? [] where c.uuid.uuidString == uuid {
-                notifying = c
-                finished = false
-                p.setNotifyValue(true, for: c)
-                state("live")
-                return
-            }
+    /// Connect again to the device of the last walk, subscribe to one of its
+    /// characteristics and keep the link up while the live screen is in front.
+    /// CoreBluetooth forgets the characteristics with the link, so they are
+    /// looked up once more.
+    func live(_ uuid: String, seq n: Int) {
+        guard let p = walked, let c = central else {
+            reject(seq: n, kind: "gone", text: "no device was read")
+            return
         }
+        begin(p, central: c, seq: n, live: uuid)
+    }
+
+    private func subscribe(_ s: CBService) {
+        guard notifying == nil, let p = target,
+              let c = s.characteristics?.first(where: { $0.uuid.uuidString == wanted }) else { return }
+        notifying = c
+        p.setNotifyValue(true, for: c)
+    }
+
+    func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
+        guard p === target, c === notifying, !finished else { return }
+        if let e = error { fail("other", e.localizedDescription); return }
+        deadline?.cancel(); deadline = nil
+        state("live")
     }
 
     private func writeGatt() {
@@ -408,7 +429,7 @@ func pollCommand(_ central: CBCentralManager) {
             }
             gatt.begin(p, central: central, seq: n)
         case "cancel": gatt.cancel()
-        case "live":   if f.count >= 4 { gatt.live(f[3]) }
+        case "live":   if f.count >= 4 { gatt.live(f[3], seq: n) }
         default: break
         }
     }
