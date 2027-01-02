@@ -1926,6 +1926,7 @@ static void type_keys(const char *keys)
 #include "volume_tests.inc"
 #include "input_tests.inc"
 #include "ring_tests.inc"
+#include "calendar_tests.inc"
 #include "clocks_tests.inc"
 #include "../components/app_gallery/gallery_image.h"
 #include "gallery_tests.inc"
@@ -1996,6 +1997,7 @@ int main(int argc, char **argv)
     bool lock_test = false;
     bool ring_test = false;
     bool clocks_test = false;
+    bool calendar_test = false;
     bool gallery_test = false;
     bool images_test = false;
     bool music_test = false;
@@ -2103,6 +2105,9 @@ int main(int argc, char **argv)
         }
         if (!strcmp(argv[i], "--test-ring")) {
             ring_test = true;
+        }
+        if (!strcmp(argv[i], "--test-calendar")) {
+            calendar_test = true;
         }
         if (!strcmp(argv[i], "--test-clocks")) {
             clocks_test = true;
@@ -2332,7 +2337,7 @@ int main(int argc, char **argv)
     }
 
     if ((infrared_test || subghz_test || maps_test || traffic_test || launcher_test || nfc_test ||
-            volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test ||
+            volume_test || meshtastic_test || mesh_ui_test || input_test || input_extra_test || clocks_test || calendar_test ||
             nowplaying_seek_test) &&
         (!getenv("AETHER_SIM_SD") || !strcmp(getenv("AETHER_SIM_SD"), "sim/sdcard") ||
             !strcmp(getenv("AETHER_SIM_SD"), "sdcard"))) {
@@ -2343,11 +2348,11 @@ int main(int argc, char **argv)
         return 2;
     }
     /* Before anything opens the card: the sweep must never touch the real one. */
-    if ((clocks_test || volume_test || nowplaying_seek_test || traffic_test) &&
+    if ((clocks_test || calendar_test || volume_test || nowplaying_seek_test || traffic_test) &&
         (!getenv("AETHER_SIM_STORE") || !strcmp(getenv("AETHER_SIM_STORE"), "store") ||
             !strcmp(getenv("AETHER_SIM_STORE"), "sim/store"))) {
         fprintf(stderr,
-            "--test-clocks/--test-volume/--test-nowplaying-seek/--test-traffic need an isolated "
+            "--test-clocks/--test-calendar/--test-volume/--test-nowplaying-seek/--test-traffic need an isolated "
             "AETHER_SIM_STORE; they replace fixtures and preferences.\n");
         return 2;
     }
@@ -2466,6 +2471,9 @@ int main(int argc, char **argv)
     }
     if (ring_test) {
         return run_ring_test();
+    }
+    if (calendar_test) {
+        return run_calendar_test();
     }
     if (clocks_test) {
         return run_clocks_test();

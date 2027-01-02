@@ -465,6 +465,12 @@ cc -std=c11 -Wall -Wextra -O1 \
 /tmp/aether_ical_test
 
 cc -std=c11 -Wall -Wextra -O1 \
+   -I components/svc_calendar/include -I components/ical/include -I components/dirfmt/include \
+   test/host/test_cal_remind.c components/svc_calendar/cal_remind.c components/ical/ical.c components/dirfmt/dirfmt.c \
+   -o /tmp/aether_cal_remind_test -lm
+/tmp/aether_cal_remind_test
+
+cc -std=c11 -Wall -Wextra -O1 \
    -I components/codes/include -I components/codes \
    test/host/test_codes.c components/codes/qr_encode.c \
    components/codes/gf256.c components/codes/payload.c \

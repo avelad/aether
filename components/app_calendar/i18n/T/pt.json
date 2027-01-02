@@ -58,6 +58,7 @@
   "T_SUM_SKIP": "Sem data, omitidos: %d",
   "T_TITLE": "Título",
   "T_TODAY": "Hoje",
+  "T_TOMORROW": "Amanhã",
   "T_TO_CARD": "Guardar no cartão",
   "T_UNREADABLE": "Não foi possível ler o ficheiro do calendário. Nada será guardado por cima.",
   "T_WEEK": "semana",

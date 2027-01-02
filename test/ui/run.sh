@@ -295,6 +295,17 @@ echo "$home_log" | grep -E '^  |^E harness:|^launcher:|^E launcher:|^E overlay:'
 [ "$home_rc" -eq 0 ] || fail=$((fail+1))
 
 echo
+echo "a calendar reminder a day ahead, and where it opens:"
+CALENDAR_OUT=$(mktemp -d /tmp/aether-ui-calendar.XXXXXX)
+mkdir -p "$CALENDAR_OUT/sdcard" "$CALENDAR_OUT/store"
+cp "$ROOT/test/ui/maps-nvs.txt" "$CALENDAR_OUT/sim_nvs.txt"
+calendar_log=$(cd "$CALENDAR_OUT" && AETHER_SIM_SD="$CALENDAR_OUT/sdcard" AETHER_SIM_STORE="$CALENDAR_OUT/store" \
+  run_sim "$SIM" --test-calendar)
+calendar_rc=$?
+echo "$calendar_log" | grep -E '^  |^E harness:|^calendar:'
+[ "$calendar_rc" -eq 0 ] || fail=$((fail+1))
+case "$CALENDAR_OUT" in /tmp/aether-ui-calendar.*) rm -rf -- "$CALENDAR_OUT";; esac
+
 echo "clocks, touch targets, label input and live rotation:"
 CLOCK_OUT=$(mktemp -d /tmp/aether-ui-clocks.XXXXXX)
 for clock_panel in tft amoled; do

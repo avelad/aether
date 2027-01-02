@@ -58,6 +58,7 @@
   "T_SUM_SKIP": "Sans date, ignorés : %d",
   "T_TITLE": "Titre",
   "T_TODAY": "Aujourd'hui",
+  "T_TOMORROW": "Demain",
   "T_TO_CARD": "Enregistrer sur la carte",
   "T_UNREADABLE": "Fichier de calendrier illisible. Rien ne sera écrit par-dessus.",
   "T_WEEK": "semaine",

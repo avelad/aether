@@ -852,9 +852,8 @@ thing for an event, which is why it lives there and not here.
 **Several unread conversations collapse into one summary.** A busy mesh cannot give a banner per
 packet. The rule is: one unread conversation posts its own line and opens that
 thread; two or more become a single "7 unread messages in 3 conversations" that
-opens the list. `os_notify_update()` replaces a notification in place, matched on app id and *title*, without re-sliding the
-banner or adding another unread — so the title stays "Meshtastic" and only the
-body changes.
+opens the list. Posting again with the same reference replaces a notification in place,
+without re-sliding the banner or adding another unread.
 
 **Favourites** (`mesh_nodedb.c`). The node list is 107 entries on a real Spanish
 mesh, and sorting by last-heard buries exactly the node somebody cares about. A

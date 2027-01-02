@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include "cal_remind.h"
 #include "ical.h"
 
 #ifdef __cplusplus
@@ -135,22 +136,19 @@ int svc_calendar_prune_count(int days_ago);
 /* Delete them. Returns how many went. */
 int svc_calendar_prune(int days_ago);
 
-/* --- the app's way back ---
- * A reminder tapped in the shade should land on the day it is about, not on
- * whatever month the calendar was last showing. The service records the day;
- * the app reads it once when it builds. Returns false when there is none. */
-bool svc_calendar_take_focus_day(int *year, int *month, int *day);
-
 /* The app supplies the words, the service owns the timing — the same seam
- * every other service here uses. `reminder` formats a notification body for an
- * event starting in `minutes` (negative when it has already started);
+ * every other service here uses. `reminder` formats the body of a reminder;
  * `birthday` names the notification for one or more birthdays today. */
 typedef struct {
-    void (*reminder)(const ical_event_t *e, int minutes, char *out, size_t max);
+    void (*reminder)(const cal_reminder_t *r, char *out, size_t max);
     void (*birthday)(const char names[][64], int n, char *title, size_t tmax, char *body, size_t bmax);
 } svc_calendar_words_t;
 
 void svc_calendar_set_words(const svc_calendar_words_t *w);
+
+/* The day a notification of this service is about, from the reference the app
+ * gets back (os_notify_take_ref). False for anything else. */
+bool svc_calendar_ref_day(const char *ref, int *year, int *month, int *day);
 
 #ifdef __cplusplus
 }

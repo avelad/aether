@@ -5,8 +5,8 @@
  *
  * A reminder that is late does not fire. Turn the device on after a week away
  * and yesterday's nine o'clock meeting must not slide a banner in — the moment
- * has passed and a notification about it is noise. One hour of grace, and
- * anything older is marked delivered in silence.
+ * has passed and a notification about it is noise. One hour of grace
+ * (cal_remind.h), and anything older is never said.
  *
  * A reminder that is showing gets UPDATED, not re-posted. "in 15 minutes" is
  * wrong five minutes later, but posting again would stack a copy and re-show
@@ -40,7 +40,6 @@
 #define VCF_PATH  OS_STORE_ROOT "/contacts.vcf"
 #define FILE_MAX  (320u * 1024u)
 #define MAX_BDAY  512
-#define GRACE_MIN 60      /* how late a reminder may be and still fire */
 
 typedef struct {
     int8_t month, day;
@@ -55,15 +54,6 @@ static bday_t *s_bday;
 static int s_nbday;
 
 static const svc_calendar_words_t *s_words;
-
-static int s_focus_y, s_focus_m, s_focus_d;
-static bool s_have_focus;
-
-/* Which event has a live reminder, and the phrase it is currently showing, so
- * the body is only rewritten when it would actually read differently. */
-static char s_live_uid[ICAL_UID_MAX];
-static char s_live_title[ICAL_SUMMARY_MAX];
-static int s_live_phrase = -9999;
 
 static void *big_alloc(size_t n)
 {
@@ -340,110 +330,52 @@ int svc_calendar_birthdays_on(int year, int month, int day, char names[][64], in
 
 /* --- the reminder --------------------------------------------------------- */
 
-/* The phrase only changes at these thresholds, so the body is rewritten three
- * or four times over a reminder's life and not once a minute. */
-static int phrase_bucket(int minutes)
+/* What the app gets back when the notification is opened: the day to show,
+ * then what tells this notification from the others. */
+static void note_ref(char *out, size_t cap, int y, int m, int d, unsigned id)
 {
-    if (minutes > 30) {
-        return 4;
+    snprintf(out, cap, "%04d%02d%02d-%08x", y, m, d, id);
+}
+
+bool svc_calendar_ref_day(const char *ref, int *year, int *month, int *day)
+{
+    return ref && sscanf(ref, "%4d%2d%2d-", year, month, day) == 3; // NOLINT(cert-err34-c): our own digits
+}
+
+static void say_reminder(const cal_reminder_t *r)
+{
+    char body[128];
+    s_words->reminder(r, body, sizeof body);
+    char ref[OS_NOTE_REF_LEN];
+    note_ref(ref, sizeof ref, r->start.year, r->start.month, r->start.day, (unsigned)r->id);
+    if (r->fresh) {
+        os_notify_post_ref(APP_ID, OS_NOTE_INFO, r->event->summary, body, ref);
+    } else {
+        os_notify_update(APP_ID, ref, body);
     }
-    if (minutes > 10) {
-        return 3;
-    }
-    if (minutes > 1) {
-        return 2;
-    }
-    if (minutes >= 0) {
-        return 1;
-    }
-    return 0;                          /* already started */
 }
 
 static void reminder_tick(void)
 {
-    if (!s_words || !s_words->reminder) {
+    static cal_remind_t state;
+    static long last_min = -1;
+    static uint32_t last_revision;
+    if (!s_words || !s_words->reminder || !s_ev) {
         return;
     }
-
     int y;
     int m;
     int d;
-    int nowmin;
-    now_parts(&y, &m, &d, &nowmin);
-
-    /* Only today's and tomorrow's occurrences can have a live reminder, and a
-     * reminder never leads by more than four weeks.
-     *
-     * NOT ON THE STACK. sizeof(ical_event_t) is 880 bytes, so thirty-two of
-     * them is 27.5 KB -- and this runs on the LVGL task, whose stack is 16 KB.
-     * It crashed the board with a stack-protection fault the first time a
-     * microSD card was in the slot, and only then: with no card the calendar
-     * has no events, svc_calendar_on_day() returns without writing a byte into
-     * the array, and nothing ever touches the overflowed part of the frame. A
-     * 27.5 KB frame that only faults once there is data in it is exactly the
-     * kind of bug no host test finds.
-     *
-     * Static is safe here: os_core drives every registered tick from the one
-     * LVGL task, so there is no second caller. */
-    static ical_event_t day[32];
-    int n = svc_calendar_on_day(y, m, d, day, (int)(sizeof day / sizeof day[0]));
-
-    for (int i = 0; i < n; i++) {
-        const ical_event_t *e = &day[i];
-        if (e->alarm_min < 0 || e->all_day) {
-            continue;
-        }
-
-        int start = ical_minute_of_day(&e->start);
-        int fire = start - e->alarm_min;
-        int until = start - nowmin;
-
-        if (nowmin < fire) {
-            continue;                 /* not yet */
-        }
-        if (nowmin > fire + GRACE_MIN) {
-            continue;     /* too late to be useful */
-        }
-
-        char body[128];
-        s_words->reminder(e, until, body, sizeof body);
-
-        if (strcmp(s_live_uid, e->uid) != 0) {
-            os_notify_post(APP_ID, OS_NOTE_INFO, e->summary, body);
-            snprintf(s_live_uid, sizeof s_live_uid, "%s", e->uid);
-            snprintf(s_live_title, sizeof s_live_title, "%s", e->summary);
-            s_live_phrase = phrase_bucket(until);
-            /* Where tapping it should land. */
-            s_focus_y = y;
-            s_focus_m = m;
-            s_focus_d = d;
-            s_have_focus = true;
-        } else if (phrase_bucket(until) != s_live_phrase) {
-            os_notify_update(APP_ID, s_live_title, body);
-            s_live_phrase = phrase_bucket(until);
-        }
-        return;                       /* one live reminder at a time */
+    int min;
+    now_parts(&y, &m, &d, &min);
+    const ical_dt_t today = {(int16_t)y, (int8_t)m, (int8_t)d, 0, 0};
+    const long now = ical_day_number(&today) * 1440 + min;
+    if (now == last_min && s_revision == last_revision) {
+        return;
     }
-    s_live_uid[0] = '\0';
-    s_live_phrase = -9999;
-}
-
-bool svc_calendar_take_focus_day(int *year, int *month, int *day)
-{
-    if (!s_have_focus) {
-        return false;
-    }
-    if (year) {
-        *year = s_focus_y;
-    }
-    if (month) {
-        *month = s_focus_m;
-    }
-    if (day) {
-        *day = s_focus_d;
-    }
-    s_have_focus = false;
-    return true;
+    last_min = now;
+    last_revision = s_revision;
+    cal_remind_step(&state, s_ev, s_count, now, say_reminder);
 }
 
 /* --- birthdays, once a day, when the device is picked up ------------------ */
@@ -499,11 +431,9 @@ static void birthday_check(void)
     char title[64];
     char body[160];
     s_words->birthday((const char (*)[64])names, n, title, sizeof title, body, sizeof body);
-    os_notify_post(APP_ID, OS_NOTE_INFO, title, body);
-    s_focus_y = y;
-    s_focus_m = m;
-    s_focus_d = d;
-    s_have_focus = true;
+    char ref[OS_NOTE_REF_LEN];
+    note_ref(ref, sizeof ref, y, m, d, 0);
+    os_notify_post_ref(APP_ID, OS_NOTE_INFO, title, body, ref);
 }
 
 static void on_unlock(void)

@@ -58,6 +58,7 @@
   "T_SUM_SKIP": "Without a date, left out: %d",
   "T_TITLE": "Title",
   "T_TODAY": "Today",
+  "T_TOMORROW": "Tomorrow",
   "T_TO_CARD": "Save to the card",
   "T_UNREADABLE": "Couldn't read the calendar file. Nothing will be saved over it.",
   "T_WEEK": "week",

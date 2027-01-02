@@ -80,7 +80,7 @@ typedef struct {
 
     /* Minutes before the start, or -1 for no reminder. One per event: two
      * would double the scheduling machinery for something nobody sets. */
-    int16_t alarm_min;
+    int32_t alarm_min;
 
     bool foreign_tz;   /* a TZID we do not know; read as local time */
 

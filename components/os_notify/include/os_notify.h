@@ -100,10 +100,10 @@ const char *os_notify_take_ref(const char *app_id);
  * banner a minute -- so this replaces the text where it is, silently, keeping
  * its position in the shade and not touching the unread count.
  *
- * Matched on app id and title, so the title has to be the stable part.
+ * Matched on app id and reference (os_notify_post_ref).
  * Returns false when there is no such notification, which is the ordinary
  * answer once the user has swiped it away. */
-bool os_notify_update(const char *app_id, const char *title, const char *body);
+bool os_notify_update(const char *app_id, const char *ref, const char *body);
 
 /* Remove one. The event has passed, the reminder has served its purpose, and a
  * shade that only ever grows is a shade nobody reads. */
