@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.0](https://github.com/avelad/aether/compare/coproc-v1.3.0...coproc-v2.0.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **os_ui:** the app API is 2.0. os_audio_set_volume is removed, and card apps built for API 1.x do not open on this system.
+
+### Features
+
+* **ble:** follow a device's value live ([#171](https://github.com/avelad/aether/issues/171)) ([384b20e](https://github.com/avelad/aether/commit/384b20e3a7078df6ec452d4b20813877aa624b07))
+* **coproc:** receive with the ESP32-C5 on V2 and the AIR ([#164](https://github.com/avelad/aether/issues/164)) ([da72036](https://github.com/avelad/aether/commit/da72036b6f4de8e5770d701382dc197b7d145a82))
+* **os_ui:** build every screen from the same shared components ([#128](https://github.com/avelad/aether/issues/128)) ([34ee2fa](https://github.com/avelad/aether/commit/34ee2fa3b9287b1f3da2c3ff19c277269253a3b8))
+
 ## [1.3.0](https://github.com/avelad/aether/compare/coproc-v1.2.0...coproc-v1.3.0) (2026-12-22)
 
 
