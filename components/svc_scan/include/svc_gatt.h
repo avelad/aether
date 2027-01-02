@@ -39,6 +39,7 @@ extern "C" {
 #define GATT_UUID_LEN 37     /* "0000180A-0000-1000-8000-00805F9B34FB" + NUL */
 #define GATT_VAL_LEN  48
 #define GATT_TEXT_LEN 64
+#define GATT_LIVE_LEN 32     /* bytes of a live packet that are kept */
 
 typedef enum {
     GATT_IDLE = 0,
@@ -110,9 +111,13 @@ typedef struct {
     gatt_chr_t chr[GATT_MAX_CHR];
     uint8_t chr_count;
 
-    /* The live value, when state == GATT_LIVE. */
+    /* The live value. `live_uuid` is set from svc_gatt_live() to
+     * svc_gatt_live_stop(), through a lost connection too, and the state and the
+     * error are then the live link's. The packet is as it came: ble_value.h says
+     * what it measures. */
     char live_uuid[GATT_UUID_LEN];
-    char live_value[GATT_VAL_LEN];
+    uint8_t live_data[GATT_LIVE_LEN];
+    uint8_t live_len;
     uint32_t live_updates;
 } gatt_result_t;
 
@@ -126,9 +131,12 @@ typedef struct {
  * all, let alone its type — and the board needs it. */
 void svc_gatt_request(const uint8_t addr[6], uint8_t addr_type);
 
-/* Hold the link open and subscribe, for the live view. Only meaningful once a
- * walk has reached GATT_DONE. */
+/* Connect again and subscribe to one characteristic of the tree a finished walk
+ * read. Nothing else is heard while it lasts. Calling it again after the
+ * connection was lost tries again, with the last packet kept meanwhile. */
 void svc_gatt_live(const char *chr_uuid);
+/* Drop that link. What the walk read stays, and the state is GATT_DONE again. */
+void svc_gatt_live_stop(void);
 
 /* Drop the link and stop. Safe at any point, including when idle. */
 void svc_gatt_cancel(void);

@@ -248,6 +248,12 @@ while browsing the other folder. Settled free memory was about 115 KB internal
 and 20.7–20.9 MB PSRAM. The measurement stored samples in PSRAM, ran UI actions
 from an LVGL timer, and printed from a priority-2 task.
 
+**A Bluetooth value live (V1, C6)**, from a Mac acting as the sensor at less than a
+metre. Reading its tree (8 services, 10 characteristics) takes 5.1 s; connecting again
+to follow one, 2.0–2.7 s. A heart rate and an unknown characteristic that notify, and a
+temperature that only indicates, sent once a second, arrive 19 to 20 times in 20 s.
+Leaving keeps the tree read before.
+
 ## Antennas
 
 - **Air traffic and FM need the external antenna.** On ADS-B the internal one gives 0

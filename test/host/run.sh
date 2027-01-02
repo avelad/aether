@@ -515,6 +515,12 @@ cc -std=c11 -Wall -Wextra -O1 \
    -o /tmp/aether_scantable_test -lm
 /tmp/aether_scantable_test
 
+cc -std=c11 -Wall -Wextra -Werror -O1 \
+   -I components/ble_adv/include \
+   test/host/test_ble_value.c components/ble_adv/ble_value.c \
+   -o /tmp/aether_ble_value_test -lm
+/tmp/aether_ble_value_test
+
 cc -std=c11 -Wall -Wextra -O1 \
    -I components/svc_scan/include -I components/scan_table/include \
    -I components/ble_adv/include -I components/scan_metrics/include \

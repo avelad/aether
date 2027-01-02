@@ -36,7 +36,8 @@ would notice.
 - [ ] Names found by DNS-SD, NetBIOS and SSDP: how many and how soon.
 - [ ] Tracker warning with a tag away from its owner, and its thresholds against the
       board's GPS.
-- [ ] Live values of a Bluetooth characteristic.
+- [ ] Live values of a Bluetooth characteristic: a heart rate strap or a thermometer
+      from a shop, losing the connection and trying again.
 - [ ] File service over Bluetooth from Android.
 
 ### Meshtastic

@@ -27,9 +27,10 @@
  * walk's device. Replaces any walk in progress: there is one radio. */
 bool gatt_connect(uint8_t seq, uint8_t addr_type, const uint8_t addr[6]);
 
-/* Hold the link open and subscribe to one characteristic. Only meaningful
- * after a walk has finished, and it is what keeps the radio busy afterwards --
- * the walk itself always disconnects. */
+/* Connect again to the device of the last walk and subscribe to one of its
+ * characteristics, with the handles the walk read. The link stays up, and the
+ * ears down, until gatt_cancel() or until the device leaves. False when no walk
+ * has finished or the characteristic sends nothing by itself. */
 bool gatt_live(uint8_t seq, const char *uuid);
 
 /* Drop the link and stop. Safe at any point, including when idle. A `seq` of 0

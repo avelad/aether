@@ -115,6 +115,17 @@ static void decode_value(const char *hex, char *out, size_t cap)
     out[w] = '\0';
 }
 
+/* A live packet, from its hex. */
+static void take_live(const char *hex)
+{
+    unsigned v = 0;
+    s_r.live_len = 0;
+    while (s_r.live_len < GATT_LIVE_LEN && sscanf(hex + (size_t)s_r.live_len * 2, "%2x", &v) == 1) {
+        s_r.live_data[s_r.live_len++] = (uint8_t)v;
+    }
+    s_r.live_updates++;
+}
+
 static void copy_field(char *dst, size_t cap, const char *val)
 {
     snprintf(dst, cap, "%s", val);
@@ -233,13 +244,15 @@ static void read_gatt(void)
         return;
     }
 
-    gatt_result_t r = {0};
-    memcpy(r.addr, s_r.addr, 6);
-    memcpy(r.live_uuid, s_r.live_uuid, sizeof r.live_uuid);
-    r.state = GATT_IDLE;
-
+    /* A walk's file holds the whole answer, so it is read from nothing. A live
+     * one holds only its own packets: the tree is the walk's. */
     gatt_result_t save = s_r;
-    s_r = r;
+    if (s_r.live_uuid[0]) {
+        s_r.live_updates = 0;
+    } else {
+        s_r = (gatt_result_t){.state = GATT_IDLE};
+        memcpy(s_r.addr, save.addr, 6);
+    }
 
     char line[768], f1[64], f2[GATT_UUID_LEN], f3[GATT_UUID_LEN], f4[256];
     bool mine = false;
@@ -306,6 +319,11 @@ static void read_gatt(void)
                     s_r.svc[si].chr_count++;
                 }
             }
+        } else if (!strcmp(f1, "val") && s_r.live_uuid[0]) {
+            if (field(line, 3, f2, sizeof f2) && !strcmp(f2, s_r.live_uuid) &&
+                field(line, 5, f4, sizeof f4)) {
+                take_live(f4);
+            }
         } else if (!strcmp(f1, "val")) {
             if (field(line, 3, f2, sizeof f2) && field(line, 5, f4, sizeof f4)) {
                 char dec[GATT_VAL_LEN];
@@ -315,10 +333,6 @@ static void read_gatt(void)
                 if (ci >= 0) {
                     s_r.chr[ci].has_value = true;
                     snprintf(s_r.chr[ci].value, GATT_VAL_LEN, "%s", dec);
-                }
-                if (strcmp(s_r.live_uuid, f2) == 0) {
-                    snprintf(s_r.live_value, GATT_VAL_LEN, "%s", dec);
-                    s_r.live_updates++;
                 }
             }
         } else if (!strcmp(f1, "readerr")) {
@@ -361,7 +375,7 @@ static void read_gatt(void)
 
     /* A refused read is more informative than whatever generic error followed
      * it: "it wants pairing" is actionable, "link lost" is not. */
-    if (s_r.auth_refused && s_r.err != GATT_ERR_AUTH) {
+    if (!s_r.live_uuid[0] && s_r.auth_refused && s_r.err != GATT_ERR_AUTH) {
         set_err(GATT_ERR_AUTH, "insufficient authentication");
     }
 
@@ -516,10 +530,7 @@ void svc_gatt_ingest(const rid_link_gatt_t *g)
         if (strcmp(s_r.chr[g->a].uuid, s_r.live_uuid) != 0) {
             return;
         }
-        char dec[GATT_VAL_LEN];
-        decode_value(text, dec, sizeof dec);
-        snprintf(s_r.live_value, GATT_VAL_LEN, "%s", dec);
-        s_r.live_updates++;
+        take_live(text);
         break;
     }
 
@@ -534,7 +545,7 @@ void svc_gatt_ingest(const rid_link_gatt_t *g)
 
     /* Same rule as the bridge's: a refused read is more informative than
      * whatever generic failure followed it. */
-    if (s_r.auth_refused && s_r.err != GATT_ERR_AUTH) {
+    if (!s_r.live_uuid[0] && s_r.auth_refused && s_r.err != GATT_ERR_AUTH) {
         set_err(GATT_ERR_AUTH, "insufficient authentication");
     }
 }
@@ -595,20 +606,25 @@ void svc_gatt_request(const uint8_t addr[6], uint8_t addr_type)
 
 void svc_gatt_live(const char *chr_uuid)
 {
-    if (!chr_uuid || s_r.state != GATT_DONE) {
+    if (!chr_uuid || s_busy || (s_r.state != GATT_DONE && !s_r.live_uuid[0])) {
         return;
     }
-    snprintf(s_r.live_uuid, sizeof s_r.live_uuid, "%s", chr_uuid);
-    s_r.live_value[0] = '\0';
+    if (strcmp(s_r.live_uuid, chr_uuid) != 0) {
+        snprintf(s_r.live_uuid, sizeof s_r.live_uuid, "%s", chr_uuid);
+        s_r.live_len = 0;
+    }
     s_r.live_updates = 0;
-    s_r.state = GATT_LIVE;
-    s_accept = true;
-#ifndef ESP_PLATFORM
+    s_r.err = GATT_ERR_NONE;
+    s_r.err_text[0] = '\0';
+    s_r.state = GATT_CONNECTING;
     s_seq++;
+    s_busy = s_accept = true;
+#ifndef ESP_PLATFORM
+    s_wait_since = 0;
     write_cmd("live", chr_uuid);
 #else
-    /* NOT a new sequence number: the link is still the one the walk opened,
-     * and the co-processor's tree is indexed by the walk that built it. */
+    s_records = s_heard_n = 0;
+    s_heard_at = 0;
     uint8_t arg[1 + GATT_UUID_LEN];
     arg[0] = (uint8_t)s_seq;
     size_t n = strlen(chr_uuid);
@@ -643,7 +659,20 @@ void svc_gatt_cancel(void)
         s_r.state == GATT_LIVE) {
         s_r.state = GATT_CANCELLED;
     }
+}
+
+void svc_gatt_live_stop(void)
+{
+    if (!s_r.live_uuid[0]) {
+        return;
+    }
+    svc_gatt_cancel();
     s_r.live_uuid[0] = '\0';
+    s_r.live_len = 0;
+    s_r.live_updates = 0;
+    s_r.state = GATT_DONE;
+    set_err(s_r.auth_refused ? GATT_ERR_AUTH : GATT_ERR_NONE,
+        s_r.auth_refused ? "insufficient authentication" : NULL);
 }
 
 void svc_gatt_poll(uint32_t now_ms)
@@ -657,7 +686,7 @@ void svc_gatt_poll(uint32_t now_ms)
     read_gatt();
     if (!s_wait_since || memcmp(&previous, &s_r, sizeof s_r)) {
         s_wait_since = now_ms;
-    } else if (s_busy && (uint32_t)(now_ms - s_wait_since) > 25000) {
+    } else if (s_busy && s_r.state != GATT_LIVE && (uint32_t)(now_ms - s_wait_since) > 25000) {
         svc_gatt_cancel();
         set_err(GATT_ERR_TIMEOUT, "the Bluetooth bridge did not answer");
         s_r.state = GATT_FAILED;
@@ -671,7 +700,13 @@ void svc_gatt_poll(uint32_t now_ms)
      * scanner more often is what every app with a list already does. */
     svc_scan_poll(now_ms);
 
-    if (s_busy) {
+    /* A sensor may be quiet for as long as it likes: only its link can be lost. */
+    if (s_r.state == GATT_LIVE) {
+        if (!coproc_is_up()) {
+            set_err(GATT_ERR_DROPPED, "the co-processor is gone");
+            s_r.state = GATT_FAILED;
+        }
+    } else if (s_busy) {
         if (s_records != s_heard_n) {
             s_heard_n = s_records;
             s_heard_at = now_ms;

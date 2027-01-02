@@ -45,6 +45,9 @@ REQ  <seq>  cancel                        G <seq> chr <svc> <chr> <RWN>
                                           G <seq> state done|failed
 ```
 
+`live` connects again to the last device read and answers with its own states and
+`val` lines only; the tree is the walk's.
+
 Every answer carries the sequence of the request it belongs to, and anything
 older is ignored — without that a second walk silently inherits the first
 device's model number.
