@@ -6277,7 +6277,10 @@ static uint16_t s_sx_settle_us;     /* 0: enter receive at each step */
 
 static uint8_t sx_range_of(uint32_t hz)
 {
-    return hz <= 316000000u ? 1 : hz <= 632000000u ? 2 : 3;
+    if (hz <= 316000000u) {
+        return 1;
+    }
+    return hz <= 632000000u ? 2 : 3;
 }
 
 static bool sx_sweep_setup_locked(usp_cpp_bus_driver::Sx126x &r, uint32_t rbw_hz)

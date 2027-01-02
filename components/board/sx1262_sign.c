@@ -91,7 +91,11 @@ size_t sx_sign_block(sx_sign_t *s, const uint8_t *photos, size_t bytes, int16_t 
             good = sign_pair(s, photos, iq + 2 * k) && good;
         }
         fm_block(&s->fm, &s->ring, iq, 4);
-        s->bad = good ? (s->bad ? s->bad - 1 : 0) : REACH;
+        if (!good) {
+            s->bad = REACH;
+        } else if (s->bad) {
+            s->bad--;
+        }
         if (s->ring.head == s->ring.tail) {
             continue;           /* every second one gives audio */
         }

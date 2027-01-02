@@ -75,7 +75,10 @@ static int8_t scaled(int32_t sum)
 {
     /* A carrier comes to 4/pi * 0.8 * 16384: 90 is what is left of it. */
     sum = (sum * 360) >> 16;
-    return (int8_t)(sum > 127 ? 127 : sum < -127 ? -127 : sum);
+    if (sum > 127) {
+        return 127;
+    }
+    return (int8_t)(sum < -127 ? -127 : sum);
 }
 
 static void filter(sx_band_t *s, int8_t *iq)

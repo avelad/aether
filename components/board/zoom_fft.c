@@ -59,6 +59,10 @@ void zoom_fft_run(zoom_fft_t *z, const int8_t *iq, bool half, uint8_t bins[ZOOM_
         const unsigned at = (k + n - ZOOM_FFT_BINS / 2) % n;
         const float p = z->re[at] * z->re[at] + z->im[at] * z->im[at];
         const float v = (float)ZOOM_FFT_UNIT + 20.0f * log10f(p + 1e-9f) + 0.5f;
-        bins[k] = (uint8_t)(v < 0.0f ? 0.0f : v > 255.0f ? 255.0f : v);
+        if (v > 255.0f) {
+            bins[k] = 255;
+        } else {
+            bins[k] = (uint8_t)(v < 0.0f ? 0.0f : v);
+        }
     }
 }
