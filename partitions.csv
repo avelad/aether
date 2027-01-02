@@ -8,7 +8,7 @@
 # selected on the next boot using `otadata`. Both slots must remain the same
 # size or an update could fit in one but not the other.
 #
-# Each slot has 7.75 MiB for the AIR's application image, the largest: ESP-IDF
+# Each slot has 7.75 MiB for the largest application image, V1's: ESP-IDF
 # warns when a slot has under 5 % free, and the build counts that as a warning.
 # The partition table is the one thing an update cannot change, so the slots
 # are sized for growth and `storage` gives up the difference.

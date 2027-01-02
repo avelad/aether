@@ -76,7 +76,10 @@ jobs:
         run: |
           python "$IDF_PATH/tools/idf_tools.py" install esp-clang
           node tools/lint/lint.mjs --all
+      # Also when the warnings check or the lint failed: firmware-size reads it,
+      # and an image nearly out of room is one that warns.
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
           name: firmware-${{ matrix.board }}
           path: dist/
@@ -94,6 +97,47 @@ jobs:
       # What the simulator takes from an ESP-IDF build and its job
       # cannot make: LVGL's configuration (sim/CMakeLists.txt reads the V1
       # sdkconfig) and the two managed components it compiles on the host.
+
+  # The size of the five images and what is left of their slots: in the run's
+  # summary, and on a pull request in one comment that each push updates. A
+  # fork's token cannot comment, so there it is the summary only. It informs
+  # and gates nothing, so ci-ok does not need it.
+  firmware-size:
+    if: ${{ !cancelled() }}
+    needs: firmware
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: firmware-*
+          path: images
+      - name: Measure
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir -p images
+          node tools/ci/firmware-size.mjs images "$COMMIT" > size.md
+          cat size.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment on the pull request
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+                 --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- firmware-size -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@size.md --silent
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@size.md --silent
+          fi
 
   # Linux, in the same ESP-IDF image as the firmware: the host tests and the
   # simulator compile mbedTLS from that ESP-IDF checkout ($IDF_PATH), and

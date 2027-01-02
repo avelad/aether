@@ -62,7 +62,8 @@ until it reconfigures; `npm run build` always does.
    | `firmware` (v1, v2, air) | `espressif/idf:v5.5.5` | a clean `build-all.mjs --only <board>`, which builds the co-processor it carries; **any compiler warning in our code fails** — `libraries/` is third-party and does not count (`tools/ci/check-warnings.mjs`); on pull requests, clang-tidy on everything the board compiles (`tools/lint/lint.mjs`, BUILD-AND-FLASH §1.6); `dist/` as an artifact |
    | `host` | `espressif/idf:v5.5.5` on Linux | `test/host/run.sh`, the flasher's transfer tests, the documentation site with `--strict`; starts at once |
    | `simulator` | `espressif/idf:v5.5.5` on Linux, SDL's dummy display | beside the firmware jobs: configures the V1 tree for its LVGL configuration (no compile), then the simulator's `--smoke` and `--audit-fonts`, under AddressSanitizer |
-   | `ci-ok` | ubuntu | after all of the above, even when one fails: passes only if each succeeded or was skipped. The ruleset requires this one check, so a job added to `ci.yml` (and to its `needs`) is required without touching the ruleset |
+   | `firmware-size` | ubuntu | after `firmware`: the size of the V1, V2, AIR, C6 and C5 images and what is left of their app slots (`tools/ci/firmware-size.mjs`), in the run's summary and, on a pull request from this repository, in one comment each push updates; ⚠️ under 6 % free. It gates nothing |
+   | `ci-ok` | ubuntu | after all of the above but `firmware-size`, even when one fails: passes only if each succeeded or was skipped. The ruleset requires this one check, so a job added to `ci.yml` (and to its `needs`) is required without touching the ruleset |
 
 3. **Release pull requests.** Every push to `main` makes release-please open or
    update one pull request per component with something to release, its version
