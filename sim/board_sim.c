@@ -2810,12 +2810,12 @@ size_t board_lora_spectrum_rows(int8_t *dst, size_t max_rows)
     sp_pump();
     return spec_acc_rows(&s_sp_acc, dst, max_rows);
 }
-/* --- the LR2021's on-chip FFT -------------------------------------------------
+/* --- the LoRa chip's zoom -----------------------------------------------------
  * Rows of 256 half-dB bins, in display order, at the rate the device makes
  * them (four FFTs a row, ~23 rows a second at 250 kS/s). The picture is the
- * one measured at 869.525 MHz on V1: a flat floor inside the ±50 kHz filter,
- * the roll-off past it, four narrow lines 30 kHz apart, and a signal that
- * keys on and off. */
+ * one measured at 869.525 MHz on V1's LR2021: a flat floor inside the filter,
+ * ±50 kHz there and ±100 on the SX1262, the roll-off past it, four narrow lines
+ * 30 kHz apart, and a signal that keys on and off. */
 static bool s_fft_on, s_fft_mesh;
 static uint32_t s_fft_centre, s_fft_rate, s_fft_rows, s_fft_gen, s_fft_t0;
 static uint8_t s_fft_ring[BOARD_LORA_FFT_ROWS][BOARD_LORA_FFT_BINS];
@@ -2833,9 +2833,17 @@ static int fft_bin_of(int32_t off_hz)
     return BOARD_LORA_FFT_BINS / 2 + (int)((int64_t)off_hz * BOARD_LORA_FFT_BINS / (int32_t)s_fft_rate);
 }
 
+static uint32_t fft_passband(void)
+{
+    if (board_lora_kind() == BOARD_LORA_SX1262) {
+        return s_fft_rate == 250000u ? 100000u : 62500u;
+    }
+    return 50000u / 250u * (s_fft_rate / 1000u);
+}
+
 static void fft_row(uint32_t t_ms, uint8_t *row)
 {
-    const int32_t pb = (int32_t)(50000u / 250u * (s_fft_rate / 1000u));
+    const int32_t pb = (int32_t)fft_passband();
     static const int32_t LINES[4] = {-40500, -10000, 20000, 50500};
     const bool keyed = (t_ms / 700u) % 3u == 0;
     for (int k = 0; k < BOARD_LORA_FFT_BINS; k++) {
@@ -2887,7 +2895,7 @@ static void fft_tune(uint32_t centre, uint32_t rate)
 
 bool board_lora_fft_available(void)
 {
-    return board_lora_spectrum_available();
+    return board_lora_sweep_available();
 }
 bool board_lora_fft_start(uint32_t centre_hz, uint32_t rate_hz)
 {
@@ -2928,7 +2936,7 @@ bool board_lora_fft_read(board_lora_fft_info_t *out)
     out->running = true;
     out->centre_hz = s_fft_centre;
     out->rate_hz = s_fft_rate;
-    out->passband_hz = 50000u / 250u * (s_fft_rate / 1000u);
+    out->passband_hz = fft_passband();
     /* V1's overlapped single-segment FFTs: a longer capture at the narrow rate. */
     out->fps_x10 = s_fft_rate == 250000u ? 4190 : 4000;
     out->rows = s_fft_rows;

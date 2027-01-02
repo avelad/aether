@@ -245,31 +245,48 @@ float board_sx1262_ook_rx_rssi(void)
     return s_rssi;
 }
 
-/* --- transmitting: a carrier keyed by moving it -----------------------------
+/* --- transmitting: a carrier that is moved, never stopped -------------------
  *
  * The SX1262 has no OOK modem either, so the P4 keys it. It cannot turn the
  * carrier off and on again fast enough: leaving TX -- to FS, either standby or
  * RX, at any power and the shortest ramp -- keeps the chip busy for 690-720 us,
- * longer than a remote's 320 us gap, and the next SetTxContinuousWave waits
- * for it; the pulses came out up to ~60 us off, which a ceiling fan's decoder
- * rejected. Neither SetTxParams nor the DIO2 switch takes effect while in TX.
- * SetRfFrequency does, in ~2 us of busy: so the carrier stays on for the whole
- * list and every gap parks it on another band, out of the receiver's reach
- * (measured on V1, received by the LR2021).
+ * longer than a remote's 320 us gap. So the carrier stays on for the whole
+ * list. SetRfFrequency takes effect in TX, in ~2 us of busy: every gap PARKS
+ * it on another band, out of the receiver's reach.
+ *
+ * WHILE PARKED IT IS AT -9 dBm, the least register 0x0883 gives. That alone
+ * does not make a gap: on the carrier's own frequency it is 33 dB down, and the
+ * LR2021 a metre away hears one solid carrier. The MOVE makes the edge, and the
+ * power changes on the parking side of it; the other way round, the weak
+ * carrier on either side of a pulse made it ~50 us longer at that distance
+ * (SUBGHZ §8.5).
  *
  * The parking spot is a band where the carrier is allowed: 869.525 MHz, the
  * 869.40-869.65 MHz sub-band that takes 500 mW at a 10 % duty cycle; or, for a
- * transmission near it, 433.92 MHz with the power held to 10 dBm, that band's
- * limit. A task on core 1 above everything but the system's own waits for each
- * edge's instant on esp_timer and sends the command then; both edges are the
- * same command, so its latency shifts them alike. Long runs sleep until 2 ms
- * before their end. */
+ * transmission near it, 433.92 MHz, where it may not pass 10 dBm: a stronger
+ * pulse starts and ends with a shoulder at that power.
+ *
+ * FSK moves it too, between the two tones, by the frequency's registers: they
+ * leave no BUSY behind, and a tyre sensor's 50 us half bits are shorter than
+ * the ~35 us SetRfFrequency leaves plus the next one's transfer.
+ *
+ * A task on core 1 above everything but the system's own waits for each edge's
+ * instant on esp_timer and writes then; every edge is the same write, so its
+ * latency shifts them alike. Long runs sleep until 2 ms before their end. */
 static constexpr uint32_t kParkHz = 869525000u, kParkNearHz = 433920000u;
 static constexpr uint32_t kParkClearHz = 20000000u;
 static constexpr int8_t kParkNearMaxDbm = 10;
+/* Near 869.525 MHz: what 868 MHz takes (25 mW), but for the sub-band itself. */
+static constexpr uint32_t kHighDutyLoHz = 869400000u, kHighDutyHiHz = 869650000u;
+static constexpr int8_t kNearMaxDbm = 14;
+static constexpr int8_t kMinDbm = -9, kMaxDbm = 22;
+/* A power write goes out this long before the edge it prepares: it takes up to
+ * ~35 us. A run with no room for the writes at its two ends keeps the power. */
+static constexpr int64_t kPowerLeadUs = 45, kPowerRunUs = 150;
 
 struct TxJob {
     uint32_t hz;
+    uint32_t dev_hz; /* 0: on and off */
     int8_t dbm;
     const int32_t *pulses;
     size_t count;
@@ -278,13 +295,13 @@ struct TxJob {
     TaskHandle_t waiter;
 };
 
-static uint32_t park_hz(uint32_t hz)
+static bool parks_near(uint32_t hz)
 {
-    return (hz > kParkHz ? hz - kParkHz : kParkHz - hz) > kParkClearHz ? kParkHz : kParkNearHz;
+    return (hz > kParkHz ? hz - kParkHz : kParkHz - hz) <= kParkClearHz;
 }
 
-/* Ends in TX, the carrier parked. */
-static bool tx_setup_locked(const void *c, uint32_t park, int8_t dbm)
+/* Ends in TX, the carrier at `hz`. */
+static bool tx_setup_locked(const void *c, uint32_t hz, int8_t dbm)
 {
     /* The datasheet's +22 dBm PA setting, under which the power register is
      * close to the output in dBm. */
@@ -297,7 +314,7 @@ static bool tx_setup_locked(const void *c, uint32_t park, int8_t dbm)
            sx126x_set_dio_irq_params(c, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE) ==
                SX126X_STATUS_OK &&
            sx126x_set_pkt_type(c, SX126X_PKT_TYPE_GFSK) == SX126X_STATUS_OK &&
-           sx126x_set_rf_freq(c, park) == SX126X_STATUS_OK && sx126x_set_pa_cfg(c, &pa) == SX126X_STATUS_OK &&
+           sx126x_set_rf_freq(c, hz) == SX126X_STATUS_OK && sx126x_set_pa_cfg(c, &pa) == SX126X_STATUS_OK &&
            sx126x_set_tx_params(c, dbm, SX126X_RAMP_10_US) == SX126X_STATUS_OK &&
            sx126x_set_tx_cw(c) == SX126X_STATUS_OK;
 }
@@ -312,6 +329,87 @@ static void wait_until(int64_t t)
     }
 }
 
+static void wait_edge(TxJob *job, int64_t t)
+{
+    wait_until(t);
+    job->late_max = std::max(job->late_max, esp_timer_get_time() - t);
+}
+
+/* The next run of one level, in microseconds; 0 at the end of the list. */
+static int64_t next_run(const TxJob *job, size_t *i, bool *high)
+{
+    int64_t us = 0;
+    for (; *i < job->count; (*i)++) {
+        const int32_t run = job->pulses[*i];
+        if (!run) {
+            continue;
+        }
+        if (us && (run > 0) != *high) {
+            break;
+        }
+        *high = run > 0;
+        us += run > 0 ? run : -(int64_t)run;
+    }
+    return us;
+}
+
+static bool ook_send_locked(usp_cpp_bus_driver::Sx126xContext *c, TxJob *job)
+{
+    const bool near = parks_near(job->hz);
+    const uint32_t park = near ? kParkNearHz : kParkHz;
+    /* What it has on the parking spot at each end of a gap, and a pulse's ends. */
+    const int8_t ends = near ? std::min(job->dbm, kParkNearMaxDbm) : job->dbm;
+    if (!tx_setup_locked(c, park, ends)) {
+        return false;
+    }
+    const uint32_t on_word = sx1262_freq_word(job->hz);
+    const uint32_t off_word = sx1262_freq_word(park);
+    int64_t t = esp_timer_get_time() + 500;
+    bool ok = true;
+    bool high = false;
+    size_t i = 0;
+    for (int64_t us = next_run(job, &i, &high); us && ok; us = next_run(job, &i, &high)) {
+        const int64_t end = t + us;
+        if (high) {
+            wait_edge(job, t);
+            ok = sx1262_set_freq_locked(c, on_word);
+        } /* else the end of the pulse before parked it */
+        const int8_t want = high ? job->dbm : kMinDbm;
+        if (want != ends && us >= kPowerRunUs) {
+            ok = ok && sx1262_tx_power_locked(c, want);
+            wait_until(end - kPowerLeadUs);
+            ok = ok && sx1262_tx_power_locked(c, ends);
+        }
+        if (high) {
+            wait_edge(job, end);
+            ok = sx1262_set_freq_locked(c, off_word) && ok;
+        }
+        t = end;
+    }
+    return ok;
+}
+
+static bool fsk_send_locked(usp_cpp_bus_driver::Sx126xContext *c, TxJob *job)
+{
+    if (!tx_setup_locked(c, job->hz, job->dbm)) {
+        return false;
+    }
+    const uint32_t up = sx1262_freq_word(job->hz + job->dev_hz);
+    const uint32_t down = sx1262_freq_word(job->hz - job->dev_hz);
+    /* A receiver meets the carrier on the lower tone, where it idles. */
+    bool ok = sx1262_tx_shift_locked(c, down);
+    int64_t t = esp_timer_get_time() + 500;
+    bool high = false;
+    size_t i = 0;
+    for (int64_t us = next_run(job, &i, &high); us && ok; us = next_run(job, &i, &high)) {
+        wait_edge(job, t);
+        ok = sx1262_tx_shift_locked(c, high ? up : down);
+        t += us;
+    }
+    wait_until(t);
+    return ok;
+}
+
 static void tx_task(void *arg)
 {
     auto *job = static_cast<TxJob *>(arg);
@@ -319,48 +417,19 @@ static void tx_task(void *arg)
     job->late_max = 0;
     if (board_lora_lend_take(nullptr)) {
         usp_cpp_bus_driver::Sx126xContext *c = sx1262_chip();
-        const uint32_t park = park_hz(job->hz);
-        const uint32_t on_word = sx1262_freq_word(job->hz);
-        const uint32_t off_word = sx1262_freq_word(park);
         board_lora_lend_lock();
-        bool ok = c && tx_setup_locked(c, park, job->dbm);
-        if (ok) {
-            int64_t t = esp_timer_get_time() + 500;
-            bool on = false;
-            for (size_t i = 0; i < job->count && ok; i++) {
-                const int32_t run = job->pulses[i];
-                if (!run) {
-                    continue;
-                }
-                const bool want = run > 0;
-                if (want != on) {
-                    wait_until(t);
-                    const int64_t late = esp_timer_get_time() - t;
-                    if (late > job->late_max) {
-                        job->late_max = late;
-                    }
-                    ok = sx1262_set_freq_locked(c, want ? on_word : off_word);
-                    on = want;
-                }
-                t += run > 0 ? run : -run;
-            }
-            if (on) {
-                wait_until(t);
-                sx1262_set_freq_locked(c, off_word);
-            }
-        }
         if (c) {
+            job->ok = job->dev_hz ? fsk_send_locked(c, job) : ook_send_locked(c, job);
             sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC);
         }
         board_lora_lend_unlock();
         board_lora_lend_give();
-        job->ok = ok;
     }
     xTaskNotifyGive(job->waiter);
     vTaskDeleteWithCaps(nullptr);
 }
 
-bool board_sx1262_ook_tx(uint32_t frequency_hz, int8_t dbm, const int32_t *pulses, size_t count)
+bool board_sx1262_pulse_tx(uint32_t frequency_hz, int8_t dbm, uint32_t dev_hz, const int32_t *pulses, size_t count)
 {
     if (!pulses || count < 2 || s_on || board_lora_kind() != BOARD_LORA_SX1262 || !sx1262_spi_ready()) {
         return false;
@@ -369,11 +438,11 @@ bool board_sx1262_ook_tx(uint32_t frequency_hz, int8_t dbm, const int32_t *pulse
     for (size_t i = 0; i < count; i++) {
         total += pulses[i] > 0 ? pulses[i] : -(int64_t)pulses[i];
     }
-    int power = std::clamp<int>(dbm, -9, 22);
-    if (park_hz(frequency_hz) == kParkNearHz) {
-        power = std::min<int>(power, kParkNearMaxDbm);
+    int8_t power = std::clamp(dbm, kMinDbm, kMaxDbm);
+    if (parks_near(frequency_hz) && (frequency_hz < kHighDutyLoHz || frequency_hz > kHighDutyHiHz)) {
+        power = std::min(power, kNearMaxDbm);
     }
-    TxJob job = {frequency_hz, (int8_t)power, pulses, count, false, 0, xTaskGetCurrentTaskHandle()};
+    TxJob job = {frequency_hz, dev_hz, power, pulses, count, false, 0, xTaskGetCurrentTaskHandle()};
     /* Priority 20: above every task but esp_timer's (22) and the IPC ones. */
     TaskHandle_t t = nullptr;
     if (xTaskCreatePinnedToCoreWithCaps(tx_task, "sx1262_tx", 4096, &job, 20, &t, 1, MALLOC_CAP_SPIRAM) !=
@@ -381,8 +450,8 @@ bool board_sx1262_ook_tx(uint32_t frequency_hz, int8_t dbm, const int32_t *pulse
         return false;
     }
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    ESP_LOGI(TAG, "OOK TX %lu Hz %d dBm, gaps on %lu Hz: %u runs, %lld ms, worst edge %lld us late",
-        (unsigned long)frequency_hz, power, (unsigned long)park_hz(frequency_hz), (unsigned)count, total / 1000,
-        job.late_max);
+    ESP_LOGI(TAG, "%s TX %lu Hz +/-%lu Hz %d dBm: %u runs, %lld ms, worst edge %lld us late, %s",
+        dev_hz ? "FSK" : "OOK", (unsigned long)frequency_hz, (unsigned long)dev_hz, power, (unsigned)count,
+        total / 1000, job.late_max, job.ok ? "done" : "failed");
     return job.ok;
 }

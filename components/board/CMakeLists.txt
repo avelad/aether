@@ -33,7 +33,9 @@ if(NOT SDKCONFIG MATCHES "sdkconfig.t_display_p4_(v2|air)$")
     set(SX_ADSB "${CMAKE_CURRENT_LIST_DIR}/../../libraries/sx1262-adsb")
     include("${SX_ADSB}/models/assets.cmake")
     list(APPEND BOARD_SRCS "board_sx1262_adsb.cpp" "board_sx1262_ook.cpp" "board_sx1262_fm.cpp"
-                           "board_sx1262_spi.cpp" "sx1262_fm_dsp.c" "sx1262_paced.c" "${SX_ADSB}/main/radio.c" "${SX_ADSB}/main/sampler.c"
+                           "board_sx1262_spi.cpp" "sx1262_fm_dsp.c" "sx1262_paced.c"
+                           "sx1262_sign.c" "sx1262_sign_cap.c" "sx1262_band.c" "board_sx1262_iq.cpp"
+                           "zoom_fft.c" "${SX_ADSB}/main/radio.c" "${SX_ADSB}/main/sampler.c"
                            "${SX_ADSB}/main/decoder.c" "${assets}")
     set(BOARD_LDFRAGMENTS "sx1262_adsb_extram.lf")
 endif()

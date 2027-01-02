@@ -1,5 +1,6 @@
 /*
- * V1's SX1262 as the Sub-GHz app's OOK radio -- private to the board component.
+ * V1's SX1262 as the Sub-GHz app's OOK receiver, and its transmitter in OOK and
+ * FSK -- private to the board component.
  *
  * The SX1262 has no OOK demodulator and no pin with the demodulated bit, so
  * the P4 reads its instantaneous RSSI in a loop and slices the envelope into
@@ -11,6 +12,7 @@
  */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "board_lora_subghz.h"
@@ -21,7 +23,8 @@ bool board_sx1262_ook_rx_running(void);
 /* The latest reading, dBm; -127 when stopped. */
 float board_sx1262_ook_rx_rssi(void);
 
-/* Send a pulse list (signed microseconds, positive = carrier on) once, the
- * carrier keyed over SPI at `dbm`. Blocks until it is sent; the receiver must
- * be stopped. */
-bool board_sx1262_ook_tx(uint32_t frequency_hz, int8_t dbm, const int32_t *pulses, size_t count);
+/* Send a pulse list (signed microseconds) once, the carrier worked over SPI at
+ * `dbm` or what its band takes. `dev_hz` 0: positive = carrier on. Otherwise FSK:
+ * positive at the carrier plus it, negative at the carrier minus it. Blocks
+ * until it is sent; the receiver must be stopped. */
+bool board_sx1262_pulse_tx(uint32_t frequency_hz, int8_t dbm, uint32_t dev_hz, const int32_t *pulses, size_t count);

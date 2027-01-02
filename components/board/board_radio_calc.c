@@ -23,7 +23,8 @@
  * a sample), and the P4 slices its FSK from the 250 kS/s stream (4 us a sample,
  * 16 us at narrow deviations: board_lora_fsk.h). The SX1262 has no OOK
  * demodulator and its envelope is its RSSI, read by the P4 every ~83 us
- * (board_sx1262_ook.cpp); nothing here gives its FSK, so it takes OOK only.
+ * (board_sx1262_ook.cpp); its FSK goes through the LR2021's slicer, at the same
+ * 4 and 16 us.
  *
  * LORA: SF5 to SF12 on both chips. The LR2021 has a main detector and three
  * side ones on the same bandwidth. The bandwidths are the ones the two chips
@@ -72,7 +73,7 @@ static const board_radio_caps_t kSx1262 = {
     .wmbus = false,
     .pauses_mesh = true,
     .on_accessory = false,
-    .pulse_mods = (1u << BOARD_RADIO_PULSE_OOK),
+    .pulse_mods = (1u << BOARD_RADIO_PULSE_OOK) | (1u << BOARD_RADIO_PULSE_FSK),
     .pulse_res_us = 83u,
     .lora_sfs = LORA_SFS,
     .lora_sf_count = 1u,

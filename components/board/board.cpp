@@ -6256,14 +6256,33 @@ static float ls_step_locked(usp_cpp_bus_driver::Lr20xx &r, uint32_t hz, uint16_t
 }
 
 #if BOARD_IS_BASE
+#include "board_sx1262_spi.h"
+
 /* V1's SX1262 sweeps the same way, GFSK receive and its instantaneous RSSI
- * per step. Measured on V1 (ESPECTRO §8.6): ~290 us a step with no dwell;
- * under a 117 kHz filter or wider the first read after SetRx has settled, and
- * under 58.6 kHz the chip reads -128, the bottom of its scale, for ~130 us --
- * read here as "not yet", like the LR2021's -255. An image calibration costs
- * 13 ms and changed nothing measurable, so there is none. Its widest filter is
- * 467 kHz; DIO interrupts are off, because a GFSK receiver hearing noise
- * raises them and the line is the expander's, shared with touch. */
+ * per step. Measured on V1 (ESPECTRO §8.6):
+ * - Entering receive costs ~290 us a step with no dwell. After it the chip reads
+ *   -128, the bottom of its scale, while a filter of 58.6 kHz or less settles:
+ *   "not yet" here, like the LR2021's -255.
+ * - A chip already receiving follows the frequency alone, and the step is ~140 us
+ *   and the filter's settling. Nothing marks that settling, so it is waited for,
+ *   and the narrowest filters enter receive at each step instead.
+ * - The frequency alone does not move the synthesizer to another of its divider's
+ *   three ranges (found by jeffersonpimenta/sx1262-re): a step into one enters.
+ * - An image calibration costs 13 ms and changed nothing measurable, so there is
+ *   none. The widest filter is 467 kHz; DIO interrupts are off, because a GFSK
+ *   receiver hearing noise raises them and the line is the expander's, shared
+ *   with touch. */
+static uint8_t s_sx_range;          /* the divider's range it receives in; 0: it does not */
+static uint16_t s_sx_settle_us;     /* 0: enter receive at each step */
+
+static uint8_t sx_range_of(uint32_t hz)
+{
+    if (hz <= 316000000u) {
+        return 1;
+    }
+    return hz <= 632000000u ? 2 : 3;
+}
+
 static bool sx_sweep_setup_locked(usp_cpp_bus_driver::Sx126x &r, uint32_t rbw_hz)
 {
     uint8_t bw = SX126X_GFSK_BW_467000;
@@ -6276,6 +6295,9 @@ static bool sx_sweep_setup_locked(usp_cpp_bus_driver::Sx126x &r, uint32_t rbw_hz
     m.fdev_in_hz = m.br_in_bps / 2;
     m.pulse_shape = SX126X_GFSK_PULSE_SHAPE_OFF;
     m.bw_dsb_param = (sx126x_gfsk_bw_t)bw;
+    s_sx_range = 0;
+    /* 108 us at 58.6 kHz, 48 at 467. */
+    s_sx_settle_us = rbw_hz >= 50000u && sx1262_spi_ready() ? (uint16_t)(40u + 4000000u / rbw_hz) : 0;
     const void *c = r.context();
     return c && sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC) == SX126X_STATUS_OK &&
            sx126x_set_dio_irq_params(c, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE) ==
@@ -6287,6 +6309,17 @@ static bool sx_sweep_setup_locked(usp_cpp_bus_driver::Sx126x &r, uint32_t rbw_hz
 static float sx_sweep_step_locked(usp_cpp_bus_driver::Sx126x &r, uint32_t hz, uint16_t dwell_us)
 {
     const void *c = r.context();
+    const uint8_t range = sx_range_of(hz);
+    if (c && s_sx_settle_us && range == s_sx_range) {
+        auto *chip = sx1262_chip();
+        if (!sx1262_set_freq_locked(chip, sx1262_freq_word(hz))) {
+            return SPEC_NONE;
+        }
+        esp_rom_delay_us(std::max(dwell_us, s_sx_settle_us));
+        const float dbm = sx1262_read_rssi_locked(chip);
+        return std::isnan(dbm) ? SPEC_NONE : std::max(dbm, -127.0f);
+    }
+    s_sx_range = 0;
     if (!c || sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC) != SX126X_STATUS_OK ||
         sx126x_set_rf_freq(c, hz) != SX126X_STATUS_OK ||
         sx126x_set_rx_with_timeout_in_rtc_step(c, SX126X_RX_CONTINUOUS) != SX126X_STATUS_OK) {
@@ -6299,6 +6332,7 @@ static float sx_sweep_step_locked(usp_cpp_bus_driver::Sx126x &r, uint32_t hz, ui
             return SPEC_NONE;
         }
         if (dbm > -128) { /* -128: not yet */
+            s_sx_range = range;
             return (float)dbm;
         }
         esp_rom_delay_us(LS_RETRY_US);

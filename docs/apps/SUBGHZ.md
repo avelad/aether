@@ -30,20 +30,16 @@ an LR2021.
 | | CC1101 (keyboard accessory) | LR2021 | SX1262 |
 |---|:-:|:-:|:-:|
 | **Listen and record, AM** | ✅ | ✅ | ✅ |
-| **Listen and record, FM** | ✅ | ✅ | Not possible |
+| **Listen and record, FM** | ✅ | ✅ | ✅ |
 | **Send, AM** | ✅ | ✅ | ✅ |
-| **Send, FM** | ✅ | ✅ | Not in Aether |
+| **Send, FM** | ✅ | ✅ | ✅ |
 | **Analyse** | ✅ | ✅ | ✅ |
 | **What pauses** | Nothing | Meshtastic | Meshtastic |
 
-**Not in Aether** is a limit of the firmware, not of the radio. Receiving any FM
-signal takes its raw pulses. The LR2021 gives its samples, and Aether makes the
-pulses from them (§8.6). The SX1262 gives neither: it only hands over FM (FSK)
-packets whose format is known beforehand, and its signal level is read about
-every 83 µs, too slowly to rebuild the pulses.
+Receiving any FM signal takes its raw pulses. The LR2021 gives its samples and the SX1262 their
+signs, and Aether makes the pulses from them (§8.6).
 
-Almost every fixed-code remote is AM. On the SX1262 an FM signal is sent as AM,
-so its receiver will not answer.
+Almost every fixed-code remote is AM.
 
 ## Good to know
 
@@ -705,41 +701,64 @@ first channel (281 MHz), its image rejection let a remote on 433.92 MHz show in
 calibration, the remote reads 30–50 dB over the floor on 433.92 and the
 channels either side stay at the floor; a pass over the plan takes ~26 ms.
 
-**Transmitting** keys a continuous carrier over SPI (`board_sx1262_ook_tx()`),
-since the chip has no OOK modem. Turning the carrier off is what cannot be
-fast: leaving TX -- to FS, either standby or RX, at any power and the
-shortest ramp -- keeps the chip busy for 690–720 µs, longer than a remote's
-320 µs gap, and the next `SetTxContinuousWave` waits for it. Keyed that way,
-pulses reached the LR2021 up to ~60 µs off, which its decoders accepted and a
-ceiling fan did not. `SetTxParams` and the DIO2 switch do not take effect
-while the chip is in TX. `SetRfFrequency` does, with ~2 µs of busy, so the
-carrier stays on for the whole list and every gap parks it on another band:
+**Transmitting** moves a carrier over SPI (`board_sx1262_pulse_tx()`), since the
+chip has no OOK modem. Turning the carrier off is what cannot be fast: leaving
+TX -- to FS, either standby or RX, at any power and the shortest ramp -- keeps
+the chip busy for 690–720 µs, longer than a remote's 320 µs gap.
+`SetRfFrequency` takes effect in TX with ~2 µs of busy, so the carrier stays on
+for the whole list and every gap parks it on another band, at the chip's least
+power:
 
-| Sending on | Gaps parked on | Power |
-|---|---|---|
-| more than 20 MHz from 869.525 MHz | 869.525 MHz (869.40–869.65 MHz, 500 mW at a 10 % duty cycle) | the band's ceiling (22 dBm) |
-| within 20 MHz of 869.525 MHz | 433.92 MHz | 10 dBm, that band's limit |
+| Sending on | Gaps parked on | Power of a pulse | While parked |
+|---|---|---|---|
+| more than 20 MHz from 869.525 MHz | 869.525 MHz (869.40–869.65 MHz, 500 mW at a 10 % duty cycle) | 22 dBm, the chip's ceiling | −9 dBm |
+| 869.40–869.65 MHz | 433.92 MHz | 22 dBm | −9 dBm |
+| elsewhere within 20 MHz of it | 433.92 MHz | 14 dBm, what 868 MHz takes | −9 dBm |
 
-A parking spot a few MHz away is not enough: at +2 and +5 MHz the LR2021 still
-heard the gaps. A task on core 1 at priority 20 sends each edge's command at
-its instant on `esp_timer`; both edges are the same command, so its latency
-shifts them alike.
+- **The power is register `0x0883`** (jeffersonpimenta/sx1262-re), dB over −9 dBm.
+  It acts in microseconds; `SetTxParams` does nothing while the chip is in TX.
+- **The move makes the edge, not the power.** At −9 dBm on its own frequency the
+  carrier is 33 dB down, and the LR2021 a metre away hears no gap at all. Lowered
+  before the move, it makes each pulse ~50 µs longer at that distance. So the power
+  drops once the carrier is parked and rises 45 µs before it comes back.
+- **On 433.92 MHz it never passes 10 dBm**, that band's limit: a stronger pulse starts
+  and ends with some 45 µs at 10 dBm.
+- **A gap under 150 µs stays at the edges' power**: there is no time for both writes.
+- **A parking spot a few MHz away is not enough**: at +2 and +5 MHz the LR2021 still
+  heard the gaps.
 
-**Measured on V1**, received by the LR2021 board a metre away: a CAME list of
-338/676 µs arrives as 376/720, close to the +32 µs the LR2021 reports for a
-carrier keyed with 3 ms gaps, and decodes as CAME and Holtek HT12X ten times per send
-on 433.92 MHz (22 dBm, 3 of 3 sends) and nine on 868.35 MHz (10 dBm, 3 of 3).
-A ceiling fan's receiver answers it on 433.92 MHz. FM presets are sent as OOK:
-this path has no deviation to key. Borrowing the chip pauses Meshtastic, as
-with the LR2021.
+**FM presets move it between two tones**, the carrier plus and minus the
+deviation, by the frequency's registers (`0x088B`–`0x088E`). `SetRfFrequency` keeps
+the chip busy ~35 µs, too long for a tyre sensor's 50 µs pulses.
 
-### 8.6 The LR2021 in FM
+A task on core 1 at priority 20 writes each edge at its instant on `esp_timer`,
+5 µs late at most; every edge is the same write, so its latency shifts them alike.
 
-No pin of the LR2021 carries the demodulated bit in FSK either, and its packet
-modem needs the format beforehand. The runs of FM238 and FM476, and of
-`os_rf.h`'s FSK PULSES, are made on the P4 from the chip's samples.
+**Measured on V1**, received by the LR2021 board a metre away, every run of a frame
+within 45 % of its length:
 
-**The stream** is broadcast FM's (`board_iq.h`): 250 kS/s behind the chip's
+| What | Frames whole |
+|---|---|
+| OOK, 338/676 µs, 433.92 MHz | 120 of 120; the runs arrive as 331/669, by the envelope |
+| OOK, 100/200 µs, 433.92 MHz | 119 of 120 |
+| OOK, 338/676 µs, 868.35 MHz, 14 dBm | 52 of 120. The place's own noise there breaks them: the CC1101 sending the same gives 39 |
+| FM476, 50/100 µs, 433.92 MHz | 20 of 20 |
+| FM238, 500/1000 µs, 433.92 MHz | 20 of 20 |
+
+On the parking spot the level is 43 dB under a full-power carrier's at 869.525 MHz and
+22 dB under a 10 dBm one at 433.92. Over a whole send the mean is 14 and 17 dB
+lower than parked at the edges' power, because of the moments around each edge. A ceiling fan's receiver
+answers an OOK send keyed by moving the carrier on 433.92 MHz. Borrowing the chip pauses
+Meshtastic, as with the LR2021.
+
+### 8.6 The LoRa chips in FM
+
+No pin of the LR2021 or the SX1262 carries the demodulated bit in FSK either, and
+their packet modems need the format beforehand. The runs of FM238 and FM476, and
+of `os_rf.h`'s FSK PULSES, are made on the P4 from the chip's samples
+(`board_lora_fsk.cpp`).
+
+**The LR2021's stream** is broadcast FM's (`board_iq.h`): 250 kS/s behind the chip's
 250 kHz filter, flat to about ±100 kHz. The 125 kS/s stream of §8.3 passes
 ±40 kHz, less than a tyre sensor's two tones once its transmitter is off
 frequency. The chip's own CPU, which slices OOK, has no Patch RAM left for this
@@ -789,6 +808,27 @@ decoders from the PULSES bursts.
 | The stream | 55 % | |
 | The slicer, FM476 and tyre sensors | | 16 % |
 | The slicer, FM238 | | 6 % |
+
+**The SX1262's stream** is made from the signs of its I and Q, which it can put
+on two pins (`sx1262_band.h`, `board_sx1262_iq.cpp`): 250 kS/s again, flat to
+±100 kHz behind the chip's 467 kHz filter, into the same slicer. SPI cannot read
+while the pins carry the signs, so the level is read between frames, four times a
+second; during one it is worked out from the signal's share of the power, which
+stops growing 20 dB over the noise.
+
+Measured through `os_rf.h`'s driver on V1 at 433.92 MHz, FSK frames of 160 bits
+sent by the LR2021 of another board:
+
+| Signal | Frames | Pulse widths, mean error |
+|---|---|---|
+| ±40 kHz, 50 µs (a tyre sensor's), −84 dBm | 20 of 20, and 20 of 20 with Maps open | 1 µs |
+| FM476, 200 µs, −81 dBm | 10 of 10 | under 1 µs |
+| FM238, 250 µs, −78 dBm | 10 of 10 | 9 µs |
+| ±40 kHz, 50 µs, 19 dB weaker | 17 of 20 | 2 µs |
+
+The stream takes 42 % of core 1, 48 % with Maps open, and lost nothing in any of
+those runs of 16 s. Both FM presets of this app open on it; no real FM remote has
+been tried.
 
 Host tests (`test/host/test_fsk_slicer.c`) slice signals built from a pulse
 list, up to 20 kHz off frequency, 15 to 18 dB over the noise: every case gives

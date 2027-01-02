@@ -59,14 +59,17 @@ On the air:
 
 ### Radios
 
-- [ ] Sub-GHz: a real FM remote decoded, and one sent by the LR2021 decoded by
-      another radio.
+- [ ] Sub-GHz: a real FM remote decoded, on the LR2021 and on the SX1262, and one
+      sent by the LR2021 and by the SX1262 answered by its receiver.
+- [ ] Sub-GHz on the SX1262: a real AM receiver answered with the gaps at low power.
+- [ ] Sensors: a real tyre sensor on the SX1262, in FSK.
 - [ ] Air traffic: one FLARM, ADS-L or FANET packet, at a gliding or paragliding site.
 - [ ] ADS-B on the SX1262, outdoors with a 1090 MHz antenna.
 - [ ] Espectro: a sent message seen after the SX1262 is given back; the co-processor
       from 2700 to 2920 MHz against a reference; its refusal with Wi-Fi connected.
 - [ ] Walkie Talkie: range, transmit power and harmonics; the released package
-      against a hand-held.
+      against a hand-held. On the SX1262, a hand-held heard through the signs of I
+      and Q, and beside a stronger one two or three channels away.
 - [ ] NFC, each with real cards or readers: Classic Mini and 4K, writing and
       restoring, NTAG and Ultralight writing, passwords and the Ultralight C
       dictionary, SLIX, FeliCa, ST25TB, DESFire with keys, Type 4, magic cards,

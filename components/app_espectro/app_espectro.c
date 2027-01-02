@@ -837,8 +837,8 @@ static void hardware_check(void)
         }
         band_set(sg_band_default());
     } else if (s_view == VIEW_ZOOM) {
-        /* The zoom is the LR2021's whoever sweeps the band, and it leaves
-         * with the LR2021 alone. */
+        /* The zoom is the LoRa chip's whoever sweeps the band, and it leaves
+         * with that chip alone. */
         if (!zm_available(s_band)) {
             view_set(VIEW_WATERFALL);
         }

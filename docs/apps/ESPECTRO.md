@@ -33,7 +33,7 @@ remove the keyboard accessory.
 | **5 GHz**, power | — | — | ESP32-C5 | No change |
 | **2.4 GHz**, how busy | — | LR2021 | LR2021 | nRF24 |
 | **2.4 GHz**, power | — | LR2021 | LR2021 | No change |
-| **Zoom** into one signal | — | LR2021 | LR2021 | No change |
+| **Zoom** into one signal | SX1262 | LR2021 | LR2021 | No change |
 
 The 5 GHz view covers the Wi-Fi channels, 5150–5895 MHz, or everything the
 receiver hears there, 4720–6200 MHz.
@@ -72,7 +72,7 @@ is what changes when it can. §8 is the LR2021 — Meshtastic's LoRa chip on the
 V1 TFT SKU and on V2 — which can say it too, with no accessory at all, and
 which also draws the nRF24's occupancy view from its own readings (§8.5); V1's
 SX1262 sweeps 100–1100 MHz and the sub-GHz bands the same way (§8.6). §9 is
-the zoom: a ±125 kHz window the LR2021 transforms itself. §10 is the
+the zoom: a ±125 kHz window the LR2021 transforms itself, and the P4 for the SX1262. §10 is the
 co-processor's own receiver: bursts of raw baseband from V1's C6 or the C5 of the others, turned into a
 1850–2700 MHz sweep on the P4.
 
@@ -649,17 +649,26 @@ because sweeps counted against another threshold are another measurement. At
 The V1 AMOLED SKU carries an SX1262 instead, and `board_lora_spectrum_*`
 sweeps it the same way: GFSK receive, standby XOSC → frequency → continuous RX
 → `sx126x_get_rssi_inst`, the radio lent and given back as in §8.3 (giving it
-back restarts the chip, which ADS-B's sampler needs, TRAFFIC §8.7). It has none
-of the LR2021's other views: no 2.4 GHz, no occupancy, no zoom.
+back restarts the chip, which ADS-B's sampler needs, TRAFFIC §8.7). It has no
+2.4 GHz and no occupancy; its zoom is §9.5.
 
 **Measured on V1**, with a probe and then in the app, external antenna:
 
-- **A step costs ~290 µs** with no dwell: standby 73, frequency 55, RX 91, the
-  read 51 µs. The app measures 317–326 µs a step under the wide filters.
-- **Under a 117 kHz filter or wider the first read has settled** (hopping from
-  913 to 927 MHz read −55 dBm at 0 µs). Under 58.6 kHz the chip reads −128,
-  the bottom of its scale, for ~130 µs, and under 4.8 kHz for over 1 ms. The
-  sweep reads −128 as "not yet" and re-reads, as it does the LR2021's −255.
+- **A chip already receiving follows the frequency alone**, so only the first
+  step enters receive. A step is then ~140 µs and the filter's settling, which
+  nothing marks and the sweep waits for: 40 µs and 4 over the filter's width,
+  108 µs under 58.6 kHz and 48 under 467. With 60 µs under 58.6 kHz a signal
+  showed 25 kHz late; with 100 it did not.
+- **The levels are the same** as entering receive at every step and waiting
+  300 µs: on average 0.1 to 0.7 dB apart over the five bands, with no more
+  steps 3 dB apart than two slow sweeps have between them.
+- **The frequency alone does not cross 316 or 632 MHz**, where the synthesizer's
+  divider changes (sx1262-re). A step across enters receive again.
+- **Entering costs ~290 µs** with no dwell: standby 73, frequency 55, RX 91, the
+  read 51 µs. After it the chip reads −128, the bottom of its scale, for ~130 µs
+  under 58.6 kHz and for over 1 ms under 4.8 kHz. The sweep reads −128 as "not
+  yet" and re-reads, as it does the LR2021's −255. Filters under 50 kHz enter at
+  every step, for that mark.
 - **The synthesiser locks from 100 to 1300 MHz** (no PLL error at any 20 MHz
   step), past the datasheet's 150–960. It heard FM broadcast (106.5 MHz,
   −77 dBm), the airband (116–133.5 MHz), LTE 800 (−54) and GSM 900 (−53)
@@ -676,11 +685,11 @@ of the LR2021's other views: no 2.4 GHz, no occupancy, no zoom.
 
 | Band | Range | Step | Filter | Steps | Sweeps/s (V1) |
 |---|---|---|---|---|---|
-| Panorama 100–1100 | 100–1100 MHz | 2.5 MHz | 467 kHz | 401 | 6.8–7.0 |
-| 315 MHz | 281–320 MHz | 200 kHz | 234 kHz | 196 | 14.1 |
-| 433 MHz | 433.050–434.775 | 25 kHz | 58.6 kHz | 70 | 25.9–26.3 |
-| 868 MHz | 863–870 MHz | 50 kHz | 117 kHz | 141 | 15.5 |
-| 915 MHz | 902–928 MHz | 200 kHz | 234 kHz | 131 | 21.3 |
+| Panorama 100–1100 | 100–1100 MHz | 2.5 MHz | 467 kHz | 401 | 12.4 |
+| 315 MHz | 281–320 MHz | 200 kHz | 234 kHz | 196 | 23.4 |
+| 433 MHz | 433.050–434.775 | 25 kHz | 58.6 kHz | 70 | 39–44 |
+| 868 MHz | 863–870 MHz | 50 kHz | 117 kHz | 141 | 22.6 |
+| 915 MHz | 902–928 MHz | 200 kHz | 234 kHz | 131 | 25.1 |
 
 With no keyboard the app opens on the panorama, since nothing here measures
 2.4 GHz. With the keyboard the CC1101 keeps the fine bands and its panorama,
@@ -689,14 +698,14 @@ on V1's default chip (`--test-espectro`, both panels).
 
 ---
 
-## 9. The zoom: an FFT on the LR2021
+## 9. The zoom: an FFT on the LoRa chip's samples
 
 A sweep reads one power per step, and its finest step is 25 kHz. To see what
 is *inside* a channel — a carrier and its sidebands, two transmitters a few
 kHz apart, a burst's shape in time — Espectro has a third view, **Zoom**: a
-256-bin FFT of a window around one frequency, computed by the LR2021 itself
-(`board_lora_fft.cpp`). It is offered on every sub-GHz band when the LR2021 is
-here, whichever radio sweeps the band: the wide view finds a signal and the
+256-bin FFT of a window around one frequency (`board_lora_fft.cpp`). The LR2021
+computes it itself (§9.1 to §9.3); with V1's SX1262 the P4 does (§9.5). It is
+offered on every sub-GHz band, whichever radio sweeps the band: the wide view finds a signal and the
 zoom opens centred on it (the pinned step, else the peak).
 
 ### 9.1 A program in the chip's patch RAM
@@ -749,7 +758,8 @@ of four bring that to 2.6 dB.
   but only **±50 kHz is inside the chip's filter** (measured on V1); the rest is
   roll-off, where a signal is attenuated and the floor falls away. It is
   hatched and labelled *outside the filter*, and the peak is looked for inside
-  only. At 125 kS/s the board scales the same fraction (±25 kHz).
+  only. At 125 kS/s the board scales the same fraction (±25 kHz). On the SX1262
+  it is ±100 kHz, and all of the narrow span.
 - **‹ and ›** move the window by the filter's half-width, so the next window's
   clean part starts where this one's ended.
 
@@ -803,6 +813,27 @@ them), and the board keeps 640 rows of history in PSRAM.
 
 **Meshtastic is lent** for as long as the zoom is open, exactly as for a
 sweep (§8.3), and given back when it closes.
+
+### 9.5 On V1's SX1262
+
+This chip has no CPU to load and no samples to read over SPI, but it can put the
+signs of its I and Q on two pins, a million a second of each
+(`sx1262_band.h`). The P4 photographs the pins by DMA, makes 250 kS/s of
+baseband from them (`board_sx1262_iq.cpp`) and transforms it (`zoom_fft.c`): 256
+samples for ±125 kHz, 512 and the middle half of the bins for ±62.5 kHz.
+
+- **484 FFTs a second at either span**, and so the same rows as the LR2021's.
+  One stretch of 256 samples in two is left out.
+- **A carrier shows where it is**: one 20 kHz over the centre read +19.5 kHz at
+  both spans, and one 70 kHz under it −70.3, in bins of 977 and 488 Hz.
+- **One bit has no level.** The total power is constant, so a strong signal
+  pushes the floor down instead of rising: the dB over the floor compare two
+  signals on screen, and not one window with another. The test carrier stood
+  30 dB over the floor, with others made by the limiter 22 to 24 dB under it.
+- **Its cost** is 42 % of core 1 for the baseband, and the transform on core 0
+  under the screen's priority: the longest pause of the interface was 15 ms.
+- **A move takes about 30 ms.** The signs occupy the pins SPI reads with, so the
+  chip is set up again at the new frequency.
 
 ## 10. The co-processor SDR
 

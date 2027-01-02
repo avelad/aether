@@ -311,7 +311,7 @@ static void espectro_reopens_on_bars(const char *from)
     step("reopened, it is on Bars", espectro_tab_is("Barras") && !espectro_tab_is(from));
 }
 
-/* V1's SX1262 alone: no 2.4 GHz, no zoom, its own 100-1100 MHz and every
+/* V1's SX1262 alone: no 2.4 GHz, its own 100-1100 MHz and every
  * sub-GHz band under its own filters. */
 static void espectro_sx1262_story(void)
 {
@@ -336,7 +336,7 @@ static void espectro_sx1262_story(void)
     step("no 2.4 GHz: it opens on the SX1262's 100-1100 MHz",
         board_lora_spectrum_running() && !board_lora_occ_running() && says("SX1262") &&
             board_sim_lora_spectrum_rbw_hz() == 467000 && espectro_sweep_is(100000000u, 1100000000u, 401));
-    step("the SX1262 has no zoom", !says("Zoom"));
+    step("the SX1262 offers the zoom", says("Zoom"));
     espectro_shot(1, "sx1262-panorama");
     step("open the band sheet", click_text("Panorama"));
     settle(20);
@@ -356,6 +356,42 @@ static void espectro_sx1262_story(void)
     os_ui_set_rotation_mode(0);
     settle(80);
     espectro_shot(0, "sx1262-433");
+    step("open the SX1262's zoom", click_text("Zoom"));
+    settle(80);
+    {
+        board_lora_fft_info_t zi;
+        step("the zoom hands the SX1262 from the sweep to the P4's FFT",
+            board_lora_fft_running() && !board_lora_spectrum_running() && board_lora_fft_read(&zi) &&
+                zi.rate_hz == 250000 && zi.passband_hz == 100000 && says("SX1262") && !says("LR2021"));
+        const int f0 = s_audit_bad, c0 = s_clip_bad;
+        audit_all_layers("espectro", "es");
+        check_clipping(lv_screen_active(), "espectro");
+        step("the SX1262's zoom text fits", f0 == s_audit_bad && c0 == s_clip_bad);
+        espectro_shot(0, "sx1262-zoom");
+        os_ui_set_rotation_mode(90);
+        settle(80);
+        step("sideways it keeps the SX1262's FFT", board_lora_fft_running() && says("SX1262"));
+        espectro_shot(1, "sx1262-zoom");
+        step("narrow the span in Options",
+            click_text(espectro_options()) && (settle(20), 1) && click_text("±62,5 kHz"));
+        settle(30);
+        os_modal_close();
+        settle(20);
+        step("all of ±62.5 kHz is inside the SX1262's filter",
+            board_lora_fft_read(&zi) && zi.rate_hz == 125000 && zi.passband_hz == 62500);
+        espectro_shot(1, "sx1262-zoom-narrow");
+        step("widen it again",
+            click_text(espectro_options()) && (settle(20), 1) && click_text("±125 kHz"));
+        settle(20);
+        os_modal_close();
+        settle(20);
+        os_ui_set_rotation_mode(0);
+        settle(80);
+        step("back to the waterfall", click_text("Cascada"));
+        settle(80);
+        step("leaving the zoom gives the SX1262 back to the sweep",
+            !board_lora_fft_running() && board_lora_spectrum_running());
+    }
     {
         const int f0 = s_audit_bad, c0 = s_clip_bad;
         audit_all_layers("espectro", "es");

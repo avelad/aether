@@ -1,9 +1,9 @@
 /*
  * V1's SX1262 as the walkie's FM radio -- private to the board component.
  *
- * The chip has neither an FM demodulator nor I/Q, so the P4 receives on the
- * slope of its channel filter and transmits by moving its carrier
- * (sx1262_fm_dsp.h has the method, board_sx1262_fm.cpp the measurements).
+ * The chip has no FM demodulator, so the P4 receives from the signs of its I and
+ * Q (sx1262_sign.h), or on the slope of its channel filter beside a stronger
+ * neighbour, and transmits by moving its carrier (sx1262_fm_dsp.h).
  * It borrows Meshtastic's radio (board_lora_lend.h). Only V1 can carry an
  * SX1262, so only V1's build compiles it.
  */

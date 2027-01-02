@@ -507,8 +507,9 @@ static void lr2021_rx_stop(void)
 }
 
 #if HAS_SX1262
-/* V1's SX1262: the runs come from its RSSI, sliced on the P4
- * (board_sx1262_ook.cpp), into the same worker, list and recorder. */
+/* V1's SX1262: an AM preset's runs come from its RSSI, sliced on the P4
+ * (board_sx1262_ook.cpp), and an FM one's from its I and Q (board_lora_fsk.h),
+ * into the same worker, list and recorder. */
 static int64_t s_sx_rssi_at;
 
 static void sx1262_run(int32_t run_us, void *)
@@ -525,7 +526,6 @@ static bool sx1262_rx_start(uint32_t frequency_hz, uint8_t preset)
 {
     s_frequency = frequency_hz;
     s_preset = preset;
-    /* One envelope: the preset only picks the decoding. */
     flipper_subghz_rx_set_radio(frequency_hz, preset);
     s_signal_count = 0;
     s_last_pulse_count = 0;
@@ -533,6 +533,14 @@ static bool sx1262_rx_start(uint32_t frequency_hz, uint8_t preset)
         return false;
     }
     s_sx_rssi_at = 0;
+    /* One envelope for the AM presets; an FM one comes from its I and Q. */
+    if (const uint32_t dev = preset_deviation(preset)) {
+        if (board_lora_fsk_rx_start(frequency_hz, dev, fsk_run, nullptr)) {
+            return true;
+        }
+        flipper_subghz_rx_stop();
+        return false;
+    }
     if (!board_sx1262_ook_rx_start(frequency_hz, sx1262_run, nullptr)) {
         flipper_subghz_rx_stop();
         return false;
@@ -543,6 +551,7 @@ static bool sx1262_rx_start(uint32_t frequency_hz, uint8_t preset)
 static void sx1262_rx_stop(void)
 {
     board_sx1262_ook_rx_stop();
+    board_lora_fsk_rx_stop();
     flipper_subghz_rx_stop();
 }
 #endif
@@ -555,8 +564,8 @@ extern "C" board_subghz_radio_t board_subghz_radio(void)
 extern "C" bool board_subghz_can_transmit(void)
 {
     /* Every radio transmits: the CC1101 over RMT, the LR2021 over its OOK
-     * modem (board_lora_ook_tx), V1's SX1262 keyed over SPI
-     * (board_sx1262_ook_tx). Only a missing radio cannot. */
+     * modem (board_lora_ook_tx), V1's SX1262 over SPI
+     * (board_sx1262_pulse_tx). Only a missing radio cannot. */
     return board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE;
 }
 
@@ -1541,10 +1550,9 @@ extern "C" bool board_subghz_transmit(
 #if HAS_SX1262
     if (radio == BOARD_SUBGHZ_RADIO_SX1262) {
         /* At the band's ceiling, like the LR2021: at 10 dBm the LR2021 heard
-         * it and a ceiling fan's receiver did not. FM presets are keyed as
-         * OOK: the SX1262 path has no deviation to key. */
-        const bool ok = board_sx1262_ook_tx(
-            frequency_hz, board_lora_max_power_dbm_for_frequency(frequency_hz), pulses, count);
+         * it and a ceiling fan's receiver did not. */
+        const bool ok = board_sx1262_pulse_tx(frequency_hz, board_lora_max_power_dbm_for_frequency(frequency_hz),
+            preset_deviation(preset), pulses, count);
         s_transmitting = false;
         if (was_running) {
             board_subghz_start(was_freq, was_preset);

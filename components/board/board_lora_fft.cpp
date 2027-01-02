@@ -1,4 +1,5 @@
-/* The LR2021's own spectrum: board.h, "the LR2021's own FFT", has the contract.
+/* The zoom: board.h, "the LoRa chip's zoom", has the contract. First the LR2021,
+ * then V1's SX1262, which has its own section below.
  *
  * The LR2021 has an ARCv2 CPU of its own, and ActivatePram (0x012D) runs code
  * the host writes to its 4 KB Patch RAM. lr2021-re (Alex Beal, MIT; vendored
@@ -46,6 +47,18 @@
 #include "freertos/task.h"
 #include "lilygo_device_driver.h"
 #include "common/lr_context.h"
+#include "sdkconfig.h"
+
+/* V1 can carry an SX1262 instead of the LR2021: the P4 makes its spectrum. */
+#if defined(CONFIG_LILYGO_DEVICE_DRIVER_T_DISPLAY_P4) && !defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+#define HAS_SX1262 1
+#include "board_sx1262_iq.h"
+#include "freertos/idf_additions.h"
+#include "sx1262_band.h"
+#include "zoom_fft.h"
+#else
+#define HAS_SX1262 0
+#endif
 
 extern "C" {
 #include "lr2021_iq.h"
@@ -285,75 +298,29 @@ static void publish_row(const uint8_t *row, const uint8_t *avg, uint16_t fps_x10
     xSemaphoreGive(s_mx);
 }
 
-static void fft_task(void *)
-{
-    static uint8_t buf[kBins];
-    static uint8_t row[kBins];
-    static uint8_t avg[kBins];
-    static uint16_t sum[kBins];
-    static uint16_t group[kBins];
-    bool lent = board_lora_lend_take(&s_stop);
-    if (!lent) {
-        ESP_LOGW(TAG, "the LR2021 could not be borrowed");
+/* FFTs into rows: a row holds the strongest of its readings, so a burst shorter
+ * than a row is not averaged away; the trace is the mean of all its FFTs. */
+struct Rows {
+    uint16_t sum[kBins], group[kBins];
+    uint8_t row[kBins], avg[kBins];
+    unsigned frames, groups, fps_frames;
+    int64_t fps_t0;
+
+    void begin()
+    {
+        memset(this, 0, sizeof *this);
+        fps_t0 = esp_timer_get_time();
     }
-    s_loaded = false;                                     /* Meshtastic had it: set up from scratch */
 
-    uint32_t seq = s_want_seq - 1;                        /* tune on the first pass */
-    unsigned frames = 0;
-    unsigned groups = 0;
-    unsigned fps_frames = 0;
-    int64_t fps_t0 = esp_timer_get_time();
-    int failures = 0;
-    while (lent && !s_stop) {
-        if (seq != s_want_seq) {
-            seq = s_want_seq;
-            const uint32_t hz = s_want_hz;
-            const uint32_t rate = s_want_rate;
-            radio_bus_lock();
-            int e = tune_locked(hz, rate);
-            if (!e) {
-                e = check_low_locked(hz);
-            }
-            radio_bus_unlock();
-            xSemaphoreTake(s_mx, portMAX_DELAY);
-            s_cur_hz = hz;
-            s_cur_rate = rate;
-            s_rows = 0;
-            s_gen++;
-            s_fps_x10 = 0;
-            s_listening = !e;
-            xSemaphoreGive(s_mx);
-            if (e) {
-                ESP_LOGW(TAG, "%lu Hz did not tune (%d)", (unsigned long)hz, e);
-            }
-            frames = groups = fps_frames = 0;
-            fps_t0 = esp_timer_get_time();
-            memset(row, 0, sizeof row);
-            memset(sum, 0, sizeof sum);
-            memset(group, 0, sizeof group);
-        }
-
-        const int e = frame(buf);
-        if (e) {
-            /* A lost frame is a hole in the picture, not the end of it; a chip
-             * that keeps refusing gets its setup again. */
-            if (++failures % 8 == 0) {
-                ESP_LOGW(TAG, "FFT frames failing (%d); setting up again", e);
-                s_want_seq = s_want_seq + 1;
-            }
-            vTaskDelay(pdMS_TO_TICKS(5));
-            continue;
-        }
-        failures = 0;
-        /* A row holds the strongest of its readings, so a burst shorter than
-         * a row is not averaged away; the trace is the mean of all its FFTs. */
+    void add(const uint8_t *buf)
+    {
         for (unsigned k = 0; k < kBins; k++) {
             group[k] = (uint16_t)(group[k] + buf[k]);
             sum[k] = (uint16_t)(sum[k] + buf[k]);
         }
         fps_frames++;
         if (++frames < kFramesPerGroup) {
-            continue;
+            return;
         }
         for (unsigned k = 0; k < kBins; k++) {
             const uint8_t v = (uint8_t)(group[k] / kFramesPerGroup);
@@ -364,7 +331,7 @@ static void fft_task(void *)
         frames = 0;
         memset(group, 0, sizeof group);
         if (++groups < kGroupsPerRow) {
-            continue;
+            return;
         }
         for (unsigned k = 0; k < kBins; k++) {
             avg[k] = (uint8_t)(sum[k] / (kFramesPerGroup * kGroupsPerRow));
@@ -380,6 +347,65 @@ static void fft_task(void *)
         groups = 0;
         memset(row, 0, sizeof row);
         memset(sum, 0, sizeof sum);
+    }
+};
+static Rows s_acc;
+
+/* The readers see the new window, empty. */
+static void publish_tune(uint32_t hz, uint32_t rate, bool listening)
+{
+    xSemaphoreTake(s_mx, portMAX_DELAY);
+    s_cur_hz = hz;
+    s_cur_rate = rate;
+    s_rows = 0;
+    s_gen++;
+    s_fps_x10 = 0;
+    s_listening = listening;
+    xSemaphoreGive(s_mx);
+    s_acc.begin();
+}
+
+static void fft_task(void *)
+{
+    static uint8_t buf[kBins];
+    bool lent = board_lora_lend_take(&s_stop);
+    if (!lent) {
+        ESP_LOGW(TAG, "the LR2021 could not be borrowed");
+    }
+    s_loaded = false;                                     /* Meshtastic had it: set up from scratch */
+
+    uint32_t seq = s_want_seq - 1;                        /* tune on the first pass */
+    int failures = 0;
+    while (lent && !s_stop) {
+        if (seq != s_want_seq) {
+            seq = s_want_seq;
+            const uint32_t hz = s_want_hz;
+            const uint32_t rate = s_want_rate;
+            radio_bus_lock();
+            int e = tune_locked(hz, rate);
+            if (!e) {
+                e = check_low_locked(hz);
+            }
+            radio_bus_unlock();
+            publish_tune(hz, rate, !e);
+            if (e) {
+                ESP_LOGW(TAG, "%lu Hz did not tune (%d)", (unsigned long)hz, e);
+            }
+        }
+
+        const int e = frame(buf);
+        if (e) {
+            /* A lost frame is a hole in the picture, not the end of it; a chip
+             * that keeps refusing gets its setup again. */
+            if (++failures % 8 == 0) {
+                ESP_LOGW(TAG, "FFT frames failing (%d); setting up again", e);
+                s_want_seq = s_want_seq + 1;
+            }
+            vTaskDelay(pdMS_TO_TICKS(5));
+            continue;
+        }
+        failures = 0;
+        s_acc.add(buf);
     }
 
     if (lent) {
@@ -397,11 +423,116 @@ static void fft_task(void *)
     vTaskDelete(NULL);
 }
 
+#if HAS_SX1262
+/* ---- V1's SX1262 ----
+ *
+ * The stream is sx1262_iq's, 250 kS/s from the signs of I and Q, and the P4
+ * transforms it: 256 samples for the whole span, 512 and the middle half of
+ * the bins for half of it. Every second stretch of 256 is left out, which makes
+ * the rows come as often as the LR2021's at either span. */
+
+static constexpr unsigned kQueue = 16;             /* 32 ms, the stream comes in bursts of 5 */
+struct Stretch {
+    uint32_t hz;
+    int8_t iq[2 * ZOOM_FFT_MAX];
+};
+static Stretch *s_queue;                           /* PSRAM */
+static uint32_t s_put, s_took;                     /* one writer each */
+static zoom_fft_t *s_zoom;
+
+static void sx_sink(const int8_t *iq, size_t bytes, uint32_t hz, bool first, void *)
+{
+    static size_t fill;
+    if (first) {
+        fill = 0;
+    }
+    Stretch &s = s_queue[s_put % kQueue];
+    if (fill == 0) {
+        if (s_put - __atomic_load_n(&s_took, __ATOMIC_ACQUIRE) >= kQueue) {
+            return;                                /* the picture loses this one */
+        }
+        s.hz = hz;
+    }
+    const size_t n = bytes < sizeof s.iq - fill ? bytes : sizeof s.iq - fill;
+    memcpy(s.iq + fill, iq, n);
+    fill += n;
+    if (fill == sizeof s.iq) {
+        fill = 0;
+        __atomic_store_n(&s_put, s_put + 1, __ATOMIC_RELEASE);
+    }
+}
+
+static void sx_fft_task(void *)
+{
+    static uint8_t bins[kBins];
+    zoom_fft_init(s_zoom);
+    uint32_t seq = s_want_seq - 1;
+    bool listening = false;
+    int64_t retry = 0;
+    while (!s_stop) {
+        const uint32_t hz = s_want_hz;
+        const uint32_t rate = s_want_rate;
+        const board_iq_state_t state = sx1262_iq_state();
+        if (state == BOARD_IQ_FAILED || state == BOARD_IQ_OFF) {
+            /* Refused or gave up: again in a while, as the LR2021's. */
+            const int64_t now = esp_timer_get_time();
+            if (now >= retry) {
+                retry = now + 500000;
+                sx1262_iq_stop();
+                sx1262_iq_start(hz, sx_sink, nullptr);
+            }
+        }
+        if (seq != s_want_seq || listening != (state == BOARD_IQ_RUNNING)) {
+            seq = s_want_seq;
+            listening = state == BOARD_IQ_RUNNING;
+            sx1262_iq_tune(hz);
+            publish_tune(hz, rate, listening);
+        }
+        while (s_took != __atomic_load_n(&s_put, __ATOMIC_ACQUIRE)) {
+            const Stretch &s = s_queue[s_took % kQueue];
+            if (s.hz == s_cur_hz) {
+                zoom_fft_run(s_zoom, s.iq, s_cur_rate == 125000, bins);
+                s_acc.add(bins);
+            }
+            __atomic_store_n(&s_took, s_took + 1, __ATOMIC_RELEASE);
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    sx1262_iq_stop();
+    xSemaphoreTake(s_mx, portMAX_DELAY);
+    s_listening = false;
+    xSemaphoreGive(s_mx);
+    s_task = nullptr;
+    vTaskDeleteWithCaps(nullptr);
+}
+
+/* Core 0 beside the screen, under it: the stream has core 1. */
+static bool sx_start(void)
+{
+    if (!s_queue) {
+        s_queue = static_cast<Stretch *>(heap_caps_malloc(kQueue * sizeof(Stretch), MALLOC_CAP_SPIRAM));
+    }
+    if (!s_zoom) {
+        s_zoom = static_cast<zoom_fft_t *>(heap_caps_malloc(sizeof(zoom_fft_t), MALLOC_CAP_SPIRAM));
+    }
+    s_put = 0;
+    s_took = 0;
+    return s_queue && s_zoom &&
+           xTaskCreatePinnedToCoreWithCaps(sx_fft_task, "sx_fft", 4096, nullptr, 2, &s_task, 0, MALLOC_CAP_SPIRAM) ==
+               pdPASS;
+}
+#endif
+
+static bool on_sx1262(void)
+{
+    return HAS_SX1262 && board_lora_kind() == BOARD_LORA_SX1262;
+}
+
 /* --- the contract ----------------------------------------------------------- */
 
 bool board_lora_fft_available(void)
 {
-    return board_lora_spectrum_available();
+    return board_lora_spectrum_available() || on_sx1262();
 }
 
 static bool rate_ok(uint32_t rate)
@@ -414,7 +545,8 @@ bool board_lora_fft_start(uint32_t centre_hz, uint32_t rate_hz)
     if (s_on) {
         board_lora_fft_stop();
     }
-    if (s_task || !rate_ok(rate_hz) || !board_lora_fft_available() || !board_lora_lend_chip()) {
+    if (s_task || !rate_ok(rate_hz) || !board_lora_fft_available() ||
+        !(on_sx1262() || board_lora_lend_chip())) {
         return false;
     }
     if (!s_mx) {
@@ -439,6 +571,15 @@ bool board_lora_fft_start(uint32_t centre_hz, uint32_t rate_hz)
     s_want_hz = centre_hz;
     s_want_rate = rate_hz;
     s_stop = false;
+#if HAS_SX1262
+    if (on_sx1262()) {
+        s_on = sx_start();
+        if (!s_on) {
+            s_task = nullptr;
+        }
+        return s_on;
+    }
+#endif
     /* Core 1 at priority 2, like the other borrowers; it sleeps through each
      * FFT, so it leaves that core's idle time alone. */
     if (xTaskCreatePinnedToCore(fft_task, "lora_fft", 4096, NULL, 2, &s_task, 1) != pdPASS) {
@@ -468,7 +609,7 @@ void board_lora_fft_stop(void)
     s_on = false;
     s_stop = true;
     /* The frame in flight finishes and the task resets the chip and gives it back. */
-    for (int i = 0; i < 100 && s_task; i++) {
+    for (int i = 0; i < 250 && s_task; i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
@@ -492,6 +633,12 @@ bool board_lora_fft_read(board_lora_fft_info_t *out)
     out->centre_hz = s_cur_hz;
     out->rate_hz = s_cur_rate;
     out->passband_hz = (uint32_t)((uint64_t)kPassbandHz * s_cur_rate / 250000u);
+#if HAS_SX1262
+    if (on_sx1262()) {
+        /* All of the middle half is flat; of the whole, this much. */
+        out->passband_hz = s_cur_rate == 125000 ? 62500 : SX_BAND_PASS_HZ;
+    }
+#endif
     out->fps_x10 = s_fps_x10;
     out->rows = s_rows;
     out->gen = s_gen;

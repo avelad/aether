@@ -5,14 +5,19 @@
  * for 2 ms in every 10, so core 1 stays free while nobody talks. A level above
  * the floor is probed across the filter's edge (sx_fm_pick), which both tells
  * a carrier on this channel from noise or a neighbour and finds where to tune,
- * whatever the two crystals' error. FOLLOWING then reads the RSSI 12,500 times
- * a second. It ends when the level on the edge falls to the floor.
+ * whatever the two crystals' error. FOLLOWING then takes the signs of I and Q
+ * from the chip's pins (sx1262_sign.h) until the carrier goes. Twice a second
+ * the pins go back to SPI for 0.2 ms: a reading of the level, and the bus and
+ * the radio's lock offered to whoever waits. One bit follows the strongest
+ * signal in 58 kHz, so beside a stronger neighbour FOLLOWING reads the RSSI on
+ * the filter's edge instead, 12,500 times a second: a narrower filter and a
+ * noisier voice.
  *
  * TRANSMITTING is a plain carrier moved by SetRfFrequency every 60 us.
  *
- * Both rates come from a timer's interrupt that talks to the chip by itself
+ * The RSSI's rate and the transmitter's come from a timer's interrupt that talks to the chip by itself
  * (sx1262_paced.h); the tasks here only fill or empty its ring. Every 10 ms
- * they offer the bus and the radio's lock to whoever waits for them. */
+ * these two offer the bus and the radio's lock to whoever waits for them. */
 #include "board_sx1262_fm.h"
 
 #include <math.h>
@@ -30,8 +35,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
+#include "radio_bus.h"
 #include "sx1262_fm_dsp.h"
 #include "sx1262_paced.h"
+#include "sx1262_sign.h"
+#include "sx1262_sign_cap.h"
 #include "sx126x/sx126x_context.h"
 #include "sx126x/sx126x_driver.h"
 
@@ -87,16 +95,18 @@ static volatile uint32_t s_restarts;
 
 struct RxStats {
     uint32_t calls, rejected, reads, late, failed;
+    uint32_t signs, lost, peeks; /* followed by I/Q, of them cut by an overrun, register reads */
+    uint32_t dsp_us, signs_ms, peek_us; /* of the decoder, of I/Q, of the longest read */
 };
 
-static bool rx_setup_locked(const void *c, uint32_t hz)
+static bool rx_setup_locked(const void *c, uint32_t hz, sx126x_gfsk_bw_t filter)
 {
     sx126x_mod_params_gfsk_t m = {};
     /* Nothing is decoded; the rate sets how fast the chip averages its RSSI. */
     m.br_in_bps = 4800;
     m.fdev_in_hz = 2500;
     m.pulse_shape = SX126X_GFSK_PULSE_SHAPE_OFF;
-    m.bw_dsb_param = SX126X_GFSK_BW_9700;
+    m.bw_dsb_param = filter;
     const uint16_t mhz = (uint16_t)(hz / 1000000u);
     return sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC) == SX126X_STATUS_OK &&
            sx126x_set_dio_irq_params(c, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE, SX126X_IRQ_NONE) ==
@@ -107,6 +117,11 @@ static bool rx_setup_locked(const void *c, uint32_t hz)
            sx126x_set_standby(c, SX126X_STANDBY_CFG_XOSC) == SX126X_STATUS_OK &&
            sx126x_set_rf_freq(c, hz) == SX126X_STATUS_OK &&
            sx126x_set_rx_with_timeout_in_rtc_step(c, SX126X_RX_CONTINUOUS) == SX126X_STATUS_OK;
+}
+
+static bool rx_narrow_locked(const void *c)
+{
+    return rx_setup_locked(c, s_hz, SX126X_GFSK_BW_9700);
 }
 
 static void wait_until(int64_t t)
@@ -203,6 +218,152 @@ static bool follow(Sx126xContext *c, float centre, float lost, float floor, floa
     return ok;
 }
 
+/* ---- receiving: the signs of I and Q ------------------------------------- */
+
+static constexpr int64_t kPeekUs = 500000;
+static constexpr int kGoneBlocks = 10;              /* blocks of 1 ms behind one verdict */
+/* The channel's share of the power: 0.2 for noise alone, 0.33 for a carrier
+ * level with the noise, 0.95 for one 15 dB over it. */
+static constexpr float kGoneShare = 0.27f;
+/* A wider filter also lets more noise in: 58.6 kHz against 9.7. */
+static constexpr float kWiderDb = 7.8f;
+static constexpr float kNeighbourDb = 3.0f;
+
+enum class Followed { kDone, kLost, kFailed };
+
+/* The chip behind its 58.6 kHz filter, beside the channel as sx1262_sign.h
+ * wants it. Returns the level there, NAN when the bus fails. */
+static float signs_tune_locked(Sx126xContext *c)
+{
+    if (!rx_setup_locked(c, s_hz + SX_SIGN_OFFSET, SX126X_GFSK_BW_58600)) {
+        return NAN;
+    }
+    wait_until(esp_timer_get_time() + kSettleUs);
+    float sum = 0.0f;
+    for (int i = 0; i < kLook; i++) {
+        sum += sx1262_read_rssi_locked(c);
+    }
+    return sum / kLook;
+}
+
+/* One transmission from its signs, from a tuned chip to the carrier's end.
+ * `level` is the carrier's, `quiet` the one to report without it. The chip
+ * stays lent and nobody else talks to it, so this holds the bus alone and
+ * leaves the radio's state to whoever asks for it. */
+static Followed follow_signs(Sx126xContext *c, float level, float quiet, RxStats *st)
+{
+    static EXT_RAM_BSS_ATTR int16_t s_audio[SX_CAP_BLOCK / SX_SIGN_OUT + 64];
+    static sx_sign_t *s_dsp;
+    if (!s_dsp) {
+        s_dsp = static_cast<sx_sign_t *>(heap_caps_malloc(sizeof *s_dsp, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    }
+    uint8_t was = 0;
+    if (!s_dsp || !sx_cap_open(SX_CAP_BLOCK)) {
+        return Followed::kLost;
+    }
+    sx_sign_init(s_dsp);
+    radio_bus_lock();
+    if (!sx1262_pins_signs(c, &was)) {
+        radio_bus_unlock();
+        sx_cap_close();
+        return Followed::kFailed;
+    }
+    bool ok = true;
+    sx_cap_start(SX1262_MISO_PIN, c->busy_pin, SX_SIGN_PHOTOS);
+    st->signs++;
+
+    const int64_t t0 = esp_timer_get_time();
+    int64_t peek = t0 + kPeekUs;
+    int64_t alive = t0;
+    bool lost = false;
+    bool gone = false;
+    int blocks = 0;
+    int under = 0;
+    while (ok && !s_stop && !lost && !gone) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+        const int64_t now = esp_timer_get_time();
+        while (!gone) {
+            const uint8_t *p = sx_cap_next(&lost);
+            if (!p) {
+                break;
+            }
+            alive = now;
+            const int64_t a = esp_timer_get_time();
+            const size_t n = sx_sign_block(s_dsp, p, SX_CAP_BLOCK, s_audio, sizeof s_audio / sizeof *s_audio);
+            st->dsp_us += (uint32_t)(esp_timer_get_time() - a);
+            sx_cap_done();
+            if (++blocks == kGoneBlocks) {
+                blocks = 0;
+                under = sx_sign_power(s_dsp) < kGoneShare ? under + 1 : 0;
+                gone = under == 2;
+            }
+            if (n) {
+                deliver(s_audio, n, gone ? quiet : level);
+            }
+        }
+        if (now - alive > 100000) {
+            ok = false; /* the DMA stopped */
+        } else if (!gone && now >= peek) {
+            /* The photographs go on: the samples keep their count. Only the
+             * level is read, as quickly as it goes: this is heard. */
+            peek = now + kPeekUs;
+            st->peeks++;
+            const int64_t a = esp_timer_get_time();
+            ok = sx1262_pins_put(c, was);
+            const float at = sx1262_read_rssi_locked(c);
+            radio_bus_unlock();
+            radio_bus_lock();
+            ok = sx1262_pins_put(c, SX1262_PINS_SIGNS) && ok;
+            level = isnan(at) ? level : at;
+            st->peek_us = std::max(st->peek_us, (uint32_t)(esp_timer_get_time() - a));
+        }
+    }
+    sx_cap_stop();
+    const bool back = sx1262_pins_back(c, was);
+    radio_bus_unlock();
+    sx_cap_close();
+    st->signs_ms += (uint32_t)((esp_timer_get_time() - t0) / 1000);
+    if (!ok || !back) {
+        st->failed++;
+        return Followed::kFailed;
+    }
+    if (lost) {
+        st->lost++;
+        return Followed::kLost;
+    }
+    return Followed::kDone;
+}
+
+/* A carrier is on the channel: by its signs, or on the filter's edge when a
+ * neighbour is stronger. Leaves the chip as listen() wants it. */
+static bool follow_best(Sx126xContext *c, int offset, float centre, float edge, float floor, float quiet, RxStats *st)
+{
+    board_lora_lend_lock();
+    const float wide = signs_tune_locked(c);
+    board_lora_lend_unlock();
+    if (isnan(wide)) {
+        st->failed++;
+        return false;
+    }
+    const bool alone = wide < sx_fm_sum_db(centre, floor + kWiderDb) + kNeighbourDb;
+    ESP_LOGD(TAG, "level %.1f dBm in the wide filter: %s", (double)wide, alone ? "signs" : "a neighbour, edge");
+    const Followed how = alone ? follow_signs(c, centre, quiet, st) : Followed::kLost;
+    if (how == Followed::kFailed) {
+        return false;
+    }
+    board_lora_lend_lock();
+    bool ok = rx_narrow_locked(c);
+    if (ok && !alone) {
+        ok = !isnan(look_locked(c, offset));
+    }
+    board_lora_lend_unlock();
+    if (!ok) {
+        st->failed++;
+        return false;
+    }
+    return alone || follow(c, centre, std::max(centre - edge, 0.0f), floor, quiet, st);
+}
+
 /* Until told to stop, or the bus fails. */
 static bool listen(Sx126xContext *c, RxStats *st)
 {
@@ -246,7 +407,8 @@ static bool listen(Sx126xContext *c, RxStats *st)
             for (; next < esp_timer_get_time(); next += kIdleUs) {
                 deliver(silence, kIdleSamples, centre);
             }
-            if (!follow(c, centre, std::max(centre - edge, 0.0f), floor.floor, quiet, st)) {
+            /* A carrier can come before the first quiet level. */
+            if (!follow_best(c, offset, centre, edge, floor.floor, quiet < 0.0f ? quiet : floor.floor, st)) {
                 return false;
             }
             next = esp_timer_get_time();
@@ -283,16 +445,19 @@ static void rx_task(void *)
     int failed = 0;
     while (c && !s_stop && failed < kSetupTries) {
         board_lora_lend_lock();
-        const bool ready = rx_setup_locked(c, s_hz);
+        const bool ready = rx_narrow_locked(c);
         board_lora_lend_unlock();
         const int64_t t0 = esp_timer_get_time();
         RxStats st = {};
         const bool ok = ready && listen(c, &st);
         const int64_t ms = (esp_timer_get_time() - t0) / 1000;
         ESP_LOGI(TAG,
-            "RX %lu Hz %lld ms: %lu carriers, %lu rejected, %lu readings, %lu late, %lu failed%s",
+            "RX %lu Hz %lld ms: %lu carriers, %lu rejected, %lu failed; I/Q %lu in %lu ms, %lu overrun, %lu reads "
+            "(%lu us), DSP %lu ms; edge %lu readings, %lu late%s",
             (unsigned long)s_hz, (long long)ms, (unsigned long)st.calls, (unsigned long)st.rejected,
-            (unsigned long)st.reads, (unsigned long)st.late, (unsigned long)st.failed,
+            (unsigned long)st.failed, (unsigned long)st.signs, (unsigned long)st.signs_ms, (unsigned long)st.lost,
+            (unsigned long)st.peeks, (unsigned long)st.peek_us, (unsigned long)(st.dsp_us / 1000),
+            (unsigned long)st.reads, (unsigned long)st.late,
             ready ? "" : ", setup failed");
         if (ok) {
             continue; /* told to stop */

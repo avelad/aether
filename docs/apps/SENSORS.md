@@ -31,12 +31,8 @@ an LR2021.
 | | CC1101 (keyboard accessory) | LR2021 | SX1262 |
 |---|:-:|:-:|:-:|
 | **OOK**: most weather stations, some tyres | ✅ | ✅ | ✅ |
-| **FSK**: most tyre sensors | ✅ | ✅ | Not possible |
+| **FSK**: most tyre sensors | ✅ | ✅ | ✅ |
 | **What pauses** | Nothing | Meshtastic | Meshtastic |
-
-This app needs the raw pulses. The SX1262 has no way to give them in FSK: it only hands over
-packets whose format is known beforehand, and its signal level is read about
-every 83 µs, while a tyre sensor's pulses last about 50.
 
 With the keyboard accessory attached, both radios can listen at once, each on
 its own band.
@@ -93,7 +89,7 @@ sensor that sends while the other is heard is missed until it repeats.
 |---|---|---|
 | CC1101 (keyboard) | OOK, FSK | Meshtastic carries on |
 | LR2021 | OOK, FSK | In OOK, `pulse_min_us` 100 against its slicer's chatter (RADIO §6). Six tyre sensors read down to −100 dBm in FSK (SUBGHZ §8.6). Pauses Meshtastic |
-| SX1262 (V1) | OOK | Runs in steps of about 83 µs. Pauses Meshtastic |
+| SX1262 (V1) | OOK, FSK | In OOK, runs in steps of about 83 µs. In FSK, test frames with a tyre sensor's 50 µs pulses came whole at −84 dBm (SUBGHZ §8.6). Pauses Meshtastic |
 
 With nothing chosen, the CC1101 listens on 433.92 MHz OOK when the keyboard
 is attached and the LoRa chip stays off; without the keyboard the LoRa chip
@@ -173,7 +169,6 @@ decoder, so neither settles it.
 ## 5. What it does not do
 
 - Log readings over time or across sessions: there is no wall clock in the API.
-- Receive FSK on the SX1262, which cannot give raw FSK.
 - Send anything.
 
 ## 6. Settings and data

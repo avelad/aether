@@ -103,7 +103,8 @@ static inline int32_t fm_angle(int32_t x, int32_t y)
         y >>= 4 - lz;
     }
     for (int i = 0; i < FM_ITER; i++) {
-        int32_t xs = x >> i, ys = y >> i;
+        int32_t xs = x >> i;
+        int32_t ys = y >> i;
         if (y > 0) {
             x += ys;
             y -= xs;
@@ -143,7 +144,8 @@ static inline void fm_filtered(struct fm_rx *s, struct fm_ring *r, int32_t fi, i
     s->pn++;
 
     /* Halved first so neither product sum can reach 2^31. */
-    int32_t x = fi >> 1, y = fq >> 1;
+    int32_t x = fi >> 1;
+    int32_t y = fq >> 1;
     int32_t re = x * s->pi + y * s->pq;
     int32_t im = y * s->pi - x * s->pq;
     s->pi = x;
@@ -153,7 +155,8 @@ static inline void fm_filtered(struct fm_rx *s, struct fm_ring *r, int32_t fi, i
     int32_t v = (s->d2 + 2 * s->d1 + d) >> 2;    /* [1 2 1] / 4 */
     s->d2 = s->d1;
     s->d1 = d;
-    if ((s->half ^= 1u)) {
+    s->half ^= 1u;
+    if (s->half) {
         fm_emit(r, v);
     }
 }
@@ -181,8 +184,10 @@ static inline void fm_decimated(struct fm_rx *s, struct fm_ring *r, uint32_t ai2
     s->hi[k] = s->hi[k + FM_TAPS] = (int16_t)o[0];
     s->hq[k] = s->hq[k + FM_TAPS] = (int16_t)o[1];
     s->hw = k + 1 == FM_TAPS ? 0 : k + 1;
-    const int16_t *xi = s->hi + s->hw, *xq = s->hq + s->hw;
-    int32_t ai = 0, aq = 0;
+    const int16_t *xi = s->hi + s->hw;
+    const int16_t *xq = s->hq + s->hw;
+    int32_t ai = 0;
+    int32_t aq = 0;
     for (int t = 0; t < FM_TAPS / 2; t++) {
         int32_t h = FM_H[t];
         ai += h * (xi[t] + xi[FM_TAPS - 1 - t]);
@@ -212,8 +217,12 @@ static inline void fm_decimated(struct fm_rx *s, struct fm_ring *r, uint32_t ai2
  * registers for the block: they are the work done at the full rate. */
 static inline void fm_block(struct fm_rx *s, struct fm_ring *r, const int16_t *b, uint32_t pairs)
 {
-    uint32_t i0 = s->ci[0][0], i1 = s->ci[0][1], i2 = s->ci[0][2];
-    uint32_t q0 = s->ci[1][0], q1 = s->ci[1][1], q2 = s->ci[1][2];
+    uint32_t i0 = s->ci[0][0];
+    uint32_t i1 = s->ci[0][1];
+    uint32_t i2 = s->ci[0][2];
+    uint32_t q0 = s->ci[1][0];
+    uint32_t q1 = s->ci[1][1];
+    uint32_t q2 = s->ci[1][2];
     uint32_t cdec = s->cdec;
     const int16_t *end = b + 2 * pairs;
     for (; b < end; b += 2) {

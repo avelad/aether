@@ -954,7 +954,8 @@ static void pulses_tests(void)
     CHECK("pulses: lr2021 fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_OK &&
                                     out.pulse_mod == BOARD_RADIO_PULSE_FSK && out.deviation_hz == 40000u);
     board_radio_caps_of(BOARD_RADIO_SX1262, &caps);
-    CHECK("pulses: sx1262 has no fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_E_MODE);
+    CHECK("pulses: sx1262 fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_OK &&
+                                    out.pulse_mod == BOARD_RADIO_PULSE_FSK && out.deviation_hz == 40000u);
     board_radio_caps_of(BOARD_RADIO_CC1101, &caps);
     c.deviation_hz = 28560u;
     CHECK("pulses: cc1101 fsk", os_rf_check(&caps, &c, &out, &ring, &decode) == OS_RF_OK &&
