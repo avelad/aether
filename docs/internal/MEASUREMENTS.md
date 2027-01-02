@@ -296,7 +296,13 @@ from an LVGL timer, and printed from a priority-2 task.
 - **Reading the level every 50–65 µs is enough to decode a remote.** The registers that
   speed that reading up raise the floor by 30 dB and break it.
 - **Leaving transmission takes 690–720 µs**, whatever the power, so OOK keeps the carrier
-  on and moves it out of the way in the gaps. Changes of power are ignored meanwhile.
+  on and moves it out of the way in the gaps. `SetTxParams` is ignored meanwhile.
+- **Register `0x0883` changes the power while it sends**: dB over −9 dBm, in microseconds.
+  From 22 dBm to −9 the LR2021 reads 33 dB less, from 14 it reads 21. It cannot key OOK alone: a metre
+  away the LR2021 hears one solid carrier. Gaps moved to 869.525 MHz and lowered read 43 dB
+  under the full carrier there.
+- **Registers `0x088B`–`0x088E` move a carrier for FSK**: 20 of 20 frames with 50 µs pulses at
+  ±47.6 kHz and 20 of 20 at ±2.4 kHz, on the LR2021 a metre away.
 - **It gives the signs of I and Q**, with register `0x0587` at `0xE4`: I on MISO while
   BUSY, then a 16 MHz clock, is high, and Q while it is low. 125,000 a second behind the
   58.6 kHz filter and a million behind the 467 kHz one, which gives 125 kS/s with none

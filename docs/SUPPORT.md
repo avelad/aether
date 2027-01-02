@@ -59,7 +59,7 @@ see [Regions and radio rules](REGIONS.md).
 | Meshtastic, 2.4 GHz | No | **Yes** | Untested | Untested |
 | Sub-GHz: receive remotes | **Yes** | **Yes** | Untested | Untested |
 | Sub-GHz: send, AM | **Yes** | **Yes** | Untested | Untested |
-| Sub-GHz: send, FM | With the keyboard | Untested | Untested | Untested |
+| Sub-GHz: send, FM | With the keyboard; on its own radio, tried only between two boards | Untested | Untested | Untested |
 | Espectro below 1 GHz | **Yes** | **Yes** | Untested | Untested |
 | Espectro at 2.4 GHz | With the keyboard | **Yes** | Untested | Untested |
 | Espectro from 1850 to 2700 MHz | **Yes** | **Yes** | Untested, from 2095 | Untested, from 2095 |

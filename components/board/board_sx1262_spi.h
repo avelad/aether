@@ -29,6 +29,14 @@ uint32_t sx1262_freq_word(uint32_t hz);
 /* SetRfFrequency, ~23 us; it takes effect while transmitting too. */
 bool sx1262_set_freq_locked(usp_cpp_bus_driver::Sx126xContext *c, uint32_t word);
 
+/* ---- a carrier changed while it is on the air (jeffersonpimenta/sx1262-re) ----
+ * Registers, not commands: they act in microseconds and keep no BUSY. */
+/* The output power, -9 to +22 dBm with the PA set for +22 (register 0x0883,
+ * which holds dB over -9). */
+bool sx1262_tx_power_locked(usp_cpp_bus_driver::Sx126xContext *c, int8_t dbm);
+/* The carrier moved within the band it was tuned in, for FSK. */
+bool sx1262_tx_shift_locked(usp_cpp_bus_driver::Sx126xContext *c, uint32_t word);
+
 /* ---- the signs of I and Q (sx1262_sign.h) ----
  * Register 0x0587 says what the chip puts on BUSY and MISO. With the signs there
  * SPI can write and not read, so whoever holds them holds the bus too. */

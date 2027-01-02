@@ -14,7 +14,7 @@
 
 static constexpr size_t kDmaAlign = CONFIG_CACHE_L1_CACHE_LINE_SIZE;
 static constexpr uint8_t kWriteRegister = 0x0D, kGetRssiInst = 0x15, kSetRfFrequency = 0x86;
-static constexpr uint16_t kPinsReg = 0x0587;
+static constexpr uint16_t kPinsReg = 0x0587, kPowerReg = 0x0883, kFreqReg = 0x088B;
 
 static const char *TAG = "sx1262_spi";
 
@@ -79,6 +79,31 @@ bool sx1262_set_freq_locked(usp_cpp_bus_driver::Sx126xContext *c, uint32_t word)
     s_tx[3] = (uint8_t)(word >> 8);
     s_tx[4] = (uint8_t)word;
     return c->bus->Write(s_tx, 5);
+}
+
+/* The chip takes register writes while BUSY, and those to its transmitter act
+ * at once: no wait, so every one of them has the same latency. */
+static bool put_regs(usp_cpp_bus_driver::Sx126xContext *c, uint16_t reg, const uint8_t *v, size_t n)
+{
+    s_tx[0] = kWriteRegister;
+    s_tx[1] = (uint8_t)(reg >> 8);
+    s_tx[2] = (uint8_t)reg;
+    for (size_t i = 0; i < n; i++) {
+        s_tx[3 + i] = v[i];
+    }
+    return c->bus->Write(s_tx, 3 + n);
+}
+
+bool sx1262_tx_power_locked(usp_cpp_bus_driver::Sx126xContext *c, int8_t dbm)
+{
+    const uint8_t code = (uint8_t)(dbm + 9);
+    return put_regs(c, kPowerReg, &code, 1);
+}
+
+bool sx1262_tx_shift_locked(usp_cpp_bus_driver::Sx126xContext *c, uint32_t word)
+{
+    const uint8_t v[4] = {(uint8_t)(word >> 24), (uint8_t)(word >> 16), (uint8_t)(word >> 8), (uint8_t)word};
+    return put_regs(c, kFreqReg, v, sizeof v);
 }
 
 bool sx1262_pins_put(usp_cpp_bus_driver::Sx126xContext *c, uint8_t value)

@@ -564,8 +564,8 @@ extern "C" board_subghz_radio_t board_subghz_radio(void)
 extern "C" bool board_subghz_can_transmit(void)
 {
     /* Every radio transmits: the CC1101 over RMT, the LR2021 over its OOK
-     * modem (board_lora_ook_tx), V1's SX1262 keyed over SPI
-     * (board_sx1262_ook_tx). Only a missing radio cannot. */
+     * modem (board_lora_ook_tx), V1's SX1262 over SPI
+     * (board_sx1262_pulse_tx). Only a missing radio cannot. */
     return board_subghz_radio() != BOARD_SUBGHZ_RADIO_NONE;
 }
 
@@ -1550,10 +1550,9 @@ extern "C" bool board_subghz_transmit(
 #if HAS_SX1262
     if (radio == BOARD_SUBGHZ_RADIO_SX1262) {
         /* At the band's ceiling, like the LR2021: at 10 dBm the LR2021 heard
-         * it and a ceiling fan's receiver did not. FM presets are keyed as
-         * OOK: the SX1262 path has no deviation to key. */
-        const bool ok = board_sx1262_ook_tx(
-            frequency_hz, board_lora_max_power_dbm_for_frequency(frequency_hz), pulses, count);
+         * it and a ceiling fan's receiver did not. */
+        const bool ok = board_sx1262_pulse_tx(frequency_hz, board_lora_max_power_dbm_for_frequency(frequency_hz),
+            preset_deviation(preset), pulses, count);
         s_transmitting = false;
         if (was_running) {
             board_subghz_start(was_freq, was_preset);

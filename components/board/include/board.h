@@ -587,9 +587,9 @@ typedef enum {
     BOARD_SUBGHZ_RADIO_NONE = 0,
     BOARD_SUBGHZ_RADIO_CC1101,
     BOARD_SUBGHZ_RADIO_LR2021,
-    /* V1's SX1262: OOK sliced from its RSSI, polled by the P4, and sent as a
-     * carrier keyed over SPI (SUBGHZ §8.5); FM from the signs of its I and Q
-     * (§8.6), received only. Meshtastic pauses meanwhile. */
+    /* V1's SX1262: OOK sliced from its RSSI, polled by the P4, and FM from
+     * the signs of its I and Q (SUBGHZ §8.6); both sent by moving a carrier
+     * over SPI (§8.5). Meshtastic pauses meanwhile. */
     BOARD_SUBGHZ_RADIO_SX1262,
 } board_subghz_radio_t;
 board_subghz_radio_t board_subghz_radio(void);
