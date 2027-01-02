@@ -56,19 +56,20 @@ bool os_audio_vibrate_allowed(void);  /* Sound or Vibrate */
  * The tone is synthesised, not loaded — no asset, no microSD dependency, so a
  * bare device with no card can still tell you a timer finished.
  *
- * Both calls are safe from any task and non-blocking; the beeping runs on its
+ * The calls are safe from any task and non-blocking; the beeping runs on its
  * own worker. The ringer is honoured inside: Silent plays nothing, and Vibrate
  * plays nothing here (the haptic is the caller's business). If the codec is
  * busy — Music playing, Recorder capturing, playback and capture share one I2S
  * channel — the tone is skipped rather than fought over.
  */
-void os_audio_alert_start(void);
+
+/* Ends whatever tone is sounding: an alarm or a chirp. */
 void os_audio_alert_stop(void);
 
 /* ONE CHIRP, FOR SOMETHING THAT HAS HAPPENED rather than something that is
  * still waiting for you.
  *
- * The difference from os_audio_alert_start() is the shape and it is the whole
+ * The difference from os_audio_alarm_start() is the shape and it is the whole
  * point: that one repeats for half a minute because a timer that finished has
  * to be dealt with, and a notification does not -- it is already in the shade
  * and it will still be there later. A message that beeped at somebody twelve

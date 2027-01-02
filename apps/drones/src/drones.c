@@ -451,6 +451,7 @@ static void drone_row(lv_obj_t *list, const dr_drone_t *d)
                                       .clicked = act_cb,
                                       .user_data = (void *)(uintptr_t)d->id});
     if (is_link(d)) {
+        /* ui-ok(cards): a row of the list, lit */
         lv_obj_set_style_bg_color(row, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_radius(row, 16, LV_PART_MAIN);
@@ -767,9 +768,8 @@ static void build_settings(lv_obj_t *list)
     if (s_wide) {
         lv_obj_set_flex_align(o, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     }
-    lv_obj_t *c = os_box_fill(o, OS_C_CARD, 16);
-    lv_obj_set_size(c, lv_pct(s_wide ? 49 : 100), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(c, 24, LV_PART_MAIN);
+    lv_obj_t *c = os_card(o);
+    lv_obj_set_width(c, lv_pct(s_wide ? 49 : 100));
     lv_obj_set_style_pad_column(c, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
     middle(c);

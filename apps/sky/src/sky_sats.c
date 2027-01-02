@@ -1298,7 +1298,7 @@ static void pass_times(lv_obj_t *parent)
 {
     char s[24];
     const sky_pass_t *p = &s_open.row.p;
-    lv_obj_t *c = card(parent, OS_C_CARD, 20, 4, 0);
+    lv_obj_t *c = card(parent, OS_C_CARD, 24, 4, 0);
     time_row(c, S_OVER_HORIZON, fmt_dir16(p->az_rise, s, sizeof s), p->rise, false);
     snprintf(s, sizeof s, "%d km", (int)(p->km + 0.5f));
     time_row(c, S_NEAREST, s, p->top, true);
@@ -1317,7 +1317,7 @@ static void doppler_card(lv_obj_t *parent, uint32_t khz)
     const double when[3] = {s_open.row.p.rise, s_open.row.p.top, s_open.row.p.set};
     char s[64];
     char v[24];
-    lv_obj_t *c = card(parent, OS_C_CARD, 20, 12, 8);
+    lv_obj_t *c = card(parent, OS_C_CARD, 24, 12, 8);
     snprintf(s, sizeof s, S(S_DOPPLER), fmt_khz(khz, v, sizeof v));
     os_label_wrap(c, s, F20, OS_C_DIM);
     lv_obj_t *r = os_row(c, 8);
@@ -1337,7 +1337,7 @@ static void frequencies(lv_obj_t *parent, const sky_radio_t *r)
     char s[96];
     char v[24];
     char w[32];
-    lv_obj_t *c = card(parent, OS_C_CARD, 20, 0, 0);
+    lv_obj_t *c = card(parent, OS_C_CARD, 24, 0, 0);
     for (int i = 0; i < SKY_RADIO_LINES && r->line[i].down; i++) {
         const sky_line_t *l = &r->line[i];
         if (i) {
@@ -1376,7 +1376,7 @@ static lv_obj_t *tune_card(lv_obj_t *parent, int name, uint32_t khz, const char 
 {
     char s[64];
     char v[24];
-    lv_obj_t *c = card(parent, OS_C_CARD, 20, 12, 4);
+    lv_obj_t *c = card(parent, OS_C_CARD, 24, 12, 4);
     lv_obj_t *r = os_row(c, 12);
     fit_text(r, S(name), F20, C_SUN);
     snprintf(s, sizeof s, S(S_NOMINAL), fmt_khz(khz, v, sizeof v));
@@ -1644,7 +1644,7 @@ void sats_one(lv_obj_t *page)
 void sats_settings(lv_obj_t *parent)
 {
     char s[64];
-    lv_obj_t *c = card(parent, OS_C_CARD, 20, 16, 10);
+    lv_obj_t *c = card(parent, OS_C_CARD, 24, 16, 10);
     os_label(c, S(S_ORBITS_TITLE), F26, OS_C_TEXT);
     os_switch_row(c, S(S_AUTO), S(S_AUTO_SUB), !s_opt.no_auto, C_SUN, act_cb, ACT(A_SAT, DO(DO_AUTO, 0)));
     rule_above(c);

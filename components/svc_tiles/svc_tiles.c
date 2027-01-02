@@ -285,18 +285,6 @@ bool svc_tiles_set_provider(const char *url, const char *key)
     return true;
 }
 
-void svc_tiles_set_url(const char *tmpl)
-{
-    s_margin.valid = false;
-    strlcpy(s_url, tmpl ? tmpl : "", sizeof(s_url));
-    save();
-}
-void svc_tiles_set_apikey(const char *key)
-{
-    s_margin.valid = false;
-    strlcpy(s_key, key ? key : "", sizeof(s_key));
-    save();
-}
 void svc_tiles_set_source(const char *name)
 {
     if (name && *name) {

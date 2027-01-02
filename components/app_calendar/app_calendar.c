@@ -1600,13 +1600,8 @@ static void build(void)
     }
 
     if (s_flash[0]) {
-        lv_obj_t *f = os_box(s_root);
-        lv_obj_set_width(f, LV_PCT(100));
-        lv_obj_set_height(f, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_opa(f, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(f, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-        lv_obj_set_style_radius(f, 14, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(f, 14, LV_PART_MAIN);
+        lv_obj_t *f = os_card(s_root);
+        lv_obj_set_style_pad_ver(f, 16, LV_PART_MAIN);
         lv_obj_set_style_margin_bottom(f, 8, LV_PART_MAIN);
         lv_obj_t *fl = cap(f, s_flash, s_flash_colour);
         lv_obj_set_style_text_align(fl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);

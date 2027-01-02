@@ -54,9 +54,7 @@ void svc_tiles_set_enabled(bool on);
 bool svc_tiles_extended(void);
 void svc_tiles_set_extended(bool on);
 const char *svc_tiles_url(void);          /* template: {z} {x} {y} {apikey} */
-void svc_tiles_set_url(const char *tmpl);
 const char *svc_tiles_apikey(void);
-void svc_tiles_set_apikey(const char *key);
 const char *svc_tiles_source(void);       /* cache subdirectory */
 void svc_tiles_set_source(const char *name);
 

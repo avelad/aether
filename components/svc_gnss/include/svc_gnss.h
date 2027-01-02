@@ -89,7 +89,6 @@ int gnss_parser_sats(const gnss_parser_t *p, gnss_sat_t *out, int max);
 #define GNSS_LINGER_S 120
 
 void svc_gnss_start(void);          /* start the supervisor task (idle-cheap) */
-void svc_gnss_stop(void);
 bool svc_gnss_running(void);        /* the receiver is powered right now */
 
 /* User preference, persisted. Off means GPS-backed apps stay shut. */

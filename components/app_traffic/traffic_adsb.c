@@ -197,11 +197,8 @@ enum {
 
 static lv_obj_t *detail_field(lv_obj_t *grid, int caption, bool wide)
 {
-    lv_obj_t *cell = os_box_fill(grid, OS_C_CARD, 10);
-    lv_obj_set_size(cell, wide ? LV_PCT(100) : LV_PCT(48), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(cell, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(cell, 6, LV_PART_MAIN);
-    lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *cell = os_card(grid);
+    lv_obj_set_width(cell, wide ? LV_PCT(100) : LV_PCT(48));
     lv_obj_t *c = os_label_wrap(cell, "", &aether_font_20, OS_C_DIM);
     lv_label_set_text(c, T(caption));
     lv_obj_t *v = os_label_wrap(cell, "", &aether_font_26, OS_C_TEXT);

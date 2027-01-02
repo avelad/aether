@@ -910,6 +910,7 @@ static void on_create(lv_obj_t *root)
      * it is a preview, not a button — and the target reaches the floor. */
     os_touch_reach(s_thumb_box, THUMB_PX, THUMB_PX);
     lv_obj_set_style_radius(s_thumb_box, 10, LV_PART_MAIN);
+    /* ui-ok(cards): the corners of a picture */
     lv_obj_set_style_bg_color(s_thumb_box, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_thumb_box, 0, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_thumb_box, lv_color_hex(OS_C_GOOD), LV_PART_MAIN);

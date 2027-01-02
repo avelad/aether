@@ -176,7 +176,7 @@ static void gf_event_create(lv_obj_t *view)
     os_fmt_coords(at, sizeof at, s_gf_selected_event.lat / 1e7, s_gf_selected_event.lon / 1e7, 5);
     snprintf(message, sizeof message, "%s · %s\n%s", date,
         s_gf_selected_event.self ? "GPS" : G(G_REPORTED_POSITION), at);
-    gf_wrap(group_card(root), message, OS_C_DIM);
+    gf_wrap(os_card_rows(root), message, OS_C_DIM);
     if (!s_gf_selected_event.self && s_gf_selected_event.profile != svc_mesh_profile()) {
         gf_wrap(root, G(G_PROFILE), OS_C_DIM);
     }
@@ -436,7 +436,7 @@ static void gf_create(lv_obj_t *view)
     split_create(form, &a, &b);
     os_label(a, w->name, &aether_font_32, OS_C_TEXT);
     gf_wrap(a, G(G_ALERT_NOTE), OS_C_DIM);
-    lv_obj_t *card = group_card(a);
+    lv_obj_t *card = os_card_rows(a);
     const int labels[] = {G_ON, G_ENTER, G_EXIT, G_FAVOURITES};
     for (unsigned i = 0; i < 4; i++) {
         s_gf_switches[i] = gf_toggle(card, G(labels[i]), w->alerts & GF_FLAGS[i]);

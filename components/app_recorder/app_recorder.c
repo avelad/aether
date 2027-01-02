@@ -7,6 +7,7 @@
  * shared, so recording and playback are mutually exclusive (the UI enforces it).
  * Runtime-gated on board_info()->has_mic.
  */
+#include "os_box.h"
 #include "os_button.h"
 #include "os_empty.h"
 #include "os_item.h"
@@ -610,9 +611,7 @@ static void on_create(lv_obj_t *root)
 
     s_wave = lv_obj_create(s_header);
     lv_obj_set_size(s_wave, LV_PCT(100), 146);
-    lv_obj_set_style_bg_color(s_wave, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_wave, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_wave, 18, LV_PART_MAIN);
+    os_card_ground(s_wave);
     lv_obj_set_style_pad_all(s_wave, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(s_wave, false);
     lv_obj_set_hidden(s_wave, true);

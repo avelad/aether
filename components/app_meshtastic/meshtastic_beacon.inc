@@ -345,7 +345,7 @@ static void beacon_tx_create(lv_obj_t *root)
     s_beacon_tx_feedback = config_caption(body, "");
     lv_obj_set_hidden(s_beacon_tx_feedback, true);
     split_create(body, &left, &right);
-    lv_obj_t *card = group_card(left);
+    lv_obj_t *card = os_card_rows(left);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_set_style_pad_row(card, 16, 0);
     s_beacon_tx_switch = telemetry_switch(card, AETHER_SYM_NODES, B(B_PERIODIC), NULL, 0);
@@ -357,7 +357,7 @@ static void beacon_tx_create(lv_obj_t *root)
             lv_dropdown_set_selected(s_beacon_tx_every, i);
         }
     }
-    card = group_card(left);
+    card = os_card_rows(left);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_set_style_pad_row(card, 12, 0);
     char options[1024];
@@ -390,7 +390,7 @@ static void beacon_tx_create(lv_obj_t *root)
     lv_obj_add_event_cb(s_beacon_tx_message, beacon_tx_message_done, LV_EVENT_DEFOCUSED, NULL);
     lv_obj_add_event_cb(s_beacon_tx_message, beacon_tx_message_done, LV_EVENT_READY, NULL);
     s_beacon_tx_bytes = config_caption(card, "");
-    card = group_card(right);
+    card = os_card_rows(right);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_set_style_pad_row(card, 12, 0);
     config_caption(card, B(B_PREVIEW));

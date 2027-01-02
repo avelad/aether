@@ -1454,10 +1454,7 @@ static lv_obj_t *card_make(lv_obj_t *parent)
 {
     lv_obj_t *c = lv_obj_create(parent);
     lv_obj_set_width(c, LV_PCT(100));
-    lv_obj_set_style_bg_color(c, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_border_color(c, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-    lv_obj_set_style_border_width(c, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(c, 16, LV_PART_MAIN);
+    os_card_ground(c);
     lv_obj_set_scrollable(c, false);
     return c;
 }
@@ -1534,8 +1531,6 @@ static void build_face(lv_obj_t *root)
     lv_obj_t *head = card_make(root);
     lv_obj_set_height(head, s_wide ? 96 : 104);
     lv_obj_set_style_radius(head, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_width(head, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(head, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
     lv_obj_set_style_pad_hor(head, 16, LV_PART_MAIN);
     lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(head, OS_CHIP_GAP, LV_PART_MAIN);

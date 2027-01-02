@@ -1,5 +1,4 @@
 {
-  "T_ACTIVE": "active",
   "T_ADDR_NONRESOLV": "random non-resolvable",
   "T_ADDR_OPAQUE": "host identifier, not an address",
   "T_ADDR_OWNER": "Address block",
@@ -53,7 +52,6 @@
   "T_NOT_READ": "Not read",
   "T_NO_IDENTITY": "No identity fields read",
   "T_NO_READ_VALUE": "No read value",
-  "T_PASSIVE": "passive",
   "T_PROP_NOTIFY": "Notify",
   "T_PROP_READ": "Read ",
   "T_PROP_WRITE": "Write ",

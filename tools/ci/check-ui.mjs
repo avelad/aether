@@ -155,6 +155,20 @@ export const RULES = [
     },
   },
   {
+    id: "cards",
+    applies: inApp,
+    // 16 is a card's own corner; a circle and a square are not cards.
+    find: (line, ctx, code, i) => {
+      const why = "a card is os_card() or os_card_rows(), an object that looks like one os_card_ground()";
+      const fill = /\bos_box_fill\([^;]*\bOS_C_CARD, (\d+)\)/.exec(line);
+      if (fill) return ["0", "16"].includes(fill[1]) ? undefined : why;
+      const [, o, colour] = /set_style_bg_color\(([\w>.-]+), lv_color_hex\(OS_C_(CARD|(?:GOOD|WARN|BAD)_DIM)\)/.exec(line) ?? [];
+      if (!o) return;
+      const round = (l) => l.includes(`set_style_radius(${o}, `) && !/, (?:0|LV_RADIUS_CIRCLE|[^,]*\/ 2),/.test(l);
+      if (code.slice(Math.max(0, i - 6), i + 9).some(round)) return colour === "CARD" ? why : "what happened, in its colour, is os_notice()";
+    },
+  },
+  {
     id: "buttons",
     applies: inApp,
     find: (line) => {

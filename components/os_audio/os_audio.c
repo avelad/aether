@@ -297,11 +297,6 @@ static void alert_begin(bool force, uint8_t bursts, uint8_t beeps)
     }
 }
 
-void os_audio_alert_start(void)
-{
-    alert_begin(false, MAX_BURSTS, BURST_BEEPS);
-}
-
 /* ONE BURST OF TWO, WHICH IS THE WHOLE DIFFERENCE.
  *
  * The same synthesis, the same codec handling, the same ringer policy -- a

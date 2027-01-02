@@ -2,6 +2,7 @@
 
 #include "aether_font.h"
 #include "lvgl.h"
+#include "os_box.h"
 #include "os_core.h"
 #include "os_label.h"
 #include "os_palette.h"
@@ -19,20 +20,11 @@ enum {
 
 static inline lv_obj_t *sg_box(lv_obj_t *parent, lv_flex_flow_t flow, bool solid)
 {
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_size(o, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(o, flow);
-    lv_obj_set_style_pad_row(o, 16, 0);
-    lv_obj_set_style_pad_column(o, 16, 0);
+    lv_obj_t *o = os_flex(parent, flow, 16);
     if (solid) {
-        lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_CARD), 0);
-        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(o, 20, 0);
-        lv_obj_set_style_pad_all(o, 16, 0);
+        os_card_ground(o);
+        lv_obj_set_style_pad_all(o, 24, 0);
     }
-    lv_obj_set_scrollable(o, false);
-    lv_obj_set_clickable(o, false);
     return o;
 }
 

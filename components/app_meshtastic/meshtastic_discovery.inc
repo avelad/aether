@@ -12,7 +12,7 @@ static void discovery_view_render(void);
 
 static lv_obj_t *discovery_card(lv_obj_t *parent)
 {
-    lv_obj_t *card = group_card(parent);
+    lv_obj_t *card = os_card_rows(parent);
     lv_obj_set_style_pad_all(card, 24, 0);
     lv_obj_set_style_pad_row(card, 16, 0);
     return card;

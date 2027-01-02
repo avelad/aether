@@ -851,6 +851,7 @@ static void build_row(lv_obj_t *parent, int row_index, void *user)
         plain(box);
         lv_obj_set_size(box, s_tile, s_tile);
         lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+        /* ui-ok(cards): the corners of a picture */
         lv_obj_set_style_bg_color(box, lv_color_hex(OS_C_CARD), 0);
         lv_obj_set_style_radius(box, 12, 0);
         lv_obj_set_style_clip_corner(box, true, 0);

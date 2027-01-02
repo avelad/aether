@@ -255,18 +255,6 @@ static const char *sq_label(int sq)
 
 /* ------------------------------------------------------------------ widgets */
 
-static lv_obj_t *card_make(lv_obj_t *parent)
-{
-    lv_obj_t *o = os_box(parent);
-    lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(o, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 28, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, 16, LV_PART_MAIN);
-    return o;
-}
-
 static lv_obj_t *button(lv_obj_t *parent, uint32_t bg, int radius)
 {
     lv_obj_t *b = os_button_bare(parent, bg, radius, NULL, NULL);
@@ -401,7 +389,7 @@ static void channel_open(lv_event_t *ev)
 
     for (int n = 1; n <= WALKIE_CHANNELS; n++) {
         const bool sel = n == s_cfg.channel;
-        lv_obj_t *b = button(grid, sel ? C_BLUE : OS_C_CARD, 28);
+        lv_obj_t *b = button(grid, sel ? C_BLUE : OS_C_CARD, 16);
         lv_obj_set_grid_cell(
             b, LV_GRID_ALIGN_STRETCH, (n - 1) % cols, 1, LV_GRID_ALIGN_STRETCH, (n - 1) / cols, 1);
         lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
@@ -507,8 +495,7 @@ static void code_open(lv_event_t *ev)
 
     /* The code on the channel now, with a button to take it: the way to find
      * out which code the other hand-set is sending. */
-    lv_obj_t *hr = card_make(card);
-    lv_obj_set_width(hr, LV_PCT(100));
+    lv_obj_t *hr = os_card(card);
     lv_obj_set_height(hr, 96);
     lv_obj_set_style_pad_all(hr, 12, LV_PART_MAIN);
     row(hr, 12, LV_FLEX_ALIGN_CENTER);
@@ -686,11 +673,9 @@ static void ptt_cb(lv_event_t *ev)
 
 static lv_obj_t *tile_make(lv_obj_t *parent, const char *cap, lv_obj_t **val, int h)
 {
-    lv_obj_t *b = button(parent, OS_C_CARD, 28);
-    lv_obj_set_style_border_width(b, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(b, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
+    lv_obj_t *b = button(parent, OS_C_CARD, 16);
     lv_obj_set_height(b, h);
-    lv_obj_set_style_pad_hor(b, 20, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(b, 24, LV_PART_MAIN);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     os_label(b, cap, &aether_font_20, OS_C_DIM);
@@ -701,7 +686,7 @@ static lv_obj_t *tile_make(lv_obj_t *parent, const char *cap, lv_obj_t **val, in
 
 static lv_obj_t *arrow_make(lv_obj_t *parent, const char *glyph, int dir, int h)
 {
-    lv_obj_t *b = button(parent, OS_C_BTN, 28);
+    lv_obj_t *b = button(parent, OS_C_BTN, 16);
     lv_obj_set_size(b, 96, h);
     lv_obj_t *g = os_label(b, glyph, &aether_icons_40, OS_C_TEXT);
     lv_obj_center(g);
@@ -711,33 +696,29 @@ static lv_obj_t *arrow_make(lv_obj_t *parent, const char *glyph, int dir, int h)
 
 static void stepper_make(lv_obj_t *parent, int h)
 {
-    lv_obj_t *c = card_make(parent);
-    lv_obj_set_width(c, LV_PCT(100));
+    lv_obj_t *c = os_card(parent);
     lv_obj_set_height(c, h);
     lv_obj_set_style_pad_all(c, 12, LV_PART_MAIN);
     row(c, 12, LV_FLEX_ALIGN_CENTER);
 
-    arrow_make(c, AETHER_SYM_CHEVRON_LEFT, -1, h - 24 - 4);
+    arrow_make(c, AETHER_SYM_CHEVRON_LEFT, -1, h - 24);
 
-    lv_obj_t *mid = button(c, OS_C_CARD, 20);
+    lv_obj_t *mid = button(c, OS_C_CARD, 16);
     lv_obj_set_flex_grow(mid, 1);
-    lv_obj_set_height(mid, h - 24 - 4);
+    lv_obj_set_height(mid, h - 24);
     lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_chan_num = os_label(mid, "", &aether_display_64, OS_C_TEXT);
     s_chan_freq = os_label(mid, "", &aether_font_20, OS_C_DIM);
     lv_obj_add_event_cb(mid, channel_open, LV_EVENT_CLICKED, NULL);
 
-    arrow_make(c, AETHER_SYM_CHEVRON, 1, h - 24 - 4);
+    arrow_make(c, AETHER_SYM_CHEVRON, 1, h - 24);
 }
 
 static void status_make(lv_obj_t *parent, int h)
 {
-    lv_obj_t *c = card_make(parent);
-    lv_obj_set_width(c, LV_PCT(100));
+    lv_obj_t *c = os_card(parent);
     lv_obj_set_height(c, h);
-    lv_obj_set_style_pad_all(c, 20, LV_PART_MAIN);
-    column(c, 6);
 
     lv_obj_t *top = os_box(c);
     lv_obj_set_width(top, LV_PCT(100));
@@ -772,7 +753,7 @@ static void status_make(lv_obj_t *parent, int h)
 
 static void ptt_make(lv_obj_t *parent)
 {
-    s_ptt = button(parent, C_BLUE, 44);
+    s_ptt = button(parent, C_BLUE, 16);
     lv_obj_set_width(s_ptt, LV_PCT(100));
     lv_obj_set_flex_grow(s_ptt, 1);
     lv_obj_set_flex_flow(s_ptt, LV_FLEX_FLOW_COLUMN);

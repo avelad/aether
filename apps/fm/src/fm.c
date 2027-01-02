@@ -53,6 +53,7 @@ static const char *T(int id)
 
 #define GAP        12
 #define PAD        16
+#define CARD_PAD   24 /* os_card()'s */
 #define DIAL_STEP  6   /* px for 0.1 MHz */
 #define DIAL_LABEL 28
 #define DIAL_N     12  /* MHz labels, more than fit */
@@ -149,18 +150,6 @@ static const char *name_of(uint32_t hz)
 static lv_obj_t *col(lv_obj_t *parent, int gap)
 {
     lv_obj_t *o = os_column(parent, gap);
-    return o;
-}
-
-static lv_obj_t *card(lv_obj_t *parent, int pad, int gap)
-{
-    lv_obj_t *o = col(parent, gap);
-    lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(o, 2, LV_PART_MAIN);
-    lv_obj_set_style_border_color(o, lv_color_hex(OS_C_LINE), LV_PART_MAIN);
-    lv_obj_set_style_radius(o, 28, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(o, pad, LV_PART_MAIN);
     return o;
 }
 
@@ -410,7 +399,7 @@ static void arrow(lv_obj_t *parent, const char *glyph, int dir)
 
 static void build_tuner(lv_obj_t *parent, int width)
 {
-    lv_obj_t *c = card(parent, PAD, 8);
+    lv_obj_t *c = os_card(parent);
     lv_obj_t *r = os_row(c, 8);
     arrow(r, AETHER_SYM_CHEVRON_LEFT, -1);
     lv_obj_t *mid = col(r, 0);
@@ -425,7 +414,7 @@ static void build_tuner(lv_obj_t *parent, int width)
     lv_obj_set_flex_align(n, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     s_p.name = os_label(n, "", &aether_font_26, OS_C_TEXT);
     os_label_scroll(s_p.name);
-    lv_obj_set_style_max_width(s_p.name, width - 2 * PAD - 2 * OS_ROW_MIN - 80, LV_PART_MAIN);
+    lv_obj_set_style_max_width(s_p.name, width - 2 * CARD_PAD - 2 * OS_ROW_MIN - 80, LV_PART_MAIN);
     s_p.rds = os_label(n, "RDS", &aether_font_20, OS_C_DIM);
     arrow(r, AETHER_SYM_CHEVRON, 1);
 
@@ -444,7 +433,7 @@ static void build_tuner(lv_obj_t *parent, int width)
     lv_obj_set_flex_grow(s_p.text, 1);
     os_label_scroll(s_p.text);
 
-    const int inner = width - 2 * PAD - 4;
+    const int inner = width - 2 * CARD_PAD;
     pic_make(&s_p.dial, c, inner, s_wide ? 60 : 136);
     lv_obj_t *names = os_box(c);
     lv_obj_set_size(names, inner, DIAL_LABEL);
@@ -700,7 +689,7 @@ static void build_player(void)
     int width;
     halves(&a, &b, &width);
     build_tuner(a, width);
-    s_p.card = card(a, 20, 10);
+    s_p.card = os_card(a);
     s_p.failed = false;
     fill_signal();
     if (s_wide) {
@@ -798,8 +787,8 @@ static void fill_list(void)
 
 static void build_graph(lv_obj_t *parent, int width)
 {
-    lv_obj_t *c = card(parent, PAD, 6);
-    const int inner = width - 2 * PAD - 4;
+    lv_obj_t *c = os_card(parent);
+    const int inner = width - 2 * CARD_PAD;
     pic_make(&s_l.graph, c, inner, s_wide ? 96 : 120);
     lv_obj_t *names = os_box(c);
     lv_obj_set_size(names, inner, 24);

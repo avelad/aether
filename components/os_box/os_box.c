@@ -65,11 +65,27 @@ void os_fill_width(lv_obj_t *o)
     lv_obj_set_flex_grow(o, row ? 1 : 0);
 }
 
+void os_card_ground(lv_obj_t *o)
+{
+    lv_obj_set_style_bg_color(o, lv_color_hex(OS_C_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(o, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(o, CARD_RADIUS, LV_PART_MAIN);
+}
+
 lv_obj_t *os_card(lv_obj_t *parent)
 {
-    lv_obj_t *o = os_box_fill(parent, OS_C_CARD, CARD_RADIUS);
-    lay(o, LV_FLEX_FLOW_COLUMN, CARD_GAP);
+    lv_obj_t *o = os_column(parent, CARD_GAP);
+    os_card_ground(o);
     lv_obj_set_style_pad_all(o, CARD_PAD, LV_PART_MAIN);
+    return o;
+}
+
+lv_obj_t *os_card_rows(lv_obj_t *parent)
+{
+    lv_obj_t *o = os_column(parent, 0);
+    os_card_ground(o);
+    lv_obj_set_style_clip_corner(o, true, LV_PART_MAIN);
     return o;
 }
 

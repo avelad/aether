@@ -174,6 +174,7 @@ static lv_obj_t *buttons(lv_obj_t *parent)
 }
 static void name_tag(lv_obj_t *parent, const char *name, uint32_t colour, bool filled)
 {
+    /* ui-ok(cards): a badge with a name in it */
     lv_obj_t *b = os_box_fill(parent, filled ? colour : OS_C_CARD, 12);
     lv_obj_set_size(b, strlen(name) > 3 ? LV_SIZE_CONTENT : 60, 48);
     lv_obj_set_style_pad_hor(b, 8, LV_PART_MAIN);
@@ -1312,7 +1313,7 @@ static bool draw_spectrum(lv_obj_t *frame, int w, int tall)
 
 static void build_spectrum(lv_obj_t *page, int w)
 {
-    lv_obj_t *frame = s.spec_ok[s_band] ? os_box_fill(page, OS_C_CARD, 12) : os_card(page);
+    lv_obj_t *frame = s.spec_ok[s_band] ? os_box_fill(page, OS_C_CARD, 16) : os_card(page);
     if (!s.spec_ok[s_band]) {
         os_label_wrap(frame, T(T_NOT_MEASURED), &aether_font_26, OS_C_TEXT);
     } else if (s_wide) {

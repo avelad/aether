@@ -1,5 +1,4 @@
 {
-  "T_ACTIVE": "aktiv",
   "T_ADDR_NONRESOLV": "zufällig nicht auflösbar",
   "T_ADDR_OPAQUE": "Host-Kennung, keine Adresse",
   "T_ADDR_OWNER": "Adressblock",
@@ -53,7 +52,6 @@
   "T_NOT_READ": "Nicht gelesen",
   "T_NO_IDENTITY": "Keine Identitätsdaten gelesen",
   "T_NO_READ_VALUE": "Kein gelesener Wert",
-  "T_PASSIVE": "passiv",
   "T_PROP_NOTIFY": "Benachrichtigung",
   "T_PROP_READ": "Lesen ",
   "T_PROP_WRITE": "Schreiben ",

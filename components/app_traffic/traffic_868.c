@@ -168,11 +168,8 @@ static void set_text(lv_obj_t *l, const char *s)
 
 static lv_obj_t *field(lv_obj_t *grid, int caption, bool wide)
 {
-    lv_obj_t *cell = os_box_fill(grid, OS_C_CARD, 10);
-    lv_obj_set_size(cell, wide ? LV_PCT(100) : LV_PCT(48), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(cell, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(cell, 6, LV_PART_MAIN);
-    lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *cell = os_card(grid);
+    lv_obj_set_width(cell, wide ? LV_PCT(100) : LV_PCT(48));
     lv_label_set_text(os_label_wrap(cell, "", &aether_font_20, OS_C_DIM), T(caption));
     return os_label_wrap(cell, "", &aether_font_26, OS_C_TEXT);
 }
@@ -303,11 +300,8 @@ static void detail_create(lv_obj_t *root)
     s_sub = os_label_wrap(root, "", &aether_font_20, OS_C_DIM);
 
     /* Said once, in the place the position would be. */
-    s_enc = os_box_fill(root, OS_C_WARN_DIM, 10);
-    lv_obj_set_size(s_enc, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(s_enc, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(s_enc, 6, LV_PART_MAIN);
-    lv_obj_set_flex_flow(s_enc, LV_FLEX_FLOW_COLUMN);
+    s_enc = os_card(root);
+    lv_obj_set_style_bg_color(s_enc, lv_color_hex(OS_C_WARN_DIM), LV_PART_MAIN);
     lv_label_set_text(os_label_wrap(s_enc, "", &aether_font_26, OS_C_WARN), T(T_POS_ENC));
     lv_label_set_text(os_label_wrap(s_enc, "", &aether_font_20, OS_C_DIM), T(T_POS_ENC_HINT));
 

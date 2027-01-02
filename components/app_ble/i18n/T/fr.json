@@ -1,5 +1,4 @@
 {
-  "T_ACTIVE": "actif",
   "T_ADDR_NONRESOLV": "aléatoire non résoluble",
   "T_ADDR_OPAQUE": "identifiant de l'hôte, pas une adresse",
   "T_ADDR_OWNER": "Bloc d'adresses",
@@ -53,7 +52,6 @@
   "T_NOT_READ": "Non lu",
   "T_NO_IDENTITY": "Aucune donnée d'identité lue",
   "T_NO_READ_VALUE": "Aucune valeur lue",
-  "T_PASSIVE": "passif",
   "T_PROP_NOTIFY": "Notification",
   "T_PROP_READ": "Lecture ",
   "T_PROP_WRITE": "Écriture ",

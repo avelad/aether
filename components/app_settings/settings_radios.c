@@ -1457,6 +1457,7 @@ static void wh_create(lv_obj_t *root)
     lv_obj_set_style_pad_all(s_wh_seg, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_gap(s_wh_seg, 6, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_wh_seg, &aether_font_20, LV_PART_ITEMS);
+    /* ui-ok(cards): the choices of a matrix */
     lv_obj_set_style_bg_color(s_wh_seg, lv_color_hex(OS_C_CARD), LV_PART_ITEMS);
     lv_obj_set_style_text_color(s_wh_seg, lv_color_hex(OS_C_DIM), LV_PART_ITEMS);
     lv_obj_set_style_shadow_width(s_wh_seg, 0, LV_PART_ITEMS);

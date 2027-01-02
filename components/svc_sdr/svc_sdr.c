@@ -92,7 +92,6 @@ EXT_RAM_BSS_ATTR static float s_psd[SDR_DSP_NFFT];
 EXT_RAM_BSS_ATTR static float s_db[BOARD_SPECTRUM_STEPS_MAX];
 static bool s_filled[BOARD_SPECTRUM_STEPS_MAX];
 static uint16_t s_rate_x10, s_step_us;
-static svc_sdr_info_t s_info;
 
 /* --- the hops ---------------------------------------------------------------
  *
@@ -347,9 +346,6 @@ static void sweep_task(void *arg)
             s_db[i] = SPEC_NONE;
             s_filled[i] = false;
         }
-        uint8_t gmin = 0xFF;
-        uint8_t gmax = 0;
-        uint16_t clipped = 0;
         for (uint16_t h = 0; h < s_hops && !s_stop; h++) {
             rid_link_sdr_cap_t cap;
             if (!capture(s_hop[h], &cap)) {
@@ -361,9 +357,6 @@ static void sweep_task(void *arg)
                 continue;
             }
             failures = 0;
-            gmin = cap.gain_min < gmin ? cap.gain_min : gmin;
-            gmax = cap.gain_max > gmax ? cap.gain_max : gmax;
-            clipped = (uint16_t)(clipped + cap.clipped);
             if (sdr_dsp_psd(s_iq, cap.n, true, s_psd)) {
                 sdr_dsp_steps(s_psd, s_view.hz, s_hop[h] * 1e3, s_view.usable_hz,
                     NOTCH_HZ, s_khz, s_n, s_db, s_filled);
@@ -374,7 +367,6 @@ static void sweep_task(void *arg)
         }
         if (xSemaphoreTake(s_mutex, portMAX_DELAY) == pdTRUE) {
             spec_acc_push(&s_acc, s_db);
-            s_info = (svc_sdr_info_t){gmin, gmax, clipped, s_hops};
             xSemaphoreGive(s_mutex);
         }
         sweeps++;
@@ -452,7 +444,6 @@ bool svc_sdr_start(const uint32_t *khz, uint16_t n, svc_sdr_view_t view, uint8_t
     spec_acc_init(&s_acc, n, s_row_sweeps, s_rows);
     s_rate_x10 = 0;
     s_step_us = 0;
-    s_info = (svc_sdr_info_t){0};
     s_stop = false;
     s_state = SVC_SDR_STARTING;
     s_task = true;
@@ -530,19 +521,6 @@ size_t svc_sdr_rows(int8_t *dst, size_t max_rows)
     const size_t k = spec_acc_rows(&s_acc, dst, max_rows);
     xSemaphoreGive(s_mutex);
     return k;
-}
-
-void svc_sdr_info(svc_sdr_info_t *out)
-{
-    if (out == NULL) {
-        return;
-    }
-    if (s_mutex != NULL && xSemaphoreTake(s_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
-        *out = s_info;
-        xSemaphoreGive(s_mutex);
-    } else {
-        *out = (svc_sdr_info_t){0};
-    }
 }
 
 bool svc_sdr_view_info(svc_sdr_view_t view, svc_sdr_view_info_t *out)
