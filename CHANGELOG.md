@@ -1,5 +1,37 @@
 # Changelog
 
+## [2.0.0](https://github.com/avelad/aether/compare/aether-v1.8.1...aether-v2.0.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **os_ui:** the app API is 2.0. os_audio_set_volume is removed, and card apps built for API 1.x do not open on this system.
+
+### Features
+
+* **appload:** HTTP requests and WebSockets for card apps ([#137](https://github.com/avelad/aether/issues/137)) ([7e97229](https://github.com/avelad/aether/commit/7e972296843a275500a5c14073f3b1538d9e29fa))
+* **appload:** servers, network tools and MQTT for card apps ([#138](https://github.com/avelad/aether/issues/138)) ([f923149](https://github.com/avelad/aether/commit/f9231492bbce12fb9a68a4605bd9d25ac0db3adc))
+* **appload:** sockets, TLS and ping for card apps ([#135](https://github.com/avelad/aether/issues/135)) ([a9c2a33](https://github.com/avelad/aether/commit/a9c2a33b88c326ad99ac84a62256efad56cb19f7))
+* **ble:** follow a device's value live ([#171](https://github.com/avelad/aether/issues/171)) ([384b20e](https://github.com/avelad/aether/commit/384b20e3a7078df6ec452d4b20813877aa624b07))
+* **board:** keep the time in the AIR's own clock chip ([#141](https://github.com/avelad/aether/issues/141)) ([60f0ea1](https://github.com/avelad/aether/commit/60f0ea135492f4b6469998537daf372a0afcea30))
+* **board:** say when a microSD is exFAT ([#161](https://github.com/avelad/aether/issues/161)) ([f200496](https://github.com/avelad/aether/commit/f20049696b31d745ab0fac18debe45e78f6f1cf5))
+* **cells:** find NB-IoT cells, and choose what to search ([#134](https://github.com/avelad/aether/issues/134)) ([f545250](https://github.com/avelad/aether/commit/f5452507655591fa9ac33070abd1297610b62213))
+* **coproc:** receive with the ESP32-C5 on V2 and the AIR ([#164](https://github.com/avelad/aether/issues/164)) ([da72036](https://github.com/avelad/aether/commit/da72036b6f4de8e5770d701382dc197b7d145a82))
+* **designer:** make simple card apps in the browser ([#167](https://github.com/avelad/aether/issues/167)) ([ff4be15](https://github.com/avelad/aether/commit/ff4be15c45099714bb7e40296f58ed8893ffddf2))
+* **os_ui:** build every screen from shared buttons, switches and words ([#139](https://github.com/avelad/aether/issues/139)) ([b7cf5f6](https://github.com/avelad/aether/commit/b7cf5f6a3e7302c73d093199184dcfac7ac43a5a))
+* **os_ui:** build every screen from the same shared components ([#128](https://github.com/avelad/aether/issues/128)) ([34ee2fa](https://github.com/avelad/aether/commit/34ee2fa3b9287b1f3da2c3ff19c277269253a3b8))
+* **os_ui:** share fields, rows, dropdowns, sliders and notices ([#142](https://github.com/avelad/aether/issues/142)) ([f3c47a6](https://github.com/avelad/aether/commit/f3c47a6c1eb5c9467320d6aa49a352df920ab7c1))
+* **radio:** FM, zoom and faster sweeps on the SX1262 ([#168](https://github.com/avelad/aether/issues/168)) ([7eb081e](https://github.com/avelad/aether/commit/7eb081efb0d509be8153f782ff2a7840cbdd62a5))
+* **settings:** format an exFAT microSD as FAT32 ([#162](https://github.com/avelad/aether/issues/162)) ([cc970f6](https://github.com/avelad/aether/commit/cc970f6f3342844efae49ff7275123c39c571fa5))
+* **subghz:** receive FSK on the LR2021 ([#145](https://github.com/avelad/aether/issues/145)) ([faae8ee](https://github.com/avelad/aether/commit/faae8ee54376891a8d2fa48ed74687a35be4c942))
+* **walkie:** add the 83 DCS codes ([#166](https://github.com/avelad/aether/issues/166)) ([3da2de9](https://github.com/avelad/aether/commit/3da2de915d9887f5460f729a9daa9a83d4b94945)), refs [#158](https://github.com/avelad/aether/issues/158)
+
+
+### Bug fixes
+
+* **calendar:** remind on time a day ahead, and two at once ([#169](https://github.com/avelad/aether/issues/169)) ([1f7b9fb](https://github.com/avelad/aether/commit/1f7b9fbd277f84e1d65472636ea6db7a475aece8))
+* **notes:** never lose text, and replace card files safely ([#143](https://github.com/avelad/aether/issues/143)) ([5b1f4b1](https://github.com/avelad/aether/commit/5b1f4b194ffdb1ed366f0f286c9e77e3463fd6fb))
+
 ## [1.8.1](https://github.com/avelad/aether/compare/aether-v1.8.0...aether-v1.8.1) (2026-12-27)
 
 
